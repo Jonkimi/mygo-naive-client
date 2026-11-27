@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+
+	"naive-client/internal/winproc"
 )
 
 // Single source of truth for the TUN addressing. The sing-box tun inbound, the privileged
@@ -128,6 +130,7 @@ type CommandExecutor func(ctx context.Context, name string, args ...string) erro
 
 func defaultCommandExecutor(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	winproc.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if msg := strings.TrimSpace(string(out)); msg != "" {

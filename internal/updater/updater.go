@@ -22,6 +22,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
+	"naive-client/internal/winproc"
 )
 
 // LatestReleaseAPI is the GitHub API endpoint for klzgrad/naiveproxy releases.
@@ -135,6 +136,7 @@ func DetectLocalVersion(binPath string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, "--version")
+	winproc.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""

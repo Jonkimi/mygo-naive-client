@@ -11,9 +11,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"naive-client/internal/winproc"
 )
 
 type CommandExecutor func(name string, args ...string) ([]byte, error)
+
+type windowsBackend interface {
+	set(server, override string) error
+	unset() error
+}
 
 type RecoveryState struct {
 	Dirty        bool      `json:"dirty"`
@@ -26,21 +33,28 @@ type RecoveryState struct {
 type Sysproxy struct {
 	mu           sync.Mutex
 	exec         CommandExecutor
+	win          windowsBackend
 	recoveryPath string
 	active       bool
 }
 
 func defaultExecutor(name string, args ...string) ([]byte, error) {
-	return exec.Command(name, args...).Output()
+	cmd := exec.Command(name, args...)
+	winproc.HideWindow(cmd)
+	return cmd.Output()
 }
 
 func New(recoveryPath string) *Sysproxy {
-	return NewWithExecutor(defaultExecutor, recoveryPath)
+	return &Sysproxy{
+		exec:         defaultExecutor,
+		win:          newWindowsBackend(),
+		recoveryPath: recoveryPath,
+	}
 }
 
 func NewWithExecutor(executor CommandExecutor, recoveryPath string) *Sysproxy {
 	if executor == nil {
-		executor = defaultExecutor
+		return New(recoveryPath)
 	}
 	return &Sysproxy{
 		exec:         executor,
@@ -354,6 +368,9 @@ func formatWindowsProxyOverride(bypass []string) string {
 func (s *Sysproxy) setWindows(host, port string, bypass []string) error {
 	server := net.JoinHostPort(strings.Trim(host, "[]"), port)
 	override := formatWindowsProxyOverride(bypass)
+	if s.win != nil {
+		return s.win.set(server, override)
+	}
 	regPath := `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 	_, _ = s.exec("reg", "add", regPath, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f")
 	_, _ = s.exec("reg", "add", regPath, "/v", "ProxyServer", "/t", "REG_SZ", "/d", server, "/f")
@@ -362,6 +379,9 @@ func (s *Sysproxy) setWindows(host, port string, bypass []string) error {
 }
 
 func (s *Sysproxy) unsetWindows() error {
+	if s.win != nil {
+		return s.win.unset()
+	}
 	regPath := `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 	_, _ = s.exec("reg", "add", regPath, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "0", "/f")
 	return nil

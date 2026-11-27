@@ -313,3 +313,48 @@ func TestSysproxy_WindowsProxyOverrideCompatibility(t *testing.T) {
 	}
 }
 
+type mockWindowsBackend struct {
+	setCalls   [][2]string
+	unsetCalls int
+}
+
+func (m *mockWindowsBackend) set(server, override string) error {
+	m.setCalls = append(m.setCalls, [2]string{server, override})
+	return nil
+}
+
+func (m *mockWindowsBackend) unset() error {
+	m.unsetCalls++
+	return nil
+}
+
+// Tests that when a native Windows backend is configured, setWindows and unsetWindows use it directly without spawning reg.exe.
+func TestSysproxy_WindowsBackendSkipsRegCommand(t *testing.T) {
+	wb := &mockWindowsBackend{}
+	var execCalls int
+	sp := &Sysproxy{
+		exec: func(string, ...string) ([]byte, error) {
+			execCalls++
+			return nil, nil
+		},
+		win: wb,
+	}
+
+	if err := sp.setWindows("::1", "10808", []string{"127.0.0.1", "localhost"}); err != nil {
+		t.Fatalf("setWindows failed: %v", err)
+	}
+	if err := sp.unsetWindows(); err != nil {
+		t.Fatalf("unsetWindows failed: %v", err)
+	}
+
+	if execCalls != 0 {
+		t.Fatalf("expected 0 reg.exe executions when windowsBackend is set, got %d", execCalls)
+	}
+	if len(wb.setCalls) != 1 || wb.setCalls[0][0] != "[::1]:10808" || !strings.Contains(wb.setCalls[0][1], "<local>") {
+		t.Fatalf("unexpected windowsBackend setCalls: %+v", wb.setCalls)
+	}
+	if wb.unsetCalls != 1 {
+		t.Fatalf("expected 1 windowsBackend unset call, got %d", wb.unsetCalls)
+	}
+}
+

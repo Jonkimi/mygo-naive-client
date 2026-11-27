@@ -6,10 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"naive-client/internal/winproc"
 )
 
 var (
@@ -44,10 +45,7 @@ func initJobObject() windows.Handle {
 }
 
 func hideWindow(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.HideWindow = true
+	winproc.HideWindow(cmd)
 }
 
 func prepareProcess(cmd *exec.Cmd) {
