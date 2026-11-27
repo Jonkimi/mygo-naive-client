@@ -74,8 +74,7 @@ type EngineOptions struct {
 	DualStackLoopback  bool
 	HostIPv6Only       *bool
 	ActiveIDs          map[string]bool
-	OnDemandStart     func(poolTag string)
-	OnTelemetryUpdate func()
+	OnTelemetryUpdate  func()
 
 	// Tailnet integration (ADR-0007)
 	TailnetConfig         *tailnet.Config
@@ -180,7 +179,6 @@ type Engine struct {
 	connTracker       *BlockerConnectionTracker
 	staticInfraDomains map[string]bool
 	nodeInfraDomains   map[string]bool
-	onDemandStart      func(poolTag string)
 	onTelemetryUpdate         func()
 	onCloudflareAccountUpdate func(warp.Account)
 	cloudflareConfig          *warp.Config
@@ -273,7 +271,6 @@ func New(opts EngineOptions) (*Engine, error) {
 		blocker:                   opts.Blocker,
 		staticInfraDomains:        collectStaticInfraDomains(opts),
 		nodeInfraDomains:          collectNodeInfraDomains(opts.Services),
-		onDemandStart:             opts.OnDemandStart,
 		onTelemetryUpdate:         opts.OnTelemetryUpdate,
 		onCloudflareAccountUpdate: opts.OnCloudflareAccountUpdate,
 		cloudflareConfig:          cfCfg,
@@ -672,17 +669,8 @@ func (e *Engine) GetCandidates(poolTag string) []string {
 	cleanTag = strings.TrimPrefix(cleanTag, "PROXY_TAG:")
 
 	e.mu.RLock()
-	candidates := e.findCandidates(cleanTag, true)
-	e.mu.RUnlock()
-
-	if len(candidates) == 0 && e.onDemandStart != nil {
-		e.onDemandStart(cleanTag)
-		e.mu.RLock()
-		candidates = e.findCandidates(cleanTag, true)
-		e.mu.RUnlock()
-	}
-
-	return candidates
+	defer e.mu.RUnlock()
+	return e.findCandidates(cleanTag, true)
 }
 
 // AllCandidates returns all configured candidate IDs matching poolTag regardless of active/sidecar state.

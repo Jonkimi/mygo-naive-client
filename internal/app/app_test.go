@@ -2265,8 +2265,9 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 }
 
 // Tests that when a PROXY_TAG rule is hit and its nodes are stopped, the gateway automatically
-// launches the matching service on-demand (decision 5 in ADR-0002).
-func TestGateway_OnDemandTagPoolAutoStart(t *testing.T) {
+// Tests that traffic matching an enabled rule with 0 running nodes does NOT auto-start dormant nodes,
+// and that explicitly starting the node allows subsequent traffic to succeed.
+func TestGateway_StoppedRuleNodeNotAutoStartedByTraffic(t *testing.T) {
 	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("proxyLn listen: %v", err)
@@ -2329,32 +2330,89 @@ func TestGateway_OnDemandTagPoolAutoStart(t *testing.T) {
 	}
 	defer a.stopGateway()
 
-	// Dial "chatgpt.com:443" through gateway, which matches AI preset -> PROXY_TAG("AI")
-	conn, err := net.DialTimeout("tcp", a.gateway.Addr(), 3*time.Second)
-	if err != nil {
-		t.Fatalf("dial gateway: %v", err)
+	dialChatGPT := func() ([]byte, error) {
+		conn, err := net.DialTimeout("tcp", a.gateway.Addr(), 3*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		defer conn.Close()
+
+		_, _ = conn.Write([]byte{0x05, 0x01, 0x00})
+		rBuf := make([]byte, 2)
+		if _, err := io.ReadFull(conn, rBuf); err != nil {
+			return nil, err
+		}
+
+		targetDomain := "chatgpt.com"
+		req := []byte{0x05, 0x01, 0x00, 0x03, byte(len(targetDomain))}
+		req = append(req, []byte(targetDomain)...)
+		req = append(req, 0x01, 0xbb)
+		_, _ = conn.Write(req)
+
+		resp := make([]byte, 10)
+		_, err = io.ReadFull(conn, resp)
+		return resp, err
 	}
-	defer conn.Close()
 
-	_, _ = conn.Write([]byte{0x05, 0x01, 0x00})
-	rBuf := make([]byte, 2)
-	_, _ = io.ReadFull(conn, rBuf)
+	// 1. Dial "chatgpt.com:443" while dormant: must fail without auto-starting dormant-ai-node
+	resp, err := dialChatGPT()
+	if err == nil && resp[1] == 0x00 {
+		t.Fatalf("expected failure when matching rule has 0 running nodes, got SOCKS5 success")
+	}
+	if a.mgr.StatusOf("dormant-ai-node").State == runner.StateRunning {
+		t.Fatalf("expected dormant-ai-node NOT to be auto-started by traffic")
+	}
 
-	targetDomain := "chatgpt.com"
-	req := []byte{0x05, 0x01, 0x00, 0x03, byte(len(targetDomain))}
-	req = append(req, []byte(targetDomain)...)
-	req = append(req, 0x01, 0xbb)
-	_, _ = conn.Write(req)
-
-	resp := make([]byte, 10)
-	_, err = io.ReadFull(conn, resp)
+	// 2. Explicitly start dormant-ai-node: subsequent dial must succeed
+	if err := a.mgr.Start(svcA); err != nil {
+		t.Fatalf("explicit Start failed: %v", err)
+	}
+	resp, err = dialChatGPT()
 	if err != nil || resp[1] != 0x00 {
-		t.Fatalf("expected connect success through on-demand started node, got %v (err=%v)", resp, err)
+		t.Fatalf("expected connect success after explicit node start, got %v (err=%v)", resp, err)
+	}
+}
+
+// Tests that the rule drawer shows a one-click button to start offline target nodes when 0 matched nodes are online.
+func TestRuleDrawer_StartStoppedTargetNodes(t *testing.T) {
+	svcA := config.Service{
+		ID:          "stopped-ai-node",
+		Name:        "Stopped AI Node",
+		Kind:        config.KindExternalProxy,
+		ExternalURI: "socks5://127.0.0.1:10808",
+		Tags:        []string{"AI"},
+	}
+	a, tt, _ := newTestApp(t, []config.Service{svcA})
+	a.state.GatewayPort = freeLocalPort(t)
+	a.state.GatewayEnabled = true
+	a.refreshGatewaySnapshot()
+
+	tt.Key(ui.Cmd, ui.Key2)
+	tt.Frame()
+
+	a.activeRuleDrawerID = "preset-ai-services"
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if tt.FramePending() {
+		t.Fatalf("idle rule drawer should not request extra frames after transition")
 	}
 
-	// Verify that the dormant service was automatically started by the gateway!
-	if a.mgr.StatusOf("dormant-ai-node").State != runner.StateRunning {
-		t.Fatalf("expected dormant-ai-node to be automatically started into StateRunning, got %v", a.mgr.StatusOf("dormant-ai-node").State)
+	cat := a.catalog()
+	if _, ok := tt.Find(cat.RuleDrawerStartTargetNodes()); !ok {
+		t.Fatalf("expected %q button in rule drawer when 0 target nodes are online", cat.RuleDrawerStartTargetNodes())
+	}
+
+	if err := tt.Click(cat.RuleDrawerStartTargetNodes()); err != nil {
+		t.Fatalf("click %q: %v", cat.RuleDrawerStartTargetNodes(), err)
+	}
+	tt.Frame()
+
+	if st := a.mgr.StatusOf("stopped-ai-node"); st.State != runner.StateRunning {
+		t.Fatalf("expected stopped-ai-node to be started, got %v (err=%q)", st.State, st.LastError)
+	}
+	if _, ok := tt.Find(cat.RuleDrawerStartTargetNodes()); ok {
+		t.Fatalf("expected %q button to disappear once target node is running", cat.RuleDrawerStartTargetNodes())
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"naive-client/internal/config"
 	"naive-client/internal/routing"
 )
 
@@ -110,6 +111,9 @@ func (a *app) renderRuleDrawer(c *ui.Context, p palette) {
 								} else {
 									a.state.RoutingRules[ruleIndex].Enabled = enabled
 									a.saveState()
+									if enabled && a.state.RoutingRules[ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID) {
+										a.startBuiltinWarpService()
+									}
 								}
 							}
 						}
@@ -234,18 +238,28 @@ func (a *app) renderRuleDrawer(c *ui.Context, p palette) {
 							}
 						})
 
+						hasOnline := res.OnlineCount > 0
 						if len(targets) == 0 {
 							activeCount := res.OnlineCount
 							if activeCount == 0 && !a.isBuiltinWarpNeeded() {
 								activeCount = a.activeRunningCount()
 							}
-							if activeCount > 0 {
+							hasOnline = activeCount > 0
+							if hasOnline {
 								ui.Text(c, cat.RuleDrawerDescProxyPool()).FontSize(11).TextColor(p.textMuted).LineHeight(1.4)
 							} else {
 								ui.Text(c, cat.RuleDrawerDescProxyPoolEmpty()).FontSize(11).TextColor(p.amberText).LineHeight(1.4)
 							}
 						} else if isDirectWarp {
 							ui.Text(c, cat.RuleDrawerDescWarp()).FontSize(11).TextColor(p.textMuted).LineHeight(1.4)
+						}
+
+						if !hasOnline && len(res.OfflineNodes) > 0 {
+							ui.Row(c).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
+								if subtleActionChip(c.Key("btn-drawer-start-rule-nodes"), p, iconPlay, cat.RuleDrawerStartTargetNodes(), false).Clicked() {
+									a.startServicesSubset(res.OfflineNodes)
+								}
+							})
 						}
 
 						if len(res.OnlineNodes) > 0 {

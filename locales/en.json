@@ -891,6 +891,7 @@
   "ruleDrawerTargetsTitle": "Configured Targets",
   "ruleDrawerDispatchTitle": "Dispatch & Isolation",
   "ruleDrawerCandidatesTitle": "Resolved Candidate Nodes",
+  "ruleDrawerStartTargetNodes": "Start target nodes",
   "ruleDirectWarpTitle": "Route via Cloudflare WARP (Direct ➔ WARP)",
   "ruleDirectWarpDesc": "Routes matched direct traffic through the built-in Cloudflare WARP node to hide your real ISP IP while keeping local LAN subnets direct.",
   "nodesRunningSummary": "{running} / {total} running",

@@ -7246,6 +7246,16 @@ func (msgs Messages) RuleDrawerCandidatesTitle() string {
 	return Catalog.Format(msgs.locale, "ruleDrawerCandidatesTitle", nil)
 }
 
+// RuleDrawerStartTargetNodes says "Start target nodes"
+// in the language the app shows.
+func RuleDrawerStartTargetNodes() string { return In(i18n.Locale()).RuleDrawerStartTargetNodes() }
+
+// RuleDrawerStartTargetNodes says "Start target nodes"
+// in the language of msgs.
+func (msgs Messages) RuleDrawerStartTargetNodes() string {
+	return Catalog.Format(msgs.locale, "ruleDrawerStartTargetNodes", nil)
+}
+
 // RuleDirectWarpTitle says "Route via Cloudflare WARP (Direct ➔ WARP)"
 // in the language the app shows.
 func RuleDirectWarpTitle() string { return In(i18n.Locale()).RuleDirectWarpTitle() }

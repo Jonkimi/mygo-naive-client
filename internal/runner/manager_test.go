@@ -482,7 +482,7 @@ func TestManager_PIDFileLifecycleAndStaleCleanup(t *testing.T) {
 }
 
 // Regression test: concurrent Start calls for the same service ID (e.g. triggered simultaneously
-// by OnDemandStart and boot auto-start) must be serialized per service so that at most one
+// by boot auto-start and manual start) must be serialized per service so that at most one
 // sidecar process is left running and earlier instances are cleanly terminated.
 func TestManager_ConcurrentStartSameServiceLeavesSingleProcess(t *testing.T) {
 	if runtime.GOOS == "windows" {

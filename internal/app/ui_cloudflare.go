@@ -49,6 +49,9 @@ func (a *app) setCnDirectWarpEnabled(enabled bool) {
 		}
 	}
 	a.saveState()
+	if enabled {
+		a.startBuiltinWarpService()
+	}
 }
 
 func (a *app) renderCloudflarePage(c *ui.Context, p palette) {

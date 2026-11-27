@@ -134,7 +134,6 @@ type app struct {
 	mockNodeResolver func(host string) []net.IP
 	resolvedNodeIPs  map[string][]net.IP
 	resolvedNodeMu   sync.RWMutex
-	dormantStartMu     sync.Mutex
 	gatewayLifecycleMu sync.Mutex
 	gatewayMu          sync.Mutex
 	gatewaySyncMu      sync.Mutex
@@ -1285,11 +1284,10 @@ func (a *app) restartService(svc config.Service) {
 	a.rebuildTrayMenu()
 }
 
-func (a *app) startAllServices() {
-	cat := a.catalog()
+func (a *app) startServicesList(svcs []config.Service) (int, error) {
 	started := 0
 	var lastErr error
-	for _, svc := range a.state.Services {
+	for _, svc := range svcs {
 		if !a.isServiceActive(svc.ID) {
 			if err := a.mgr.Start(svc); err != nil {
 				lastErr = err
@@ -1298,6 +1296,25 @@ func (a *app) startAllServices() {
 			}
 		}
 	}
+	return started, lastErr
+}
+
+func (a *app) startServicesSubset(svcs []config.Service) {
+	if a.mgr == nil || len(svcs) == 0 {
+		return
+	}
+	started, lastErr := a.startServicesList(svcs)
+	if lastErr != nil && started == 0 {
+		a.toast("启动失败: " + lastErr.Error())
+	} else if started > 0 {
+		a.toast(fmt.Sprintf("已启动 %d 个服务", started))
+	}
+	a.rebuildTrayMenu()
+}
+
+func (a *app) startAllServices() {
+	cat := a.catalog()
+	started, lastErr := a.startServicesList(a.state.Services)
 	if lastErr != nil && started == 0 {
 		a.toast("启动失败: " + lastErr.Error())
 	} else if started > 0 {
@@ -2411,74 +2428,6 @@ func (a *app) getCloudflareAccount() warp.Account {
 	return acc
 }
 
-func (a *app) startDormantServiceForTag(eng *boxengine.Engine, tag string) {
-	a.dormantStartMu.Lock()
-	defer a.dormantStartMu.Unlock()
-
-	tag = strings.TrimSpace(strings.TrimPrefix(tag, "PROXY_TAG:"))
-	var wantTags []string
-	for _, part := range strings.Split(tag, ",") {
-		if p := strings.TrimSpace(part); p != "" {
-			wantTags = append(wantTags, p)
-		}
-	}
-
-	matchesService := func(svc config.Service) bool {
-		if strings.HasPrefix(tag, "node:") {
-			targetID := strings.TrimSpace(strings.TrimPrefix(tag, "node:"))
-			return targetID != "" && svc.ID == targetID
-		}
-		if tag == "" || tag == "PROXY_POOL" || len(wantTags) == 0 {
-			return !svc.IsBuiltinWarp()
-		}
-		for _, t := range svc.Tags {
-			for _, wt := range wantTags {
-				if strings.EqualFold(t, wt) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-
-	services := a.snapshotServices()
-
-	// If a matching service is already running or starting, wait briefly for it to reach StateRunning
-	// rather than spawning another service or restarting the same service.
-	for _, svc := range services {
-		if matchesService(svc) && a.isServiceActive(svc.ID) {
-			for i := 0; i < 20; i++ {
-				st := a.mgr.StatusOf(svc.ID)
-				if st.State == runner.StateRunning {
-					if eng != nil {
-						eng.UpdateNodes(services, a.mgr.AllocatedPorts(), a.mgr.RunningServiceIDs())
-					}
-					return
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			return
-		}
-	}
-
-	for _, svc := range services {
-		if matchesService(svc) && !a.isServiceActive(svc.ID) {
-			_ = a.mgr.Start(svc)
-			for i := 0; i < 20; i++ {
-				st := a.mgr.StatusOf(svc.ID)
-				if st.State == runner.StateRunning {
-					if eng != nil {
-						eng.UpdateNodes(services, a.mgr.AllocatedPorts(), a.mgr.RunningServiceIDs())
-					}
-					return
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			return
-		}
-	}
-}
-
 func (a *app) requestTunDevice(forceIPv6Route bool) (*tunhelper.ReceivedDevice, error) {
 	if a.mockTunDevice != nil {
 		return a.mockTunDevice()
@@ -3102,9 +3051,6 @@ func (a *app) startGatewayLocked() error {
 		StateDir:              a.userDataDir(),
 		LogLevel:              normalizeLogLevel(snap.LogLevel),
 		OnLog:                 a.appendGatewayLog,
-		OnDemandStart: func(tag string) {
-			a.startDormantServiceForTag(eng, tag)
-		},
 		OnTelemetryUpdate: func() {
 			a.notifyTelemetryUI()
 		},
@@ -4557,6 +4503,23 @@ func (a *app) isBuiltinWarpNeeded() bool {
 	return false
 }
 
+func (a *app) startBuiltinWarpIfReady(warpSvc config.Service) {
+	if a.mgr != nil && a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
+		if a.getGateway() != nil || a.state.GatewayEnabled {
+			_ = a.mgr.Start(warpSvc)
+		}
+	}
+}
+
+func (a *app) startBuiltinWarpService() {
+	for _, s := range a.state.Services {
+		if s.IsBuiltinWarp() {
+			a.startBuiltinWarpIfReady(s)
+			return
+		}
+	}
+}
+
 func (a *app) syncBuiltinWarpService() {
 	needed := a.isBuiltinWarpNeeded()
 	foundIdx := -1
@@ -4568,6 +4531,7 @@ func (a *app) syncBuiltinWarpService() {
 	}
 
 	if needed {
+		created := foundIdx < 0
 		cat := a.catalog()
 		nodeName := cat.BuiltinWarpNodeName()
 		if nodeName == "" {
@@ -4598,7 +4562,7 @@ func (a *app) syncBuiltinWarpService() {
 			},
 		}
 
-		if foundIdx < 0 {
+		if created {
 			a.state.Services = append(a.state.Services, warpSvc)
 		} else {
 			a.state.Services[foundIdx].Name = nodeName
@@ -4614,10 +4578,8 @@ func (a *app) syncBuiltinWarpService() {
 		}
 
 		a.refreshServicesSnapshot()
-		if a.mgr != nil && a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
-			if a.getGateway() != nil || a.state.GatewayEnabled {
-				_ = a.mgr.Start(warpSvc)
-			}
+		if created {
+			a.startBuiltinWarpIfReady(warpSvc)
 		}
 
 		registered := a.getCloudflareAccount().IsRegistered()

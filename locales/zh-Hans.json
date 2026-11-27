@@ -875,6 +875,7 @@
   "ruleDrawerTargetsTitle": "目标配置",
   "ruleDrawerDispatchTitle": "调度与隔离策略",
   "ruleDrawerCandidatesTitle": "实际解析候选节点",
+  "ruleDrawerStartTargetNodes": "启动目标节点",
   "ruleDirectWarpTitle": "通过 Cloudflare WARP 匿名直连 (Direct ➔ WARP)",
   "ruleDirectWarpDesc": "开启后将通过内置 Cloudflare WARP 节点出站以隐藏家庭宽带真实 IP，局域网私有地址依然自动保护直连。",
   "nodesRunningSummary": "{running} / {total} 运行中",

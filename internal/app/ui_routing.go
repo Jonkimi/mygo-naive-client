@@ -20,6 +20,7 @@ type resolvedTargetNode struct {
 type targetResolution struct {
 	CandidateIDs    []string
 	OnlineNodes     []config.Service
+	OfflineNodes    []config.Service
 	OnlineCount     int
 	MissingNodeIDs  []string
 	FallbackOnline  int
@@ -83,15 +84,21 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 
 	targets := act.NormalizedTargets()
 	seenCand := make(map[string]bool)
-	addOnlineSvc := func(s config.Service) {
-		if seenCand[s.ID] {
-			return
-		}
+	seenOffline := make(map[string]bool)
+	addCandidateSvc := func(s config.Service, recordOffline bool) {
 		if running[s.ID] {
+			if seenCand[s.ID] {
+				return
+			}
 			seenCand[s.ID] = true
 			res.CandidateIDs = append(res.CandidateIDs, s.ID)
 			res.OnlineNodes = append(res.OnlineNodes, s)
 			res.OnlineCount++
+			return
+		}
+		if recordOffline && !seenOffline[s.ID] {
+			seenOffline[s.ID] = true
+			res.OfflineNodes = append(res.OfflineNodes, s)
 		}
 	}
 
@@ -100,7 +107,7 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 			if s.IsBuiltinWarp() {
 				continue
 			}
-			addOnlineSvc(s)
+			addCandidateSvc(s, true)
 		}
 		return res
 	}
@@ -109,20 +116,29 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 	for _, t := range targets {
 		switch t.Kind {
 		case routing.TargetNode:
-			svc, ok := a.serviceOrBuiltinWarp(t.Value)
-			if !ok {
-				if !seenMissing[t.Value] {
-					seenMissing[t.Value] = true
-					res.MissingNodeIDs = append(res.MissingNodeIDs, t.Value)
+			var realSvc *config.Service
+			for i := range a.state.Services {
+				if a.state.Services[i].ID == t.Value {
+					realSvc = &a.state.Services[i]
+					break
 				}
+			}
+			if realSvc != nil {
+				addCandidateSvc(*realSvc, true)
 				continue
 			}
-			addOnlineSvc(svc)
+			if _, ok := a.serviceOrBuiltinWarp(t.Value); ok {
+				continue
+			}
+			if !seenMissing[t.Value] {
+				seenMissing[t.Value] = true
+				res.MissingNodeIDs = append(res.MissingNodeIDs, t.Value)
+			}
 		case routing.TargetTag:
 			for _, s := range a.state.Services {
 				for _, st := range s.Tags {
 					if strings.EqualFold(strings.TrimSpace(st), strings.TrimSpace(t.Value)) {
-						addOnlineSvc(s)
+						addCandidateSvc(s, true)
 						break
 					}
 				}
@@ -1008,8 +1024,12 @@ func (a *app) saveRuleEditor() {
 	}
 
 	if a.ruleEditor.isFinal {
+		wasWarp := a.state.RoutingFinal.TargetsNode(config.BuiltinWarpServiceID)
 		a.state.RoutingFinal = act
 		a.saveState()
+		if !wasWarp && act.TargetsNode(config.BuiltinWarpServiceID) {
+			a.startBuiltinWarpService()
+		}
 		returnToDetails := a.ruleEditor.returnToDrawer
 		a.ruleEditor.open = false
 		a.ruleEditor.errText = ""
@@ -1054,6 +1074,7 @@ func (a *app) saveRuleEditor() {
 		return
 	}
 
+	shouldStartBuiltinWarp := false
 	if a.ruleEditor.isNew {
 		newRule := routing.Rule{
 			ID:            a.ruleEditor.ruleID,
@@ -1069,9 +1090,12 @@ func (a *app) saveRuleEditor() {
 			Action:        act,
 		}
 		a.state.RoutingRules = append(a.state.RoutingRules, newRule)
+		shouldStartBuiltinWarp = act.TargetsNode(config.BuiltinWarpServiceID)
 	} else {
 		for i := range a.state.RoutingRules {
 			if a.state.RoutingRules[i].ID == a.ruleEditor.ruleID {
+				prevEnabled := a.state.RoutingRules[i].Enabled
+				wasWarp := a.state.RoutingRules[i].Action.TargetsNode(config.BuiltinWarpServiceID)
 				a.state.RoutingRules[i].Name = name
 				a.state.RoutingRules[i].Description = strings.TrimSpace(a.ruleEditor.desc)
 				a.state.RoutingRules[i].DomainSuffix = domains
@@ -1081,12 +1105,16 @@ func (a *app) saveRuleEditor() {
 				a.state.RoutingRules[i].GeoSite = geosites
 				a.state.RoutingRules[i].GeoIP = geoips
 				a.state.RoutingRules[i].Action = act
+				shouldStartBuiltinWarp = prevEnabled && !wasWarp && act.TargetsNode(config.BuiltinWarpServiceID)
 				break
 			}
 		}
 	}
 
 	a.saveState()
+	if shouldStartBuiltinWarp {
+		a.startBuiltinWarpService()
+	}
 	returnToDetails := a.ruleEditor.returnToDrawer && !a.ruleEditor.isNew
 	savedID := a.ruleEditor.ruleID
 	a.ruleEditor.open = false
@@ -1381,6 +1409,9 @@ func (a *app) renderRuleCard(c *ui.Context, p palette, ruleIndex int, rule routi
 					} else {
 						a.state.RoutingRules[ruleIndex].Enabled = enabled
 						a.saveState()
+						if enabled && a.state.RoutingRules[ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID) {
+							a.startBuiltinWarpService()
+						}
 					}
 				}
 			})

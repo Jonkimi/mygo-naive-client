@@ -1670,6 +1670,104 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 	t.Fatalf("expected gateway to converge asynchronously to chained WARP outbound")
 }
 
+// Tests that built-in WARP auto-start is edge-triggered: manual stop is preserved across unrelated saves
+// and non-action rule edits, while explicit WARP enablement actions start it.
+func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	a.warpRegistering = true
+	a.state.GatewayPort = freeLocalPort(t)
+	a.state.GatewayEnabled = true
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("startGateway failed: %v", err)
+	}
+	defer a.stopGateway()
+
+	customRule := routing.Rule{
+		ID:           "custom-warp-rule",
+		Name:         "Custom WARP",
+		Enabled:      true,
+		DomainSuffix: []string{"example.com"},
+		Action:       routing.NewWarpTargetAction(),
+	}
+	a.state.RoutingRules = append(a.state.RoutingRules, customRule)
+	a.saveState()
+	tt.Frame()
+
+	var warpSvc config.Service
+	var found bool
+	for _, s := range a.state.Services {
+		if s.IsBuiltinWarp() {
+			warpSvc = s
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected builtin-warp to be created on false->true edge")
+	}
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
+		t.Fatalf("expected builtin-warp to start on false->true edge")
+	}
+
+	// Manually stop builtin-warp while custom-warp-rule remains enabled.
+	a.toggleService(warpSvc)
+	tt.Frame()
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
+		t.Fatalf("expected builtin-warp to be stopped after manual toggleService")
+	}
+
+	// Unrelated saveState must NOT revive manually stopped builtin-warp.
+	a.state.LogLevel = "debug"
+	a.saveState()
+	tt.Frame()
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
+		t.Fatalf("expected unrelated saveState not to restart manually stopped builtin-warp")
+	}
+
+	// Editing domains on the already-WARP rule without changing action must NOT revive it.
+	a.openEditRuleDialog(customRule)
+	a.ruleEditor.domainsInput = "example.com\nexample.org"
+	a.saveRuleEditor()
+	tt.Frame()
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
+		t.Fatalf("expected editing domains on existing WARP rule not to restart manually stopped builtin-warp")
+	}
+
+	// Explicit WARP enablement via Direct -> WARP toggle starts builtin-warp even on true->true.
+	a.setCnDirectWarpEnabled(true)
+	tt.Frame()
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
+		t.Fatalf("expected explicit setCnDirectWarpEnabled(true) to start builtin-warp")
+	}
+
+	// Turn Direct -> WARP off, manually stop builtin-warp, then toggle custom WARP rule off and back on.
+	a.setCnDirectWarpEnabled(false)
+	tt.Frame()
+	a.toggleService(warpSvc)
+	tt.Frame()
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
+		t.Fatalf("expected builtin-warp to be stopped before rule re-enable test")
+	}
+
+	tt.Key(ui.Cmd, ui.Key2)
+	tt.Frame()
+	if err := tt.Click("toggle-rule-custom-warp-rule"); err != nil {
+		t.Fatalf("toggle custom rule off: %v", err)
+	}
+	tt.Frame()
+	if a.isBuiltinWarpNeeded() {
+		t.Fatalf("expected builtin-warp no longer needed after disabling custom rule")
+	}
+
+	if err := tt.Click("toggle-rule-custom-warp-rule"); err != nil {
+		t.Fatalf("toggle custom rule back on: %v", err)
+	}
+	tt.Frame()
+	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
+		t.Fatalf("expected re-enabling WARP rule to start builtin-warp")
+	}
+}
+
 
 
 
