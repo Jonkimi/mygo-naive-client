@@ -8279,3 +8279,111 @@ func NodeIPv6EditorHint() string { return In(i18n.Locale()).NodeIPv6EditorHint()
 func (msgs Messages) NodeIPv6EditorHint() string {
 	return Catalog.Format(msgs.locale, "nodeIPv6EditorHint", nil)
 }
+
+// SoftwareUpdateTitle says "Software Update"
+// in the language the app shows.
+func SoftwareUpdateTitle() string { return In(i18n.Locale()).SoftwareUpdateTitle() }
+
+// SoftwareUpdateTitle says "Software Update"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateTitle() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateTitle", nil)
+}
+
+// SoftwareUpdateDesc says "Manage client version and automatic update preferences"
+// in the language the app shows.
+func SoftwareUpdateDesc() string { return In(i18n.Locale()).SoftwareUpdateDesc() }
+
+// SoftwareUpdateDesc says "Manage client version and automatic update preferences"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateDesc() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateDesc", nil)
+}
+
+// SoftwareUpdateLastChecked says "Last checked: {time}"
+// in the language the app shows.
+func SoftwareUpdateLastChecked(time_ string) string {
+	return In(i18n.Locale()).SoftwareUpdateLastChecked(time_)
+}
+
+// SoftwareUpdateLastChecked says "Last checked: {time}"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateLastChecked(time_ string) string {
+	return Catalog.Format(msgs.locale, "softwareUpdateLastChecked", map[string]any{"time": time_})
+}
+
+// SoftwareUpdateCurrentVersionLabel says "Current Version"
+// in the language the app shows.
+func SoftwareUpdateCurrentVersionLabel() string {
+	return In(i18n.Locale()).SoftwareUpdateCurrentVersionLabel()
+}
+
+// SoftwareUpdateCurrentVersionLabel says "Current Version"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateCurrentVersionLabel() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateCurrentVersionLabel", nil)
+}
+
+// SoftwareUpdateVersionDev says "Dev"
+// in the language the app shows.
+func SoftwareUpdateVersionDev() string { return In(i18n.Locale()).SoftwareUpdateVersionDev() }
+
+// SoftwareUpdateVersionDev says "Dev"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateVersionDev() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateVersionDev", nil)
+}
+
+// SoftwareUpdateCheckButton says "Check for Updates"
+// in the language the app shows.
+func SoftwareUpdateCheckButton() string { return In(i18n.Locale()).SoftwareUpdateCheckButton() }
+
+// SoftwareUpdateCheckButton says "Check for Updates"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateCheckButton() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateCheckButton", nil)
+}
+
+// SoftwareUpdateAutoCheckLabel says "Automatically check for updates"
+// in the language the app shows.
+func SoftwareUpdateAutoCheckLabel() string { return In(i18n.Locale()).SoftwareUpdateAutoCheckLabel() }
+
+// SoftwareUpdateAutoCheckLabel says "Automatically check for updates"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateAutoCheckLabel() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateAutoCheckLabel", nil)
+}
+
+// SoftwareUpdateAutoCheckDesc says "Periodically check for new versions in the background"
+// in the language the app shows.
+func SoftwareUpdateAutoCheckDesc() string { return In(i18n.Locale()).SoftwareUpdateAutoCheckDesc() }
+
+// SoftwareUpdateAutoCheckDesc says "Periodically check for new versions in the background"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateAutoCheckDesc() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateAutoCheckDesc", nil)
+}
+
+// SoftwareUpdateAutoDownloadLabel says "Automatically download and install"
+// in the language the app shows.
+func SoftwareUpdateAutoDownloadLabel() string {
+	return In(i18n.Locale()).SoftwareUpdateAutoDownloadLabel()
+}
+
+// SoftwareUpdateAutoDownloadLabel says "Automatically download and install"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateAutoDownloadLabel() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateAutoDownloadLabel", nil)
+}
+
+// SoftwareUpdateAutoDownloadDesc says "Download updates in the background and install on next launch"
+// in the language the app shows.
+func SoftwareUpdateAutoDownloadDesc() string {
+	return In(i18n.Locale()).SoftwareUpdateAutoDownloadDesc()
+}
+
+// SoftwareUpdateAutoDownloadDesc says "Download updates in the background and install on next launch"
+// in the language of msgs.
+func (msgs Messages) SoftwareUpdateAutoDownloadDesc() string {
+	return Catalog.Format(msgs.locale, "softwareUpdateAutoDownloadDesc", nil)
+}

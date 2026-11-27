@@ -176,9 +176,16 @@ type app struct {
 	updatePercent   float64
 	updateError     string
 
-	stateLoaded      bool
-	openAtLogin      bool
-	geoDataReady     bool
+	stateLoaded               bool
+	openAtLogin               bool
+	geoDataReady              bool
+	clientUpdater             *clientUpdaterOps
+	clientUpdaterUnsub        func()
+	clientVersion             string
+	clientAutoCheckUpdates    bool
+	clientAutoDownloadUpdates bool
+	clientLastUpdateCheck     time.Time
+	clientAvailableVersion    string
 	gatewayPortInput       string
 	autoProbeIntervalInput string
 	probeURLHandle         ui.Handle
@@ -394,6 +401,10 @@ func Run() error {
 			a.tailnetUnsub()
 			a.tailnetUnsub = nil
 		}
+		if a.clientUpdaterUnsub != nil {
+			a.clientUpdaterUnsub()
+			a.clientUpdaterUnsub = nil
+		}
 		if a.tailnetMgr != nil {
 			a.tailnetMgr.Close()
 		}
@@ -440,6 +451,7 @@ func Run() error {
 	mygo.App.WhenReady(func() {
 		a.loadState()
 		a.initSubsystems()
+		a.syncClientUpdaterState()
 
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:           "NaiveClient",
@@ -495,10 +507,11 @@ func newApp(dataDir string) *app {
 	tnMgr := tailnet.NewManager(tnCfg, nil)
 	tnMgr.WarmHostDetection()
 	a := &app{
-		dataDir:        dataDir,
-		state:          st,
-		stateLoaded:    dataDir != "",
-		expandedLogs:   make(map[string]bool),
+		dataDir:                dataDir,
+		state:                  st,
+		stateLoaded:            dataDir != "",
+		clientAutoCheckUpdates: true,
+		expandedLogs:           make(map[string]bool),
 		tracker:        telemetry.NewTracker(),
 		failureMonitor: telemetry.NewFailureMonitor(500),
 		sysproxy:       sysproxy.New(recPath),

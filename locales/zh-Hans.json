@@ -1013,5 +1013,15 @@
   "nodeIPv6StatusSupported": "支持 IPv6",
   "nodeIPv6StatusSupportedWarp": "支持 IPv6 (WARP)",
   "nodeIPv6StatusUnsupported": "仅 IPv4",
-  "nodeIPv6EditorHint": "控制代理池向该节点调度 IPv6 流量的方式（默认随测速自动探测，无 IPv6 时自动保护熔断）"
+  "nodeIPv6EditorHint": "控制代理池向该节点调度 IPv6 流量的方式（默认随测速自动探测，无 IPv6 时自动保护熔断）",
+  "softwareUpdateTitle": "软件更新",
+  "softwareUpdateDesc": "管理客户端版本与自动更新偏好",
+  "softwareUpdateLastChecked": "上次检查：{time}",
+  "softwareUpdateCurrentVersionLabel": "当前版本",
+  "softwareUpdateVersionDev": "开发版",
+  "softwareUpdateCheckButton": "检查更新",
+  "softwareUpdateAutoCheckLabel": "自动检查更新",
+  "softwareUpdateAutoCheckDesc": "在后台定期检查新版本",
+  "softwareUpdateAutoDownloadLabel": "自动下载并安装",
+  "softwareUpdateAutoDownloadDesc": "发现新版本后自动下载，下次启动时安装"
 }

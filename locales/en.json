@@ -1062,5 +1062,20 @@
   "nodeIPv6StatusSupported": "IPv6 Ready",
   "nodeIPv6StatusSupportedWarp": "IPv6 Ready (WARP)",
   "nodeIPv6StatusUnsupported": "IPv4 Only",
-  "nodeIPv6EditorHint": "Controls how the proxy pool routes IPv6 traffic through this node (auto-detected during probes)"
+  "nodeIPv6EditorHint": "Controls how the proxy pool routes IPv6 traffic through this node (auto-detected during probes)",
+  "softwareUpdateTitle": "Software Update",
+  "softwareUpdateDesc": "Manage client version and automatic update preferences",
+  "softwareUpdateLastChecked": "Last checked: {time}",
+  "@softwareUpdateLastChecked": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "softwareUpdateCurrentVersionLabel": "Current Version",
+  "softwareUpdateVersionDev": "Dev",
+  "softwareUpdateCheckButton": "Check for Updates",
+  "softwareUpdateAutoCheckLabel": "Automatically check for updates",
+  "softwareUpdateAutoCheckDesc": "Periodically check for new versions in the background",
+  "softwareUpdateAutoDownloadLabel": "Automatically download and install",
+  "softwareUpdateAutoDownloadDesc": "Download updates in the background and install on next launch"
 }

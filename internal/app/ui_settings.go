@@ -328,6 +328,76 @@ func (a *app) renderSettingsGeneralTab(c *ui.Context, p palette) {
 			_ = mygo.App.SetOpenAtLogin(a.openAtLogin)
 		}
 	})
+
+	// Software Update Card
+	ui.Column(c.Key("settings-software-update-card")).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
+				ui.Text(c, cat.SoftwareUpdateTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
+				if !a.clientLastUpdateCheck.IsZero() {
+					ui.Text(c, cat.SoftwareUpdateLastChecked(a.clientLastUpdateCheck.Local().Format("2006-01-02 15:04"))).
+						FontSize(11).FontFeatures("tnum").TextColor(p.textMuted)
+				} else {
+					ui.Text(c, cat.SoftwareUpdateDesc()).FontSize(11).TextColor(p.textMuted)
+				}
+			})
+			btnCheck := quietToolbarButton(c.Key("page-btn-check-client-update"), p, iconRefresh, cat.SoftwareUpdateCheckButton(), false).
+				Label(cat.SoftwareUpdateCheckButton()).Height(28)
+			if btnCheck.Clicked() {
+				a.triggerCheckClientUpdates()
+			}
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
+			ui.Text(c, cat.SoftwareUpdateCurrentVersionLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
+				ui.Text(c, formatClientVersion(a.clientVersion, cat.SoftwareUpdateVersionDev())).
+					Font("monospace").FontSize(12).FontWeight(500).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
+				if avail := strings.TrimSpace(a.clientAvailableVersion); avail != "" {
+					tagPill(c, cat.CoreNewVersion(formatClientVersion(avail, "")), p.amberText, p.amberBg)
+				}
+			})
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
+				if ui.Text(c, cat.SoftwareUpdateAutoCheckLabel()).FontSize(13).FontWeight(500).TextColor(p.text).Clicked() {
+					a.applyClientAutoCheckUpdates(!a.clientAutoCheckUpdates)
+				}
+				ui.Text(c, cat.SoftwareUpdateAutoCheckDesc()).FontSize(11).TextColor(p.textMuted)
+			})
+			if ui.Switch(c.Key("page-set-client-auto-check"), &a.clientAutoCheckUpdates).Label(cat.SoftwareUpdateAutoCheckLabel()).Changed() {
+				a.applyClientAutoCheckUpdates(a.clientAutoCheckUpdates)
+			}
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+
+		autoDownloadDisabled := !a.clientAutoCheckUpdates
+		autoDownloadFg := p.text
+		if autoDownloadDisabled {
+			autoDownloadFg = p.textDim
+		}
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
+				lbl := ui.Text(c, cat.SoftwareUpdateAutoDownloadLabel()).FontSize(13).FontWeight(500).TextColor(autoDownloadFg)
+				if !autoDownloadDisabled && lbl.Clicked() {
+					a.applyClientAutoDownloadUpdates(!a.clientAutoDownloadUpdates)
+				}
+				ui.Text(c, cat.SoftwareUpdateAutoDownloadDesc()).FontSize(11).TextColor(p.textMuted)
+			})
+			sw := ui.Switch(c.Key("page-set-client-auto-download"), &a.clientAutoDownloadUpdates).
+				Label(cat.SoftwareUpdateAutoDownloadLabel()).
+				Disabled(autoDownloadDisabled)
+			if !autoDownloadDisabled && sw.Changed() {
+				a.applyClientAutoDownloadUpdates(a.clientAutoDownloadUpdates)
+			}
+		})
+	})
 }
 
 func (a *app) renderSettingsGatewayTab(c *ui.Context, p palette) {
