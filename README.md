@@ -111,7 +111,7 @@ go tool mygo bundle
 
 | 快捷键 (macOS) | 快捷键 (Win / Linux) | 功能说明 |
 | :--- | :--- | :--- |
-| <kbd>Cmd</kbd> + <kbd>1</kbd> ~ <kbd>7</kbd> | <kbd>Ctrl</kbd> + <kbd>1</kbd> ~ <kbd>7</kbd> | 切换工作台视图（节点 / 分流 / 洞察 / 组网 / Cloudflare / 运行日志 / 设置） |
+| <kbd>Cmd</kbd> + <kbd>1</kbd> ~ <kbd>7</kbd> | <kbd>Ctrl</kbd> + <kbd>1</kbd> ~ <kbd>7</kbd> | 切换工作台视图（节点 / 分流 / 洞察 / 组网 / Cloudflare / 日志 / 设置） |
 | <kbd>Cmd</kbd> + <kbd>,</kbd> | <kbd>Ctrl</kbd> + <kbd>,</kbd> | 快速呼出设置页面 |
 | <kbd>Cmd</kbd> + <kbd>B</kbd> | <kbd>Ctrl</kbd> + <kbd>B</kbd> | 展开或收起左侧导航栏 |
 | <kbd>Esc</kbd> | <kbd>Esc</kbd> | 关闭当前打开的抽屉或弹窗 |

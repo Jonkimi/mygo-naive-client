@@ -666,7 +666,7 @@
   },
   "tailnetApplyReconnect": "应用并重新连接",
   "tailnetAppliedRestarted": "已应用并重启内嵌节点",
-  "navLogs": "运行日志",
+  "navLogs": "日志",
   "logsPageTitle": "运行日志与诊断",
   "logsPageDesc": "分栏独立查看 sing-box 网关核心、客户端系统事件与各节点子进程实时输出",
   "logsTabGateway": "网关与系统",

@@ -231,14 +231,17 @@ func TestNodesRedesign_ContextualLogsOnErrorAndUnhealthyStrips(t *testing.T) {
 	cat := a.catalog()
 
 	// 1. When all nodes are healthy/stopped, no inline "日志" button appears on list rows
-	if _, ok := tt.Find(cat.ActionLogs()); ok {
-		t.Fatalf("did not expect inline Logs button on healthy rows")
+	if _, ok := tt.Find("btn-error-logs-svc-err"); ok {
+		t.Fatalf("did not expect inline error Logs button on healthy rows")
+	}
+	if _, ok := tt.Find("btn-unhealthy-logs-svc-unhealthy"); ok {
+		t.Fatalf("did not expect inline unhealthy Logs button on healthy rows")
 	}
 
 	// 2. Inject LastError on svc-err -> inline error strip exposes Logs button
 	a.mgr.SetError("svc-err", "dial tcp: connection refused")
 	tt.Frame()
-	if err := tt.Click(cat.ActionLogs()); err != nil {
+	if err := tt.Click("btn-error-logs-svc-err"); err != nil {
 		t.Fatalf("click contextual Logs button on error strip: %v", err)
 	}
 	tt.Frame()
@@ -262,7 +265,7 @@ func TestNodesRedesign_ContextualLogsOnErrorAndUnhealthyStrips(t *testing.T) {
 	a.tracker.RecordProbeFailureReason("svc-unhealthy", "timeout reaching probe target")
 	a.tracker.RecordProbeFailureReason("svc-unhealthy", "timeout reaching probe target")
 	tt.Frame()
-	if err := tt.Click(cat.ActionLogs()); err != nil {
+	if err := tt.Click("btn-unhealthy-logs-svc-unhealthy"); err != nil {
 		t.Fatalf("click contextual Logs button on unhealthy strip: %v", err)
 	}
 	tt.Frame()

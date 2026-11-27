@@ -837,7 +837,7 @@ func (a *app) renderServiceErrorStrip(c *ui.Context, p palette, svc config.Servi
 				}
 			}
 
-			if compactStripButton(c.Key("btn-error-logs-"+svc.ID), p, "", cat.ActionLogs(), p.text).Clicked() {
+			if compactStripButton(c.Key("btn-error-logs-"+svc.ID), p, "btn-error-logs-"+svc.ID, cat.ActionLogs(), p.text).Clicked() {
 				a.openNodeMenuID = ""
 				a.activeNodeDrawerID = ""
 				a.activeLogDrawerID = svc.ID
@@ -886,7 +886,7 @@ func (a *app) renderServiceUnhealthyStrip(c *ui.Context, p palette, svc config.S
 		})
 
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-			if compactStripButton(c.Key("btn-unhealthy-logs-"+svc.ID), p, "", cat.ActionLogs(), p.textMuted).Clicked() {
+			if compactStripButton(c.Key("btn-unhealthy-logs-"+svc.ID), p, "btn-unhealthy-logs-"+svc.ID, cat.ActionLogs(), p.textMuted).Clicked() {
 				a.openNodeMenuID = ""
 				a.activeNodeDrawerID = ""
 				a.activeLogDrawerID = svc.ID
