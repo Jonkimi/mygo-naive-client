@@ -9,6 +9,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
+	"naive-client/internal/runner"
 	"naive-client/internal/telemetry"
 )
 
@@ -321,6 +322,151 @@ func TestDashboard_DeletedRulePreservesHistoricalLaneName(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("公司内网 Git") || tt.HasText("rule-99") {
 		t.Fatalf("expected dashboard app table to display cached rule name rather than raw ID, texts: %v", tt.Texts())
+	}
+}
+
+// Nodes with WARP enabled or standalone WARP surface concise indicators on Dashboard lanes/pool (➔ WARP inline) and append specific WARP transport protocols inline on the Nodes list.
+func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
+	svcs := []config.Service{
+		{
+			ID:         "svc-naive-warp",
+			Name:       "JP-Tokyo-01",
+			Protocol:   config.ProtoNaive,
+			Engine:     config.EngineSidecar,
+			EnableWARP: true,
+			Tags:       []string{"AI"},
+			Listens:    []string{"socks://127.0.0.1:0"},
+			Proxies:    []string{"https://u:p@jp.example.com"},
+		},
+		{
+			ID:         "svc-vless-warp",
+			Name:       "SG-Edge-02",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			EnableWARP: true,
+			Server:     "sg.example.com",
+			ServerPort: 443,
+		},
+		{
+			ID:       "svc-standalone-warp",
+			Name:     "CF-Direct-01",
+			Protocol: config.ProtoWARP,
+			Engine:   config.EngineSingBox,
+		},
+		{
+			ID:         "svc-plain",
+			Name:       "US-Plain-03",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			Server:     "us.example.com",
+			ServerPort: 443,
+		},
+	}
+
+	a, tt, _ := newTestApp(t, svcs)
+	for _, s := range svcs {
+		a.mgr.SetStatusForTest(s.ID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	}
+	a.tracker.RecordProbe("svc-naive-warp", 38*time.Millisecond)
+	a.tracker.RecordProbe("svc-vless-warp", 55*time.Millisecond)
+	a.tracker.RecordProbe("svc-standalone-warp", 48*time.Millisecond)
+	a.tracker.RecordProbe("svc-plain", 60*time.Millisecond)
+
+	a.state.RoutingRules = []routing.Rule{
+		{
+			ID:           "rule-ai",
+			Name:         "AI Services",
+			Enabled:      true,
+			DomainSuffix: []string{"openai.com"},
+			Action: routing.RouteAction{
+				Type:    routing.ActionProxyPool,
+				Targets: []routing.TargetRef{{Kind: routing.TargetNode, Value: "svc-naive-warp"}},
+			},
+		},
+		{
+			ID:           "rule-plain",
+			Name:         "Plain Pool",
+			Enabled:      true,
+			DomainSuffix: []string{"example.org"},
+			Action: routing.RouteAction{
+				Type:    routing.ActionProxyPool,
+				Targets: []routing.TargetRef{{Kind: routing.TargetNode, Value: "svc-plain"}},
+			},
+		},
+		{
+			ID:           "rule-warp-direct",
+			Name:         "WARP Direct",
+			Enabled:      true,
+			DomainSuffix: []string{"cloudflare.com"},
+			Action:       routing.RouteAction{Type: routing.ActionWarp},
+		},
+	}
+
+	running := map[string]bool{
+		"svc-naive-warp":      true,
+		"svc-vless-warp":      true,
+		"svc-standalone-warp": true,
+		"svc-plain":           true,
+	}
+
+	lanes := a.buildDashboardLanes(nil, running, 0, 0)
+	byLane := make(map[string]dashboardLaneItem, len(lanes))
+	for _, l := range lanes {
+		byLane[l.ID] = l
+	}
+	if got := byLane["rule-ai"].PrimaryWarpBadge; got != "+WARP" {
+		t.Fatalf("expected rule-ai PrimaryWarpBadge = +WARP, got %q", got)
+	}
+	if got := byLane["rule-plain"].PrimaryWarpBadge; got != "" {
+		t.Fatalf("expected rule-plain PrimaryWarpBadge empty, got %q", got)
+	}
+	if got := byLane["rule-warp-direct"].PrimaryWarpBadge; got != "MASQUE" {
+		t.Fatalf("expected rule-warp-direct PrimaryWarpBadge = MASQUE, got %q", got)
+	}
+
+	poolNodes := a.buildDashboardPoolNodes(running)
+	byNode := make(map[string]dashboardPoolNodeItem, len(poolNodes))
+	for _, n := range poolNodes {
+		byNode[n.Service.ID] = n
+	}
+	if !byNode["svc-naive-warp"].WarpChained || !byNode["svc-vless-warp"].WarpChained {
+		t.Fatalf("expected chained WARP nodes to have WarpChained = true")
+	}
+	if byNode["svc-standalone-warp"].WarpChained || byNode["svc-plain"].WarpChained {
+		t.Fatalf("expected standalone WARP and plain nodes to have WarpChained = false")
+	}
+
+	// Dashboard proxy pool appends inline " ➔ WARP" on protocol subline without verbose transport details.
+	a.activeTab = TabDashboard
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if !tt.HasText(" ➔ WARP") {
+		t.Fatalf("expected rendered dashboard proxy pool to show inline ' ➔ WARP', texts: %v", tt.Texts())
+	}
+	if tt.HasText("WARP · MASQUE H2") || tt.HasText("WARP · WG") {
+		t.Fatalf("expected dashboard proxy pool not to display verbose WARP transport protocols, texts: %v", tt.Texts())
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle dashboard with WARP indicators not to request extra frames")
+	}
+
+	// Nodes list appends the specific WARP transport protocol inline next to existing WARP text (no pill badge).
+	a.activeTab = TabNodes
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	for _, want := range []string{
+		"jp.example.com → WARP · MASQUE H2",
+		"sg.example.com:443 → WARP · WG",
+		"WARP · MASQUE · Sing-Box",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected Nodes list to show %q, texts: %v", want, tt.Texts())
+		}
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle Nodes list with inline WARP protocols not to request extra frames")
 	}
 }
 

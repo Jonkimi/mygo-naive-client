@@ -467,11 +467,12 @@ func (a *app) renderServiceCard(c *ui.Context, p palette, svc config.Service) {
 					renderServiceNeutralPills(c, p, svc, cat)
 				})
 
-				// Line 2: Clean Metadata (Protocol · Engine · compact endpoint)
+				// Line 2: Clean Metadata (Protocol · Engine · compact endpoint with WARP transport)
 				displaySvc := resolveRuntimeService(svc, rt)
+				metaText, compactRemote := a.formatNodeListMetaAndRemote(displaySvc, svc)
 				ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(0, 0, 0, 15).MinWidth(0).Children(func() {
-					ui.Text(c, nodeCompactMeta(displaySvc)).FontSize(12).FontWeight(500).TextColor(p.textMuted).NoWrap().Shrink(0)
-					if compactRemote := stripEndpointSchemes(svc.CompactRemoteEndpoint()); compactRemote != "" {
+					ui.Text(c, metaText).FontSize(12).FontWeight(500).TextColor(p.textMuted).NoWrap().Shrink(0)
+					if compactRemote != "" {
 						ui.Text(c, "·").FontSize(12).TextColor(p.textDim).NoWrap().Shrink(0)
 						ui.Text(c, compactRemote).Font("monospace").FontSize(11).TextColor(p.textDim).
 							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).
@@ -579,6 +580,24 @@ func renderServiceStatusDot(c *ui.Context, p palette, rt runner.Status, unhealth
 	default:
 		dot.Border(1.5, p.textDim)
 	}
+}
+
+func (a *app) formatNodeListMetaAndRemote(displaySvc, svc config.Service) (string, string) {
+	meta := nodeCompactMeta(displaySvc)
+	remote := stripEndpointSchemes(svc.CompactRemoteEndpoint())
+	if svc.EffectiveProtocol() == config.ProtoWARP {
+		meta = strings.Replace(meta, "WARP", a.warpTransportPillLabel(svc), 1)
+	} else if svc.EnableWARP {
+		warpLabel := a.warpTransportPillLabel(svc)
+		if strings.HasSuffix(remote, " → WARP") {
+			remote = strings.TrimSuffix(remote, " → WARP") + " → " + warpLabel
+		} else if remote == "" {
+			remote = "→ " + warpLabel
+		} else {
+			remote = remote + " → " + warpLabel
+		}
+	}
+	return meta, remote
 }
 
 func renderServiceNeutralPills(c *ui.Context, p palette, svc config.Service, cat locales.Messages) {

@@ -29,23 +29,24 @@ const (
 )
 
 type dashboardLaneItem struct {
-	ID              string
-	Name            string
-	RegionCode      string // ISO-2 country code or "MESH", "BLOCK", "LAN", ""
-	PrimaryNode     string
-	EWMAMs          int64 // 0 if unmeasured or block
-	DownloadBps     float64
-	UploadBps       float64
-	TodayDownload   uint64
-	TodayUpload     uint64
-	TodayBytes      uint64
-	Status          dashboardLaneStatus
-	IsBlock         bool
-	IsDirect        bool
-	BlockedHits     int64
-	BlockedRatePct  float64
-	CandidateNodeID []string
-	RuleOrder       int
+	ID               string
+	Name             string
+	RegionCode       string // ISO-2 country code or "MESH", "BLOCK", "LAN", ""
+	PrimaryNode      string
+	PrimaryWarpBadge string // e.g. "+WARP", "WARP", "MASQUE", "WG"
+	EWMAMs           int64  // 0 if unmeasured or block
+	DownloadBps      float64
+	UploadBps        float64
+	TodayDownload    uint64
+	TodayUpload      uint64
+	TodayBytes       uint64
+	Status           dashboardLaneStatus
+	IsBlock          bool
+	IsDirect         bool
+	BlockedHits      int64
+	BlockedRatePct   float64
+	CandidateNodeID  []string
+	RuleOrder        int
 }
 
 type dashboardPoolNodeItem struct {
@@ -55,6 +56,7 @@ type dashboardPoolNodeItem struct {
 	ProtocolText string
 	EngineText   string
 	PrimaryTag   string
+	WarpChained  bool // true when chained proxy->WARP (EnableWARP on non-WARP node)
 	EWMAMs       int64
 	HasEWMA      bool
 	SuccessRate  float64 // 0..100
@@ -289,6 +291,11 @@ func (a *app) buildLaneFromRule(
 
 		if isDirectWarpRule(r) || isSingleWarpTarget(r.Action) {
 			item.PrimaryNode = cat.DashboardLaneWarp()
+			if bw, ok := a.serviceOrBuiltinWarp(config.BuiltinWarpServiceID); ok {
+				item.PrimaryWarpBadge = a.dashboardLaneWarpBadge(bw)
+			} else {
+				item.PrimaryWarpBadge = "WARP"
+			}
 			if isRuleDomesticDNS(r) {
 				item.RegionCode = "CN"
 			} else {
@@ -341,6 +348,7 @@ func (a *app) buildLaneFromRule(
 		}
 		if svc, ok := a.serviceOrBuiltinWarp(bestID); ok {
 			item.PrimaryNode = svc.Name
+			item.PrimaryWarpBadge = a.dashboardLaneWarpBadge(svc)
 			item.RegionCode = a.resolveNodeCountry(svc)
 			if item.EWMAMs == 0 && a.mgr != nil {
 				if rt := a.mgr.StatusOf(svc.ID); rt.Latency > 0 {
@@ -353,6 +361,21 @@ func (a *app) buildLaneFromRule(
 	}
 
 	return item
+}
+
+func (a *app) dashboardLaneWarpBadge(svc config.Service) string {
+	if svc.EffectiveProtocol() == config.ProtoWARP {
+		if svc.IsBuiltinWarp() {
+			if tr := strings.TrimPrefix(a.warpTransportPillLabel(svc), "WARP · "); tr != "" && tr != a.warpTransportPillLabel(svc) {
+				return tr
+			}
+		}
+		return "WARP"
+	}
+	if svc.EnableWARP {
+		return "+WARP"
+	}
+	return ""
 }
 
 func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNodeItem {
@@ -383,6 +406,7 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 		if len(svc.Tags) > 0 {
 			tag = "#" + strings.TrimPrefix(strings.TrimSpace(svc.Tags[0]), "#")
 		}
+		warpChained := svc.EnableWARP && svc.EffectiveProtocol() != config.ProtoWARP
 		items = append(items, dashboardPoolNodeItem{
 			Service:      svc,
 			Running:      isRun,
@@ -390,6 +414,7 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 			ProtocolText: formatNodeProtocolLabel(svc),
 			EngineText:   formatNodeEngineLabel(svc),
 			PrimaryTag:   tag,
+			WarpChained:  warpChained,
 			EWMAMs:       ewmaMs,
 			HasEWMA:      hasEWMA,
 			SuccessRate:  sc.SuccessRate * 100.0,
@@ -964,12 +989,15 @@ func (a *app) renderDashboardLaneRow(c *ui.Context, p palette, lane dashboardLan
 					TextColor(p.text.Alpha(textAlpha)).SingleLine().Ellipsis("…")
 			})
 
-			// Col 2: 16x11 SVG Flag + Primary Node + EWMA (flex grow)
+			// Col 2: 16x11 SVG Flag + Primary Node + WARP Badge + EWMA (flex grow)
 			ui.Row(c).Grow(1).MinWidth(130).AlignItems(ui.Center).Gap(6).Children(func() {
 				renderDashboardRegionBadge(c, p, lane.RegionCode)
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(5).Children(func() {
 					ui.Text(c, lane.PrimaryNode).Font("monospace").FontSize(dsFontCaption).FontWeight(600).
 						TextColor(p.text.Alpha(textAlpha)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					if lane.PrimaryWarpBadge != "" {
+						renderDashboardWarpBadge(c, p, lane.PrimaryWarpBadge, textAlpha)
+					}
 					if lane.IsBlock {
 						ui.Text(c, "· "+cat.DashboardLaneDualBlock()).FontSize(dsFontMicro).
 							TextColor(p.textDim.Alpha(textAlpha)).NoWrap().Shrink(0)
@@ -1599,9 +1627,29 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 												})
 										}
 									})
-									ui.Text(c, n.ProtocolText+" · "+n.EngineText).
-										Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(alpha)).
-										Padding(0, 0, 0, 13).SingleLine().Ellipsis("…")
+									if n.WarpChained {
+										ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 0, 13).MinWidth(0).Children(func() {
+											ui.Text(c, n.ProtocolText+" · "+n.EngineText).
+												Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(alpha)).
+												SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+											ui.Text(c, " ➔ WARP").
+												Font("monospace").FontSize(dsFontMicro).TextColor(p.amberText.Alpha(alpha * 0.9)).
+												NoWrap().Shrink(0)
+										})
+									} else if svc.EffectiveProtocol() == config.ProtoWARP {
+										ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 0, 13).MinWidth(0).Children(func() {
+											ui.Text(c, n.ProtocolText).
+												Font("monospace").FontSize(dsFontMicro).TextColor(p.amberText.Alpha(alpha * 0.9)).
+												NoWrap().Shrink(0)
+											ui.Text(c, " · "+n.EngineText).
+												Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(alpha)).
+												SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+										})
+									} else {
+										ui.Text(c, n.ProtocolText+" · "+n.EngineText).
+											Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(alpha)).
+											Padding(0, 0, 0, 13).SingleLine().Ellipsis("…")
+									}
 								})
 
 								// EWMA
@@ -1633,6 +1681,23 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 						}
 					})
 				})
+		})
+}
+
+func renderDashboardWarpBadge(c *ui.Context, p palette, text string, alpha float32) {
+	ui.Row(c).
+		Padding(1, 5, 1, 5).
+		Radius(dsRadiusXS).
+		Background(p.amberBg.Alpha(alpha)).
+		Border(1, p.amber.Alpha(0.28*alpha)).
+		Shrink(0).
+		Children(func() {
+			ui.Text(c, text).
+				Font("monospace").
+				FontSize(9.5).
+				FontWeight(600).
+				TextColor(p.amberText.Alpha(alpha)).
+				NoWrap()
 		})
 }
 
