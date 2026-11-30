@@ -425,6 +425,11 @@ func (a *app) dashboardLaneLabelByID(laneID string) string {
 			return a.localizedRuleName(r)
 		}
 	}
+	if a.traffic != nil {
+		if cached := a.traffic.LaneName(laneID); cached != "" {
+			return cached
+		}
+	}
 	return laneID
 }
 

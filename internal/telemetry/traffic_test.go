@@ -211,3 +211,34 @@ func TestTrafficStats_PersistenceRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected restored lane totals: %+v", lanes["preset-ai-services"])
 	}
 }
+
+// TestTrafficStats_LaneNamesPersistence verifies rule display names survive persistence so deleted rules stay readable in history.
+func TestTrafficStats_LaneNamesPersistence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "traffic_stats.json")
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+
+	ts1 := NewTrafficStats()
+	ts1.SetNowFuncForTest(func() time.Time { return now })
+	ts1.SetLaneName("custom-git", "内网 Git")
+	ts1.AddBytes("git", "custom-git", 2048, 512)
+
+	if saved, err := ts1.SaveIfDirty(path); err != nil || !saved {
+		t.Fatalf("expected SaveIfDirty to save, saved=%v err=%v", saved, err)
+	}
+	// Repeating the exact same name must be idempotent and not dirty the store.
+	ts1.SetLaneName("custom-git", "内网 Git")
+	if saved, err := ts1.SaveIfDirty(path); err != nil || saved {
+		t.Fatalf("expected idempotent SetLaneName not to dirty store, saved=%v err=%v", saved, err)
+	}
+
+	ts2 := NewTrafficStats()
+	ts2.SetNowFuncForTest(func() time.Time { return now })
+	if err := ts2.Load(path); err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if got := ts2.LaneName("custom-git"); got != "内网 Git" {
+		t.Fatalf("expected restored lane name %q, got %q", "内网 Git", got)
+	}
+}
+

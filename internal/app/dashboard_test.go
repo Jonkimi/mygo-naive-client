@@ -292,3 +292,36 @@ func TestDashboard_FanoutTargetYAlignment(t *testing.T) {
 	}
 }
 
+// Deleting a custom rule preserves its last known display name in historical app traffic instead of showing a raw rule ID.
+func TestDashboard_DeletedRulePreservesHistoricalLaneName(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	customRule := routing.Rule{
+		ID:           "rule-99",
+		Name:         "公司内网 Git",
+		Enabled:      true,
+		DomainSuffix: []string{"git.corp.internal"},
+		Action:       routing.RouteAction{Type: routing.ActionDirect},
+	}
+	a.state.RoutingRules = append(a.state.RoutingRules, customRule)
+	a.refreshGatewaySnapshot()
+
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.AddBytes("git", "rule-99", 8*1024*1024, 2*1024*1024)
+
+	// Delete the custom rule from active routing rules.
+	a.state.RoutingRules = a.state.RoutingRules[:len(a.state.RoutingRules)-1]
+	a.refreshGatewaySnapshot()
+
+	if got := a.dashboardLaneLabelByID("rule-99"); got != "公司内网 Git" {
+		t.Fatalf("expected deleted rule to resolve cached name %q, got %q", "公司内网 Git", got)
+	}
+
+	a.activeTab = TabDashboard
+	tt.Frame()
+	if !tt.HasText("公司内网 Git") || tt.HasText("rule-99") {
+		t.Fatalf("expected dashboard app table to display cached rule name rather than raw ID, texts: %v", tt.Texts())
+	}
+}
+
+

@@ -2518,7 +2518,19 @@ func (a *app) buildGatewaySnapshotFromUI() gatewayConfigSnapshot {
 	}
 }
 
+func (a *app) syncTrafficLaneNames() {
+	if a.traffic == nil {
+		return
+	}
+	for _, r := range a.state.RoutingRules {
+		if r.ID != "" && r.Name != "" {
+			a.traffic.SetLaneName(r.ID, r.Name)
+		}
+	}
+}
+
 func (a *app) refreshGatewaySnapshot() {
+	a.syncTrafficLaneNames()
 	snap := a.buildGatewaySnapshotFromUI()
 	a.gatewayMu.Lock()
 	a.gwSnap = snap

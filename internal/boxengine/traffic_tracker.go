@@ -160,6 +160,9 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 	}
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
+	if meta.Kind == "user" && meta.RuleName != "" {
+		t.stats.SetLaneName(laneID, meta.RuleName)
+	}
 	t.stats.OpenConn(appName, laneID)
 
 	// conn is the inbound client socket:
@@ -194,6 +197,9 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 	}
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
+	if meta.Kind == "user" && meta.RuleName != "" {
+		t.stats.SetLaneName(laneID, meta.RuleName)
+	}
 	t.stats.OpenConn(appName, laneID)
 
 	readCounter := []N.CountFunc{func(n int64) {
@@ -223,6 +229,9 @@ func (t *TrafficConnectionTracker) RoutedFlow(ctx context.Context, metadata adap
 	meta := t.resolveMeta(matchedRule, matchOutbound)
 	if shouldSkipTrafficMeta(meta) {
 		return nil
+	}
+	if meta.Kind == "user" && meta.RuleName != "" {
+		t.stats.SetLaneName(meta.LaneID, meta.RuleName)
 	}
 	return &trafficFlowTracker{
 		stats:   t.stats,

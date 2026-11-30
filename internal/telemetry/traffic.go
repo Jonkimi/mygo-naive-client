@@ -101,8 +101,9 @@ type dayBucket struct {
 }
 
 type persistedTrafficFile struct {
-	Version int                   `json:"version"`
-	Days    map[string]*dayBucket `json:"days"`
+	Version   int                   `json:"version"`
+	Days      map[string]*dayBucket `json:"days"`
+	LaneNames map[string]string     `json:"laneNames,omitempty"`
 }
 
 type laneRateState struct {
@@ -126,6 +127,7 @@ type TrafficStats struct {
 	activeTotal    int64
 	activeByApp    map[string]int64
 	lanes          map[string]*laneRateState
+	laneNames      map[string]string
 	days           map[string]*dayBucket
 	dirty          bool
 
@@ -147,9 +149,53 @@ func NewTrafficStats() *TrafficStats {
 	return &TrafficStats{
 		activeByApp: make(map[string]int64),
 		lanes:       make(map[string]*laneRateState),
+		laneNames:   make(map[string]string),
 		days:        make(map[string]*dayBucket),
 		nowFn:       time.Now,
 	}
+}
+
+// SetLaneName caches the human-readable rule name for laneID so historical records remain readable
+// even if the routing rule is later deleted. Idempotent calls do not mark the store dirty.
+func (t *TrafficStats) SetLaneName(laneID, name string) {
+	if t == nil {
+		return
+	}
+	id := strings.TrimSpace(laneID)
+	n := strings.TrimSpace(name)
+	if id == "" || n == "" {
+		return
+	}
+	t.mu.RLock()
+	if t.laneNames[id] == n {
+		t.mu.RUnlock()
+		return
+	}
+	t.mu.RUnlock()
+
+	t.mu.Lock()
+	if t.laneNames == nil {
+		t.laneNames = make(map[string]string)
+	}
+	if t.laneNames[id] != n {
+		t.laneNames[id] = n
+		t.dirty = true
+	}
+	t.mu.Unlock()
+}
+
+// LaneName returns the last recorded human-readable display name for laneID, or "" if unknown.
+func (t *TrafficStats) LaneName(laneID string) string {
+	if t == nil {
+		return ""
+	}
+	id := strings.TrimSpace(laneID)
+	if id == "" {
+		return ""
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.laneNames[id]
 }
 
 // SetNowFuncForTest overrides the clock used by TrafficStats in unit tests.
@@ -397,10 +443,39 @@ func (t *TrafficStats) pushRingLocked(sample SpeedSample) {
 
 func (t *TrafficStats) pruneOldDaysLocked(now time.Time) {
 	cutoff := now.In(time.Local).AddDate(0, 0, -(TrafficRetentionDays - 1)).Format("2006-01-02")
+	var evicted bool
 	for k := range t.days {
 		if k < cutoff {
 			delete(t.days, k)
 			t.dirty = true
+			evicted = true
+		}
+	}
+	if evicted && len(t.laneNames) > 0 {
+		referenced := make(map[string]bool, len(t.lanes)+8)
+		for id := range t.lanes {
+			referenced[id] = true
+		}
+		for _, b := range t.days {
+			if b == nil {
+				continue
+			}
+			for id := range b.Lanes {
+				referenced[id] = true
+			}
+			for _, ar := range b.Apps {
+				if ar == nil {
+					continue
+				}
+				for id := range ar.ByLane {
+					referenced[id] = true
+				}
+			}
+		}
+		for id := range t.laneNames {
+			if !referenced[id] {
+				delete(t.laneNames, id)
+			}
 		}
 	}
 }
@@ -587,9 +662,14 @@ func (t *TrafficStats) SaveIfDirty(path string) (bool, error) {
 		return false, nil
 	}
 	t.pruneOldDaysLocked(t.nowLocked())
+	laneNamesCopy := make(map[string]string, len(t.laneNames))
+	for k, v := range t.laneNames {
+		laneNamesCopy[k] = v
+	}
 	payload := persistedTrafficFile{
-		Version: 1,
-		Days:    cloneDayBucketsLocked(t.days),
+		Version:   1,
+		Days:      cloneDayBucketsLocked(t.days),
+		LaneNames: laneNamesCopy,
 	}
 	t.dirty = false
 	t.mu.Unlock()
@@ -646,6 +726,16 @@ func (t *TrafficStats) Load(path string) error {
 	defer t.mu.Unlock()
 	if payload.Days != nil {
 		t.days = cloneDayBucketsLocked(payload.Days)
+	}
+	if len(payload.LaneNames) > 0 {
+		if t.laneNames == nil {
+			t.laneNames = make(map[string]string, len(payload.LaneNames))
+		}
+		for k, v := range payload.LaneNames {
+			if k != "" && v != "" && t.laneNames[k] == "" {
+				t.laneNames[k] = v
+			}
+		}
 	}
 	t.pruneOldDaysLocked(t.nowLocked())
 	t.dirty = false
