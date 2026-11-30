@@ -8387,3 +8387,743 @@ func SoftwareUpdateAutoDownloadDesc() string {
 func (msgs Messages) SoftwareUpdateAutoDownloadDesc() string {
 	return Catalog.Format(msgs.locale, "softwareUpdateAutoDownloadDesc", nil)
 }
+
+// NavDashboard says "Overview"
+// in the language the app shows.
+func NavDashboard() string { return In(i18n.Locale()).NavDashboard() }
+
+// NavDashboard says "Overview"
+// in the language of msgs.
+func (msgs Messages) NavDashboard() string {
+	return Catalog.Format(msgs.locale, "navDashboard", nil)
+}
+
+// DashboardSubtitle says "Concurrent Multi-Lane Routing"
+// in the language the app shows.
+func DashboardSubtitle() string { return In(i18n.Locale()).DashboardSubtitle() }
+
+// DashboardSubtitle says "Concurrent Multi-Lane Routing"
+// in the language of msgs.
+func (msgs Messages) DashboardSubtitle() string {
+	return Catalog.Format(msgs.locale, "dashboardSubtitle", nil)
+}
+
+// DashboardHeaderSummary says "{conns} active conns · Today {total}"
+// in the language the app shows.
+func DashboardHeaderSummary(conns int, total string) string {
+	return In(i18n.Locale()).DashboardHeaderSummary(conns, total)
+}
+
+// DashboardHeaderSummary says "{conns} active conns · Today {total}"
+// in the language of msgs.
+func (msgs Messages) DashboardHeaderSummary(conns int, total string) string {
+	return Catalog.Format(msgs.locale, "dashboardHeaderSummary", map[string]any{"conns": conns, "total": total})
+}
+
+// DashboardTopologyTitle says "Concurrent Routing Topology"
+// in the language the app shows.
+func DashboardTopologyTitle() string { return In(i18n.Locale()).DashboardTopologyTitle() }
+
+// DashboardTopologyTitle says "Concurrent Routing Topology"
+// in the language of msgs.
+func (msgs Messages) DashboardTopologyTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardTopologyTitle", nil)
+}
+
+// DashboardTopologyHint says "Click a lane to highlight apps & nodes · Low-activity rules stack below"
+// in the language the app shows.
+func DashboardTopologyHint() string { return In(i18n.Locale()).DashboardTopologyHint() }
+
+// DashboardTopologyHint says "Click a lane to highlight apps & nodes · Low-activity rules stack below"
+// in the language of msgs.
+func (msgs Messages) DashboardTopologyHint() string {
+	return Catalog.Format(msgs.locale, "dashboardTopologyHint", nil)
+}
+
+// DashboardClearFilter says "Clear Filter"
+// in the language the app shows.
+func DashboardClearFilter() string { return In(i18n.Locale()).DashboardClearFilter() }
+
+// DashboardClearFilter says "Clear Filter"
+// in the language of msgs.
+func (msgs Messages) DashboardClearFilter() string {
+	return Catalog.Format(msgs.locale, "dashboardClearFilter", nil)
+}
+
+// DashboardExpandAll says "Expand All ({count}) ▾"
+// in the language the app shows.
+func DashboardExpandAll(count int) string { return In(i18n.Locale()).DashboardExpandAll(count) }
+
+// DashboardExpandAll says "Expand All ({count}) ▾"
+// in the language of msgs.
+func (msgs Messages) DashboardExpandAll(count int) string {
+	return Catalog.Format(msgs.locale, "dashboardExpandAll", map[string]any{"count": count})
+}
+
+// DashboardCollapseStack says "Collapse ▴"
+// in the language the app shows.
+func DashboardCollapseStack() string { return In(i18n.Locale()).DashboardCollapseStack() }
+
+// DashboardCollapseStack says "Collapse ▴"
+// in the language of msgs.
+func (msgs Messages) DashboardCollapseStack() string {
+	return Catalog.Format(msgs.locale, "dashboardCollapseStack", nil)
+}
+
+// DashboardStackedLabel says "{count} More Rules"
+// in the language the app shows.
+func DashboardStackedLabel(count int) string { return In(i18n.Locale()).DashboardStackedLabel(count) }
+
+// DashboardStackedLabel says "{count} More Rules"
+// in the language of msgs.
+func (msgs Messages) DashboardStackedLabel(count int) string {
+	return Catalog.Format(msgs.locale, "dashboardStackedLabel", map[string]any{"count": count})
+}
+
+// DashboardUnstackAction says "Expand ▾"
+// in the language the app shows.
+func DashboardUnstackAction() string { return In(i18n.Locale()).DashboardUnstackAction() }
+
+// DashboardUnstackAction says "Expand ▾"
+// in the language of msgs.
+func (msgs Messages) DashboardUnstackAction() string {
+	return Catalog.Format(msgs.locale, "dashboardUnstackAction", nil)
+}
+
+// DashboardHubModePort says "Port Listen"
+// in the language the app shows.
+func DashboardHubModePort() string { return In(i18n.Locale()).DashboardHubModePort() }
+
+// DashboardHubModePort says "Port Listen"
+// in the language of msgs.
+func (msgs Messages) DashboardHubModePort() string {
+	return Catalog.Format(msgs.locale, "dashboardHubModePort", nil)
+}
+
+// DashboardHubModeSysproxy says "System Proxy"
+// in the language the app shows.
+func DashboardHubModeSysproxy() string { return In(i18n.Locale()).DashboardHubModeSysproxy() }
+
+// DashboardHubModeSysproxy says "System Proxy"
+// in the language of msgs.
+func (msgs Messages) DashboardHubModeSysproxy() string {
+	return Catalog.Format(msgs.locale, "dashboardHubModeSysproxy", nil)
+}
+
+// DashboardHubModeTun says "TUN Interface"
+// in the language the app shows.
+func DashboardHubModeTun() string { return In(i18n.Locale()).DashboardHubModeTun() }
+
+// DashboardHubModeTun says "TUN Interface"
+// in the language of msgs.
+func (msgs Messages) DashboardHubModeTun() string {
+	return Catalog.Format(msgs.locale, "dashboardHubModeTun", nil)
+}
+
+// DashboardHubThroughputMeta says "Total · {conns} active conns"
+// in the language the app shows.
+func DashboardHubThroughputMeta(conns int) string {
+	return In(i18n.Locale()).DashboardHubThroughputMeta(conns)
+}
+
+// DashboardHubThroughputMeta says "Total · {conns} active conns"
+// in the language of msgs.
+func (msgs Messages) DashboardHubThroughputMeta(conns int) string {
+	return Catalog.Format(msgs.locale, "dashboardHubThroughputMeta", map[string]any{"conns": conns})
+}
+
+// DashboardHubDNSLabel says "DNS"
+// in the language the app shows.
+func DashboardHubDNSLabel() string { return In(i18n.Locale()).DashboardHubDNSLabel() }
+
+// DashboardHubDNSLabel says "DNS"
+// in the language of msgs.
+func (msgs Messages) DashboardHubDNSLabel() string {
+	return Catalog.Format(msgs.locale, "dashboardHubDNSLabel", nil)
+}
+
+// DashboardHubDNSValue says "Split-DoH · No FakeIP"
+// in the language the app shows.
+func DashboardHubDNSValue() string { return In(i18n.Locale()).DashboardHubDNSValue() }
+
+// DashboardHubDNSValue says "Split-DoH · No FakeIP"
+// in the language of msgs.
+func (msgs Messages) DashboardHubDNSValue() string {
+	return Catalog.Format(msgs.locale, "dashboardHubDNSValue", nil)
+}
+
+// DashboardHubPoolLabel says "Proxy Pool"
+// in the language the app shows.
+func DashboardHubPoolLabel() string { return In(i18n.Locale()).DashboardHubPoolLabel() }
+
+// DashboardHubPoolLabel says "Proxy Pool"
+// in the language of msgs.
+func (msgs Messages) DashboardHubPoolLabel() string {
+	return Catalog.Format(msgs.locale, "dashboardHubPoolLabel", nil)
+}
+
+// DashboardHubPoolValue says "{online} / {total} online"
+// in the language the app shows.
+func DashboardHubPoolValue(online int, total int) string {
+	return In(i18n.Locale()).DashboardHubPoolValue(online, total)
+}
+
+// DashboardHubPoolValue says "{online} / {total} online"
+// in the language of msgs.
+func (msgs Messages) DashboardHubPoolValue(online int, total int) string {
+	return Catalog.Format(msgs.locale, "dashboardHubPoolValue", map[string]any{"online": online, "total": total})
+}
+
+// DashboardHubBlockedLabel says "24h Blocked"
+// in the language the app shows.
+func DashboardHubBlockedLabel() string { return In(i18n.Locale()).DashboardHubBlockedLabel() }
+
+// DashboardHubBlockedLabel says "24h Blocked"
+// in the language of msgs.
+func (msgs Messages) DashboardHubBlockedLabel() string {
+	return Catalog.Format(msgs.locale, "dashboardHubBlockedLabel", nil)
+}
+
+// DashboardLaneBlockedCount says "{count} hits"
+// in the language the app shows.
+func DashboardLaneBlockedCount(count string) string {
+	return In(i18n.Locale()).DashboardLaneBlockedCount(count)
+}
+
+// DashboardLaneBlockedCount says "{count} hits"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneBlockedCount(count string) string {
+	return Catalog.Format(msgs.locale, "dashboardLaneBlockedCount", map[string]any{"count": count})
+}
+
+// DashboardLaneBlockedRate says "{rate}% blocked"
+// in the language the app shows.
+func DashboardLaneBlockedRate(rate string) string {
+	return In(i18n.Locale()).DashboardLaneBlockedRate(rate)
+}
+
+// DashboardLaneBlockedRate says "{rate}% blocked"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneBlockedRate(rate string) string {
+	return Catalog.Format(msgs.locale, "dashboardLaneBlockedRate", map[string]any{"rate": rate})
+}
+
+// DashboardLaneDualBlock says "Dual-Layer Block"
+// in the language the app shows.
+func DashboardLaneDualBlock() string { return In(i18n.Locale()).DashboardLaneDualBlock() }
+
+// DashboardLaneDualBlock says "Dual-Layer Block"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneDualBlock() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneDualBlock", nil)
+}
+
+// DashboardLaneFallback says "Fallback Policy"
+// in the language the app shows.
+func DashboardLaneFallback() string { return In(i18n.Locale()).DashboardLaneFallback() }
+
+// DashboardLaneFallback says "Fallback Policy"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneFallback() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneFallback", nil)
+}
+
+// DashboardLaneTailnet says "Tailnet Mesh"
+// in the language the app shows.
+func DashboardLaneTailnet() string { return In(i18n.Locale()).DashboardLaneTailnet() }
+
+// DashboardLaneTailnet says "Tailnet Mesh"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneTailnet() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneTailnet", nil)
+}
+
+// DashboardLaneTailnetHost says "Host Coop"
+// in the language the app shows.
+func DashboardLaneTailnetHost() string { return In(i18n.Locale()).DashboardLaneTailnetHost() }
+
+// DashboardLaneTailnetHost says "Host Coop"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneTailnetHost() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneTailnetHost", nil)
+}
+
+// DashboardLaneTailnetEmbedded says "Embedded tsnet"
+// in the language the app shows.
+func DashboardLaneTailnetEmbedded() string { return In(i18n.Locale()).DashboardLaneTailnetEmbedded() }
+
+// DashboardLaneTailnetEmbedded says "Embedded tsnet"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneTailnetEmbedded() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneTailnetEmbedded", nil)
+}
+
+// DashboardLaneDirect says "Direct"
+// in the language the app shows.
+func DashboardLaneDirect() string { return In(i18n.Locale()).DashboardLaneDirect() }
+
+// DashboardLaneDirect says "Direct"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneDirect() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneDirect", nil)
+}
+
+// DashboardLaneWarp says "WARP+"
+// in the language the app shows.
+func DashboardLaneWarp() string { return In(i18n.Locale()).DashboardLaneWarp() }
+
+// DashboardLaneWarp says "WARP+"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneWarp() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneWarp", nil)
+}
+
+// DashboardLaneNoActiveNodes says "No online nodes"
+// in the language the app shows.
+func DashboardLaneNoActiveNodes() string { return In(i18n.Locale()).DashboardLaneNoActiveNodes() }
+
+// DashboardLaneNoActiveNodes says "No online nodes"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneNoActiveNodes() string {
+	return Catalog.Format(msgs.locale, "dashboardLaneNoActiveNodes", nil)
+}
+
+// DashboardLaneRulesCount says "{count} rules"
+// in the language the app shows.
+func DashboardLaneRulesCount(count string) string {
+	return In(i18n.Locale()).DashboardLaneRulesCount(count)
+}
+
+// DashboardLaneRulesCount says "{count} rules"
+// in the language of msgs.
+func (msgs Messages) DashboardLaneRulesCount(count string) string {
+	return Catalog.Format(msgs.locale, "dashboardLaneRulesCount", map[string]any{"count": count})
+}
+
+// DashboardSpeedTitle says "60s Live Throughput"
+// in the language the app shows.
+func DashboardSpeedTitle() string { return In(i18n.Locale()).DashboardSpeedTitle() }
+
+// DashboardSpeedTitle says "60s Live Throughput"
+// in the language of msgs.
+func (msgs Messages) DashboardSpeedTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardSpeedTitle", nil)
+}
+
+// DashboardSpeedLegend says "DL Cobalt · UL Emerald"
+// in the language the app shows.
+func DashboardSpeedLegend() string { return In(i18n.Locale()).DashboardSpeedLegend() }
+
+// DashboardSpeedLegend says "DL Cobalt · UL Emerald"
+// in the language of msgs.
+func (msgs Messages) DashboardSpeedLegend() string {
+	return Catalog.Format(msgs.locale, "dashboardSpeedLegend", nil)
+}
+
+// DashboardSpeedPeakNow says "Peak {peak} · Now"
+// in the language the app shows.
+func DashboardSpeedPeakNow(peak string) string { return In(i18n.Locale()).DashboardSpeedPeakNow(peak) }
+
+// DashboardSpeedPeakNow says "Peak {peak} · Now"
+// in the language of msgs.
+func (msgs Messages) DashboardSpeedPeakNow(peak string) string {
+	return Catalog.Format(msgs.locale, "dashboardSpeedPeakNow", map[string]any{"peak": peak})
+}
+
+// DashboardFailureTitle says "Failure Monitor"
+// in the language the app shows.
+func DashboardFailureTitle() string { return In(i18n.Locale()).DashboardFailureTitle() }
+
+// DashboardFailureTitle says "Failure Monitor"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureTitle", nil)
+}
+
+// DashboardFailureUnresolved says "{count} unresolved"
+// in the language the app shows.
+func DashboardFailureUnresolved(count int) string {
+	return In(i18n.Locale()).DashboardFailureUnresolved(count)
+}
+
+// DashboardFailureUnresolved says "{count} unresolved"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureUnresolved(count int) string {
+	return Catalog.Format(msgs.locale, "dashboardFailureUnresolved", map[string]any{"count": count})
+}
+
+// DashboardFailureAllClear says "All Clear"
+// in the language the app shows.
+func DashboardFailureAllClear() string { return In(i18n.Locale()).DashboardFailureAllClear() }
+
+// DashboardFailureAllClear says "All Clear"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureAllClear() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureAllClear", nil)
+}
+
+// DashboardFailureEmpty says "No unresolved connection or DNS failures"
+// in the language the app shows.
+func DashboardFailureEmpty() string { return In(i18n.Locale()).DashboardFailureEmpty() }
+
+// DashboardFailureEmpty says "No unresolved connection or DNS failures"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureEmpty() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureEmpty", nil)
+}
+
+// DashboardFailureCatDirect says "Direct Fail"
+// in the language the app shows.
+func DashboardFailureCatDirect() string { return In(i18n.Locale()).DashboardFailureCatDirect() }
+
+// DashboardFailureCatDirect says "Direct Fail"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureCatDirect() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureCatDirect", nil)
+}
+
+// DashboardFailureCatProxy says "Proxy Fail"
+// in the language the app shows.
+func DashboardFailureCatProxy() string { return In(i18n.Locale()).DashboardFailureCatProxy() }
+
+// DashboardFailureCatProxy says "Proxy Fail"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureCatProxy() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureCatProxy", nil)
+}
+
+// DashboardFailureCatDNS says "DNS Fail"
+// in the language the app shows.
+func DashboardFailureCatDNS() string { return In(i18n.Locale()).DashboardFailureCatDNS() }
+
+// DashboardFailureCatDNS says "DNS Fail"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureCatDNS() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureCatDNS", nil)
+}
+
+// DashboardFailureSub says "{category} ×{count} · Rule: {rule}"
+// in the language the app shows.
+func DashboardFailureSub(category string, count int, rule string) string {
+	return In(i18n.Locale()).DashboardFailureSub(category, count, rule)
+}
+
+// DashboardFailureSub says "{category} ×{count} · Rule: {rule}"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureSub(category string, count int, rule string) string {
+	return Catalog.Format(msgs.locale, "dashboardFailureSub", map[string]any{"category": category, "count": count, "rule": rule})
+}
+
+// DashboardFailureSuggestProxy says "Route via Proxy"
+// in the language the app shows.
+func DashboardFailureSuggestProxy() string { return In(i18n.Locale()).DashboardFailureSuggestProxy() }
+
+// DashboardFailureSuggestProxy says "Route via Proxy"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureSuggestProxy() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureSuggestProxy", nil)
+}
+
+// DashboardFailureSuggestDirect says "Route Direct"
+// in the language the app shows.
+func DashboardFailureSuggestDirect() string { return In(i18n.Locale()).DashboardFailureSuggestDirect() }
+
+// DashboardFailureSuggestDirect says "Route Direct"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureSuggestDirect() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureSuggestDirect", nil)
+}
+
+// DashboardAppsTitle says "Historical Traffic by App"
+// in the language the app shows.
+func DashboardAppsTitle() string { return In(i18n.Locale()).DashboardAppsTitle() }
+
+// DashboardAppsTitle says "Historical Traffic by App"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsTitle", nil)
+}
+
+// DashboardAppsFocus says "Focus \"{rule}\" · {range}"
+// in the language the app shows.
+func DashboardAppsFocus(rule string, range_ string) string {
+	return In(i18n.Locale()).DashboardAppsFocus(rule, range_)
+}
+
+// DashboardAppsFocus says "Focus \"{rule}\" · {range}"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsFocus(rule string, range_ string) string {
+	return Catalog.Format(msgs.locale, "dashboardAppsFocus", map[string]any{"rule": rule, "range": range_})
+}
+
+// DashboardAppsRangeToday says "Today"
+// in the language the app shows.
+func DashboardAppsRangeToday() string { return In(i18n.Locale()).DashboardAppsRangeToday() }
+
+// DashboardAppsRangeToday says "Today"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsRangeToday() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsRangeToday", nil)
+}
+
+// DashboardAppsRange7d says "7d"
+// in the language the app shows.
+func DashboardAppsRange7d() string { return In(i18n.Locale()).DashboardAppsRange7d() }
+
+// DashboardAppsRange7d says "7d"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsRange7d() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsRange7d", nil)
+}
+
+// DashboardAppsRange30d says "30d"
+// in the language the app shows.
+func DashboardAppsRange30d() string { return In(i18n.Locale()).DashboardAppsRange30d() }
+
+// DashboardAppsRange30d says "30d"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsRange30d() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsRange30d", nil)
+}
+
+// DashboardAppsRange7dLong says "Last 7d"
+// in the language the app shows.
+func DashboardAppsRange7dLong() string { return In(i18n.Locale()).DashboardAppsRange7dLong() }
+
+// DashboardAppsRange7dLong says "Last 7d"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsRange7dLong() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsRange7dLong", nil)
+}
+
+// DashboardAppsRange30dLong says "Last 30d"
+// in the language the app shows.
+func DashboardAppsRange30dLong() string { return In(i18n.Locale()).DashboardAppsRange30dLong() }
+
+// DashboardAppsRange30dLong says "Last 30d"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsRange30dLong() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsRange30dLong", nil)
+}
+
+// DashboardAppsColApp says "App"
+// in the language the app shows.
+func DashboardAppsColApp() string { return In(i18n.Locale()).DashboardAppsColApp() }
+
+// DashboardAppsColApp says "App"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsColApp() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsColApp", nil)
+}
+
+// DashboardAppsColLane says "Primary Lane"
+// in the language the app shows.
+func DashboardAppsColLane() string { return In(i18n.Locale()).DashboardAppsColLane() }
+
+// DashboardAppsColLane says "Primary Lane"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsColLane() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsColLane", nil)
+}
+
+// DashboardAppsColShare says "Share"
+// in the language the app shows.
+func DashboardAppsColShare() string { return In(i18n.Locale()).DashboardAppsColShare() }
+
+// DashboardAppsColShare says "Share"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsColShare() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsColShare", nil)
+}
+
+// DashboardAppsColDLUL says "DL / UL"
+// in the language the app shows.
+func DashboardAppsColDLUL() string { return In(i18n.Locale()).DashboardAppsColDLUL() }
+
+// DashboardAppsColDLUL says "DL / UL"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsColDLUL() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsColDLUL", nil)
+}
+
+// DashboardAppsColTotal says "Total"
+// in the language the app shows.
+func DashboardAppsColTotal() string { return In(i18n.Locale()).DashboardAppsColTotal() }
+
+// DashboardAppsColTotal says "Total"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsColTotal() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsColTotal", nil)
+}
+
+// DashboardAppsEmpty says "No application traffic recorded in this window yet"
+// in the language the app shows.
+func DashboardAppsEmpty() string { return In(i18n.Locale()).DashboardAppsEmpty() }
+
+// DashboardAppsEmpty says "No application traffic recorded in this window yet"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsEmpty() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsEmpty", nil)
+}
+
+// DashboardAppSystem says "System"
+// in the language the app shows.
+func DashboardAppSystem() string { return In(i18n.Locale()).DashboardAppSystem() }
+
+// DashboardAppSystem says "System"
+// in the language of msgs.
+func (msgs Messages) DashboardAppSystem() string {
+	return Catalog.Format(msgs.locale, "dashboardAppSystem", nil)
+}
+
+// DashboardAppLAN says "LAN Client"
+// in the language the app shows.
+func DashboardAppLAN() string { return In(i18n.Locale()).DashboardAppLAN() }
+
+// DashboardAppLAN says "LAN Client"
+// in the language of msgs.
+func (msgs Messages) DashboardAppLAN() string {
+	return Catalog.Format(msgs.locale, "dashboardAppLAN", nil)
+}
+
+// DashboardEwmaTitle says "Proxy Pool EWMA Scoring"
+// in the language the app shows.
+func DashboardEwmaTitle() string { return In(i18n.Locale()).DashboardEwmaTitle() }
+
+// DashboardEwmaTitle says "Proxy Pool EWMA Scoring"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaTitle", nil)
+}
+
+// DashboardEwmaFormula says "EWMA / SR² + Circuit Penalty"
+// in the language the app shows.
+func DashboardEwmaFormula() string { return In(i18n.Locale()).DashboardEwmaFormula() }
+
+// DashboardEwmaFormula says "EWMA / SR² + Circuit Penalty"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaFormula() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaFormula", nil)
+}
+
+// DashboardManageNodes says "Manage Nodes →"
+// in the language the app shows.
+func DashboardManageNodes() string { return In(i18n.Locale()).DashboardManageNodes() }
+
+// DashboardManageNodes says "Manage Nodes →"
+// in the language of msgs.
+func (msgs Messages) DashboardManageNodes() string {
+	return Catalog.Format(msgs.locale, "dashboardManageNodes", nil)
+}
+
+// DashboardEwmaColNode says "Node / Engine"
+// in the language the app shows.
+func DashboardEwmaColNode() string { return In(i18n.Locale()).DashboardEwmaColNode() }
+
+// DashboardEwmaColNode says "Node / Engine"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaColNode() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaColNode", nil)
+}
+
+// DashboardEwmaColEWMA says "EWMA"
+// in the language the app shows.
+func DashboardEwmaColEWMA() string { return In(i18n.Locale()).DashboardEwmaColEWMA() }
+
+// DashboardEwmaColEWMA says "EWMA"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaColEWMA() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaColEWMA", nil)
+}
+
+// DashboardEwmaColSR says "Success"
+// in the language the app shows.
+func DashboardEwmaColSR() string { return In(i18n.Locale()).DashboardEwmaColSR() }
+
+// DashboardEwmaColSR says "Success"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaColSR() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaColSR", nil)
+}
+
+// DashboardEwmaColScore says "Score"
+// in the language the app shows.
+func DashboardEwmaColScore() string { return In(i18n.Locale()).DashboardEwmaColScore() }
+
+// DashboardEwmaColScore says "Score"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaColScore() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaColScore", nil)
+}
+
+// DashboardEwmaColCircuit says "Circuit"
+// in the language the app shows.
+func DashboardEwmaColCircuit() string { return In(i18n.Locale()).DashboardEwmaColCircuit() }
+
+// DashboardEwmaColCircuit says "Circuit"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaColCircuit() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaColCircuit", nil)
+}
+
+// DashboardEwmaColAction says "Probe"
+// in the language the app shows.
+func DashboardEwmaColAction() string { return In(i18n.Locale()).DashboardEwmaColAction() }
+
+// DashboardEwmaColAction says "Probe"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaColAction() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaColAction", nil)
+}
+
+// DashboardEwmaEmpty says "No proxy nodes configured yet"
+// in the language the app shows.
+func DashboardEwmaEmpty() string { return In(i18n.Locale()).DashboardEwmaEmpty() }
+
+// DashboardEwmaEmpty says "No proxy nodes configured yet"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaEmpty() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaEmpty", nil)
+}
+
+// DashboardEwmaCircuitNormal says "Healthy"
+// in the language the app shows.
+func DashboardEwmaCircuitNormal() string { return In(i18n.Locale()).DashboardEwmaCircuitNormal() }
+
+// DashboardEwmaCircuitNormal says "Healthy"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaCircuitNormal() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaCircuitNormal", nil)
+}
+
+// DashboardEwmaCircuitHalfOpen says "Half-Open"
+// in the language the app shows.
+func DashboardEwmaCircuitHalfOpen() string { return In(i18n.Locale()).DashboardEwmaCircuitHalfOpen() }
+
+// DashboardEwmaCircuitHalfOpen says "Half-Open"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaCircuitHalfOpen() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaCircuitHalfOpen", nil)
+}
+
+// DashboardEwmaCircuitOpen says "Tripped"
+// in the language the app shows.
+func DashboardEwmaCircuitOpen() string { return In(i18n.Locale()).DashboardEwmaCircuitOpen() }
+
+// DashboardEwmaCircuitOpen says "Tripped"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaCircuitOpen() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaCircuitOpen", nil)
+}
+
+// DashboardEwmaProbeTooltip says "Probe {name}"
+// in the language the app shows.
+func DashboardEwmaProbeTooltip(name string) string {
+	return In(i18n.Locale()).DashboardEwmaProbeTooltip(name)
+}
+
+// DashboardEwmaProbeTooltip says "Probe {name}"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaProbeTooltip(name string) string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaProbeTooltip", map[string]any{"name": name})
+}

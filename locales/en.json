@@ -1077,5 +1077,147 @@
   "softwareUpdateAutoCheckLabel": "Automatically check for updates",
   "softwareUpdateAutoCheckDesc": "Periodically check for new versions in the background",
   "softwareUpdateAutoDownloadLabel": "Automatically download and install",
-  "softwareUpdateAutoDownloadDesc": "Download updates in the background and install on next launch"
+  "softwareUpdateAutoDownloadDesc": "Download updates in the background and install on next launch",
+  "navDashboard": "Overview",
+  "dashboardSubtitle": "Concurrent Multi-Lane Routing",
+  "dashboardHeaderSummary": "{conns} active conns · Today {total}",
+  "@dashboardHeaderSummary": {
+    "placeholders": {
+      "conns": { "type": "int" },
+      "total": { "type": "String" }
+    }
+  },
+  "dashboardTopologyTitle": "Concurrent Routing Topology",
+  "dashboardTopologyHint": "Click a lane to highlight apps & nodes · Low-activity rules stack below",
+  "dashboardClearFilter": "Clear Filter",
+  "dashboardExpandAll": "Expand All ({count}) ▾",
+  "@dashboardExpandAll": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "dashboardCollapseStack": "Collapse ▴",
+  "dashboardStackedLabel": "{count} More Rules",
+  "@dashboardStackedLabel": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "dashboardUnstackAction": "Expand ▾",
+  "dashboardHubModePort": "Port Listen",
+  "dashboardHubModeSysproxy": "System Proxy",
+  "dashboardHubModeTun": "TUN Interface",
+  "dashboardHubThroughputMeta": "Total · {conns} active conns",
+  "@dashboardHubThroughputMeta": {
+    "placeholders": {
+      "conns": { "type": "int" }
+    }
+  },
+  "dashboardHubDNSLabel": "DNS",
+  "dashboardHubDNSValue": "Split-DoH · No FakeIP",
+  "dashboardHubPoolLabel": "Proxy Pool",
+  "dashboardHubPoolValue": "{online} / {total} online",
+  "@dashboardHubPoolValue": {
+    "placeholders": {
+      "online": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "dashboardHubBlockedLabel": "24h Blocked",
+  "dashboardLaneBlockedCount": "{count} hits",
+  "@dashboardLaneBlockedCount": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  },
+  "dashboardLaneBlockedRate": "{rate}% blocked",
+  "@dashboardLaneBlockedRate": {
+    "placeholders": {
+      "rate": { "type": "String" }
+    }
+  },
+  "dashboardLaneDualBlock": "Dual-Layer Block",
+  "dashboardLaneFallback": "Fallback Policy",
+  "dashboardLaneTailnet": "Tailnet Mesh",
+  "dashboardLaneTailnetHost": "Host Coop",
+  "dashboardLaneTailnetEmbedded": "Embedded tsnet",
+  "dashboardLaneDirect": "Direct",
+  "dashboardLaneWarp": "WARP+",
+  "dashboardLaneNoActiveNodes": "No online nodes",
+  "dashboardLaneRulesCount": "{count} rules",
+  "@dashboardLaneRulesCount": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  },
+  "dashboardSpeedTitle": "60s Live Throughput",
+  "dashboardSpeedLegend": "DL Cobalt · UL Emerald",
+  "dashboardSpeedPeakNow": "Peak {peak} · Now",
+  "@dashboardSpeedPeakNow": {
+    "placeholders": {
+      "peak": { "type": "String" }
+    }
+  },
+  "dashboardFailureTitle": "Failure Monitor",
+  "dashboardFailureUnresolved": "{count} unresolved",
+  "@dashboardFailureUnresolved": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "dashboardFailureAllClear": "All Clear",
+  "dashboardFailureEmpty": "No unresolved connection or DNS failures",
+  "dashboardFailureCatDirect": "Direct Fail",
+  "dashboardFailureCatProxy": "Proxy Fail",
+  "dashboardFailureCatDNS": "DNS Fail",
+  "dashboardFailureSub": "{category} ×{count} · Rule: {rule}",
+  "@dashboardFailureSub": {
+    "placeholders": {
+      "category": { "type": "String" },
+      "count": { "type": "int" },
+      "rule": { "type": "String" }
+    }
+  },
+  "dashboardFailureSuggestProxy": "Route via Proxy",
+  "dashboardFailureSuggestDirect": "Route Direct",
+  "dashboardAppsTitle": "Historical Traffic by App",
+  "dashboardAppsFocus": "Focus \"{rule}\" · {range}",
+  "@dashboardAppsFocus": {
+    "placeholders": {
+      "rule": { "type": "String" },
+      "range": { "type": "String" }
+    }
+  },
+  "dashboardAppsRangeToday": "Today",
+  "dashboardAppsRange7d": "7d",
+  "dashboardAppsRange30d": "30d",
+  "dashboardAppsRange7dLong": "Last 7d",
+  "dashboardAppsRange30dLong": "Last 30d",
+  "dashboardAppsColApp": "App",
+  "dashboardAppsColLane": "Primary Lane",
+  "dashboardAppsColShare": "Share",
+  "dashboardAppsColDLUL": "DL / UL",
+  "dashboardAppsColTotal": "Total",
+  "dashboardAppsEmpty": "No application traffic recorded in this window yet",
+  "dashboardAppSystem": "System",
+  "dashboardAppLAN": "LAN Client",
+  "dashboardEwmaTitle": "Proxy Pool EWMA Scoring",
+  "dashboardEwmaFormula": "EWMA / SR² + Circuit Penalty",
+  "dashboardManageNodes": "Manage Nodes →",
+  "dashboardEwmaColNode": "Node / Engine",
+  "dashboardEwmaColEWMA": "EWMA",
+  "dashboardEwmaColSR": "Success",
+  "dashboardEwmaColScore": "Score",
+  "dashboardEwmaColCircuit": "Circuit",
+  "dashboardEwmaColAction": "Probe",
+  "dashboardEwmaEmpty": "No proxy nodes configured yet",
+  "dashboardEwmaCircuitNormal": "Healthy",
+  "dashboardEwmaCircuitHalfOpen": "Half-Open",
+  "dashboardEwmaCircuitOpen": "Tripped",
+  "dashboardEwmaProbeTooltip": "Probe {name}",
+  "@dashboardEwmaProbeTooltip": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  }
 }

@@ -25,8 +25,8 @@ import (
 func TestCloudflarePage_NavigationAndSubtabs(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
-	// 1. Navigate via Cmd+5
-	tt.Key(ui.Cmd, ui.Key5)
+	// 1. Navigate via Cmd+6
+	tt.Key(ui.Cmd, ui.Key6)
 	tt.Frame()
 
 	if a.activeTab != TabCloudflare {
@@ -1749,7 +1749,7 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 		t.Fatalf("expected builtin-warp to be stopped before rule re-enable test")
 	}
 
-	tt.Key(ui.Cmd, ui.Key2)
+	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 	if err := tt.Click("toggle-rule-custom-warp-rule"); err != nil {
 		t.Fatalf("toggle custom rule off: %v", err)

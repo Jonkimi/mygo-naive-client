@@ -1,0 +1,345 @@
+package boxengine
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/netip"
+	"testing"
+	"time"
+
+	"naive-client/internal/routing"
+	"naive-client/internal/telemetry"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/buf"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+)
+
+type stubRule struct {
+	text string
+}
+
+func (r *stubRule) Match(metadata *adapter.InboundContext) bool { return false }
+func (r *stubRule) Start() error                                { return nil }
+func (r *stubRule) Close() error                                { return nil }
+func (r *stubRule) String() string                              { return r.text }
+func (r *stubRule) Type() string                                { return "default" }
+func (r *stubRule) Action() adapter.RuleAction                  { return nil }
+
+type stubPacketConn struct {
+	readPayload []byte
+	written     int
+	closed      bool
+}
+
+func (c *stubPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
+	if len(c.readPayload) == 0 {
+		return M.Socksaddr{}, io.EOF
+	}
+	n, err := buffer.Write(c.readPayload)
+	c.readPayload = c.readPayload[n:]
+	return M.SocksaddrFrom(netip.MustParseAddr("1.1.1.1"), 443), err
+}
+
+func (c *stubPacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksaddr) error {
+	c.written += buffer.Len()
+	return nil
+}
+
+func (c *stubPacketConn) Close() error                       { c.closed = true; return nil }
+func (c *stubPacketConn) LocalAddr() net.Addr                { return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345} }
+func (c *stubPacketConn) SetDeadline(t time.Time) error      { return nil }
+func (c *stubPacketConn) SetReadDeadline(t time.Time) error  { return nil }
+func (c *stubPacketConn) SetWriteDeadline(t time.Time) error { return nil }
+
+var _ N.PacketConn = (*stubPacketConn)(nil)
+
+// TestTrafficConnectionTracker_TCPCountsDirectionAndLifecycle verifies TCP inbound Read=upload, Write=download, app normalization, and idempotent Close.
+func TestTrafficConnectionTracker_TCPCountsDirectionAndLifecycle(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	aiRule := &stubRule{text: "rule_set=[geosite-openai]"}
+	tracker := newTrafficConnectionTracker(stats, map[adapter.Rule]RouteRuleMeta{
+		aiRule: {LaneID: "preset-ai-services", RuleName: "AI 服务", Kind: "user"},
+	})
+
+	clientSide, serverSide := net.Pipe()
+	defer serverSide.Close()
+
+	meta := adapter.InboundContext{
+		Source: M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54321),
+		ProcessInfo: &adapter.ConnectionOwner{
+			ProcessPath: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper",
+		},
+	}
+
+	wrapped := tracker.RoutedConnection(context.Background(), clientSide, meta, aiRule, nil)
+	if got := stats.SpeedSnapshot().ActiveConns; got != 1 {
+		t.Fatalf("expected 1 active conn after RoutedConnection, got %d", got)
+	}
+
+	// Client sends 10 bytes (Read on inbound conn => upload).
+	go func() {
+		_, _ = serverSide.Write([]byte("0123456789"))
+	}()
+	readBuf := make([]byte, 10)
+	if _, err := io.ReadFull(wrapped, readBuf); err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+
+	// Engine writes 24 bytes back to client (Write on inbound conn => download).
+	go func() {
+		sink := make([]byte, 24)
+		_, _ = io.ReadFull(serverSide, sink)
+	}()
+	if _, err := wrapped.Write([]byte("abcdefghijklmnopqrstuvwx")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	// Duplicate Close must only decrement active conns once.
+	_ = wrapped.Close()
+	_ = wrapped.Close()
+
+	if got := stats.SpeedSnapshot().ActiveConns; got != 0 {
+		t.Fatalf("expected 0 active conns after close, got %d", got)
+	}
+	dl, ul := stats.TodayTotal()
+	if dl != 24 || ul != 10 {
+		t.Fatalf("expected download=24 upload=10, got dl=%d ul=%d", dl, ul)
+	}
+	apps := stats.AppHistory(1).Apps
+	if len(apps) != 1 || apps[0].AppName != "Google Chrome" || apps[0].PrimaryLaneID != "preset-ai-services" {
+		t.Fatalf("unexpected app attribution: %+v", apps)
+	}
+}
+
+// TestTrafficConnectionTracker_UDPAndFallbackAppNames verifies UDP packet counting and LAN/System fallback app names.
+func TestTrafficConnectionTracker_UDPAndFallbackAppNames(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	tracker := newTrafficConnectionTracker(stats, nil)
+
+	pkt := &stubPacketConn{readPayload: []byte("hello")}
+	meta := adapter.InboundContext{
+		Source: M.SocksaddrFrom(netip.MustParseAddr("192.168.1.50"), 40000),
+	}
+
+	wrapped := tracker.RoutedPacketConnection(context.Background(), pkt, meta, nil, nil)
+	if got := stats.SpeedSnapshot().ActiveConns; got != 1 {
+		t.Fatalf("expected 1 active UDP conn, got %d", got)
+	}
+
+	b := buf.NewSize(64)
+	defer b.Release()
+	if _, err := wrapped.ReadPacket(b); err != nil {
+		t.Fatalf("ReadPacket failed: %v", err)
+	}
+
+	outBuf := buf.As([]byte("world12345"))
+	if err := wrapped.WritePacket(outBuf, M.SocksaddrFrom(netip.MustParseAddr("192.168.1.50"), 40000)); err != nil {
+		t.Fatalf("WritePacket failed: %v", err)
+	}
+	_ = wrapped.Close()
+
+	if got := stats.SpeedSnapshot().ActiveConns; got != 0 {
+		t.Fatalf("expected 0 active UDP conns after close, got %d", got)
+	}
+	dl, ul := stats.TodayTotal()
+	if dl != 10 || ul != 5 {
+		t.Fatalf("expected UDP dl=10 ul=5, got dl=%d ul=%d", dl, ul)
+	}
+	apps := stats.AppHistory(1).Apps
+	if len(apps) != 1 || apps[0].AppName != telemetry.AppNameLAN || apps[0].PrimaryLaneID != telemetry.LaneIDFinal {
+		t.Fatalf("unexpected UDP app attribution: %+v", apps)
+	}
+}
+
+// TestTrafficConnectionTracker_RoutedFlowCountsForwardReverse verifies TUN fast-path FlowTracker lifecycle and byte attribution.
+func TestTrafficConnectionTracker_RoutedFlowCountsForwardReverse(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	cnRule := &stubRule{text: "rule_set=[geosite-cn]"}
+	tracker := newTrafficConnectionTracker(stats, map[adapter.Rule]RouteRuleMeta{
+		cnRule: {LaneID: "preset-cn-direct", RuleName: "大陆直连", Kind: "user"},
+	})
+
+	meta := adapter.InboundContext{
+		Source: M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 55555),
+		ProcessInfo: &adapter.ConnectionOwner{
+			ProcessPath: "/usr/bin/curl",
+		},
+	}
+
+	ft := tracker.RoutedFlow(context.Background(), meta, cnRule, nil)
+	if ft == nil {
+		t.Fatalf("expected non-nil FlowTracker")
+	}
+	ft.FlowEstablished()
+	ft.FlowEstablished() // idempotent
+	if got := stats.SpeedSnapshot().ActiveConns; got != 1 {
+		t.Fatalf("expected 1 active flow, got %d", got)
+	}
+	ft.CountForward(300) // upload
+	ft.CountReverse(900) // download
+	ft.CloseFlow(tun.FlowCloseReason(0))
+	ft.CloseFlow(tun.FlowCloseReason(0)) // idempotent
+
+	if got := stats.SpeedSnapshot().ActiveConns; got != 0 {
+		t.Fatalf("expected 0 active flows after close, got %d", got)
+	}
+	dl, ul := stats.TodayTotal()
+	if dl != 900 || ul != 300 {
+		t.Fatalf("expected flow dl=900 ul=300, got dl=%d ul=%d", dl, ul)
+	}
+	apps := stats.AppHistory(1).Apps
+	if len(apps) != 1 || apps[0].AppName != "curl" || apps[0].PrimaryLaneID != "preset-cn-direct" {
+		t.Fatalf("unexpected flow attribution: %+v", apps)
+	}
+}
+
+// TestEngine_RuleMetaAlignmentAndTrafficTrackingWithoutBlocker verifies 1:1 rule indexing and active traffic stats when Blocker is nil.
+func TestEngine_RuleMetaAlignmentAndTrafficTrackingWithoutBlocker(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	rules := []routing.Rule{
+		{
+			ID:           "rule-ai",
+			Name:         "AI 服务",
+			Enabled:      true,
+			DomainSuffix: []string{"openai.com"},
+			IPCidr:       []string{"203.0.113.0/24"},
+			Action:       routing.RouteAction{Type: routing.ActionDirect},
+		},
+	}
+
+	eng, err := New(EngineOptions{
+		ListenAddr:   "127.0.0.1:0",
+		Rules:        rules,
+		FinalRoute:   routing.RouteAction{Type: routing.ActionDirect},
+		TrafficStats: stats,
+		Blocker:      nil, // explicitly nil: TrafficStats must still attach tracker & find_process
+	})
+	if err != nil {
+		t.Fatalf("New engine failed: %v", err)
+	}
+	defer eng.Close()
+
+	routerRules := eng.box.Router().Rules()
+	if len(eng.ruleMetas) != len(routerRules) {
+		t.Fatalf("expected 1:1 rule meta alignment: metas=%d routerRules=%d", len(eng.ruleMetas), len(routerRules))
+	}
+	if !eng.box.Router().NeedFindProcess() {
+		t.Fatalf("expected find_process enabled when TrafficStats is set even with Blocker=nil")
+	}
+
+	// Verify both split sing-box rules (domain_suffix and ip_cidr) map back to rule-ai / "AI 服务".
+	var matchedAI int
+	for _, r := range routerRules {
+		if meta, ok := eng.ruleIndex[r]; ok && meta.LaneID == "rule-ai" && meta.RuleName == "AI 服务" {
+			matchedAI++
+		}
+	}
+	if matchedAI != 2 {
+		t.Fatalf("expected 2 compiled sing-box rules mapped to rule-ai, got %d", matchedAI)
+	}
+
+	// Verify ResolveRuleNameFromContext resolves compiled rule strings back to logical rule names.
+	var aiRuleStr string
+	for _, r := range routerRules {
+		if meta, ok := eng.ruleIndex[r]; ok && meta.LaneID == "rule-ai" {
+			aiRuleStr = r.String()
+			break
+		}
+	}
+	ctxWithRule := adapter.WithContext(context.Background(), &adapter.InboundContext{
+		RouteRule: aiRuleStr,
+	})
+	if got := eng.ResolveRuleNameFromContext(ctxWithRule); got != "AI 服务" {
+		t.Fatalf("expected ResolveRuleNameFromContext=%q, got %q", "AI 服务", got)
+	}
+}
+
+type stubDirectOutbound struct {
+	tag     string
+	dialErr error
+}
+
+func (o *stubDirectOutbound) Type() string          { return "direct" }
+func (o *stubDirectOutbound) Tag() string           { return o.tag }
+func (o *stubDirectOutbound) Network() []string     { return []string{"tcp", "udp"} }
+func (o *stubDirectOutbound) Dependencies() []string { return nil }
+func (o *stubDirectOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	if o.dialErr != nil {
+		return nil, o.dialErr
+	}
+	c1, c2 := net.Pipe()
+	_ = c2.Close()
+	return c1, nil
+}
+func (o *stubDirectOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	return nil, o.dialErr
+}
+
+type stubRuleNameProvider struct {
+	ruleName string
+}
+
+func (p *stubRuleNameProvider) GetCandidates(poolTag string) []string         { return nil }
+func (p *stubRuleNameProvider) GetOutbound(nodeID string) (adapter.Outbound, bool) { return nil, false }
+func (p *stubRuleNameProvider) IsSidecar(nodeID string) bool                  { return false }
+func (p *stubRuleNameProvider) ResolveRuleNameFromContext(ctx context.Context) string {
+	return p.ruleName
+}
+
+// TestFailureMonitor_PopulatesOriginalRuleAndDirectEWMA verifies direct/pool failure events carry OriginalRule and successful direct dials update DirectEWMA.
+func TestFailureMonitor_PopulatesOriginalRuleAndDirectEWMA(t *testing.T) {
+	fm := telemetry.NewFailureMonitor(16)
+	tr := telemetry.NewTracker()
+	provider := &stubRuleNameProvider{ruleName: "大陆直连"}
+
+	// 1. Direct failure must populate OriginalRule.
+	failOb := &blockerOutbound{
+		Outbound: &stubDirectOutbound{tag: "direct", dialErr: io.EOF},
+		fm:       fm,
+		tracker:  tr,
+		provider: provider,
+	}
+	ctx := adapter.WithContext(context.Background(), &adapter.InboundContext{
+		RouteRule: "rule_set=[geosite-cn]",
+	})
+	_, _ = failOb.DialContext(ctx, "tcp", M.Socksaddr{Fqdn: "registry.npmjs.org", Port: 443})
+
+	failures := fm.ListUnresolved()
+	if len(failures) != 1 || failures[0].OriginalRule != "大陆直连" {
+		t.Fatalf("expected direct failure OriginalRule=%q, got %+v", "大陆直连", failures)
+	}
+
+	// 2. Pool failure with no candidates must populate OriginalRule.
+	pool := NewPoolOutbound(PoolOutboundOptions{
+		Tag:            "PROXY_TAG:AI",
+		PoolTag:        "AI",
+		FailureMonitor: fm,
+		NodeProvider:   &stubRuleNameProvider{ruleName: "AI 服务"},
+	})
+	_, _ = pool.DialContext(ctx, "tcp", M.Socksaddr{Fqdn: "api.anthropic.com", Port: 443})
+	failures = fm.ListUnresolved()
+	if len(failures) != 2 || failures[0].OriginalRule != "AI 服务" {
+		t.Fatalf("expected pool failure OriginalRule=%q, got %+v", "AI 服务", failures)
+	}
+
+	// 3. Successful direct dial records DirectEWMA without polluting proxy nodes.
+	okOb := &blockerOutbound{
+		Outbound: &stubDirectOutbound{tag: "direct"},
+		fm:       fm,
+		tracker:  tr,
+		provider: provider,
+	}
+	conn, err := okOb.DialContext(ctx, "tcp", M.Socksaddr{Fqdn: "example.cn", Port: 443})
+	if err != nil {
+		t.Fatalf("unexpected direct dial error: %v", err)
+	}
+	_ = conn.Close()
+	if tr.GetDirectEWMA("direct") <= 0 {
+		t.Fatalf("expected positive direct EWMA after successful direct dial")
+	}
+}
+

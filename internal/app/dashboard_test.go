@@ -1,0 +1,294 @@
+package app
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"naive-client/internal/config"
+	"naive-client/internal/routing"
+	"naive-client/internal/telemetry"
+)
+
+// newApp defaults to TabDashboard, and Cmd+1 / Manage Nodes button switch cleanly between Overview and Nodes.
+func TestDashboard_DefaultTabAndShortcutNavigation(t *testing.T) {
+	fresh := newApp(t.TempDir())
+	if fresh.activeTab != TabDashboard {
+		t.Fatalf("expected newApp default activeTab = TabDashboard, got %v", fresh.activeTab)
+	}
+
+	a, tt, _ := newTestApp(t, nil)
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Frame()
+	if a.activeTab != TabDashboard {
+		t.Fatalf("expected Cmd+1 to open TabDashboard, got %v", a.activeTab)
+	}
+
+	if err := tt.Click("btn-dash-manage-nodes"); err != nil {
+		t.Fatalf("click Manage Nodes button: %v", err)
+	}
+	tt.Frame()
+	if a.activeTab != TabNodes {
+		t.Fatalf("expected Manage Nodes button to switch to TabNodes, got %v", a.activeTab)
+	}
+}
+
+// Multi-rule topology stacks rules beyond top 4, expands/dismisses via overlay and Escape, and toggles lane filtering.
+func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
+	svcs := []config.Service{
+		{
+			ID:       "svc-jp",
+			Name:     "JP-Tokyo-01",
+			Protocol: config.ProtoNaive,
+			Engine:   config.EngineSidecar,
+			Tags:     []string{"AI", "GFW"},
+			Listens:  []string{"socks://127.0.0.1:0"},
+			Proxies:  []string{"https://u:p@jp.example.com"},
+		},
+		{
+			ID:       "svc-sg",
+			Name:     "SG-Edge-02",
+			Protocol: config.ProtoVLESS,
+			Engine:   config.EngineSingBox,
+			Tags:     []string{"Media"},
+			Server:   "sg.example.com",
+			ServerPort: 443,
+		},
+	}
+
+	a, tt, _ := newTestApp(t, svcs)
+	// Add 2 extra enabled custom rules so total lanes (presets + custom + final) exceed dashboardVisibleLanes (5).
+	a.state.RoutingRules = append(a.state.RoutingRules,
+		routing.Rule{ID: "custom-github", Name: "GitHub", Enabled: true, DomainSuffix: []string{"github.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
+		routing.Rule{ID: "custom-steam", Name: "Steam", Enabled: true, DomainSuffix: []string{"steampowered.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
+	)
+	a.tracker.RecordProbe("svc-jp", 46*time.Millisecond)
+	a.tracker.RecordProbe("svc-sg", 68*time.Millisecond)
+
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.Sample(now)
+	a.traffic.AddBytes("Cursor", "preset-ai-services", 4*1024*1024, 512*1024)
+	a.traffic.AddBytes("Spotify", "preset-streaming", 2*1024*1024, 128*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	// 1. Stacked deck button opens full-workspace expanded overlay.
+	if err := tt.Click("btn-dash-unstack"); err != nil {
+		t.Fatalf("click stacked deck unstack button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !a.dashboardLanesExpanded {
+		t.Fatalf("expected dashboardLanesExpanded = true after clicking stacked deck")
+	}
+
+	// 2. Pressing Escape dismisses the expanded overlay cleanly.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if a.dashboardLanesExpanded {
+		t.Fatalf("expected Escape to dismiss expanded topology overlay")
+	}
+
+	// 3. Clicking a visible lane selects it and shows Clear Filter; clicking Clear Filter resets it.
+	if err := tt.Click("dash-lane-preset-ai-services"); err != nil {
+		t.Fatalf("click AI lane strip: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedLane != "preset-ai-services" {
+		t.Fatalf("expected dashboardSelectedLane = preset-ai-services, got %q", a.dashboardSelectedLane)
+	}
+
+	if err := tt.Click("btn-dash-clear-lane"); err != nil {
+		t.Fatalf("click Clear Filter button: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedLane != "" {
+		t.Fatalf("expected Clear Filter to reset dashboardSelectedLane, got %q", a.dashboardSelectedLane)
+	}
+}
+
+// Switching the historical app traffic segmented control between Today, 7d, and 30d updates the displayed time range and apps.
+func TestDashboard_AppTrafficRangeSwitching(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
+	cur := day0
+	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+
+	// 15 days ago: ArchiveApp only appears in 30d.
+	cur = day0.AddDate(0, 0, -15)
+	a.traffic.AddBytes("ArchiveApp", "preset-gfw", 500*1024*1024, 10*1024*1024)
+
+	// 3 days ago: WeeklyApp appears in 7d and 30d.
+	cur = day0.AddDate(0, 0, -3)
+	a.traffic.AddBytes("WeeklyApp", "preset-streaming", 200*1024*1024, 5*1024*1024)
+
+	// Today: Cursor appears in all ranges.
+	cur = day0
+	a.traffic.AddBytes("Cursor", "preset-ai-services", 50*1024*1024, 5*1024*1024)
+
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	if !tt.HasText("Cursor") || tt.HasText("WeeklyApp") || tt.HasText("ArchiveApp") {
+		t.Fatalf("expected Today view to show only Cursor, got texts: %v", tt.Texts())
+	}
+
+	if err := tt.Click("dash-range-7d"); err != nil {
+		t.Fatalf("click 7d range: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardAppRange != 1 || !tt.HasText("WeeklyApp") || tt.HasText("ArchiveApp") {
+		t.Fatalf("expected 7d view to show WeeklyApp without ArchiveApp, range=%d", a.dashboardAppRange)
+	}
+
+	if err := tt.Click("dash-range-30d"); err != nil {
+		t.Fatalf("click 30d range: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardAppRange != 2 || !tt.HasText("ArchiveApp") {
+		t.Fatalf("expected 30d view to show ArchiveApp, range=%d", a.dashboardAppRange)
+	}
+}
+
+// Clicking a FailureMonitor quick-fix chip on Dashboard switches to TabRouting with the target prefilled in the rule editor.
+func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	a.failureMonitor.Record(telemetry.FailureEvent{
+		Category:       telemetry.FailureDirect,
+		Target:         "registry.npmjs.org",
+		Port:           443,
+		OriginalAction: "direct",
+		OriginalRule:   "大陆直连",
+		Error:          errors.New("connection reset by peer"),
+	})
+
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	if !tt.HasText("registry.npmjs.org:443") {
+		t.Fatalf("expected failure target registry.npmjs.org:443 on dashboard")
+	}
+	if err := tt.Click("btn-dash-fm-fix-registry.npmjs.org"); err != nil {
+		t.Fatalf("click failure quick-fix chip: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "registry.npmjs.org" {
+		t.Fatalf("expected quick-fix to open Routing rule editor for registry.npmjs.org, got tab=%v open=%v domains=%q",
+			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput)
+	}
+}
+
+// Idle Dashboard views in both Light and Dark themes must not request unnecessary animation frames.
+func TestDashboard_IdleFrameBudget(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoNaive, Engine: config.EngineSidecar, Tags: []string{"AI"}, Listens: []string{"socks://127.0.0.1:0"}, Proxies: []string{"https://u:p@jp.example.com"}},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.tracker.RecordDial("svc-jp", "api.openai.com", 45*time.Millisecond, nil)
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.Sample(now)
+	a.traffic.AddBytes("Cursor", "preset-ai-services", 1024*1024, 128*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+
+	for _, appearance := range []string{appearanceLight, appearanceDark} {
+		a.state.Appearance = appearance
+		a.activeTab = TabDashboard
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		if tt.FramePending() {
+			t.Fatalf("expected idle Dashboard (%s) not to request extra frames", appearance)
+		}
+	}
+}
+
+// Pure formatting helpers produce stable compact units and monograms for dashboard metrics.
+func TestDashboard_Formatters(t *testing.T) {
+	if got := formatBytesCompact(0); got != "0 B" {
+		t.Errorf("formatBytesCompact(0) = %q", got)
+	}
+	if got := formatBytesCompact(1536 * 1024); got != "1.5 MB" {
+		t.Errorf("formatBytesCompact(1.5MB) = %q", got)
+	}
+	if got := formatBytesCompact(uint64(106) * 1024 * 1024 * 1024 / 10); got != "10.60 GB" {
+		t.Errorf("formatBytesCompact(10.6GB) = %q", got)
+	}
+	if got := formatRateCompact(0); got != "0 B/s" {
+		t.Errorf("formatRateCompact(0) = %q", got)
+	}
+	if got := formatRateCompact(14.8 * 1024 * 1024); got != "14.8 MB/s" {
+		t.Errorf("formatRateCompact(14.8MB/s) = %q", got)
+	}
+	if got := formatCompactInt(84210); got != "84,210" {
+		t.Errorf("formatCompactInt(84210) = %q", got)
+	}
+	if got := appMonogram("Google Chrome"); got != "Go" {
+		t.Errorf("appMonogram(Google Chrome) = %q", got)
+	}
+}
+
+// Regression: Expanded topology fan-out curves previously divided viewport height evenly by N,
+// misaligning curves from top-aligned scrollable rows and ignoring scroll offset.
+func TestDashboard_FanoutTargetYAlignment(t *testing.T) {
+	// 1. Collapsed mode: 4 rows (30px) + 1 stacked deck (37px total, button center 15.5px) in 185px body.
+	// contentH = 120 + 37 = 157, remaining = 28 across 4 gaps => gap = 7px.
+	collapsed := computeFanoutTargetYs(fanoutLayoutSpec{
+		Expanded:     false,
+		VisibleCount: 4,
+		HasStack:     true,
+		RowHeight:    dashCollapsedRowH,
+		RowGap:       dashCollapsedRowGap,
+		DeckTotalH:   dashDeckTotalH,
+		DeckCenterY:  dashDeckBtnH * 0.5,
+	}, 185)
+	wantCollapsed := []float32{15, 52, 89, 126, 163.5}
+	if len(collapsed) != len(wantCollapsed) {
+		t.Fatalf("expected %d collapsed targets, got %d", len(wantCollapsed), len(collapsed))
+	}
+	for i, w := range wantCollapsed {
+		if collapsed[i] != w {
+			t.Errorf("collapsed target[%d] = %.2f, want %.2f", i, collapsed[i], w)
+		}
+	}
+
+	// 2. Expanded mode (non-overflowing): 7 rows (contentH = 7*40 + 6*6 = 316px) inside a 400px body.
+	// Rows center vertically with topOffset = (400 - 316)/2 = 42px so curves align symmetrically with Hub center.
+	expandedCentered := computeFanoutTargetYs(fanoutLayoutSpec{
+		Expanded:     true,
+		VisibleCount: 7,
+		RowHeight:    dashExpandedRowH,
+		RowGap:       dashExpandedRowGap,
+	}, 400)
+	if len(expandedCentered) != 7 {
+		t.Fatalf("expected 7 centered expanded targets, got %d", len(expandedCentered))
+	}
+	// First row center = 42 + 20 = 62; last row center = 42 + 6*46 + 20 = 338 (symmetric around 200).
+	if expandedCentered[0] != 62 || expandedCentered[6] != 338 {
+		t.Fatalf("expected symmetric centered expanded targets [62 .. 338], got %v", expandedCentered)
+	}
+
+	// 3. Expanded mode (scrollable overflow): 12 rows (contentH = 546px) inside a 300px viewport scrolled by 30px.
+	expandedScrolled := computeFanoutTargetYs(fanoutLayoutSpec{
+		Expanded:     true,
+		VisibleCount: 12,
+		RowHeight:    dashExpandedRowH,
+		RowGap:       dashExpandedRowGap,
+		ScrollY:      30,
+	}, 300)
+	if len(expandedScrolled) != 12 {
+		t.Fatalf("expected 12 scrolled expanded targets, got %d", len(expandedScrolled))
+	}
+	// Row 0 center = 20 - 30 = -10; Row 1 center = 66 - 30 = 36; Row 6 center = 6*46 + 20 - 30 = 266.
+	if expandedScrolled[0] != -10 || expandedScrolled[1] != 36 || expandedScrolled[6] != 266 {
+		t.Fatalf("unexpected scrolled expanded targets with ScrollY=30: %v", expandedScrolled)
+	}
+}
+

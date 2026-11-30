@@ -121,7 +121,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 
 	// Switching away from TabInsights clears open drawer state
 	a.insightsShowManageRules = true
-	tt.Key(ui.Cmd, ui.Key1)
+	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 	if a.insightsShowManageRules {
 		t.Fatalf("expected leaving TabInsights to close insightsShowManageRules")

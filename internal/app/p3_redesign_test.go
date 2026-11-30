@@ -110,7 +110,7 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 	}
 
 	// 2. Node error card GoToSettings jumps directly to Settings -> Core Engines (tab 2)
-	tt.Key(ui.Cmd, ui.Key1)
+	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 	if err := tt.Click("btn-goto-settings-" + svc.ID); err != nil {
 		t.Fatalf("click btn-goto-settings-%s: %v", svc.ID, err)

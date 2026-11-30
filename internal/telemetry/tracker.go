@@ -386,6 +386,7 @@ func IsSiteFault(err error) bool {
 type Tracker struct {
 	mu                  sync.RWMutex
 	nodes               map[string]*NodeStats
+	directEWMA          map[string]time.Duration  // outbound tag (e.g. "direct", "tailnet-direct") -> smoothed RTT
 	affinity            map[string]string         // rootDomain -> nodeID
 	domainErrors        map[string]map[string]int // rootDomain -> nodeID -> count
 	probeInterval       time.Duration             // configurable active probe interval, default 5m
@@ -398,12 +399,42 @@ type Tracker struct {
 func NewTracker() *Tracker {
 	return &Tracker{
 		nodes:         make(map[string]*NodeStats),
+		directEWMA:    make(map[string]time.Duration),
 		affinity:      make(map[string]string),
 		domainErrors:  make(map[string]map[string]int),
 		probeInterval: defaultProbeInterval,
 		idleThreshold: defaultIdleThreshold,
 		nowFn:         time.Now,
 	}
+}
+
+// RecordDirectRTT records a smoothed EWMA RTT for a non-proxy outbound tag (such as "direct" or "tailnet-direct")
+// without touching proxy pool selection or circuit breaker metrics.
+func (t *Tracker) RecordDirectRTT(tag string, rtt time.Duration) {
+	if t == nil || tag == "" || rtt <= 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.directEWMA == nil {
+		t.directEWMA = make(map[string]time.Duration)
+	}
+	prev := t.directEWMA[tag]
+	if prev == 0 {
+		t.directEWMA[tag] = rtt
+	} else {
+		t.directEWMA[tag] = time.Duration((1.0-ewmaAlpha)*float64(prev) + ewmaAlpha*float64(rtt))
+	}
+}
+
+// GetDirectEWMA returns the smoothed EWMA RTT for a non-proxy outbound tag, or 0 if unmeasured.
+func (t *Tracker) GetDirectEWMA(tag string) time.Duration {
+	if t == nil || tag == "" {
+		return 0
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.directEWMA[tag]
 }
 
 func (t *Tracker) nowLocked() time.Time {

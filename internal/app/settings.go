@@ -224,6 +224,24 @@ func (a *app) stateFilePath() string {
 	return filepath.Join(a.userDataDir(), "state.json")
 }
 
+func (a *app) trafficStatsFilePath() string {
+	return filepath.Join(a.userDataDir(), "traffic_stats.json")
+}
+
+func (a *app) loadTrafficStats() {
+	if a.traffic == nil {
+		return
+	}
+	_ = a.traffic.Load(a.trafficStatsFilePath())
+}
+
+func (a *app) flushTrafficStats() {
+	if a.traffic == nil {
+		return
+	}
+	_, _ = a.traffic.SaveIfDirty(a.trafficStatsFilePath())
+}
+
 func (a *app) defaultBinaryPath() string {
 	return filepath.Join(a.userDataDir(), "bin", updater.BinaryFilename(runtime.GOOS))
 }

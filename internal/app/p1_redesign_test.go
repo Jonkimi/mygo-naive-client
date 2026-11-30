@@ -27,7 +27,7 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 	})
 	a.saveState()
 
-	tt.Key(ui.Cmd, ui.Key2)
+	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
 	cat := a.catalog()
@@ -77,7 +77,7 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 	// Switching away from TabRouting cleans up open popovers
 	a.openRoutingMoreMenu = true
 	a.showRoutingStrategyHelp = true
-	tt.Key(ui.Cmd, ui.Key1)
+	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 	if a.openRoutingMoreMenu || a.showRoutingStrategyHelp {
 		t.Fatalf("expected routing popovers reset when switching tabs")
@@ -226,7 +226,7 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 	}
 	a.saveState()
 
-	tt.Key(ui.Cmd, ui.Key5)
+	tt.Key(ui.Cmd, ui.Key6)
 	tt.Frame()
 	if a.activeTab != TabCloudflare {
 		t.Fatalf("expected TabCloudflare, got %v", a.activeTab)

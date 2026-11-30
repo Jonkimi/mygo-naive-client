@@ -53,6 +53,27 @@ type nodeIPv6Provider interface {
 	IsWarpNode(nodeID string) bool
 }
 
+type ruleNameResolverProvider interface {
+	ResolveRuleNameFromContext(ctx context.Context) string
+}
+
+func resolveRuleName(ctx context.Context, provider NodeProvider) string {
+	if rp, ok := provider.(ruleNameResolverProvider); ok {
+		if name := rp.ResolveRuleNameFromContext(ctx); name != "" {
+			return name
+		}
+	}
+	if ctx != nil {
+		if inboundCtx := adapter.ContextFrom(ctx); inboundCtx != nil {
+			if raw := strings.TrimSpace(inboundCtx.RouteRule); raw != "" {
+				return raw
+			}
+			return "Final"
+		}
+	}
+	return ""
+}
+
 type poolDialAttempt struct {
 	candID            string
 	useDomainFallback bool
@@ -591,6 +612,7 @@ func (p *PoolOutbound) dialAttempt(
 					Target:         targetHost,
 					Port:           destPort,
 					OriginalAction: poolTag,
+					OriginalRule:   resolveRuleName(ctx, p.provider),
 					Error:          firstErr,
 				})
 			}
@@ -665,6 +687,7 @@ func (p *PoolOutbound) DialContext(ctx context.Context, network string, destinat
 				Target:         targetHost,
 				Port:           destination.Port,
 				OriginalAction: p.tag,
+				OriginalRule:   resolveRuleName(ctx, p.provider),
 				Error:          err,
 			})
 		}
@@ -739,6 +762,7 @@ func (p *PoolOutbound) DialContext(ctx context.Context, network string, destinat
 			Target:         targetHost,
 			Port:           destination.Port,
 			OriginalAction: p.tag,
+			OriginalRule:   resolveRuleName(ctx, p.provider),
 			Error:          lastErr,
 		})
 	}

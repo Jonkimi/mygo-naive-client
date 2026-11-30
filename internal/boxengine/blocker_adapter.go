@@ -302,6 +302,7 @@ func (t *blockerDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (
 			Category:       telemetry.FailureDNS,
 			Target:         domain,
 			OriginalAction: "dns",
+			OriginalRule:   "DNS (" + t.underlying.Tag() + ")",
 			Error:          err,
 		})
 	}
@@ -335,6 +336,7 @@ func (t *blockerDNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.M
 				Category:       telemetry.FailureDNS,
 				Target:         domain,
 				OriginalAction: "dns",
+				OriginalRule:   "DNS (" + t.underlying.Tag() + ")",
 				Error:          err,
 			})
 		}
@@ -347,6 +349,7 @@ type blockerOutbound struct {
 	adapter.Outbound
 	blocker  *blocker.Engine
 	fm       *telemetry.FailureMonitor
+	tracker  *telemetry.Tracker
 	provider NodeProvider
 }
 
@@ -407,10 +410,18 @@ func (o *blockerOutbound) DialContext(ctx context.Context, network string, desti
 				Target:         host,
 				Port:           destination.Port,
 				OriginalAction: "direct",
+				OriginalRule:   resolveRuleName(ctx, o.provider),
 				Error:          err,
 			})
 		}
 	} else if err == nil && annotate {
+		if o.tracker != nil && (o.Outbound.Tag() == "direct" || o.Outbound.Tag() == "tailnet-direct") {
+			recRTT := rtt
+			if recRTT <= 0 {
+				recRTT = time.Microsecond
+			}
+			o.tracker.RecordDirectRTT(o.Outbound.Tag(), recRTT)
+		}
 		isSidecar := network == "tcp" && o.provider != nil && strings.HasPrefix(o.Outbound.Tag(), "node-") && o.provider.IsSidecar(o.Outbound.Tag())
 		if isSidecar {
 			sourceKey := ""
@@ -483,6 +494,7 @@ type blockerOutboundRegistry struct {
 	underlying adapter.OutboundRegistry
 	blocker    *blocker.Engine
 	fm         *telemetry.FailureMonitor
+	tracker    *telemetry.Tracker
 	provider   NodeProvider
 }
 
@@ -508,13 +520,14 @@ func (r *blockerOutboundRegistry) CreateOutbound(ctx context.Context, router ada
 	if outboundType != "direct" {
 		return ob, nil
 	}
-	if r.blocker == nil && r.fm == nil {
+	if r.blocker == nil && r.fm == nil && r.tracker == nil {
 		return ob, nil
 	}
 	return &blockerOutbound{
 		Outbound: ob,
 		blocker:  r.blocker,
 		fm:       r.fm,
+		tracker:  r.tracker,
 		provider: r.provider,
 	}, nil
 }

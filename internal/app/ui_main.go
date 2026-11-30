@@ -24,6 +24,9 @@ func (a *app) view(c *ui.Context) {
 	a.applyThemeToContext(c)
 	p := paletteFor(c.Theme())
 
+	if a.activeTab != TabDashboard {
+		a.dashboardLanesExpanded = false
+	}
 	if a.activeTab != TabNodes {
 		a.openNodeMenuID = ""
 		a.openBatchMenu = false
@@ -41,6 +44,7 @@ func (a *app) view(c *ui.Context) {
 	}
 
 	c.OnShortcut(0, ui.KeyEscape, func() {
+		a.dashboardLanesExpanded = false
 		if a.activeLogDrawerID != "" {
 			a.activeLogDrawerID = ""
 		}
@@ -56,13 +60,14 @@ func (a *app) view(c *ui.Context) {
 		a.dnsStrategyHelpOpen = false
 		a.dnsOptimisticHelpOpen = false
 	})
-	c.OnShortcut(ui.Cmd, ui.Key1, func() { a.activeTab = TabNodes })
-	c.OnShortcut(ui.Cmd, ui.Key2, func() { a.activeTab = TabRouting })
-	c.OnShortcut(ui.Cmd, ui.Key3, func() { a.activeTab = TabInsights })
-	c.OnShortcut(ui.Cmd, ui.Key4, func() { a.activeTab = TabTailnet })
-	c.OnShortcut(ui.Cmd, ui.Key5, func() { a.activeTab = TabCloudflare })
-	c.OnShortcut(ui.Cmd, ui.Key6, func() { a.activeTab = TabLogs })
-	c.OnShortcut(ui.Cmd, ui.Key7, func() { a.activeTab = TabSettings })
+	c.OnShortcut(ui.Cmd, ui.Key1, func() { a.activeTab = TabDashboard })
+	c.OnShortcut(ui.Cmd, ui.Key2, func() { a.activeTab = TabNodes })
+	c.OnShortcut(ui.Cmd, ui.Key3, func() { a.activeTab = TabRouting })
+	c.OnShortcut(ui.Cmd, ui.Key4, func() { a.activeTab = TabInsights })
+	c.OnShortcut(ui.Cmd, ui.Key5, func() { a.activeTab = TabTailnet })
+	c.OnShortcut(ui.Cmd, ui.Key6, func() { a.activeTab = TabCloudflare })
+	c.OnShortcut(ui.Cmd, ui.Key7, func() { a.activeTab = TabLogs })
+	c.OnShortcut(ui.Cmd, ui.Key8, func() { a.activeTab = TabSettings })
 	c.OnShortcut(ui.Cmd, ui.KeyComma, func() { a.activeTab = TabSettings })
 	c.OnShortcut(ui.Cmd, ui.KeyB, func() { a.toggleSidebar() })
 	c.OnShortcut(ui.Cmd, ui.KeyN, func() { a.openCreateServiceDialog() })
@@ -75,6 +80,8 @@ func (a *app) view(c *ui.Context) {
 
 		ui.Column(c.Key("main")).Grow(1).MinWidth(0).Background(p.surface).Children(func() {
 			switch a.activeTab {
+			case TabDashboard:
+				a.renderDashboardPage(c, p)
 			case TabNodes:
 				a.renderToolbar(c, p)
 				a.renderTagFilterBar(c, p)

@@ -406,6 +406,19 @@ func (l *QueryLogger) GetStatsSummary() (total int64, blocked int64) {
 	return l.totalQueries, l.totalBlocked
 }
 
+// Get24hStatsSummary returns total and blocked query counts across the trailing 24-hour sliding window.
+func (l *QueryLogger) Get24hStatsSummary(now time.Time) (total int64, blocked int64) {
+	if l == nil {
+		return 0, 0
+	}
+	buckets := l.Get24HourlyBuckets(now)
+	for _, b := range buckets {
+		total += b.Total
+		blocked += b.Blocked
+	}
+	return total, blocked
+}
+
 type sourceBinding struct {
 	logID int64
 	ts    time.Time

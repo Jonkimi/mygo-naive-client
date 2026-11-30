@@ -72,12 +72,13 @@ func (a *app) renderSidebar(c *ui.Context, p palette) {
 				navCol.AlignItems(ui.Center)
 			}
 			navCol.Children(func() {
-				a.renderNavItem(c, p, TabNodes, iconNavNodes, cat.NavNodes(), primaryShortcutLabel("1"), collapsed)
-				a.renderNavItem(c, p, TabRouting, iconNavRouting, cat.NavRouting(), primaryShortcutLabel("2"), collapsed)
-				a.renderNavItem(c, p, TabInsights, iconNavInsights, cat.NavInsights(), primaryShortcutLabel("3"), collapsed)
-				a.renderNavItem(c, p, TabTailnet, iconNavTailnet, cat.NavTailnet(), primaryShortcutLabel("4"), collapsed)
-				a.renderNavItem(c, p, TabCloudflare, iconNavCloudflare, cat.NavCloudflare(), primaryShortcutLabel("5"), collapsed)
-				a.renderNavItem(c, p, TabLogs, iconTerminal, cat.NavLogs(), primaryShortcutLabel("6"), collapsed)
+				a.renderNavItem(c, p, TabDashboard, iconNavDashboard, cat.NavDashboard(), primaryShortcutLabel("1"), collapsed)
+				a.renderNavItem(c, p, TabNodes, iconNavNodes, cat.NavNodes(), primaryShortcutLabel("2"), collapsed)
+				a.renderNavItem(c, p, TabRouting, iconNavRouting, cat.NavRouting(), primaryShortcutLabel("3"), collapsed)
+				a.renderNavItem(c, p, TabInsights, iconNavInsights, cat.NavInsights(), primaryShortcutLabel("4"), collapsed)
+				a.renderNavItem(c, p, TabTailnet, iconNavTailnet, cat.NavTailnet(), primaryShortcutLabel("5"), collapsed)
+				a.renderNavItem(c, p, TabCloudflare, iconNavCloudflare, cat.NavCloudflare(), primaryShortcutLabel("6"), collapsed)
+				a.renderNavItem(c, p, TabLogs, iconTerminal, cat.NavLogs(), primaryShortcutLabel("7"), collapsed)
 				a.renderNavItem(c, p, TabSettings, iconNavSettings, cat.NavSettings(), primaryShortcutLabel(","), collapsed)
 			})
 

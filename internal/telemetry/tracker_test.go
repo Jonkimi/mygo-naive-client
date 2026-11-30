@@ -994,3 +994,25 @@ func TestTracker_IPv6CapabilityAndErrorClassifier(t *testing.T) {
 	}
 }
 
+// TestTracker_DirectEWMAIsolatedFromProxyPool verifies direct/tailnet EWMA updates independently without polluting proxy node stats.
+func TestTracker_DirectEWMAIsolatedFromProxyPool(t *testing.T) {
+	tr := NewTracker()
+	if got := tr.GetDirectEWMA("direct"); got != 0 {
+		t.Fatalf("expected initial direct EWMA 0, got %v", got)
+	}
+	tr.RecordDirectRTT("direct", 50*time.Millisecond)
+	if got := tr.GetDirectEWMA("direct"); got != 50*time.Millisecond {
+		t.Fatalf("expected first direct EWMA 50ms, got %v", got)
+	}
+	// Second sample: 0.8*50 + 0.2*100 = 60ms.
+	tr.RecordDirectRTT("direct", 100*time.Millisecond)
+	if got := tr.GetDirectEWMA("direct"); got != 60*time.Millisecond {
+		t.Fatalf("expected smoothed direct EWMA 60ms, got %v", got)
+	}
+	// Must not pollute proxy node stats.
+	if sc := tr.GetScore("direct"); sc.TotalDials != 0 || sc.EWMA != 0 {
+		t.Fatalf("expected direct EWMA isolated from proxy node stats, got %+v", sc)
+	}
+}
+
+

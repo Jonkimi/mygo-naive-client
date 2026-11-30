@@ -142,6 +142,9 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 
 	a := newApp(tmpDir)
 	a.headless = true
+	// Legacy test harness starts on TabNodes so existing node/routing tests do not need boilerplate tab switches;
+	// dashboard tests explicitly verify newApp's default TabDashboard landing and Cmd+1 navigation.
+	a.activeTab = TabNodes
 	// Isolate tests from mutating the host's real system proxy (networksetup /
 	// gsettings / reg) and prevent OS background traffic from hitting test gateways.
 	a.sysproxy = sysproxy.NewWithExecutor(func(name string, args ...string) ([]byte, error) {
@@ -629,36 +632,43 @@ func TestSettingsPage_SidebarNavigationAndTheme(t *testing.T) {
 	}
 }
 
-// Navigating to the logs and settings workbench pages via Cmd+5 / Cmd+6 / Cmd+, allows hot-switching language and appearance.
+// Navigating across workbench pages via Cmd+1..Cmd+8 / Cmd+, allows hot-switching language and appearance.
 func TestSettingsPage_WorkbenchNavigationAndI18n(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
-	// Switch to Cloudflare tab via Cmd+5
-	tt.Key(ui.Cmd, ui.Key5)
+	// Switch to Dashboard tab via Cmd+1
+	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
-
-	if a.activeTab != TabCloudflare {
-		t.Fatalf("expected activeTab = TabCloudflare after Cmd+5, got %v", a.activeTab)
+	if a.activeTab != TabDashboard {
+		t.Fatalf("expected activeTab = TabDashboard after Cmd+1, got %v", a.activeTab)
 	}
 
-	// Switch to Logs tab via Cmd+6
+	// Switch to Cloudflare tab via Cmd+6
 	tt.Key(ui.Cmd, ui.Key6)
 	tt.Frame()
 
-	if a.activeTab != TabLogs {
-		t.Fatalf("expected activeTab = TabLogs after Cmd+6, got %v", a.activeTab)
+	if a.activeTab != TabCloudflare {
+		t.Fatalf("expected activeTab = TabCloudflare after Cmd+6, got %v", a.activeTab)
 	}
 
-	// Switch to Settings tab via Cmd+7
+	// Switch to Logs tab via Cmd+7
 	tt.Key(ui.Cmd, ui.Key7)
+	tt.Frame()
+
+	if a.activeTab != TabLogs {
+		t.Fatalf("expected activeTab = TabLogs after Cmd+7, got %v", a.activeTab)
+	}
+
+	// Switch to Settings tab via Cmd+8
+	tt.Key(ui.Cmd, ui.Key8)
 	tt.Frame()
 
 	if a.activeTab != TabSettings {
 		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTab)
 	}
 
-	// Switch back to Nodes via Cmd+1
-	tt.Key(ui.Cmd, ui.Key1)
+	// Switch back to Nodes via Cmd+2
+	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 	if a.activeTab != TabNodes {
 		t.Fatalf("expected activeTab = TabNodes, got %v", a.activeTab)
@@ -681,8 +691,8 @@ func TestSettingsPage_WorkbenchNavigationAndI18n(t *testing.T) {
 		t.Fatalf("expected state.Language = LangEn, got %v", a.state.Language)
 	}
 
-	// Switch back to Nodes tab via Cmd+1
-	tt.Key(ui.Cmd, ui.Key1)
+	// Switch back to Nodes tab via Cmd+2
+	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 
 	if a.activeTab != TabNodes {
@@ -1578,7 +1588,7 @@ func TestSidebarGatewayCardAndCompactCardUX(t *testing.T) {
 	}
 
 	// 6. Switch back to Nodes and verify disabled test button tooltip & click toast guidance
-	tt.Key(ui.Cmd, ui.Key1)
+	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 
 	// Hover over stopped latency probe button
@@ -2141,12 +2151,12 @@ func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTab)
 	}
 
-	// 2. Press Cmd+2 to switch to TabRouting
-	tt.Key(ui.Cmd, ui.Key2)
+	// 2. Press Cmd+3 to switch to TabRouting
+	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
 	if a.activeTab != TabRouting {
-		t.Fatalf("expected activeTab TabRouting after Cmd+2, got %v", a.activeTab)
+		t.Fatalf("expected activeTab TabRouting after Cmd+3, got %v", a.activeTab)
 	}
 
 	// 3. Verify Routing Page elements are present
@@ -2200,7 +2210,7 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
 	// Switch to Routing tab
-	tt.Key(ui.Cmd, ui.Key2)
+	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
 	initialCount := len(a.state.RoutingRules)
@@ -2387,7 +2397,7 @@ func TestRuleDrawer_StartStoppedTargetNodes(t *testing.T) {
 	a.state.GatewayEnabled = true
 	a.refreshGatewaySnapshot()
 
-	tt.Key(ui.Cmd, ui.Key2)
+	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
 	a.activeRuleDrawerID = "preset-ai-services"
@@ -2542,7 +2552,7 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	}
 
 	// Navigate to Routing
-	tt.Key(ui.Cmd, ui.Key2)
+	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
 	// Verify Update GeoData button and missing banner are rendered

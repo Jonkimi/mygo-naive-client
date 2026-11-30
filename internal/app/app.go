@@ -45,7 +45,8 @@ import (
 type TabID int
 
 const (
-	TabNodes TabID = iota
+	TabDashboard TabID = iota
+	TabNodes
 	TabRouting
 	TabInsights
 	TabTailnet
@@ -105,6 +106,8 @@ type app struct {
 
 	tracker        *telemetry.Tracker
 	failureMonitor *telemetry.FailureMonitor
+	traffic        *telemetry.TrafficStats
+	regions        *telemetry.RegionResolver
 	gateway         *boxengine.Engine
 	startingGateway *boxengine.Engine
 	gatewayStarting bool
@@ -203,6 +206,12 @@ type app struct {
 	ipv6ProbeURLs          []string
 
 	activeTab              TabID
+	dashboardSelectedLane   string
+	dashboardLanesExpanded  bool
+	dashboardAppRange       int // 0: today, 1: 7d, 2: 30d
+	dashboardExpandedScroll ui.ScrollState
+	dashboardAppsScroll     ui.ScrollState
+	dashboardEwmaScroll     ui.ScrollState
 	activeLogDrawerID      string
 	logDrawerLastID        string
 	logDrawerSearch        string
@@ -418,6 +427,7 @@ func Run() error {
 		}
 		a.stopGateway()
 		wg.Wait()
+		a.flushTrafficStats()
 		a.closeSysproxyWorker()
 		a.destroyTray()
 	})
@@ -441,6 +451,7 @@ func Run() error {
 			}
 			a.stopGateway()
 			wg.Wait()
+			a.flushTrafficStats()
 			a.closeSysproxyWorker()
 			mygo.App.Quit()
 		case <-a.quitCh:
@@ -514,6 +525,8 @@ func newApp(dataDir string) *app {
 		expandedLogs:           make(map[string]bool),
 		tracker:        telemetry.NewTracker(),
 		failureMonitor: telemetry.NewFailureMonitor(500),
+		traffic:        telemetry.NewTrafficStats(),
+		regions:        telemetry.NewRegionResolver(),
 		sysproxy:       sysproxy.New(recPath),
 		router:         routing.NewRouter(st.RoutingRules, st.RoutingFinal),
 		blocker:        blk,
@@ -531,6 +544,9 @@ func newApp(dataDir string) *app {
 	})
 	if st.AutoProbeInterval > 0 {
 		a.tracker.SetProbeInterval(time.Duration(st.AutoProbeInterval) * time.Minute)
+	}
+	if dataDir != "" {
+		a.loadTrafficStats()
 	}
 	a.refreshGeoDataStatus()
 	a.refreshGatewaySnapshot()
@@ -808,6 +824,121 @@ func (a *app) boot() {
 
 	go a.startPeriodicUpdateCheck()
 	go a.startPeriodicProbe()
+	go a.startTrafficSampler()
+	go a.refreshNodeGeoIPRegions()
+}
+
+func (a *app) shouldRefreshTrafficUI() bool {
+	return a.activeTab == TabDashboard && !a.headless
+}
+
+func (a *app) startTrafficSampler() {
+	if a.traffic == nil || a.headless {
+		return
+	}
+	a.loadTrafficStats()
+	a.traffic.Sample(time.Now())
+
+	sampleTicker := time.NewTicker(1 * time.Second)
+	flushTicker := time.NewTicker(30 * time.Second)
+	defer sampleTicker.Stop()
+	defer flushTicker.Stop()
+
+	for {
+		select {
+		case <-a.quitCh:
+			a.flushTrafficStats()
+			return
+		case now := <-sampleTicker.C:
+			a.traffic.Sample(now)
+			if a.win != nil {
+				a.win.Update(func() {
+					if a.shouldRefreshTrafficUI() {
+						a.win.Invalidate()
+					}
+				})
+			}
+		case <-flushTicker.C:
+			a.flushTrafficStats()
+		}
+	}
+}
+
+func (a *app) resolveNodeCountry(svc config.Service) string {
+	if a.regions == nil {
+		return telemetry.InferCountryFromName(svc.Name, svc.Tags)
+	}
+	return a.regions.ResolveNodeCountry(svc.ID, svc.Name, svc.Tags)
+}
+
+func (a *app) refreshNodeGeoIPRegions() {
+	if a.regions == nil {
+		return
+	}
+	ipPath := filepath.Join(a.geodataDir(), "geoip.dat")
+	f, err := os.Open(ipPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	services := a.snapshotServices()
+	var allIPs []net.IP
+	ipBySvc := make(map[string][]net.IP, len(services))
+
+	extractHost := func(svc config.Service) string {
+		if svc.Server != "" {
+			return strings.Trim(strings.TrimSpace(svc.Server), "[]")
+		}
+		if raw := svc.PrimaryProxy(); raw != "" {
+			if u, err := url.Parse(strings.TrimSpace(strings.Split(raw, ",")[0])); err == nil && u.Hostname() != "" {
+				return u.Hostname()
+			}
+		}
+		if svc.ExternalURI != "" {
+			if u, err := url.Parse(strings.TrimSpace(svc.ExternalURI)); err == nil && u.Hostname() != "" {
+				return u.Hostname()
+			}
+		}
+		return ""
+	}
+
+	a.resolvedNodeMu.RLock()
+	for _, svc := range services {
+		if svc.IsBuiltinWarp() {
+			continue
+		}
+		h := extractHost(svc)
+		if h == "" {
+			continue
+		}
+		if ip := net.ParseIP(h); ip != nil {
+			ipBySvc[svc.ID] = []net.IP{ip}
+			allIPs = append(allIPs, ip)
+			continue
+		}
+		if ips := a.resolvedNodeIPs[strings.ToLower(h)]; len(ips) > 0 {
+			ipBySvc[svc.ID] = ips
+			allIPs = append(allIPs, ips...)
+		}
+	}
+	a.resolvedNodeMu.RUnlock()
+
+	if len(allIPs) == 0 {
+		return
+	}
+	ccByIP, err := geodata.LookupCountryCodes(f, allIPs)
+	if err != nil || len(ccByIP) == 0 {
+		return
+	}
+	for svcID, ips := range ipBySvc {
+		for _, ip := range ips {
+			if cc := ccByIP[ip.String()]; cc != "" {
+				a.regions.SetGeoIPCountry(svcID, cc)
+				break
+			}
+		}
+	}
 }
 
 func (a *app) startPeriodicUpdateCheck() {
@@ -3038,6 +3169,7 @@ func (a *app) startGatewayLocked() error {
 		GeoIPDB:               snap.GeoIPDB,
 		Tracker:               a.tracker,
 		FailureMonitor:        a.failureMonitor,
+		TrafficStats:          a.traffic,
 		Blocker:               a.blocker,
 		BootstrapDomains:      append([]string(nil), snap.BootstrapDomains...),
 		BootstrapDNS:          parseOptionalDNSList(snap.BootstrapDNS),

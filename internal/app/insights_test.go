@@ -27,11 +27,11 @@ func TestInsights_NavigationAndMetricsDashboard(t *testing.T) {
 		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTab)
 	}
 
-	// 2. Press Cmd+3 to navigate to TabInsights
-	tt.Key(ui.Cmd, ui.Key3)
+	// 2. Press Cmd+4 to navigate to TabInsights
+	tt.Key(ui.Cmd, ui.Key4)
 	tt.Frame()
 	if a.activeTab != TabInsights {
-		t.Fatalf("expected activeTab TabInsights after Cmd+3, got %v", a.activeTab)
+		t.Fatalf("expected activeTab TabInsights after Cmd+4, got %v", a.activeTab)
 	}
 
 	// 3. Inject queries into blocker logger

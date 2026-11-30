@@ -262,3 +262,28 @@ func TestQueryLogger_NetworkAndDurationBySource(t *testing.T) {
 		t.Fatalf("unexpected entry: %+v", entries)
 	}
 }
+
+// TestQueryLogger_Get24hStatsSummaryExcludesStaleHours verifies 24h summary excludes queries older than the 24-hour sliding window.
+func TestQueryLogger_Get24hStatsSummaryExcludesStaleHours(t *testing.T) {
+	l := NewQueryLogger(32)
+	l.SetDedupWindow(0)
+	now := time.Date(2026, 11, 29, 15, 30, 0, 0, time.Local)
+
+	// 26 hours ago: outside 24h window.
+	l.RecordAt("stale-ad.example", SourceDNS, VerdictBlocked, "ads", now.Add(-26*time.Hour))
+	// Within 24h window: 2 allowed, 1 blocked.
+	l.RecordAt("recent-ok.example", SourceDNS, VerdictAllowed, "", now.Add(-2*time.Hour))
+	l.RecordAt("recent-ok2.example", SourceDNS, VerdictAllowed, "", now.Add(-1*time.Hour))
+	l.RecordAt("recent-ad.example", SourceDNS, VerdictBlocked, "ads", now.Add(-10*time.Minute))
+
+	tot24, blk24 := l.Get24hStatsSummary(now)
+	if tot24 != 3 || blk24 != 1 {
+		t.Fatalf("expected 24h summary total=3 blocked=1, got total=%d blocked=%d", tot24, blk24)
+	}
+	// Process-lifetime summary still includes the stale query.
+	totAll, blkAll := l.GetStatsSummary()
+	if totAll != 4 || blkAll != 2 {
+		t.Fatalf("expected lifetime summary total=4 blocked=2, got total=%d blocked=%d", totAll, blkAll)
+	}
+}
+

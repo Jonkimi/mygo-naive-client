@@ -60,6 +60,7 @@ type EngineOptions struct {
 	GeoIPDB        *geodata.GeoIPDB
 	Tracker        *telemetry.Tracker
 	FailureMonitor *telemetry.FailureMonitor
+	TrafficStats   *telemetry.TrafficStats
 	Blocker               *blocker.Engine
 	BootstrapDomains      []string
 	BootstrapDNS          []string
@@ -175,8 +176,13 @@ type Engine struct {
 	activeIDs         map[string]bool
 	tracker           *telemetry.Tracker
 	failureMonitor    *telemetry.FailureMonitor
+	trafficStats      *telemetry.TrafficStats
 	blocker           *blocker.Engine
 	connTracker       *BlockerConnectionTracker
+	trafficTracker    *TrafficConnectionTracker
+	ruleMetas         []RouteRuleMeta
+	ruleIndex         map[adapter.Rule]RouteRuleMeta
+	ruleNameByStr     map[string]string
 	staticInfraDomains map[string]bool
 	nodeInfraDomains   map[string]bool
 	onTelemetryUpdate         func()
@@ -268,6 +274,7 @@ func New(opts EngineOptions) (*Engine, error) {
 		activeIDs:                 opts.ActiveIDs,
 		tracker:                   opts.Tracker,
 		failureMonitor:            opts.FailureMonitor,
+		trafficStats:              opts.TrafficStats,
 		blocker:                   opts.Blocker,
 		staticInfraDomains:        collectStaticInfraDomains(opts),
 		nodeInfraDomains:          collectNodeInfraDomains(opts.Services),
@@ -338,6 +345,7 @@ func New(opts EngineOptions) (*Engine, error) {
 		b.LogFactory().AttachPlatformWriter(eng.logWriter)
 		b.LogFactory().SetLevel(parsedLvl)
 	}
+	eng.indexCompiledRules(b.Router().Rules())
 	if eng.blocker != nil {
 		eng.connTracker = &BlockerConnectionTracker{
 			blocker:            eng.blocker,
@@ -347,9 +355,62 @@ func New(opts EngineOptions) (*Engine, error) {
 		b.Router().AppendTracker(eng.connTracker)
 		eng.blocker.SetOnUpdate(eng.ClearDNSCache)
 	}
+	if eng.trafficStats != nil {
+		eng.trafficTracker = newTrafficConnectionTracker(eng.trafficStats, eng.ruleIndex)
+		b.Router().AppendTracker(eng.trafficTracker)
+	}
 
 	eng.box = b
 	return eng, nil
+}
+
+func (e *Engine) indexCompiledRules(compiled []adapter.Rule) {
+	if len(compiled) == 0 || len(e.ruleMetas) == 0 {
+		return
+	}
+	n := min(len(compiled), len(e.ruleMetas))
+	idx := make(map[adapter.Rule]RouteRuleMeta, n)
+	nameByStr := make(map[string]string, n)
+	for i := 0; i < n; i++ {
+		r := compiled[i]
+		meta := e.ruleMetas[i]
+		idx[r] = meta
+		if meta.RuleName != "" {
+			if s := strings.TrimSpace(r.String()); s != "" {
+				if _, exists := nameByStr[s]; !exists {
+					nameByStr[s] = meta.RuleName
+				}
+			}
+		}
+	}
+	e.mu.Lock()
+	e.ruleIndex = idx
+	e.ruleNameByStr = nameByStr
+	e.mu.Unlock()
+}
+
+// ResolveRuleNameFromContext resolves the logical routing rule name for an in-flight connection context.
+func (e *Engine) ResolveRuleNameFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	inboundCtx := adapter.ContextFrom(ctx)
+	if inboundCtx == nil {
+		return ""
+	}
+	raw := strings.TrimSpace(inboundCtx.RouteRule)
+	if raw == "" {
+		return "Final"
+	}
+	if e != nil {
+		e.mu.RLock()
+		name := e.ruleNameByStr[raw]
+		e.mu.RUnlock()
+		if name != "" {
+			return name
+		}
+	}
+	return raw
 }
 
 func trackOutboundCloser(eng *Engine, ob adapter.Outbound, err error) (adapter.Outbound, error) {
@@ -406,11 +467,12 @@ func createBoxContext(ctx context.Context, eng *Engine) context.Context {
 	})
 
 	var finalOutboundReg adapter.OutboundRegistry = outboundReg
-	if eng != nil && (eng.blocker != nil || eng.failureMonitor != nil) {
+	if eng != nil && (eng.blocker != nil || eng.failureMonitor != nil || eng.tracker != nil) {
 		finalOutboundReg = &blockerOutboundRegistry{
 			underlying: outboundReg,
 			blocker:    eng.blocker,
 			fm:         eng.failureMonitor,
+			tracker:    eng.tracker,
 			provider:   eng,
 		}
 	}
@@ -2465,47 +2527,65 @@ func effectiveSubDNSStrategy(override, globalStrategy string) string {
 }
 
 func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDomains []string) map[string]any {
+	cfg, _ := buildRouteConfigWithMeta(opts, finalOutbound, allBootstrapDomains)
+	return cfg
+}
+
+func buildRouteConfigWithMeta(opts EngineOptions, finalOutbound string, allBootstrapDomains []string) (map[string]any, []RouteRuleMeta) {
 	var singRules []map[string]any
+	var ruleMetas []RouteRuleMeta
+
+	addRule := func(rule map[string]any, meta RouteRuleMeta) {
+		singRules = append(singRules, rule)
+		ruleMetas = append(ruleMetas, meta)
+	}
+
+	actionMeta := RouteRuleMeta{Kind: "action"}
+	lanMeta := RouteRuleMeta{LaneID: telemetry.LaneIDLANDirect, RuleName: "局域网直连", Kind: "lan"}
+	tailnetMeta := RouteRuleMeta{LaneID: telemetry.LaneIDTailnet, RuleName: "Tailnet", Kind: "tailnet"}
+	infraMeta := RouteRuleMeta{LaneID: "system-infra", RuleName: "Infrastructure", Kind: "infra"}
 
 	// 0. Packet sniffing (ADR-0003, Item 8)
 	if opts.TrafficMode == "tun" {
-		singRules = append(singRules, map[string]any{
+		addRule(map[string]any{
 			"inbound": []string{"tun-in"},
 			"action":  "sniff",
-		})
+		}, actionMeta)
 	}
-	singRules = append(singRules, map[string]any{
+	addRule(map[string]any{
 		"ip_cidr": []string{"0.0.0.0/0", "::/0"},
 		"action":  "sniff",
-	})
+	}, actionMeta)
 
 	// 0.1 DNS hijacking (ADR-0003, ADR-0004)
-	singRules = append(singRules, map[string]any{
+	addRule(map[string]any{
 		"protocol": "dns",
 		"action":   "hijack-dns",
-	})
-	singRules = append(singRules, map[string]any{
+	}, actionMeta)
+	addRule(map[string]any{
 		"port":   []int{53},
 		"action": "hijack-dns",
-	})
+	}, actionMeta)
 
 	// 0.2 Ensure loopback traffic is routed to loopback-direct (bound to lo0) to avoid en0 binding (Errno 49)
-	singRules = append(singRules, map[string]any{
+	addRule(map[string]any{
 		"ip_cidr":  []string{"127.0.0.0/8", "::1/128"},
 		"outbound": "loopback-direct",
-	})
-	singRules = append(singRules, map[string]any{
+	}, lanMeta)
+	addRule(map[string]any{
 		"domain":        []string{"localhost"},
 		"domain_suffix": []string{".local", ".localhost"},
 		"outbound":      "loopback-direct",
-	})
+	}, lanMeta)
 
 	// 0.22 Tailnet traffic (CGNAT, MagicDNS domains/short names, advertised subnet routes) must match
 	// before RFC1918/CGNAT direct rules (0.25) and node CIDR direct rules (0.3).
-	singRules = append(singRules, buildTailnetRouteRules(opts)...)
+	for _, tr := range buildTailnetRouteRules(opts) {
+		addRule(tr, tailnetMeta)
+	}
 
 	// 0.25 Ensure RFC1918 private / LAN traffic is always routed direct to protect local network services
-	singRules = append(singRules, map[string]any{
+	addRule(map[string]any{
 		"ip_cidr": []string{
 			"10.0.0.0/8",
 			"172.16.0.0/12",
@@ -2516,11 +2596,11 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 			"fe80::/10",
 		},
 		"outbound": "direct",
-	})
-	singRules = append(singRules, map[string]any{
+	}, lanMeta)
+	addRule(map[string]any{
 		"domain_suffix": []string{".lan", ".internal", ".home.arpa"},
 		"outbound":      "direct",
-	})
+	}, lanMeta)
 
 	// 0.3 Node Server IPs routed directly to guarantee sidecars (naive, xray) never loop into proxy pool
 	var nodeCIDRs []string
@@ -2530,24 +2610,24 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 		}
 	}
 	if len(nodeCIDRs) > 0 {
-		singRules = append(singRules, map[string]any{
+		addRule(map[string]any{
 			"ip_cidr":  nodeCIDRs,
 			"outbound": "direct",
-		})
+		}, infraMeta)
 	}
 
 	// 0.4 Cloudflare WARP Anycast endpoints routed directly to prevent local WARP routing loops
-	singRules = append(singRules, map[string]any{
+	addRule(map[string]any{
 		"ip_cidr":  warp.AnycastBypassCIDRs(),
 		"outbound": "direct",
-	})
+	}, infraMeta)
 
 	// 0.4 Bootstrap domains & IPs routing directly to avoid TUN/proxy deadlocks (Item 6)
 	if len(allBootstrapDomains) > 0 {
-		singRules = append(singRules, map[string]any{
+		addRule(map[string]any{
 			"domain":   allBootstrapDomains,
 			"outbound": "direct",
-		})
+		}, infraMeta)
 	}
 	var bootstrapIPs []string
 	bootstrapList := opts.BootstrapDNS
@@ -2581,10 +2661,10 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 		}
 	}
 	if len(bootstrapIPs) > 0 {
-		singRules = append(singRules, map[string]any{
+		addRule(map[string]any{
 			"ip_cidr":  bootstrapIPs,
 			"outbound": "direct",
-		})
+		}, infraMeta)
 	}
 
 	// 4.2 User rules (custom rules prioritized before preset rules)
@@ -2595,6 +2675,15 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 		}
 
 		outbound := resolveRouteOutbound(r.Action, opts.TailnetMode)
+		kind := "user"
+		if r.Action.Type == routing.ActionBlock {
+			kind = "block"
+		}
+		ruleMeta := RouteRuleMeta{
+			LaneID:   r.ID,
+			RuleName: r.Name,
+			Kind:     kind,
+		}
 
 		// 1. Direct domain matching rule
 		if len(r.DomainFull) > 0 || len(r.DomainSuffix) > 0 || len(r.DomainKeyword) > 0 {
@@ -2608,15 +2697,15 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 			if len(r.DomainKeyword) > 0 {
 				sr["domain_keyword"] = r.DomainKeyword
 			}
-			singRules = append(singRules, sr)
+			addRule(sr, ruleMeta)
 		}
 
 		// 2. IP CIDR matching rule (separate rule; sing-box evaluates fields within a single rule with logical AND)
 		if len(r.IPCidr) > 0 {
-			singRules = append(singRules, map[string]any{
+			addRule(map[string]any{
 				"ip_cidr":  r.IPCidr,
 				"outbound": outbound,
-			})
+			}, ruleMeta)
 		}
 
 		// 3. RuleSet matching rule (OR logic with domain criteria)
@@ -2634,10 +2723,10 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 				rsets = append(rsets, "geoip-"+cleanGI)
 			}
 			if len(rsets) > 0 {
-				singRules = append(singRules, map[string]any{
+				addRule(map[string]any{
 					"rule_set": rsets,
 					"outbound": outbound,
-				})
+				}, ruleMeta)
 			}
 		}
 	}
@@ -2646,8 +2735,8 @@ func buildRouteConfig(opts EngineOptions, finalOutbound string, allBootstrapDoma
 		"rules":                 singRules,
 		"final":                 finalOutbound,
 		"auto_detect_interface": true,
-		"find_process":          opts.Blocker != nil && opts.Blocker.Logger() != nil,
-	}
+		"find_process":          (opts.Blocker != nil && opts.Blocker.Logger() != nil) || opts.TrafficStats != nil,
+	}, ruleMetas
 }
 
 func (e *Engine) buildConfig(ctx context.Context, opts EngineOptions, host string, port int) (*option.Options, error) {
@@ -2678,7 +2767,9 @@ func (e *Engine) buildConfig(ctx context.Context, opts EngineOptions, host strin
 		configMap["endpoints"] = endpoints
 	}
 	configMap["dns"] = buildDNSConfig(opts, finalOutbound, allBootstrapDomains)
-	configMap["route"] = buildRouteConfig(opts, finalOutbound, allBootstrapDomains)
+	routeCfg, ruleMetas := buildRouteConfigWithMeta(opts, finalOutbound, allBootstrapDomains)
+	configMap["route"] = routeCfg
+	e.ruleMetas = ruleMetas
 
 	// Build RuleSets
 	siteTags, ipTags := collectRuleSetTags(opts)
