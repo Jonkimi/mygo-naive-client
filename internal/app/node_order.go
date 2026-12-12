@@ -291,7 +291,9 @@ func (a *app) moveServiceBy(id string, delta int) bool {
 	a.refreshServicesSnapshot()
 	a.saveState()
 	a.rebuildTrayMenu()
-	a.serviceListState.ScrollIntoView(target)
+	if a.serviceList != nil {
+		a.serviceList.ScrollTo(target, 0)
+	}
 	return true
 }
 
@@ -330,8 +332,8 @@ func (a *app) togglePinService(id string) bool {
 	a.refreshServicesSnapshot()
 	a.saveState()
 	a.rebuildTrayMenu()
-	if svc.Pinned {
-		a.serviceListState.ScrollIntoView(0)
+	if svc.Pinned && a.serviceList != nil {
+		a.serviceList.ScrollTo(0, 0)
 	}
 	return true
 }
@@ -371,7 +373,9 @@ func (a *app) moveServiceToTop(id string) bool {
 	a.refreshServicesSnapshot()
 	a.saveState()
 	a.rebuildTrayMenu()
-	a.serviceListState.ScrollIntoView(insertAt)
+	if a.serviceList != nil {
+		a.serviceList.ScrollTo(insertAt, 0)
+	}
 	if wasNonCustom {
 		a.toast(a.catalog().ToastSwitchedToCustomOrder())
 	}

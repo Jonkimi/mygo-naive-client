@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,28 +32,45 @@ var (
 	iconLaneGlobe = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><line x1="2" y1="8" x2="14" y2="8"/><path d="M8 2a8.5 8.5 0 0 1 2.4 6A8.5 8.5 0 0 1 8 14a8.5 8.5 0 0 1-2.4-6A8.5 8.5 0 0 1 8 2z"/></svg>`))
 )
 
+var (
+	styleRegionBadgeWrap = s.Of(
+		s.Width(16), s.Height(11),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.NoShrink(true),
+	)
+	styleRegionCodePill = s.Of(
+		s.Width(16), s.Height(11),
+		s.Radius(2),
+		s.Background(pal.elevated),
+		s.BorderWidth(0.7), s.BorderColor(pal.border),
+		s.Align(s.Center), s.Justify(s.Center),
+	)
+	styleRegionCodeText = s.Of(
+		s.FontSize(7.5), s.FontWeight(s.Bold),
+		s.TextColor(pal.textMuted), s.NoWrap(true),
+	)
+)
+
 // renderDashboardRegionBadge renders a 16x11 vector SVG country flag or aligned semantic micro-icon.
-func renderDashboardRegionBadge(c *ui.Context, p palette, regionCode string) {
+func renderDashboardRegionBadge(regionCode string) {
 	code := strings.ToUpper(strings.TrimSpace(regionCode))
-	ui.Row(c).Size(16, 11).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+	ui.Row().Style(styleRegionBadgeWrap).Children(func() {
 		switch code {
 		case "MESH":
-			ui.Icon(c, iconLaneMesh).Size(14, 11).TextColor(p.greenText)
+			ui.Icon(iconLaneMesh).Style(s.Width(14), s.Height(11), s.TextColor(pal.greenText))
 		case "BLOCK":
-			ui.Icon(c, iconLaneBlock).Size(13, 11).TextColor(p.redText)
+			ui.Icon(iconLaneBlock).Style(s.Width(13), s.Height(11), s.TextColor(pal.redText))
 		case "LAN":
-			ui.Icon(c, iconLaneLAN).Size(14, 11).TextColor(p.textMuted)
+			ui.Icon(iconLaneLAN).Style(s.Width(14), s.Height(11), s.TextColor(pal.textMuted))
 		default:
 			if svg, ok := flagSVGByCode[code]; ok {
-				ui.Image(c, svg).Size(16, 11)
+				ui.Image(svg).Style(s.Width(16), s.Height(11))
 			} else if len(code) == 2 {
-				ui.Row(c).Size(16, 11).Radius(2).Background(p.elevated).Border(0.7, p.border).
-					AlignItems(ui.Center).Justify(ui.Center).
-					Children(func() {
-						ui.Text(c, code).FontSize(7.5).FontWeight(700).TextColor(p.textMuted).NoWrap()
-					})
+				ui.Row().Style(styleRegionCodePill).Children(func() {
+					ui.Text(code).Style(styleRegionCodeText)
+				})
 			} else {
-				ui.Icon(c, iconLaneGlobe).Size(12, 11).TextColor(p.textDim)
+				ui.Icon(iconLaneGlobe).Style(s.Width(12), s.Height(11), s.TextColor(pal.textDim))
 			}
 		}
 	})

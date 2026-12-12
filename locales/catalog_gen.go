@@ -36,7 +36,9 @@ func In(locale string) Messages { return Messages{locale} }
 
 // Code says "en"
 // in the language the app shows.
-func Code() string { return In(i18n.Locale()).Code() }
+func Code() string {
+	return i18n.Say(func(l string) string { return In(l).Code() })
+}
 
 // Code says "en"
 // in the language of msgs.
@@ -46,7 +48,9 @@ func (msgs Messages) Code() string {
 
 // NavNodes says "Nodes"
 // in the language the app shows.
-func NavNodes() string { return In(i18n.Locale()).NavNodes() }
+func NavNodes() string {
+	return i18n.Say(func(l string) string { return In(l).NavNodes() })
+}
 
 // NavNodes says "Nodes"
 // in the language of msgs.
@@ -56,7 +60,9 @@ func (msgs Messages) NavNodes() string {
 
 // NavRouting says "Routing"
 // in the language the app shows.
-func NavRouting() string { return In(i18n.Locale()).NavRouting() }
+func NavRouting() string {
+	return i18n.Say(func(l string) string { return In(l).NavRouting() })
+}
 
 // NavRouting says "Routing"
 // in the language of msgs.
@@ -66,7 +72,9 @@ func (msgs Messages) NavRouting() string {
 
 // RoutingTitle says "Routing Rules"
 // in the language the app shows.
-func RoutingTitle() string { return In(i18n.Locale()).RoutingTitle() }
+func RoutingTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingTitle() })
+}
 
 // RoutingTitle says "Routing Rules"
 // in the language of msgs.
@@ -76,7 +84,9 @@ func (msgs Messages) RoutingTitle() string {
 
 // RoutingSubtitle says "Rule-based adaptive traffic dispatcher and tag pools"
 // in the language the app shows.
-func RoutingSubtitle() string { return In(i18n.Locale()).RoutingSubtitle() }
+func RoutingSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingSubtitle() })
+}
 
 // RoutingSubtitle says "Rule-based adaptive traffic dispatcher and tag pools"
 // in the language of msgs.
@@ -86,7 +96,9 @@ func (msgs Messages) RoutingSubtitle() string {
 
 // RoutingDnsAlignmentTitle says "DNS Resolution Strategy"
 // in the language the app shows.
-func RoutingDnsAlignmentTitle() string { return In(i18n.Locale()).RoutingDnsAlignmentTitle() }
+func RoutingDnsAlignmentTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingDnsAlignmentTitle() })
+}
 
 // RoutingDnsAlignmentTitle says "DNS Resolution Strategy"
 // in the language of msgs.
@@ -96,7 +108,9 @@ func (msgs Messages) RoutingDnsAlignmentTitle() string {
 
 // RoutingDnsAlignmentDesc says "Direct traffic resolves via Domestic DoH, proxy traffic resolves remotely, and TUN mode captures global anti-pollutio…"
 // in the language the app shows.
-func RoutingDnsAlignmentDesc() string { return In(i18n.Locale()).RoutingDnsAlignmentDesc() }
+func RoutingDnsAlignmentDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingDnsAlignmentDesc() })
+}
 
 // RoutingDnsAlignmentDesc says "Direct traffic resolves via Domestic DoH, proxy traffic resolves remotely, and TUN mode captures global anti-pollutio…"
 // in the language of msgs.
@@ -106,7 +120,9 @@ func (msgs Messages) RoutingDnsAlignmentDesc() string {
 
 // RoutingSmartPoolTitle says "Smart Proxy Pool & Adaptive Routing"
 // in the language the app shows.
-func RoutingSmartPoolTitle() string { return In(i18n.Locale()).RoutingSmartPoolTitle() }
+func RoutingSmartPoolTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingSmartPoolTitle() })
+}
 
 // RoutingSmartPoolTitle says "Smart Proxy Pool & Adaptive Routing"
 // in the language of msgs.
@@ -116,7 +132,9 @@ func (msgs Messages) RoutingSmartPoolTitle() string {
 
 // RoutingSmartPoolDesc says "Dynamically selects the healthiest node based on real EWMA latency, success rate, and sticky affinity."
 // in the language the app shows.
-func RoutingSmartPoolDesc() string { return In(i18n.Locale()).RoutingSmartPoolDesc() }
+func RoutingSmartPoolDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingSmartPoolDesc() })
+}
 
 // RoutingSmartPoolDesc says "Dynamically selects the healthiest node based on real EWMA latency, success rate, and sticky affinity."
 // in the language of msgs.
@@ -126,7 +144,9 @@ func (msgs Messages) RoutingSmartPoolDesc() string {
 
 // RoutingSmartPoolDetailEWMA says "Real Latency Priority: Tracks true business first-packet RTT (EWMA) in real time to reflect actual internet health."
 // in the language the app shows.
-func RoutingSmartPoolDetailEWMA() string { return In(i18n.Locale()).RoutingSmartPoolDetailEWMA() }
+func RoutingSmartPoolDetailEWMA() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingSmartPoolDetailEWMA() })
+}
 
 // RoutingSmartPoolDetailEWMA says "Real Latency Priority: Tracks true business first-packet RTT (EWMA) in real time to reflect actual internet health."
 // in the language of msgs.
@@ -136,7 +156,9 @@ func (msgs Messages) RoutingSmartPoolDetailEWMA() string {
 
 // RoutingSmartPoolDetailCircuit says "Success Rate & Circuit Breaker: Evaluates EWMA / SuccessRate²; 3 consecutive failures trip a 60s circuit breaker pen…"
 // in the language the app shows.
-func RoutingSmartPoolDetailCircuit() string { return In(i18n.Locale()).RoutingSmartPoolDetailCircuit() }
+func RoutingSmartPoolDetailCircuit() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingSmartPoolDetailCircuit() })
+}
 
 // RoutingSmartPoolDetailCircuit says "Success Rate & Circuit Breaker: Evaluates EWMA / SuccessRate²; 3 consecutive failures trip a 60s circuit breaker pen…"
 // in the language of msgs.
@@ -147,7 +169,7 @@ func (msgs Messages) RoutingSmartPoolDetailCircuit() string {
 // RoutingSmartPoolDetailAffinity says "Sticky Affinity: Locks each domain to its active node, switching only when a candidate is >30ms and >20% faster."
 // in the language the app shows.
 func RoutingSmartPoolDetailAffinity() string {
-	return In(i18n.Locale()).RoutingSmartPoolDetailAffinity()
+	return i18n.Say(func(l string) string { return In(l).RoutingSmartPoolDetailAffinity() })
 }
 
 // RoutingSmartPoolDetailAffinity says "Sticky Affinity: Locks each domain to its active node, switching only when a candidate is >30ms and >20% faster."
@@ -158,7 +180,9 @@ func (msgs Messages) RoutingSmartPoolDetailAffinity() string {
 
 // RoutingDnsDescDirect says "Direct Traffic: Resolved locally via Domestic DoH (optimal CDN routing and LAN accessibility), then connects to desti…"
 // in the language the app shows.
-func RoutingDnsDescDirect() string { return In(i18n.Locale()).RoutingDnsDescDirect() }
+func RoutingDnsDescDirect() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingDnsDescDirect() })
+}
 
 // RoutingDnsDescDirect says "Direct Traffic: Resolved locally via Domestic DoH (optimal CDN routing and LAN accessibility), then connects to desti…"
 // in the language of msgs.
@@ -168,7 +192,9 @@ func (msgs Messages) RoutingDnsDescDirect() string {
 
 // RoutingDnsDescProxyPort says "Proxy Traffic (Port Proxy Mode): Domain names are forwarded via encrypted tunnel to remote nodes for resolution (Remo…"
 // in the language the app shows.
-func RoutingDnsDescProxyPort() string { return In(i18n.Locale()).RoutingDnsDescProxyPort() }
+func RoutingDnsDescProxyPort() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingDnsDescProxyPort() })
+}
 
 // RoutingDnsDescProxyPort says "Proxy Traffic (Port Proxy Mode): Domain names are forwarded via encrypted tunnel to remote nodes for resolution (Remo…"
 // in the language of msgs.
@@ -178,7 +204,9 @@ func (msgs Messages) RoutingDnsDescProxyPort() string {
 
 // RoutingDnsDescTun says "Virtual TUN Mode: System-wide DNS requests are captured; non-direct domains resolve securely via Remote DoH over prox…"
 // in the language the app shows.
-func RoutingDnsDescTun() string { return In(i18n.Locale()).RoutingDnsDescTun() }
+func RoutingDnsDescTun() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingDnsDescTun() })
+}
 
 // RoutingDnsDescTun says "Virtual TUN Mode: System-wide DNS requests are captured; non-direct domains resolve securely via Remote DoH over prox…"
 // in the language of msgs.
@@ -188,7 +216,9 @@ func (msgs Messages) RoutingDnsDescTun() string {
 
 // DnsDomesticBadge says "DoH: Domestic Direct"
 // in the language the app shows.
-func DnsDomesticBadge() string { return In(i18n.Locale()).DnsDomesticBadge() }
+func DnsDomesticBadge() string {
+	return i18n.Say(func(l string) string { return In(l).DnsDomesticBadge() })
+}
 
 // DnsDomesticBadge says "DoH: Domestic Direct"
 // in the language of msgs.
@@ -198,7 +228,9 @@ func (msgs Messages) DnsDomesticBadge() string {
 
 // DnsRemoteBadge says "DoH: Anti-Pollution"
 // in the language the app shows.
-func DnsRemoteBadge() string { return In(i18n.Locale()).DnsRemoteBadge() }
+func DnsRemoteBadge() string {
+	return i18n.Say(func(l string) string { return In(l).DnsRemoteBadge() })
+}
 
 // DnsRemoteBadge says "DoH: Anti-Pollution"
 // in the language of msgs.
@@ -208,7 +240,9 @@ func (msgs Messages) DnsRemoteBadge() string {
 
 // RuleActionDirectHint says "Direct Outbound: Traffic connects directly to destination, and domain DNS resolves via local Domestic DoH directly."
 // in the language the app shows.
-func RuleActionDirectHint() string { return In(i18n.Locale()).RuleActionDirectHint() }
+func RuleActionDirectHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleActionDirectHint() })
+}
 
 // RuleActionDirectHint says "Direct Outbound: Traffic connects directly to destination, and domain DNS resolves via local Domestic DoH directly."
 // in the language of msgs.
@@ -218,7 +252,9 @@ func (msgs Messages) RuleActionDirectHint() string {
 
 // RuleActionProxyHint says "Proxy Outbound: Traffic routed via proxy nodes. Domain names resolve remotely in port mode, or via Remote DoH tunnels…"
 // in the language the app shows.
-func RuleActionProxyHint() string { return In(i18n.Locale()).RuleActionProxyHint() }
+func RuleActionProxyHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleActionProxyHint() })
+}
 
 // RuleActionProxyHint says "Proxy Outbound: Traffic routed via proxy nodes. Domain names resolve remotely in port mode, or via Remote DoH tunnels…"
 // in the language of msgs.
@@ -228,7 +264,9 @@ func (msgs Messages) RuleActionProxyHint() string {
 
 // RoutingCustomSection says "Custom Rules"
 // in the language the app shows.
-func RoutingCustomSection() string { return In(i18n.Locale()).RoutingCustomSection() }
+func RoutingCustomSection() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingCustomSection() })
+}
 
 // RoutingCustomSection says "Custom Rules"
 // in the language of msgs.
@@ -238,7 +276,9 @@ func (msgs Messages) RoutingCustomSection() string {
 
 // RoutingCustomEmpty says "No custom rules. Click 'New Rule' to add rules that take priority over presets."
 // in the language the app shows.
-func RoutingCustomEmpty() string { return In(i18n.Locale()).RoutingCustomEmpty() }
+func RoutingCustomEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingCustomEmpty() })
+}
 
 // RoutingCustomEmpty says "No custom rules. Click 'New Rule' to add rules that take priority over presets."
 // in the language of msgs.
@@ -248,7 +288,9 @@ func (msgs Messages) RoutingCustomEmpty() string {
 
 // RoutingPresetsSection says "Preset Rule Groups"
 // in the language the app shows.
-func RoutingPresetsSection() string { return In(i18n.Locale()).RoutingPresetsSection() }
+func RoutingPresetsSection() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingPresetsSection() })
+}
 
 // RoutingPresetsSection says "Preset Rule Groups"
 // in the language of msgs.
@@ -258,7 +300,9 @@ func (msgs Messages) RoutingPresetsSection() string {
 
 // RoutingFinalFallback says "Default Fallback Outbound"
 // in the language the app shows.
-func RoutingFinalFallback() string { return In(i18n.Locale()).RoutingFinalFallback() }
+func RoutingFinalFallback() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingFinalFallback() })
+}
 
 // RoutingFinalFallback says "Default Fallback Outbound"
 // in the language of msgs.
@@ -268,7 +312,9 @@ func (msgs Messages) RoutingFinalFallback() string {
 
 // RoutingFinalDesc says "Fallback outbound action when none of the routing rules match"
 // in the language the app shows.
-func RoutingFinalDesc() string { return In(i18n.Locale()).RoutingFinalDesc() }
+func RoutingFinalDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingFinalDesc() })
+}
 
 // RoutingFinalDesc says "Fallback outbound action when none of the routing rules match"
 // in the language of msgs.
@@ -278,7 +324,9 @@ func (msgs Messages) RoutingFinalDesc() string {
 
 // RoutingFinalAlwaysActive says "Always Active"
 // in the language the app shows.
-func RoutingFinalAlwaysActive() string { return In(i18n.Locale()).RoutingFinalAlwaysActive() }
+func RoutingFinalAlwaysActive() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingFinalAlwaysActive() })
+}
 
 // RoutingFinalAlwaysActive says "Always Active"
 // in the language of msgs.
@@ -288,7 +336,9 @@ func (msgs Messages) RoutingFinalAlwaysActive() string {
 
 // RoutingProxy says "Proxy"
 // in the language the app shows.
-func RoutingProxy() string { return In(i18n.Locale()).RoutingProxy() }
+func RoutingProxy() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingProxy() })
+}
 
 // RoutingProxy says "Proxy"
 // in the language of msgs.
@@ -298,7 +348,9 @@ func (msgs Messages) RoutingProxy() string {
 
 // RoutingTagPool says "Tag Pool"
 // in the language the app shows.
-func RoutingTagPool() string { return In(i18n.Locale()).RoutingTagPool() }
+func RoutingTagPool() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingTagPool() })
+}
 
 // RoutingTagPool says "Tag Pool"
 // in the language of msgs.
@@ -308,7 +360,9 @@ func (msgs Messages) RoutingTagPool() string {
 
 // RoutingDirect says "Direct"
 // in the language the app shows.
-func RoutingDirect() string { return In(i18n.Locale()).RoutingDirect() }
+func RoutingDirect() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingDirect() })
+}
 
 // RoutingDirect says "Direct"
 // in the language of msgs.
@@ -318,7 +372,9 @@ func (msgs Messages) RoutingDirect() string {
 
 // RoutingBlock says "Block"
 // in the language the app shows.
-func RoutingBlock() string { return In(i18n.Locale()).RoutingBlock() }
+func RoutingBlock() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingBlock() })
+}
 
 // RoutingBlock says "Block"
 // in the language of msgs.
@@ -328,7 +384,9 @@ func (msgs Messages) RoutingBlock() string {
 
 // RoutingProxyPool says "Active Proxy Pool"
 // in the language the app shows.
-func RoutingProxyPool() string { return In(i18n.Locale()).RoutingProxyPool() }
+func RoutingProxyPool() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingProxyPool() })
+}
 
 // RoutingProxyPool says "Active Proxy Pool"
 // in the language of msgs.
@@ -338,7 +396,9 @@ func (msgs Messages) RoutingProxyPool() string {
 
 // RoutingOnlineCount says "{count} online"
 // in the language the app shows.
-func RoutingOnlineCount(count string) string { return In(i18n.Locale()).RoutingOnlineCount(count) }
+func RoutingOnlineCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).RoutingOnlineCount(count) })
+}
 
 // RoutingOnlineCount says "{count} online"
 // in the language of msgs.
@@ -348,7 +408,9 @@ func (msgs Messages) RoutingOnlineCount(count string) string {
 
 // NewRule says "New Rule"
 // in the language the app shows.
-func NewRule() string { return In(i18n.Locale()).NewRule() }
+func NewRule() string {
+	return i18n.Say(func(l string) string { return In(l).NewRule() })
+}
 
 // NewRule says "New Rule"
 // in the language of msgs.
@@ -358,7 +420,9 @@ func (msgs Messages) NewRule() string {
 
 // EditRule says "Edit Rule"
 // in the language the app shows.
-func EditRule() string { return In(i18n.Locale()).EditRule() }
+func EditRule() string {
+	return i18n.Say(func(l string) string { return In(l).EditRule() })
+}
 
 // EditRule says "Edit Rule"
 // in the language of msgs.
@@ -368,7 +432,9 @@ func (msgs Messages) EditRule() string {
 
 // EditFinalRule says "Edit Fallback Policy"
 // in the language the app shows.
-func EditFinalRule() string { return In(i18n.Locale()).EditFinalRule() }
+func EditFinalRule() string {
+	return i18n.Say(func(l string) string { return In(l).EditFinalRule() })
+}
 
 // EditFinalRule says "Edit Fallback Policy"
 // in the language of msgs.
@@ -378,7 +444,9 @@ func (msgs Messages) EditFinalRule() string {
 
 // DeleteRule says "Delete Rule"
 // in the language the app shows.
-func DeleteRule() string { return In(i18n.Locale()).DeleteRule() }
+func DeleteRule() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteRule() })
+}
 
 // DeleteRule says "Delete Rule"
 // in the language of msgs.
@@ -388,7 +456,9 @@ func (msgs Messages) DeleteRule() string {
 
 // RuleNameLabel says "Rule Name"
 // in the language the app shows.
-func RuleNameLabel() string { return In(i18n.Locale()).RuleNameLabel() }
+func RuleNameLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleNameLabel() })
+}
 
 // RuleNameLabel says "Rule Name"
 // in the language of msgs.
@@ -398,7 +468,9 @@ func (msgs Messages) RuleNameLabel() string {
 
 // RuleDescLabel says "Description"
 // in the language the app shows.
-func RuleDescLabel() string { return In(i18n.Locale()).RuleDescLabel() }
+func RuleDescLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDescLabel() })
+}
 
 // RuleDescLabel says "Description"
 // in the language of msgs.
@@ -408,7 +480,9 @@ func (msgs Messages) RuleDescLabel() string {
 
 // RuleCardDefaultDesc says "No description"
 // in the language the app shows.
-func RuleCardDefaultDesc() string { return In(i18n.Locale()).RuleCardDefaultDesc() }
+func RuleCardDefaultDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleCardDefaultDesc() })
+}
 
 // RuleCardDefaultDesc says "No description"
 // in the language of msgs.
@@ -418,7 +492,9 @@ func (msgs Messages) RuleCardDefaultDesc() string {
 
 // RuleActionLabel says "Outbound Action"
 // in the language the app shows.
-func RuleActionLabel() string { return In(i18n.Locale()).RuleActionLabel() }
+func RuleActionLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleActionLabel() })
+}
 
 // RuleActionLabel says "Outbound Action"
 // in the language of msgs.
@@ -428,7 +504,9 @@ func (msgs Messages) RuleActionLabel() string {
 
 // RuleTagLabel says "Target Tag"
 // in the language the app shows.
-func RuleTagLabel() string { return In(i18n.Locale()).RuleTagLabel() }
+func RuleTagLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTagLabel() })
+}
 
 // RuleTagLabel says "Target Tag"
 // in the language of msgs.
@@ -438,7 +516,9 @@ func (msgs Messages) RuleTagLabel() string {
 
 // RuleTagHint says "e.g. AI, Media, US"
 // in the language the app shows.
-func RuleTagHint() string { return In(i18n.Locale()).RuleTagHint() }
+func RuleTagHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTagHint() })
+}
 
 // RuleTagHint says "e.g. AI, Media, US"
 // in the language of msgs.
@@ -448,7 +528,9 @@ func (msgs Messages) RuleTagHint() string {
 
 // RuleDomainsLabel says "Domain Suffixes (one per line)"
 // in the language the app shows.
-func RuleDomainsLabel() string { return In(i18n.Locale()).RuleDomainsLabel() }
+func RuleDomainsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDomainsLabel() })
+}
 
 // RuleDomainsLabel says "Domain Suffixes (one per line)"
 // in the language of msgs.
@@ -458,7 +540,9 @@ func (msgs Messages) RuleDomainsLabel() string {
 
 // RuleDomainsHint says "e.g. openai.com\nchatgpt.com"
 // in the language the app shows.
-func RuleDomainsHint() string { return In(i18n.Locale()).RuleDomainsHint() }
+func RuleDomainsHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDomainsHint() })
+}
 
 // RuleDomainsHint says "e.g. openai.com\nchatgpt.com"
 // in the language of msgs.
@@ -468,7 +552,9 @@ func (msgs Messages) RuleDomainsHint() string {
 
 // RuleCIDRsLabel says "IP-CIDR Ranges (one per line)"
 // in the language the app shows.
-func RuleCIDRsLabel() string { return In(i18n.Locale()).RuleCIDRsLabel() }
+func RuleCIDRsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleCIDRsLabel() })
+}
 
 // RuleCIDRsLabel says "IP-CIDR Ranges (one per line)"
 // in the language of msgs.
@@ -478,7 +564,9 @@ func (msgs Messages) RuleCIDRsLabel() string {
 
 // RuleCIDRsHint says "e.g. 192.168.0.0/16\n10.0.0.0/8"
 // in the language the app shows.
-func RuleCIDRsHint() string { return In(i18n.Locale()).RuleCIDRsHint() }
+func RuleCIDRsHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleCIDRsHint() })
+}
 
 // RuleCIDRsHint says "e.g. 192.168.0.0/16\n10.0.0.0/8"
 // in the language of msgs.
@@ -488,7 +576,9 @@ func (msgs Messages) RuleCIDRsHint() string {
 
 // RuleKeywordsLabel says "Domain Keywords"
 // in the language the app shows.
-func RuleKeywordsLabel() string { return In(i18n.Locale()).RuleKeywordsLabel() }
+func RuleKeywordsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleKeywordsLabel() })
+}
 
 // RuleKeywordsLabel says "Domain Keywords"
 // in the language of msgs.
@@ -498,7 +588,9 @@ func (msgs Messages) RuleKeywordsLabel() string {
 
 // RuleKeywordsHint says "e.g. netflix, spotify"
 // in the language the app shows.
-func RuleKeywordsHint() string { return In(i18n.Locale()).RuleKeywordsHint() }
+func RuleKeywordsHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleKeywordsHint() })
+}
 
 // RuleKeywordsHint says "e.g. netflix, spotify"
 // in the language of msgs.
@@ -508,7 +600,9 @@ func (msgs Messages) RuleKeywordsHint() string {
 
 // RuleTabCriteria says "Domains & IPs"
 // in the language the app shows.
-func RuleTabCriteria() string { return In(i18n.Locale()).RuleTabCriteria() }
+func RuleTabCriteria() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTabCriteria() })
+}
 
 // RuleTabCriteria says "Domains & IPs"
 // in the language of msgs.
@@ -518,7 +612,9 @@ func (msgs Messages) RuleTabCriteria() string {
 
 // RuleTabGeoData says "GeoData Rules"
 // in the language the app shows.
-func RuleTabGeoData() string { return In(i18n.Locale()).RuleTabGeoData() }
+func RuleTabGeoData() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTabGeoData() })
+}
 
 // RuleTabGeoData says "GeoData Rules"
 // in the language of msgs.
@@ -528,7 +624,9 @@ func (msgs Messages) RuleTabGeoData() string {
 
 // RuleGeoSiteLabel says "GeoSite Tags"
 // in the language the app shows.
-func RuleGeoSiteLabel() string { return In(i18n.Locale()).RuleGeoSiteLabel() }
+func RuleGeoSiteLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleGeoSiteLabel() })
+}
 
 // RuleGeoSiteLabel says "GeoSite Tags"
 // in the language of msgs.
@@ -538,7 +636,9 @@ func (msgs Messages) RuleGeoSiteLabel() string {
 
 // RuleGeoSiteHint says "e.g. cn, apple, google, category-ads-all"
 // in the language the app shows.
-func RuleGeoSiteHint() string { return In(i18n.Locale()).RuleGeoSiteHint() }
+func RuleGeoSiteHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleGeoSiteHint() })
+}
 
 // RuleGeoSiteHint says "e.g. cn, apple, google, category-ads-all"
 // in the language of msgs.
@@ -548,7 +648,9 @@ func (msgs Messages) RuleGeoSiteHint() string {
 
 // RuleGeoIPLabel says "GeoIP Tags"
 // in the language the app shows.
-func RuleGeoIPLabel() string { return In(i18n.Locale()).RuleGeoIPLabel() }
+func RuleGeoIPLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleGeoIPLabel() })
+}
 
 // RuleGeoIPLabel says "GeoIP Tags"
 // in the language of msgs.
@@ -558,7 +660,9 @@ func (msgs Messages) RuleGeoIPLabel() string {
 
 // RuleGeoIPHint says "e.g. cn, private"
 // in the language the app shows.
-func RuleGeoIPHint() string { return In(i18n.Locale()).RuleGeoIPHint() }
+func RuleGeoIPHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleGeoIPHint() })
+}
 
 // RuleGeoIPHint says "e.g. cn, private"
 // in the language of msgs.
@@ -568,7 +672,9 @@ func (msgs Messages) RuleGeoIPHint() string {
 
 // RuleDrawerTitle says "Routing Rule Details"
 // in the language the app shows.
-func RuleDrawerTitle() string { return In(i18n.Locale()).RuleDrawerTitle() }
+func RuleDrawerTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerTitle() })
+}
 
 // RuleDrawerTitle says "Routing Rule Details"
 // in the language of msgs.
@@ -578,7 +684,9 @@ func (msgs Messages) RuleDrawerTitle() string {
 
 // RuleDrawerBasic says "Basic Info"
 // in the language the app shows.
-func RuleDrawerBasic() string { return In(i18n.Locale()).RuleDrawerBasic() }
+func RuleDrawerBasic() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerBasic() })
+}
 
 // RuleDrawerBasic says "Basic Info"
 // in the language of msgs.
@@ -588,7 +696,9 @@ func (msgs Messages) RuleDrawerBasic() string {
 
 // RuleDrawerAction says "Outbound Action"
 // in the language the app shows.
-func RuleDrawerAction() string { return In(i18n.Locale()).RuleDrawerAction() }
+func RuleDrawerAction() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerAction() })
+}
 
 // RuleDrawerAction says "Outbound Action"
 // in the language of msgs.
@@ -598,7 +708,9 @@ func (msgs Messages) RuleDrawerAction() string {
 
 // RuleDrawerCriteria says "Matching Criteria"
 // in the language the app shows.
-func RuleDrawerCriteria() string { return In(i18n.Locale()).RuleDrawerCriteria() }
+func RuleDrawerCriteria() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerCriteria() })
+}
 
 // RuleDrawerCriteria says "Matching Criteria"
 // in the language of msgs.
@@ -608,7 +720,9 @@ func (msgs Messages) RuleDrawerCriteria() string {
 
 // RuleDrawerActionTags says "Target Tags"
 // in the language the app shows.
-func RuleDrawerActionTags() string { return In(i18n.Locale()).RuleDrawerActionTags() }
+func RuleDrawerActionTags() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerActionTags() })
+}
 
 // RuleDrawerActionTags says "Target Tags"
 // in the language of msgs.
@@ -619,7 +733,7 @@ func (msgs Messages) RuleDrawerActionTags() string {
 // RuleDrawerNodesOnline says "{count} matched nodes online"
 // in the language the app shows.
 func RuleDrawerNodesOnline(count string) string {
-	return In(i18n.Locale()).RuleDrawerNodesOnline(count)
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerNodesOnline(count) })
 }
 
 // RuleDrawerNodesOnline says "{count} matched nodes online"
@@ -630,7 +744,9 @@ func (msgs Messages) RuleDrawerNodesOnline(count string) string {
 
 // RuleDrawerNoNodesOnline says "0 matched nodes online (no available dedicated nodes)"
 // in the language the app shows.
-func RuleDrawerNoNodesOnline() string { return In(i18n.Locale()).RuleDrawerNoNodesOnline() }
+func RuleDrawerNoNodesOnline() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerNoNodesOnline() })
+}
 
 // RuleDrawerNoNodesOnline says "0 matched nodes online (no available dedicated nodes)"
 // in the language of msgs.
@@ -640,7 +756,9 @@ func (msgs Messages) RuleDrawerNoNodesOnline() string {
 
 // RuleDrawerEdit says "Edit Rule"
 // in the language the app shows.
-func RuleDrawerEdit() string { return In(i18n.Locale()).RuleDrawerEdit() }
+func RuleDrawerEdit() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerEdit() })
+}
 
 // RuleDrawerEdit says "Edit Rule"
 // in the language of msgs.
@@ -650,7 +768,9 @@ func (msgs Messages) RuleDrawerEdit() string {
 
 // RuleDrawerClose says "Close"
 // in the language the app shows.
-func RuleDrawerClose() string { return In(i18n.Locale()).RuleDrawerClose() }
+func RuleDrawerClose() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerClose() })
+}
 
 // RuleDrawerClose says "Close"
 // in the language of msgs.
@@ -660,7 +780,9 @@ func (msgs Messages) RuleDrawerClose() string {
 
 // RuleDrawerNoCriteria says "No specific criteria (matches all unrouted traffic)"
 // in the language the app shows.
-func RuleDrawerNoCriteria() string { return In(i18n.Locale()).RuleDrawerNoCriteria() }
+func RuleDrawerNoCriteria() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerNoCriteria() })
+}
 
 // RuleDrawerNoCriteria says "No specific criteria (matches all unrouted traffic)"
 // in the language of msgs.
@@ -670,7 +792,9 @@ func (msgs Messages) RuleDrawerNoCriteria() string {
 
 // RuleDrawerRuleID says "Rule ID"
 // in the language the app shows.
-func RuleDrawerRuleID() string { return In(i18n.Locale()).RuleDrawerRuleID() }
+func RuleDrawerRuleID() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerRuleID() })
+}
 
 // RuleDrawerRuleID says "Rule ID"
 // in the language of msgs.
@@ -680,7 +804,9 @@ func (msgs Messages) RuleDrawerRuleID() string {
 
 // RuleDrawerActiveNodes says "Active Nodes"
 // in the language the app shows.
-func RuleDrawerActiveNodes() string { return In(i18n.Locale()).RuleDrawerActiveNodes() }
+func RuleDrawerActiveNodes() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerActiveNodes() })
+}
 
 // RuleDrawerActiveNodes says "Active Nodes"
 // in the language of msgs.
@@ -690,7 +816,9 @@ func (msgs Messages) RuleDrawerActiveNodes() string {
 
 // RuleDrawerDescBlock says "Traffic matching this rule will be blocked to prevent ads and tracking."
 // in the language the app shows.
-func RuleDrawerDescBlock() string { return In(i18n.Locale()).RuleDrawerDescBlock() }
+func RuleDrawerDescBlock() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDescBlock() })
+}
 
 // RuleDrawerDescBlock says "Traffic matching this rule will be blocked to prevent ads and tracking."
 // in the language of msgs.
@@ -700,7 +828,9 @@ func (msgs Messages) RuleDrawerDescBlock() string {
 
 // RuleDrawerDescDirect says "Traffic matching this rule bypasses proxy and connects directly; associated domain DNS resolves via domestic DoH dire…"
 // in the language the app shows.
-func RuleDrawerDescDirect() string { return In(i18n.Locale()).RuleDrawerDescDirect() }
+func RuleDrawerDescDirect() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDescDirect() })
+}
 
 // RuleDrawerDescDirect says "Traffic matching this rule bypasses proxy and connects directly; associated domain DNS resolves via domestic DoH dire…"
 // in the language of msgs.
@@ -710,7 +840,9 @@ func (msgs Messages) RuleDrawerDescDirect() string {
 
 // RuleDrawerDescProxyPool says "Traffic dispatched via active proxy nodes; domains resolve remotely in port mode, or via Remote DoH in TUN mode."
 // in the language the app shows.
-func RuleDrawerDescProxyPool() string { return In(i18n.Locale()).RuleDrawerDescProxyPool() }
+func RuleDrawerDescProxyPool() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDescProxyPool() })
+}
 
 // RuleDrawerDescProxyPool says "Traffic dispatched via active proxy nodes; domains resolve remotely in port mode, or via Remote DoH in TUN mode."
 // in the language of msgs.
@@ -720,7 +852,9 @@ func (msgs Messages) RuleDrawerDescProxyPool() string {
 
 // RuleDrawerDescProxyPoolEmpty says "No active nodes available in the global proxy pool (0 online)."
 // in the language the app shows.
-func RuleDrawerDescProxyPoolEmpty() string { return In(i18n.Locale()).RuleDrawerDescProxyPoolEmpty() }
+func RuleDrawerDescProxyPoolEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDescProxyPoolEmpty() })
+}
 
 // RuleDrawerDescProxyPoolEmpty says "No active nodes available in the global proxy pool (0 online)."
 // in the language of msgs.
@@ -730,7 +864,9 @@ func (msgs Messages) RuleDrawerDescProxyPoolEmpty() string {
 
 // RuleDrawerGeoSiteTitle says "GeoSite Domains"
 // in the language the app shows.
-func RuleDrawerGeoSiteTitle() string { return In(i18n.Locale()).RuleDrawerGeoSiteTitle() }
+func RuleDrawerGeoSiteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerGeoSiteTitle() })
+}
 
 // RuleDrawerGeoSiteTitle says "GeoSite Domains"
 // in the language of msgs.
@@ -740,7 +876,9 @@ func (msgs Messages) RuleDrawerGeoSiteTitle() string {
 
 // RuleDrawerGeoIPTitle says "GeoIP Subnets"
 // in the language the app shows.
-func RuleDrawerGeoIPTitle() string { return In(i18n.Locale()).RuleDrawerGeoIPTitle() }
+func RuleDrawerGeoIPTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerGeoIPTitle() })
+}
 
 // RuleDrawerGeoIPTitle says "GeoIP Subnets"
 // in the language of msgs.
@@ -750,7 +888,9 @@ func (msgs Messages) RuleDrawerGeoIPTitle() string {
 
 // RuleDrawerDomainSuffixTitle says "Domain Suffixes"
 // in the language the app shows.
-func RuleDrawerDomainSuffixTitle() string { return In(i18n.Locale()).RuleDrawerDomainSuffixTitle() }
+func RuleDrawerDomainSuffixTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDomainSuffixTitle() })
+}
 
 // RuleDrawerDomainSuffixTitle says "Domain Suffixes"
 // in the language of msgs.
@@ -760,7 +900,9 @@ func (msgs Messages) RuleDrawerDomainSuffixTitle() string {
 
 // RuleDrawerIPCidrTitle says "IP CIDR Subnets"
 // in the language the app shows.
-func RuleDrawerIPCidrTitle() string { return In(i18n.Locale()).RuleDrawerIPCidrTitle() }
+func RuleDrawerIPCidrTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerIPCidrTitle() })
+}
 
 // RuleDrawerIPCidrTitle says "IP CIDR Subnets"
 // in the language of msgs.
@@ -770,7 +912,9 @@ func (msgs Messages) RuleDrawerIPCidrTitle() string {
 
 // RuleDrawerKeywordTitle says "Domain Keywords"
 // in the language the app shows.
-func RuleDrawerKeywordTitle() string { return In(i18n.Locale()).RuleDrawerKeywordTitle() }
+func RuleDrawerKeywordTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerKeywordTitle() })
+}
 
 // RuleDrawerKeywordTitle says "Domain Keywords"
 // in the language of msgs.
@@ -780,7 +924,9 @@ func (msgs Messages) RuleDrawerKeywordTitle() string {
 
 // NodeDrawerTitle says "Node Details"
 // in the language the app shows.
-func NodeDrawerTitle() string { return In(i18n.Locale()).NodeDrawerTitle() }
+func NodeDrawerTitle() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerTitle() })
+}
 
 // NodeDrawerTitle says "Node Details"
 // in the language of msgs.
@@ -790,7 +936,9 @@ func (msgs Messages) NodeDrawerTitle() string {
 
 // NodeDrawerBasic says "Basic Info"
 // in the language the app shows.
-func NodeDrawerBasic() string { return In(i18n.Locale()).NodeDrawerBasic() }
+func NodeDrawerBasic() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerBasic() })
+}
 
 // NodeDrawerBasic says "Basic Info"
 // in the language of msgs.
@@ -800,7 +948,9 @@ func (msgs Messages) NodeDrawerBasic() string {
 
 // NodeDrawerRuntime says "Process & Runtime"
 // in the language the app shows.
-func NodeDrawerRuntime() string { return In(i18n.Locale()).NodeDrawerRuntime() }
+func NodeDrawerRuntime() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerRuntime() })
+}
 
 // NodeDrawerRuntime says "Process & Runtime"
 // in the language of msgs.
@@ -810,7 +960,9 @@ func (msgs Messages) NodeDrawerRuntime() string {
 
 // NodeDrawerTelemetry says "Latency & Telemetry"
 // in the language the app shows.
-func NodeDrawerTelemetry() string { return In(i18n.Locale()).NodeDrawerTelemetry() }
+func NodeDrawerTelemetry() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerTelemetry() })
+}
 
 // NodeDrawerTelemetry says "Latency & Telemetry"
 // in the language of msgs.
@@ -820,7 +972,9 @@ func (msgs Messages) NodeDrawerTelemetry() string {
 
 // NodeDrawerNetwork says "Network Routing"
 // in the language the app shows.
-func NodeDrawerNetwork() string { return In(i18n.Locale()).NodeDrawerNetwork() }
+func NodeDrawerNetwork() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerNetwork() })
+}
 
 // NodeDrawerNetwork says "Network Routing"
 // in the language of msgs.
@@ -830,7 +984,9 @@ func (msgs Messages) NodeDrawerNetwork() string {
 
 // NodeDrawerConfigPreview says "Configuration Preview"
 // in the language the app shows.
-func NodeDrawerConfigPreview() string { return In(i18n.Locale()).NodeDrawerConfigPreview() }
+func NodeDrawerConfigPreview() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerConfigPreview() })
+}
 
 // NodeDrawerConfigPreview says "Configuration Preview"
 // in the language of msgs.
@@ -840,7 +996,9 @@ func (msgs Messages) NodeDrawerConfigPreview() string {
 
 // NodeDrawerQuickActions says "Quick Actions"
 // in the language the app shows.
-func NodeDrawerQuickActions() string { return In(i18n.Locale()).NodeDrawerQuickActions() }
+func NodeDrawerQuickActions() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerQuickActions() })
+}
 
 // NodeDrawerQuickActions says "Quick Actions"
 // in the language of msgs.
@@ -850,7 +1008,9 @@ func (msgs Messages) NodeDrawerQuickActions() string {
 
 // NodeDrawerPID says "Process PID"
 // in the language the app shows.
-func NodeDrawerPID() string { return In(i18n.Locale()).NodeDrawerPID() }
+func NodeDrawerPID() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerPID() })
+}
 
 // NodeDrawerPID says "Process PID"
 // in the language of msgs.
@@ -860,7 +1020,9 @@ func (msgs Messages) NodeDrawerPID() string {
 
 // NodeDrawerPIDNone says "Not Running (-)"
 // in the language the app shows.
-func NodeDrawerPIDNone() string { return In(i18n.Locale()).NodeDrawerPIDNone() }
+func NodeDrawerPIDNone() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerPIDNone() })
+}
 
 // NodeDrawerPIDNone says "Not Running (-)"
 // in the language of msgs.
@@ -870,7 +1032,9 @@ func (msgs Messages) NodeDrawerPIDNone() string {
 
 // NodeDrawerState says "Current State"
 // in the language the app shows.
-func NodeDrawerState() string { return In(i18n.Locale()).NodeDrawerState() }
+func NodeDrawerState() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerState() })
+}
 
 // NodeDrawerState says "Current State"
 // in the language of msgs.
@@ -880,7 +1044,9 @@ func (msgs Messages) NodeDrawerState() string {
 
 // NodeDrawerRestarts says "Crash Restarts"
 // in the language the app shows.
-func NodeDrawerRestarts() string { return In(i18n.Locale()).NodeDrawerRestarts() }
+func NodeDrawerRestarts() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerRestarts() })
+}
 
 // NodeDrawerRestarts says "Crash Restarts"
 // in the language of msgs.
@@ -890,7 +1056,9 @@ func (msgs Messages) NodeDrawerRestarts() string {
 
 // NodeDrawerProbeLatency says "Probe Latency (RTT)"
 // in the language the app shows.
-func NodeDrawerProbeLatency() string { return In(i18n.Locale()).NodeDrawerProbeLatency() }
+func NodeDrawerProbeLatency() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerProbeLatency() })
+}
 
 // NodeDrawerProbeLatency says "Probe Latency (RTT)"
 // in the language of msgs.
@@ -900,7 +1068,9 @@ func (msgs Messages) NodeDrawerProbeLatency() string {
 
 // NodeDrawerProbeLatencyDesc says "Active round-trip handshake time to HTTP 204 endpoint"
 // in the language the app shows.
-func NodeDrawerProbeLatencyDesc() string { return In(i18n.Locale()).NodeDrawerProbeLatencyDesc() }
+func NodeDrawerProbeLatencyDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerProbeLatencyDesc() })
+}
 
 // NodeDrawerProbeLatencyDesc says "Active round-trip handshake time to HTTP 204 endpoint"
 // in the language of msgs.
@@ -910,7 +1080,9 @@ func (msgs Messages) NodeDrawerProbeLatencyDesc() string {
 
 // NodeDrawerRealLatency says "Real Traffic Latency (EWMA)"
 // in the language the app shows.
-func NodeDrawerRealLatency() string { return In(i18n.Locale()).NodeDrawerRealLatency() }
+func NodeDrawerRealLatency() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerRealLatency() })
+}
 
 // NodeDrawerRealLatency says "Real Traffic Latency (EWMA)"
 // in the language of msgs.
@@ -920,7 +1092,9 @@ func (msgs Messages) NodeDrawerRealLatency() string {
 
 // NodeDrawerRealLatencyDesc says "EWMA latency tracked from actual proxy traffic by QualityTracker"
 // in the language the app shows.
-func NodeDrawerRealLatencyDesc() string { return In(i18n.Locale()).NodeDrawerRealLatencyDesc() }
+func NodeDrawerRealLatencyDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerRealLatencyDesc() })
+}
 
 // NodeDrawerRealLatencyDesc says "EWMA latency tracked from actual proxy traffic by QualityTracker"
 // in the language of msgs.
@@ -930,7 +1104,9 @@ func (msgs Messages) NodeDrawerRealLatencyDesc() string {
 
 // NodeDrawerAwaitingSample says "Awaiting traffic samples..."
 // in the language the app shows.
-func NodeDrawerAwaitingSample() string { return In(i18n.Locale()).NodeDrawerAwaitingSample() }
+func NodeDrawerAwaitingSample() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerAwaitingSample() })
+}
 
 // NodeDrawerAwaitingSample says "Awaiting traffic samples..."
 // in the language of msgs.
@@ -940,7 +1116,9 @@ func (msgs Messages) NodeDrawerAwaitingSample() string {
 
 // NodeDrawerNotTested says "Not tested yet"
 // in the language the app shows.
-func NodeDrawerNotTested() string { return In(i18n.Locale()).NodeDrawerNotTested() }
+func NodeDrawerNotTested() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerNotTested() })
+}
 
 // NodeDrawerNotTested says "Not tested yet"
 // in the language of msgs.
@@ -950,7 +1128,9 @@ func (msgs Messages) NodeDrawerNotTested() string {
 
 // NodeDrawerDownloadSpeed says "Download Speed"
 // in the language the app shows.
-func NodeDrawerDownloadSpeed() string { return In(i18n.Locale()).NodeDrawerDownloadSpeed() }
+func NodeDrawerDownloadSpeed() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerDownloadSpeed() })
+}
 
 // NodeDrawerDownloadSpeed says "Download Speed"
 // in the language of msgs.
@@ -960,7 +1140,9 @@ func (msgs Messages) NodeDrawerDownloadSpeed() string {
 
 // NodeDrawerSuccessRate says "Connection Success Rate"
 // in the language the app shows.
-func NodeDrawerSuccessRate() string { return In(i18n.Locale()).NodeDrawerSuccessRate() }
+func NodeDrawerSuccessRate() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerSuccessRate() })
+}
 
 // NodeDrawerSuccessRate says "Connection Success Rate"
 // in the language of msgs.
@@ -970,7 +1152,9 @@ func (msgs Messages) NodeDrawerSuccessRate() string {
 
 // NodeDrawerSuccessRateDesc says "Calculated from successful vs total proxy connections"
 // in the language the app shows.
-func NodeDrawerSuccessRateDesc() string { return In(i18n.Locale()).NodeDrawerSuccessRateDesc() }
+func NodeDrawerSuccessRateDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerSuccessRateDesc() })
+}
 
 // NodeDrawerSuccessRateDesc says "Calculated from successful vs total proxy connections"
 // in the language of msgs.
@@ -980,7 +1164,9 @@ func (msgs Messages) NodeDrawerSuccessRateDesc() string {
 
 // NodeDrawerCircuit says "Circuit Breaker Status"
 // in the language the app shows.
-func NodeDrawerCircuit() string { return In(i18n.Locale()).NodeDrawerCircuit() }
+func NodeDrawerCircuit() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuit() })
+}
 
 // NodeDrawerCircuit says "Circuit Breaker Status"
 // in the language of msgs.
@@ -990,7 +1176,9 @@ func (msgs Messages) NodeDrawerCircuit() string {
 
 // NodeDrawerCircuitDesc says "Trips after 3 consecutive failures, imposing a 10s score penalty for 60s; auto-recovery requires 3 healthy probes (ma…"
 // in the language the app shows.
-func NodeDrawerCircuitDesc() string { return In(i18n.Locale()).NodeDrawerCircuitDesc() }
+func NodeDrawerCircuitDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuitDesc() })
+}
 
 // NodeDrawerCircuitDesc says "Trips after 3 consecutive failures, imposing a 10s score penalty for 60s; auto-recovery requires 3 healthy probes (ma…"
 // in the language of msgs.
@@ -1000,7 +1188,9 @@ func (msgs Messages) NodeDrawerCircuitDesc() string {
 
 // NodeDrawerCircuitNormal says "Healthy"
 // in the language the app shows.
-func NodeDrawerCircuitNormal() string { return In(i18n.Locale()).NodeDrawerCircuitNormal() }
+func NodeDrawerCircuitNormal() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuitNormal() })
+}
 
 // NodeDrawerCircuitNormal says "Healthy"
 // in the language of msgs.
@@ -1010,7 +1200,9 @@ func (msgs Messages) NodeDrawerCircuitNormal() string {
 
 // NodeDrawerCircuitTripped says "Tripped (+10000ms)"
 // in the language the app shows.
-func NodeDrawerCircuitTripped() string { return In(i18n.Locale()).NodeDrawerCircuitTripped() }
+func NodeDrawerCircuitTripped() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuitTripped() })
+}
 
 // NodeDrawerCircuitTripped says "Tripped (+10000ms)"
 // in the language of msgs.
@@ -1021,7 +1213,7 @@ func (msgs Messages) NodeDrawerCircuitTripped() string {
 // NodeDrawerCircuitTrippedCooldown says "Tripped (+10000ms · {seconds}s)"
 // in the language the app shows.
 func NodeDrawerCircuitTrippedCooldown(seconds int) string {
-	return In(i18n.Locale()).NodeDrawerCircuitTrippedCooldown(seconds)
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuitTrippedCooldown(seconds) })
 }
 
 // NodeDrawerCircuitTrippedCooldown says "Tripped (+10000ms · {seconds}s)"
@@ -1032,7 +1224,9 @@ func (msgs Messages) NodeDrawerCircuitTrippedCooldown(seconds int) string {
 
 // NodeDrawerCircuitHalfOpen says "Half-Open (Probing)"
 // in the language the app shows.
-func NodeDrawerCircuitHalfOpen() string { return In(i18n.Locale()).NodeDrawerCircuitHalfOpen() }
+func NodeDrawerCircuitHalfOpen() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuitHalfOpen() })
+}
 
 // NodeDrawerCircuitHalfOpen says "Half-Open (Probing)"
 // in the language of msgs.
@@ -1042,7 +1236,9 @@ func (msgs Messages) NodeDrawerCircuitHalfOpen() string {
 
 // NodeDrawerFinalScore says "Adaptive Quality Score"
 // in the language the app shows.
-func NodeDrawerFinalScore() string { return In(i18n.Locale()).NodeDrawerFinalScore() }
+func NodeDrawerFinalScore() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerFinalScore() })
+}
 
 // NodeDrawerFinalScore says "Adaptive Quality Score"
 // in the language of msgs.
@@ -1052,7 +1248,9 @@ func (msgs Messages) NodeDrawerFinalScore() string {
 
 // NodeDrawerFinalScoreDesc says "Calculated as EWMA / SuccessRate² + Penalty. Lower score gets higher routing priority."
 // in the language the app shows.
-func NodeDrawerFinalScoreDesc() string { return In(i18n.Locale()).NodeDrawerFinalScoreDesc() }
+func NodeDrawerFinalScoreDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerFinalScoreDesc() })
+}
 
 // NodeDrawerFinalScoreDesc says "Calculated as EWMA / SuccessRate² + Penalty. Lower score gets higher routing priority."
 // in the language of msgs.
@@ -1062,7 +1260,9 @@ func (msgs Messages) NodeDrawerFinalScoreDesc() string {
 
 // NodeDrawerLocalListen says "Local Inbound"
 // in the language the app shows.
-func NodeDrawerLocalListen() string { return In(i18n.Locale()).NodeDrawerLocalListen() }
+func NodeDrawerLocalListen() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerLocalListen() })
+}
 
 // NodeDrawerLocalListen says "Local Inbound"
 // in the language of msgs.
@@ -1073,7 +1273,7 @@ func (msgs Messages) NodeDrawerLocalListen() string {
 // NodeDrawerLocalListenInProcess says "Embedded Core (Managed by Master Gateway/TUN, no local port)"
 // in the language the app shows.
 func NodeDrawerLocalListenInProcess() string {
-	return In(i18n.Locale()).NodeDrawerLocalListenInProcess()
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerLocalListenInProcess() })
 }
 
 // NodeDrawerLocalListenInProcess says "Embedded Core (Managed by Master Gateway/TUN, no local port)"
@@ -1084,7 +1284,9 @@ func (msgs Messages) NodeDrawerLocalListenInProcess() string {
 
 // NodeDrawerRemoteEndpoint says "Remote Outbound"
 // in the language the app shows.
-func NodeDrawerRemoteEndpoint() string { return In(i18n.Locale()).NodeDrawerRemoteEndpoint() }
+func NodeDrawerRemoteEndpoint() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerRemoteEndpoint() })
+}
 
 // NodeDrawerRemoteEndpoint says "Remote Outbound"
 // in the language of msgs.
@@ -1094,7 +1296,9 @@ func (msgs Messages) NodeDrawerRemoteEndpoint() string {
 
 // NodeDrawerEdit says "Edit Node"
 // in the language the app shows.
-func NodeDrawerEdit() string { return In(i18n.Locale()).NodeDrawerEdit() }
+func NodeDrawerEdit() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerEdit() })
+}
 
 // NodeDrawerEdit says "Edit Node"
 // in the language of msgs.
@@ -1104,7 +1308,9 @@ func (msgs Messages) NodeDrawerEdit() string {
 
 // NodeDrawerLogs says "View Logs"
 // in the language the app shows.
-func NodeDrawerLogs() string { return In(i18n.Locale()).NodeDrawerLogs() }
+func NodeDrawerLogs() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerLogs() })
+}
 
 // NodeDrawerLogs says "View Logs"
 // in the language of msgs.
@@ -1114,7 +1320,9 @@ func (msgs Messages) NodeDrawerLogs() string {
 
 // NodeDrawerClose says "Close"
 // in the language the app shows.
-func NodeDrawerClose() string { return In(i18n.Locale()).NodeDrawerClose() }
+func NodeDrawerClose() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerClose() })
+}
 
 // NodeDrawerClose says "Close"
 // in the language of msgs.
@@ -1124,7 +1332,9 @@ func (msgs Messages) NodeDrawerClose() string {
 
 // PresetRuleBlockAds says "Block Ads"
 // in the language the app shows.
-func PresetRuleBlockAds() string { return In(i18n.Locale()).PresetRuleBlockAds() }
+func PresetRuleBlockAds() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleBlockAds() })
+}
 
 // PresetRuleBlockAds says "Block Ads"
 // in the language of msgs.
@@ -1134,7 +1344,9 @@ func (msgs Messages) PresetRuleBlockAds() string {
 
 // PresetRuleBlockAdsDesc says "Block common advertising, analytics, and telemetry domains"
 // in the language the app shows.
-func PresetRuleBlockAdsDesc() string { return In(i18n.Locale()).PresetRuleBlockAdsDesc() }
+func PresetRuleBlockAdsDesc() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleBlockAdsDesc() })
+}
 
 // PresetRuleBlockAdsDesc says "Block common advertising, analytics, and telemetry domains"
 // in the language of msgs.
@@ -1144,7 +1356,9 @@ func (msgs Messages) PresetRuleBlockAdsDesc() string {
 
 // PresetRuleAIServices says "AI Services"
 // in the language the app shows.
-func PresetRuleAIServices() string { return In(i18n.Locale()).PresetRuleAIServices() }
+func PresetRuleAIServices() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleAIServices() })
+}
 
 // PresetRuleAIServices says "AI Services"
 // in the language of msgs.
@@ -1154,7 +1368,9 @@ func (msgs Messages) PresetRuleAIServices() string {
 
 // PresetRuleAIServicesDesc says "Route OpenAI, Claude, Copilot, and other AI traffic to high-speed AI proxy pool"
 // in the language the app shows.
-func PresetRuleAIServicesDesc() string { return In(i18n.Locale()).PresetRuleAIServicesDesc() }
+func PresetRuleAIServicesDesc() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleAIServicesDesc() })
+}
 
 // PresetRuleAIServicesDesc says "Route OpenAI, Claude, Copilot, and other AI traffic to high-speed AI proxy pool"
 // in the language of msgs.
@@ -1164,7 +1380,9 @@ func (msgs Messages) PresetRuleAIServicesDesc() string {
 
 // PresetRuleStreaming says "Streaming Services"
 // in the language the app shows.
-func PresetRuleStreaming() string { return In(i18n.Locale()).PresetRuleStreaming() }
+func PresetRuleStreaming() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleStreaming() })
+}
 
 // PresetRuleStreaming says "Streaming Services"
 // in the language of msgs.
@@ -1174,7 +1392,9 @@ func (msgs Messages) PresetRuleStreaming() string {
 
 // PresetRuleStreamingDesc says "Route YouTube, Netflix, Spotify, Disney+ to media proxy pool"
 // in the language the app shows.
-func PresetRuleStreamingDesc() string { return In(i18n.Locale()).PresetRuleStreamingDesc() }
+func PresetRuleStreamingDesc() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleStreamingDesc() })
+}
 
 // PresetRuleStreamingDesc says "Route YouTube, Netflix, Spotify, Disney+ to media proxy pool"
 // in the language of msgs.
@@ -1184,7 +1404,9 @@ func (msgs Messages) PresetRuleStreamingDesc() string {
 
 // PresetRuleGFW says "GFW Proxy"
 // in the language the app shows.
-func PresetRuleGFW() string { return In(i18n.Locale()).PresetRuleGFW() }
+func PresetRuleGFW() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleGFW() })
+}
 
 // PresetRuleGFW says "GFW Proxy"
 // in the language of msgs.
@@ -1194,7 +1416,9 @@ func (msgs Messages) PresetRuleGFW() string {
 
 // PresetRuleGFWDesc says "Accelerate foreign websites and services blocked by the GFW"
 // in the language the app shows.
-func PresetRuleGFWDesc() string { return In(i18n.Locale()).PresetRuleGFWDesc() }
+func PresetRuleGFWDesc() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleGFWDesc() })
+}
 
 // PresetRuleGFWDesc says "Accelerate foreign websites and services blocked by the GFW"
 // in the language of msgs.
@@ -1204,7 +1428,9 @@ func (msgs Messages) PresetRuleGFWDesc() string {
 
 // PresetRuleBypassLan says "LAN Direct"
 // in the language the app shows.
-func PresetRuleBypassLan() string { return In(i18n.Locale()).PresetRuleBypassLan() }
+func PresetRuleBypassLan() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleBypassLan() })
+}
 
 // PresetRuleBypassLan says "LAN Direct"
 // in the language of msgs.
@@ -1214,7 +1440,9 @@ func (msgs Messages) PresetRuleBypassLan() string {
 
 // PresetRuleBypassLanDesc says "Direct connection for private LAN subnets and local domains"
 // in the language the app shows.
-func PresetRuleBypassLanDesc() string { return In(i18n.Locale()).PresetRuleBypassLanDesc() }
+func PresetRuleBypassLanDesc() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleBypassLanDesc() })
+}
 
 // PresetRuleBypassLanDesc says "Direct connection for private LAN subnets and local domains"
 // in the language of msgs.
@@ -1224,7 +1452,9 @@ func (msgs Messages) PresetRuleBypassLanDesc() string {
 
 // PresetRuleCnDirect says "China Direct"
 // in the language the app shows.
-func PresetRuleCnDirect() string { return In(i18n.Locale()).PresetRuleCnDirect() }
+func PresetRuleCnDirect() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleCnDirect() })
+}
 
 // PresetRuleCnDirect says "China Direct"
 // in the language of msgs.
@@ -1234,7 +1464,9 @@ func (msgs Messages) PresetRuleCnDirect() string {
 
 // PresetRuleCnDirectDesc says "Direct connection for mainland China domains and IPs (editable to WARP)"
 // in the language the app shows.
-func PresetRuleCnDirectDesc() string { return In(i18n.Locale()).PresetRuleCnDirectDesc() }
+func PresetRuleCnDirectDesc() string {
+	return i18n.Say(func(l string) string { return In(l).PresetRuleCnDirectDesc() })
+}
 
 // PresetRuleCnDirectDesc says "Direct connection for mainland China domains and IPs (editable to WARP)"
 // in the language of msgs.
@@ -1244,7 +1476,9 @@ func (msgs Messages) PresetRuleCnDirectDesc() string {
 
 // UpdateGeoData says "Update GeoData"
 // in the language the app shows.
-func UpdateGeoData() string { return In(i18n.Locale()).UpdateGeoData() }
+func UpdateGeoData() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateGeoData() })
+}
 
 // UpdateGeoData says "Update GeoData"
 // in the language of msgs.
@@ -1254,7 +1488,9 @@ func (msgs Messages) UpdateGeoData() string {
 
 // GeodataSectionTitle says "Routing GeoData Database"
 // in the language the app shows.
-func GeodataSectionTitle() string { return In(i18n.Locale()).GeodataSectionTitle() }
+func GeodataSectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataSectionTitle() })
+}
 
 // GeodataSectionTitle says "Routing GeoData Database"
 // in the language of msgs.
@@ -1264,7 +1500,9 @@ func (msgs Messages) GeodataSectionTitle() string {
 
 // GeodataDesc says "High-accuracy GeoSite domain classifications and GeoIP databases based on Loyalsoldier ruleset"
 // in the language the app shows.
-func GeodataDesc() string { return In(i18n.Locale()).GeodataDesc() }
+func GeodataDesc() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataDesc() })
+}
 
 // GeodataDesc says "High-accuracy GeoSite domain classifications and GeoIP databases based on Loyalsoldier ruleset"
 // in the language of msgs.
@@ -1274,7 +1512,9 @@ func (msgs Messages) GeodataDesc() string {
 
 // GeodataLocal says "GeoData "
 // in the language the app shows.
-func GeodataLocal() string { return In(i18n.Locale()).GeodataLocal() }
+func GeodataLocal() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataLocal() })
+}
 
 // GeodataLocal says "GeoData "
 // in the language of msgs.
@@ -1284,7 +1524,9 @@ func (msgs Messages) GeodataLocal() string {
 
 // GeodataStatusReady says "GeoData Ready"
 // in the language the app shows.
-func GeodataStatusReady() string { return In(i18n.Locale()).GeodataStatusReady() }
+func GeodataStatusReady() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataStatusReady() })
+}
 
 // GeodataStatusReady says "GeoData Ready"
 // in the language of msgs.
@@ -1294,7 +1536,9 @@ func (msgs Messages) GeodataStatusReady() string {
 
 // GeodataStatusMissing says "GeoData Missing (click to download)"
 // in the language the app shows.
-func GeodataStatusMissing() string { return In(i18n.Locale()).GeodataStatusMissing() }
+func GeodataStatusMissing() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataStatusMissing() })
+}
 
 // GeodataStatusMissing says "GeoData Missing (click to download)"
 // in the language of msgs.
@@ -1304,7 +1548,9 @@ func (msgs Messages) GeodataStatusMissing() string {
 
 // GeodataDownloadGuide says "Ruleset database not downloaded. Click to download complete category database."
 // in the language the app shows.
-func GeodataDownloadGuide() string { return In(i18n.Locale()).GeodataDownloadGuide() }
+func GeodataDownloadGuide() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataDownloadGuide() })
+}
 
 // GeodataDownloadGuide says "Ruleset database not downloaded. Click to download complete category database."
 // in the language of msgs.
@@ -1314,7 +1560,9 @@ func (msgs Messages) GeodataDownloadGuide() string {
 
 // GeodataDownloading says "Downloading and verifying Loyalsoldier ruleset..."
 // in the language the app shows.
-func GeodataDownloading() string { return In(i18n.Locale()).GeodataDownloading() }
+func GeodataDownloading() string {
+	return i18n.Say(func(l string) string { return In(l).GeodataDownloading() })
+}
 
 // GeodataDownloading says "Downloading and verifying Loyalsoldier ruleset..."
 // in the language of msgs.
@@ -1324,7 +1572,9 @@ func (msgs Messages) GeodataDownloading() string {
 
 // RoutingGeodataBanner says "GeoData database not installed. Rules using GeoSite or GeoIP are not fully active."
 // in the language the app shows.
-func RoutingGeodataBanner() string { return In(i18n.Locale()).RoutingGeodataBanner() }
+func RoutingGeodataBanner() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingGeodataBanner() })
+}
 
 // RoutingGeodataBanner says "GeoData database not installed. Rules using GeoSite or GeoIP are not fully active."
 // in the language of msgs.
@@ -1334,7 +1584,9 @@ func (msgs Messages) RoutingGeodataBanner() string {
 
 // RulePendingGeoData says "Inactive (Needs GeoData)"
 // in the language the app shows.
-func RulePendingGeoData() string { return In(i18n.Locale()).RulePendingGeoData() }
+func RulePendingGeoData() string {
+	return i18n.Say(func(l string) string { return In(l).RulePendingGeoData() })
+}
 
 // RulePendingGeoData says "Inactive (Needs GeoData)"
 // in the language of msgs.
@@ -1344,7 +1596,9 @@ func (msgs Messages) RulePendingGeoData() string {
 
 // RulePartialGeoPending says "Geo Pending"
 // in the language the app shows.
-func RulePartialGeoPending() string { return In(i18n.Locale()).RulePartialGeoPending() }
+func RulePartialGeoPending() string {
+	return i18n.Say(func(l string) string { return In(l).RulePartialGeoPending() })
+}
 
 // RulePartialGeoPending says "Geo Pending"
 // in the language of msgs.
@@ -1354,7 +1608,9 @@ func (msgs Messages) RulePartialGeoPending() string {
 
 // ResetPresets says "Reset Defaults"
 // in the language the app shows.
-func ResetPresets() string { return In(i18n.Locale()).ResetPresets() }
+func ResetPresets() string {
+	return i18n.Say(func(l string) string { return In(l).ResetPresets() })
+}
 
 // ResetPresets says "Reset Defaults"
 // in the language of msgs.
@@ -1364,7 +1620,9 @@ func (msgs Messages) ResetPresets() string {
 
 // NavInsights says "Insights"
 // in the language the app shows.
-func NavInsights() string { return In(i18n.Locale()).NavInsights() }
+func NavInsights() string {
+	return i18n.Say(func(l string) string { return In(l).NavInsights() })
+}
 
 // NavInsights says "Insights"
 // in the language of msgs.
@@ -1374,7 +1632,9 @@ func (msgs Messages) NavInsights() string {
 
 // NavTailnet says "Tailnet"
 // in the language the app shows.
-func NavTailnet() string { return In(i18n.Locale()).NavTailnet() }
+func NavTailnet() string {
+	return i18n.Say(func(l string) string { return In(l).NavTailnet() })
+}
 
 // NavTailnet says "Tailnet"
 // in the language of msgs.
@@ -1384,7 +1644,9 @@ func (msgs Messages) NavTailnet() string {
 
 // TailnetTitle says "Tailnet Mesh Network"
 // in the language the app shows.
-func TailnetTitle() string { return In(i18n.Locale()).TailnetTitle() }
+func TailnetTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetTitle() })
+}
 
 // TailnetTitle says "Tailnet Mesh Network"
 // in the language of msgs.
@@ -1394,7 +1656,9 @@ func (msgs Messages) TailnetTitle() string {
 
 // TailnetSubtitle says "Dual-mode host daemon cooperation and embedded lightweight mesh"
 // in the language the app shows.
-func TailnetSubtitle() string { return In(i18n.Locale()).TailnetSubtitle() }
+func TailnetSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetSubtitle() })
+}
 
 // TailnetSubtitle says "Dual-mode host daemon cooperation and embedded lightweight mesh"
 // in the language of msgs.
@@ -1404,7 +1668,9 @@ func (msgs Messages) TailnetSubtitle() string {
 
 // TailnetModeLabel says "Working Mode"
 // in the language the app shows.
-func TailnetModeLabel() string { return In(i18n.Locale()).TailnetModeLabel() }
+func TailnetModeLabel() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetModeLabel() })
+}
 
 // TailnetModeLabel says "Working Mode"
 // in the language of msgs.
@@ -1414,7 +1680,9 @@ func (msgs Messages) TailnetModeLabel() string {
 
 // TailnetModeAuto says "Auto Detect"
 // in the language the app shows.
-func TailnetModeAuto() string { return In(i18n.Locale()).TailnetModeAuto() }
+func TailnetModeAuto() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetModeAuto() })
+}
 
 // TailnetModeAuto says "Auto Detect"
 // in the language of msgs.
@@ -1424,7 +1692,9 @@ func (msgs Messages) TailnetModeAuto() string {
 
 // TailnetModeHost says "Host Daemon"
 // in the language the app shows.
-func TailnetModeHost() string { return In(i18n.Locale()).TailnetModeHost() }
+func TailnetModeHost() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetModeHost() })
+}
 
 // TailnetModeHost says "Host Daemon"
 // in the language of msgs.
@@ -1434,7 +1704,9 @@ func (msgs Messages) TailnetModeHost() string {
 
 // TailnetModeEmbedded says "Embedded Core"
 // in the language the app shows.
-func TailnetModeEmbedded() string { return In(i18n.Locale()).TailnetModeEmbedded() }
+func TailnetModeEmbedded() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetModeEmbedded() })
+}
 
 // TailnetModeEmbedded says "Embedded Core"
 // in the language of msgs.
@@ -1444,7 +1716,9 @@ func (msgs Messages) TailnetModeEmbedded() string {
 
 // TailnetModeOff says "Disabled"
 // in the language the app shows.
-func TailnetModeOff() string { return In(i18n.Locale()).TailnetModeOff() }
+func TailnetModeOff() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetModeOff() })
+}
 
 // TailnetModeOff says "Disabled"
 // in the language of msgs.
@@ -1454,7 +1728,9 @@ func (msgs Messages) TailnetModeOff() string {
 
 // TailnetStatusConnected says "Connected"
 // in the language the app shows.
-func TailnetStatusConnected() string { return In(i18n.Locale()).TailnetStatusConnected() }
+func TailnetStatusConnected() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetStatusConnected() })
+}
 
 // TailnetStatusConnected says "Connected"
 // in the language of msgs.
@@ -1464,7 +1740,9 @@ func (msgs Messages) TailnetStatusConnected() string {
 
 // TailnetStatusNeedsLogin says "Needs Authentication"
 // in the language the app shows.
-func TailnetStatusNeedsLogin() string { return In(i18n.Locale()).TailnetStatusNeedsLogin() }
+func TailnetStatusNeedsLogin() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetStatusNeedsLogin() })
+}
 
 // TailnetStatusNeedsLogin says "Needs Authentication"
 // in the language of msgs.
@@ -1474,7 +1752,9 @@ func (msgs Messages) TailnetStatusNeedsLogin() string {
 
 // TailnetStatusOffline says "Offline"
 // in the language the app shows.
-func TailnetStatusOffline() string { return In(i18n.Locale()).TailnetStatusOffline() }
+func TailnetStatusOffline() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetStatusOffline() })
+}
 
 // TailnetStatusOffline says "Offline"
 // in the language of msgs.
@@ -1484,7 +1764,9 @@ func (msgs Messages) TailnetStatusOffline() string {
 
 // TailnetLoginBtn says "Open Login URL in Browser"
 // in the language the app shows.
-func TailnetLoginBtn() string { return In(i18n.Locale()).TailnetLoginBtn() }
+func TailnetLoginBtn() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetLoginBtn() })
+}
 
 // TailnetLoginBtn says "Open Login URL in Browser"
 // in the language of msgs.
@@ -1494,7 +1776,9 @@ func (msgs Messages) TailnetLoginBtn() string {
 
 // TailnetNodeInfo says "Local Node"
 // in the language the app shows.
-func TailnetNodeInfo() string { return In(i18n.Locale()).TailnetNodeInfo() }
+func TailnetNodeInfo() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetNodeInfo() })
+}
 
 // TailnetNodeInfo says "Local Node"
 // in the language of msgs.
@@ -1504,7 +1788,9 @@ func (msgs Messages) TailnetNodeInfo() string {
 
 // TailnetHostname says "Hostname"
 // in the language the app shows.
-func TailnetHostname() string { return In(i18n.Locale()).TailnetHostname() }
+func TailnetHostname() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetHostname() })
+}
 
 // TailnetHostname says "Hostname"
 // in the language of msgs.
@@ -1514,7 +1800,9 @@ func (msgs Messages) TailnetHostname() string {
 
 // TailnetIPs says "Tailscale IPs"
 // in the language the app shows.
-func TailnetIPs() string { return In(i18n.Locale()).TailnetIPs() }
+func TailnetIPs() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetIPs() })
+}
 
 // TailnetIPs says "Tailscale IPs"
 // in the language of msgs.
@@ -1524,7 +1812,9 @@ func (msgs Messages) TailnetIPs() string {
 
 // TailnetMagicDNS says "MagicDNS Suffix"
 // in the language the app shows.
-func TailnetMagicDNS() string { return In(i18n.Locale()).TailnetMagicDNS() }
+func TailnetMagicDNS() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetMagicDNS() })
+}
 
 // TailnetMagicDNS says "MagicDNS Suffix"
 // in the language of msgs.
@@ -1534,7 +1824,9 @@ func (msgs Messages) TailnetMagicDNS() string {
 
 // TailnetPeersTitle says "Discovered Peers"
 // in the language the app shows.
-func TailnetPeersTitle() string { return In(i18n.Locale()).TailnetPeersTitle() }
+func TailnetPeersTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetPeersTitle() })
+}
 
 // TailnetPeersTitle says "Discovered Peers"
 // in the language of msgs.
@@ -1544,7 +1836,9 @@ func (msgs Messages) TailnetPeersTitle() string {
 
 // TailnetNoPeers says "No peer devices found in this Tailnet"
 // in the language the app shows.
-func TailnetNoPeers() string { return In(i18n.Locale()).TailnetNoPeers() }
+func TailnetNoPeers() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetNoPeers() })
+}
 
 // TailnetNoPeers says "No peer devices found in this Tailnet"
 // in the language of msgs.
@@ -1554,7 +1848,9 @@ func (msgs Messages) TailnetNoPeers() string {
 
 // TailnetPeerExitNode says "Exit Node"
 // in the language the app shows.
-func TailnetPeerExitNode() string { return In(i18n.Locale()).TailnetPeerExitNode() }
+func TailnetPeerExitNode() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetPeerExitNode() })
+}
 
 // TailnetPeerExitNode says "Exit Node"
 // in the language of msgs.
@@ -1564,7 +1860,9 @@ func (msgs Messages) TailnetPeerExitNode() string {
 
 // TailnetPeerUseExitNode says "Use as Exit Node"
 // in the language the app shows.
-func TailnetPeerUseExitNode() string { return In(i18n.Locale()).TailnetPeerUseExitNode() }
+func TailnetPeerUseExitNode() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetPeerUseExitNode() })
+}
 
 // TailnetPeerUseExitNode says "Use as Exit Node"
 // in the language of msgs.
@@ -1574,7 +1872,9 @@ func (msgs Messages) TailnetPeerUseExitNode() string {
 
 // TailnetPeerActiveExitNode says "Currently Active Exit Node"
 // in the language the app shows.
-func TailnetPeerActiveExitNode() string { return In(i18n.Locale()).TailnetPeerActiveExitNode() }
+func TailnetPeerActiveExitNode() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetPeerActiveExitNode() })
+}
 
 // TailnetPeerActiveExitNode says "Currently Active Exit Node"
 // in the language of msgs.
@@ -1584,7 +1884,9 @@ func (msgs Messages) TailnetPeerActiveExitNode() string {
 
 // TailnetPeerClearExitNode says "Disconnect Exit Node"
 // in the language the app shows.
-func TailnetPeerClearExitNode() string { return In(i18n.Locale()).TailnetPeerClearExitNode() }
+func TailnetPeerClearExitNode() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetPeerClearExitNode() })
+}
 
 // TailnetPeerClearExitNode says "Disconnect Exit Node"
 // in the language of msgs.
@@ -1594,7 +1896,9 @@ func (msgs Messages) TailnetPeerClearExitNode() string {
 
 // TailnetSharingTitle says "Inbound Gateway Sharing"
 // in the language the app shows.
-func TailnetSharingTitle() string { return In(i18n.Locale()).TailnetSharingTitle() }
+func TailnetSharingTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetSharingTitle() })
+}
 
 // TailnetSharingTitle says "Inbound Gateway Sharing"
 // in the language of msgs.
@@ -1604,7 +1908,9 @@ func (msgs Messages) TailnetSharingTitle() string {
 
 // TailnetExposeMixed says "Expose Mixed Proxy on Tailnet"
 // in the language the app shows.
-func TailnetExposeMixed() string { return In(i18n.Locale()).TailnetExposeMixed() }
+func TailnetExposeMixed() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetExposeMixed() })
+}
 
 // TailnetExposeMixed says "Expose Mixed Proxy on Tailnet"
 // in the language of msgs.
@@ -1614,7 +1920,9 @@ func (msgs Messages) TailnetExposeMixed() string {
 
 // TailnetExposeMixedDesc says "Allow authorized peers in this Tailnet to access this client's mixed proxy port"
 // in the language the app shows.
-func TailnetExposeMixedDesc() string { return In(i18n.Locale()).TailnetExposeMixedDesc() }
+func TailnetExposeMixedDesc() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetExposeMixedDesc() })
+}
 
 // TailnetExposeMixedDesc says "Allow authorized peers in this Tailnet to access this client's mixed proxy port"
 // in the language of msgs.
@@ -1624,7 +1932,9 @@ func (msgs Messages) TailnetExposeMixedDesc() string {
 
 // TailnetAdvertiseExit says "Advertise as Exit Node"
 // in the language the app shows.
-func TailnetAdvertiseExit() string { return In(i18n.Locale()).TailnetAdvertiseExit() }
+func TailnetAdvertiseExit() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAdvertiseExit() })
+}
 
 // TailnetAdvertiseExit says "Advertise as Exit Node"
 // in the language of msgs.
@@ -1634,7 +1944,9 @@ func (msgs Messages) TailnetAdvertiseExit() string {
 
 // TailnetAdvertiseExitDesc says "Share this client's adaptive multi-node proxy pool and ad blocking with the entire Tailnet"
 // in the language the app shows.
-func TailnetAdvertiseExitDesc() string { return In(i18n.Locale()).TailnetAdvertiseExitDesc() }
+func TailnetAdvertiseExitDesc() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAdvertiseExitDesc() })
+}
 
 // TailnetAdvertiseExitDesc says "Share this client's adaptive multi-node proxy pool and ad blocking with the entire Tailnet"
 // in the language of msgs.
@@ -1644,7 +1956,9 @@ func (msgs Messages) TailnetAdvertiseExitDesc() string {
 
 // TailnetAdvertiseRoutes says "Subnet Routes"
 // in the language the app shows.
-func TailnetAdvertiseRoutes() string { return In(i18n.Locale()).TailnetAdvertiseRoutes() }
+func TailnetAdvertiseRoutes() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAdvertiseRoutes() })
+}
 
 // TailnetAdvertiseRoutes says "Subnet Routes"
 // in the language of msgs.
@@ -1654,7 +1968,9 @@ func (msgs Messages) TailnetAdvertiseRoutes() string {
 
 // TailnetAdvancedTitle says "Advanced Configuration (Embedded)"
 // in the language the app shows.
-func TailnetAdvancedTitle() string { return In(i18n.Locale()).TailnetAdvancedTitle() }
+func TailnetAdvancedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAdvancedTitle() })
+}
 
 // TailnetAdvancedTitle says "Advanced Configuration (Embedded)"
 // in the language of msgs.
@@ -1664,7 +1980,9 @@ func (msgs Messages) TailnetAdvancedTitle() string {
 
 // TailnetControlURL says "Control Server URL (Headscale)"
 // in the language the app shows.
-func TailnetControlURL() string { return In(i18n.Locale()).TailnetControlURL() }
+func TailnetControlURL() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetControlURL() })
+}
 
 // TailnetControlURL says "Control Server URL (Headscale)"
 // in the language of msgs.
@@ -1674,7 +1992,9 @@ func (msgs Messages) TailnetControlURL() string {
 
 // TailnetAuthKey says "Pre-Auth Key (tskey-auth-...)"
 // in the language the app shows.
-func TailnetAuthKey() string { return In(i18n.Locale()).TailnetAuthKey() }
+func TailnetAuthKey() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAuthKey() })
+}
 
 // TailnetAuthKey says "Pre-Auth Key (tskey-auth-...)"
 // in the language of msgs.
@@ -1684,7 +2004,9 @@ func (msgs Messages) TailnetAuthKey() string {
 
 // TailnetCustomHostname says "Node Hostname"
 // in the language the app shows.
-func TailnetCustomHostname() string { return In(i18n.Locale()).TailnetCustomHostname() }
+func TailnetCustomHostname() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetCustomHostname() })
+}
 
 // TailnetCustomHostname says "Node Hostname"
 // in the language of msgs.
@@ -1694,7 +2016,9 @@ func (msgs Messages) TailnetCustomHostname() string {
 
 // TailnetAcceptRoutes says "Accept Subnet Routes"
 // in the language the app shows.
-func TailnetAcceptRoutes() string { return In(i18n.Locale()).TailnetAcceptRoutes() }
+func TailnetAcceptRoutes() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAcceptRoutes() })
+}
 
 // TailnetAcceptRoutes says "Accept Subnet Routes"
 // in the language of msgs.
@@ -1704,7 +2028,9 @@ func (msgs Messages) TailnetAcceptRoutes() string {
 
 // NavSettings says "Settings"
 // in the language the app shows.
-func NavSettings() string { return In(i18n.Locale()).NavSettings() }
+func NavSettings() string {
+	return i18n.Say(func(l string) string { return In(l).NavSettings() })
+}
 
 // NavSettings says "Settings"
 // in the language of msgs.
@@ -1714,7 +2040,9 @@ func (msgs Messages) NavSettings() string {
 
 // SidebarCollapse says "Collapse Sidebar"
 // in the language the app shows.
-func SidebarCollapse() string { return In(i18n.Locale()).SidebarCollapse() }
+func SidebarCollapse() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarCollapse() })
+}
 
 // SidebarCollapse says "Collapse Sidebar"
 // in the language of msgs.
@@ -1724,7 +2052,9 @@ func (msgs Messages) SidebarCollapse() string {
 
 // SidebarExpand says "Expand Sidebar"
 // in the language the app shows.
-func SidebarExpand() string { return In(i18n.Locale()).SidebarExpand() }
+func SidebarExpand() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarExpand() })
+}
 
 // SidebarExpand says "Expand Sidebar"
 // in the language of msgs.
@@ -1734,7 +2064,9 @@ func (msgs Messages) SidebarExpand() string {
 
 // MasterGateway says "Gateway"
 // in the language the app shows.
-func MasterGateway() string { return In(i18n.Locale()).MasterGateway() }
+func MasterGateway() string {
+	return i18n.Say(func(l string) string { return In(l).MasterGateway() })
+}
 
 // MasterGateway says "Gateway"
 // in the language of msgs.
@@ -1744,7 +2076,9 @@ func (msgs Messages) MasterGateway() string {
 
 // GatewaySectionTitle says "Unified Gateway & Traffic Takeover"
 // in the language the app shows.
-func GatewaySectionTitle() string { return In(i18n.Locale()).GatewaySectionTitle() }
+func GatewaySectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).GatewaySectionTitle() })
+}
 
 // GatewaySectionTitle says "Unified Gateway & Traffic Takeover"
 // in the language of msgs.
@@ -1754,7 +2088,9 @@ func (msgs Messages) GatewaySectionTitle() string {
 
 // GatewayAutoStart says "Enable Unified In-Process Gateway"
 // in the language the app shows.
-func GatewayAutoStart() string { return In(i18n.Locale()).GatewayAutoStart() }
+func GatewayAutoStart() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayAutoStart() })
+}
 
 // GatewayAutoStart says "Enable Unified In-Process Gateway"
 // in the language of msgs.
@@ -1764,7 +2100,9 @@ func (msgs Messages) GatewayAutoStart() string {
 
 // GatewayPortLabel says "Gateway Mixed Port"
 // in the language the app shows.
-func GatewayPortLabel() string { return In(i18n.Locale()).GatewayPortLabel() }
+func GatewayPortLabel() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayPortLabel() })
+}
 
 // GatewayPortLabel says "Gateway Mixed Port"
 // in the language of msgs.
@@ -1774,7 +2112,9 @@ func (msgs Messages) GatewayPortLabel() string {
 
 // GatewayPortHint says "Default 10809 (Mixed HTTP & SOCKS5)"
 // in the language the app shows.
-func GatewayPortHint() string { return In(i18n.Locale()).GatewayPortHint() }
+func GatewayPortHint() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayPortHint() })
+}
 
 // GatewayPortHint says "Default 10809 (Mixed HTTP & SOCKS5)"
 // in the language of msgs.
@@ -1784,7 +2124,9 @@ func (msgs Messages) GatewayPortHint() string {
 
 // GatewayAllowLANLabel says "Allow LAN Connections"
 // in the language the app shows.
-func GatewayAllowLANLabel() string { return In(i18n.Locale()).GatewayAllowLANLabel() }
+func GatewayAllowLANLabel() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayAllowLANLabel() })
+}
 
 // GatewayAllowLANLabel says "Allow LAN Connections"
 // in the language of msgs.
@@ -1794,7 +2136,9 @@ func (msgs Messages) GatewayAllowLANLabel() string {
 
 // GatewayAllowLANHint says "Listen on all network interfaces so other devices on the same LAN can use this HTTP/SOCKS5 gateway"
 // in the language the app shows.
-func GatewayAllowLANHint() string { return In(i18n.Locale()).GatewayAllowLANHint() }
+func GatewayAllowLANHint() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayAllowLANHint() })
+}
 
 // GatewayAllowLANHint says "Listen on all network interfaces so other devices on the same LAN can use this HTTP/SOCKS5 gateway"
 // in the language of msgs.
@@ -1804,7 +2148,9 @@ func (msgs Messages) GatewayAllowLANHint() string {
 
 // GatewayLANAddressesLabel says "LAN Proxy Addresses (click to copy)"
 // in the language the app shows.
-func GatewayLANAddressesLabel() string { return In(i18n.Locale()).GatewayLANAddressesLabel() }
+func GatewayLANAddressesLabel() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayLANAddressesLabel() })
+}
 
 // GatewayLANAddressesLabel says "LAN Proxy Addresses (click to copy)"
 // in the language of msgs.
@@ -1814,7 +2160,9 @@ func (msgs Messages) GatewayLANAddressesLabel() string {
 
 // GatewayLANNoAddress says "No active LAN IP address detected"
 // in the language the app shows.
-func GatewayLANNoAddress() string { return In(i18n.Locale()).GatewayLANNoAddress() }
+func GatewayLANNoAddress() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayLANNoAddress() })
+}
 
 // GatewayLANNoAddress says "No active LAN IP address detected"
 // in the language of msgs.
@@ -1824,7 +2172,9 @@ func (msgs Messages) GatewayLANNoAddress() string {
 
 // GatewayLANBadge says "LAN"
 // in the language the app shows.
-func GatewayLANBadge() string { return In(i18n.Locale()).GatewayLANBadge() }
+func GatewayLANBadge() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayLANBadge() })
+}
 
 // GatewayLANBadge says "LAN"
 // in the language of msgs.
@@ -1834,7 +2184,9 @@ func (msgs Messages) GatewayLANBadge() string {
 
 // GatewayLANAddressCopied says "Copied LAN proxy address"
 // in the language the app shows.
-func GatewayLANAddressCopied() string { return In(i18n.Locale()).GatewayLANAddressCopied() }
+func GatewayLANAddressCopied() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayLANAddressCopied() })
+}
 
 // GatewayLANAddressCopied says "Copied LAN proxy address"
 // in the language of msgs.
@@ -1844,7 +2196,9 @@ func (msgs Messages) GatewayLANAddressCopied() string {
 
 // GatewayLocalAddressesLabel says "Local Proxy Addresses (click to copy)"
 // in the language the app shows.
-func GatewayLocalAddressesLabel() string { return In(i18n.Locale()).GatewayLocalAddressesLabel() }
+func GatewayLocalAddressesLabel() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayLocalAddressesLabel() })
+}
 
 // GatewayLocalAddressesLabel says "Local Proxy Addresses (click to copy)"
 // in the language of msgs.
@@ -1854,7 +2208,9 @@ func (msgs Messages) GatewayLocalAddressesLabel() string {
 
 // GatewayLocalAddressCopied says "Copied local proxy address"
 // in the language the app shows.
-func GatewayLocalAddressCopied() string { return In(i18n.Locale()).GatewayLocalAddressCopied() }
+func GatewayLocalAddressCopied() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayLocalAddressCopied() })
+}
 
 // GatewayLocalAddressCopied says "Copied local proxy address"
 // in the language of msgs.
@@ -1864,7 +2220,9 @@ func (msgs Messages) GatewayLocalAddressCopied() string {
 
 // DohSectionTitle says "Split DNS / DoH Resolution"
 // in the language the app shows.
-func DohSectionTitle() string { return In(i18n.Locale()).DohSectionTitle() }
+func DohSectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DohSectionTitle() })
+}
 
 // DohSectionTitle says "Split DNS / DoH Resolution"
 // in the language of msgs.
@@ -1874,7 +2232,9 @@ func (msgs Messages) DohSectionTitle() string {
 
 // DohSectionDesc says "Configure Domestic direct DNS, Remote proxy DNS, and pure IP Bootstrap DNS"
 // in the language the app shows.
-func DohSectionDesc() string { return In(i18n.Locale()).DohSectionDesc() }
+func DohSectionDesc() string {
+	return i18n.Say(func(l string) string { return In(l).DohSectionDesc() })
+}
 
 // DohSectionDesc says "Configure Domestic direct DNS, Remote proxy DNS, and pure IP Bootstrap DNS"
 // in the language of msgs.
@@ -1884,7 +2244,9 @@ func (msgs Messages) DohSectionDesc() string {
 
 // DnsPolicySectionTitle says "DNS Strategy & Cache"
 // in the language the app shows.
-func DnsPolicySectionTitle() string { return In(i18n.Locale()).DnsPolicySectionTitle() }
+func DnsPolicySectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DnsPolicySectionTitle() })
+}
 
 // DnsPolicySectionTitle says "DNS Strategy & Cache"
 // in the language of msgs.
@@ -1894,7 +2256,9 @@ func (msgs Messages) DnsPolicySectionTitle() string {
 
 // DnsPolicySectionDesc says "Configure global IP family filtering strategy and TTL cache refresh behavior"
 // in the language the app shows.
-func DnsPolicySectionDesc() string { return In(i18n.Locale()).DnsPolicySectionDesc() }
+func DnsPolicySectionDesc() string {
+	return i18n.Say(func(l string) string { return In(l).DnsPolicySectionDesc() })
+}
 
 // DnsPolicySectionDesc says "Configure global IP family filtering strategy and TTL cache refresh behavior"
 // in the language of msgs.
@@ -1904,7 +2268,9 @@ func (msgs Messages) DnsPolicySectionDesc() string {
 
 // DnsPreferIPv4Label says "DNS IP Resolution Strategy"
 // in the language the app shows.
-func DnsPreferIPv4Label() string { return In(i18n.Locale()).DnsPreferIPv4Label() }
+func DnsPreferIPv4Label() string {
+	return i18n.Say(func(l string) string { return In(l).DnsPreferIPv4Label() })
+}
 
 // DnsPreferIPv4Label says "DNS IP Resolution Strategy"
 // in the language of msgs.
@@ -1914,7 +2280,9 @@ func (msgs Messages) DnsPreferIPv4Label() string {
 
 // DnsStrategyHint says "Controls how IPv4 (A) and IPv6 (AAAA) records are queried and filtered"
 // in the language the app shows.
-func DnsStrategyHint() string { return In(i18n.Locale()).DnsStrategyHint() }
+func DnsStrategyHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyHint() })
+}
 
 // DnsStrategyHint says "Controls how IPv4 (A) and IPv6 (AAAA) records are queried and filtered"
 // in the language of msgs.
@@ -1924,7 +2292,9 @@ func (msgs Messages) DnsStrategyHint() string {
 
 // DnsStrategyIPv4Only says "IPv4 Only (Block AAAA)"
 // in the language the app shows.
-func DnsStrategyIPv4Only() string { return In(i18n.Locale()).DnsStrategyIPv4Only() }
+func DnsStrategyIPv4Only() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyIPv4Only() })
+}
 
 // DnsStrategyIPv4Only says "IPv4 Only (Block AAAA)"
 // in the language of msgs.
@@ -1934,7 +2304,9 @@ func (msgs Messages) DnsStrategyIPv4Only() string {
 
 // DnsStrategyPreferIPv4 says "Prefer IPv4 (Dual-Stack)"
 // in the language the app shows.
-func DnsStrategyPreferIPv4() string { return In(i18n.Locale()).DnsStrategyPreferIPv4() }
+func DnsStrategyPreferIPv4() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyPreferIPv4() })
+}
 
 // DnsStrategyPreferIPv4 says "Prefer IPv4 (Dual-Stack)"
 // in the language of msgs.
@@ -1944,7 +2316,9 @@ func (msgs Messages) DnsStrategyPreferIPv4() string {
 
 // DnsStrategyAsIs says "Default Dual-Stack (As-Is)"
 // in the language the app shows.
-func DnsStrategyAsIs() string { return In(i18n.Locale()).DnsStrategyAsIs() }
+func DnsStrategyAsIs() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyAsIs() })
+}
 
 // DnsStrategyAsIs says "Default Dual-Stack (As-Is)"
 // in the language of msgs.
@@ -1954,7 +2328,9 @@ func (msgs Messages) DnsStrategyAsIs() string {
 
 // DnsStrategyPreferIPv6 says "Prefer IPv6 (Dual-Stack)"
 // in the language the app shows.
-func DnsStrategyPreferIPv6() string { return In(i18n.Locale()).DnsStrategyPreferIPv6() }
+func DnsStrategyPreferIPv6() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyPreferIPv6() })
+}
 
 // DnsStrategyPreferIPv6 says "Prefer IPv6 (Dual-Stack)"
 // in the language of msgs.
@@ -1964,7 +2340,9 @@ func (msgs Messages) DnsStrategyPreferIPv6() string {
 
 // DnsStrategyIPv6Only says "IPv6 Only (Block A)"
 // in the language the app shows.
-func DnsStrategyIPv6Only() string { return In(i18n.Locale()).DnsStrategyIPv6Only() }
+func DnsStrategyIPv6Only() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyIPv6Only() })
+}
 
 // DnsStrategyIPv6Only says "IPv6 Only (Block A)"
 // in the language of msgs.
@@ -1974,7 +2352,9 @@ func (msgs Messages) DnsStrategyIPv6Only() string {
 
 // DnsStrategyInherit says "Inherit Global Strategy"
 // in the language the app shows.
-func DnsStrategyInherit() string { return In(i18n.Locale()).DnsStrategyInherit() }
+func DnsStrategyInherit() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyInherit() })
+}
 
 // DnsStrategyInherit says "Inherit Global Strategy"
 // in the language of msgs.
@@ -1984,7 +2364,9 @@ func (msgs Messages) DnsStrategyInherit() string {
 
 // DnsDirectStrategyLabel says "Direct / Domestic DNS Strategy"
 // in the language the app shows.
-func DnsDirectStrategyLabel() string { return In(i18n.Locale()).DnsDirectStrategyLabel() }
+func DnsDirectStrategyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DnsDirectStrategyLabel() })
+}
 
 // DnsDirectStrategyLabel says "Direct / Domestic DNS Strategy"
 // in the language of msgs.
@@ -1994,7 +2376,9 @@ func (msgs Messages) DnsDirectStrategyLabel() string {
 
 // DnsDirectStrategyHint says "Override IP family strategy for direct domestic queries (useful when local ISP lacks IPv6)"
 // in the language the app shows.
-func DnsDirectStrategyHint() string { return In(i18n.Locale()).DnsDirectStrategyHint() }
+func DnsDirectStrategyHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsDirectStrategyHint() })
+}
 
 // DnsDirectStrategyHint says "Override IP family strategy for direct domestic queries (useful when local ISP lacks IPv6)"
 // in the language of msgs.
@@ -2004,7 +2388,9 @@ func (msgs Messages) DnsDirectStrategyHint() string {
 
 // DnsProxyStrategyLabel says "Proxy / Remote DNS Strategy"
 // in the language the app shows.
-func DnsProxyStrategyLabel() string { return In(i18n.Locale()).DnsProxyStrategyLabel() }
+func DnsProxyStrategyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DnsProxyStrategyLabel() })
+}
 
 // DnsProxyStrategyLabel says "Proxy / Remote DNS Strategy"
 // in the language of msgs.
@@ -2014,7 +2400,9 @@ func (msgs Messages) DnsProxyStrategyLabel() string {
 
 // DnsProxyStrategyHint says "Override IP family strategy for proxied queries (supports IPv6-over-IPv4 via remote/WARP nodes)"
 // in the language the app shows.
-func DnsProxyStrategyHint() string { return In(i18n.Locale()).DnsProxyStrategyHint() }
+func DnsProxyStrategyHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsProxyStrategyHint() })
+}
 
 // DnsProxyStrategyHint says "Override IP family strategy for proxied queries (supports IPv6-over-IPv4 via remote/WARP nodes)"
 // in the language of msgs.
@@ -2024,7 +2412,9 @@ func (msgs Messages) DnsProxyStrategyHint() string {
 
 // DnsStrategyHelpButton says "DNS Strategy Help"
 // in the language the app shows.
-func DnsStrategyHelpButton() string { return In(i18n.Locale()).DnsStrategyHelpButton() }
+func DnsStrategyHelpButton() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyHelpButton() })
+}
 
 // DnsStrategyHelpButton says "DNS Strategy Help"
 // in the language of msgs.
@@ -2034,7 +2424,9 @@ func (msgs Messages) DnsStrategyHelpButton() string {
 
 // DnsStrategyHelpTitle says "DNS IP Resolution Strategy"
 // in the language the app shows.
-func DnsStrategyHelpTitle() string { return In(i18n.Locale()).DnsStrategyHelpTitle() }
+func DnsStrategyHelpTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyHelpTitle() })
+}
 
 // DnsStrategyHelpTitle says "DNS IP Resolution Strategy"
 // in the language of msgs.
@@ -2044,7 +2436,9 @@ func (msgs Messages) DnsStrategyHelpTitle() string {
 
 // DnsStrategyHelpDesc says "• Prefer IPv4 (Default): Queries both A and AAAA records and prefers IPv4, supporting dual-stack access while keepi…"
 // in the language the app shows.
-func DnsStrategyHelpDesc() string { return In(i18n.Locale()).DnsStrategyHelpDesc() }
+func DnsStrategyHelpDesc() string {
+	return i18n.Say(func(l string) string { return In(l).DnsStrategyHelpDesc() })
+}
 
 // DnsStrategyHelpDesc says "• Prefer IPv4 (Default): Queries both A and AAAA records and prefers IPv4, supporting dual-stack access while keepi…"
 // in the language of msgs.
@@ -2054,7 +2448,9 @@ func (msgs Messages) DnsStrategyHelpDesc() string {
 
 // DnsOptimisticLabel says "Optimistic DNS Cache"
 // in the language the app shows.
-func DnsOptimisticLabel() string { return In(i18n.Locale()).DnsOptimisticLabel() }
+func DnsOptimisticLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DnsOptimisticLabel() })
+}
 
 // DnsOptimisticLabel says "Optimistic DNS Cache"
 // in the language of msgs.
@@ -2064,7 +2460,9 @@ func (msgs Messages) DnsOptimisticLabel() string {
 
 // DnsOptimisticHint says "Serve expired cached records immediately while refreshing in the background"
 // in the language the app shows.
-func DnsOptimisticHint() string { return In(i18n.Locale()).DnsOptimisticHint() }
+func DnsOptimisticHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsOptimisticHint() })
+}
 
 // DnsOptimisticHint says "Serve expired cached records immediately while refreshing in the background"
 // in the language of msgs.
@@ -2074,7 +2472,9 @@ func (msgs Messages) DnsOptimisticHint() string {
 
 // DnsOptimisticHelpButton says "Optimistic DNS Cache Help"
 // in the language the app shows.
-func DnsOptimisticHelpButton() string { return In(i18n.Locale()).DnsOptimisticHelpButton() }
+func DnsOptimisticHelpButton() string {
+	return i18n.Say(func(l string) string { return In(l).DnsOptimisticHelpButton() })
+}
 
 // DnsOptimisticHelpButton says "Optimistic DNS Cache Help"
 // in the language of msgs.
@@ -2084,7 +2484,9 @@ func (msgs Messages) DnsOptimisticHelpButton() string {
 
 // DnsOptimisticHelpTitle says "How Optimistic DNS Cache Works"
 // in the language the app shows.
-func DnsOptimisticHelpTitle() string { return In(i18n.Locale()).DnsOptimisticHelpTitle() }
+func DnsOptimisticHelpTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DnsOptimisticHelpTitle() })
+}
 
 // DnsOptimisticHelpTitle says "How Optimistic DNS Cache Works"
 // in the language of msgs.
@@ -2094,7 +2496,9 @@ func (msgs Messages) DnsOptimisticHelpTitle() string {
 
 // DnsOptimisticHelpDesc says "When enabled (default), expired DNS cache entries are returned immediately for zero-latency dialing while asynchronou…"
 // in the language the app shows.
-func DnsOptimisticHelpDesc() string { return In(i18n.Locale()).DnsOptimisticHelpDesc() }
+func DnsOptimisticHelpDesc() string {
+	return i18n.Say(func(l string) string { return In(l).DnsOptimisticHelpDesc() })
+}
 
 // DnsOptimisticHelpDesc says "When enabled (default), expired DNS cache entries are returned immediately for zero-latency dialing while asynchronou…"
 // in the language of msgs.
@@ -2104,7 +2508,9 @@ func (msgs Messages) DnsOptimisticHelpDesc() string {
 
 // DnsDomesticLabel says "Domestic DNS"
 // in the language the app shows.
-func DnsDomesticLabel() string { return In(i18n.Locale()).DnsDomesticLabel() }
+func DnsDomesticLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DnsDomesticLabel() })
+}
 
 // DnsDomesticLabel says "Domestic DNS"
 // in the language of msgs.
@@ -2114,7 +2520,9 @@ func (msgs Messages) DnsDomesticLabel() string {
 
 // DnsDomesticHint says "By default, invoked only during routing for resolution"
 // in the language the app shows.
-func DnsDomesticHint() string { return In(i18n.Locale()).DnsDomesticHint() }
+func DnsDomesticHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsDomesticHint() })
+}
 
 // DnsDomesticHint says "By default, invoked only during routing for resolution"
 // in the language of msgs.
@@ -2124,7 +2532,9 @@ func (msgs Messages) DnsDomesticHint() string {
 
 // DnsRemoteLabel says "Remote DNS"
 // in the language the app shows.
-func DnsRemoteLabel() string { return In(i18n.Locale()).DnsRemoteLabel() }
+func DnsRemoteLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DnsRemoteLabel() })
+}
 
 // DnsRemoteLabel says "Remote DNS"
 // in the language of msgs.
@@ -2134,7 +2544,9 @@ func (msgs Messages) DnsRemoteLabel() string {
 
 // DnsRemoteHint says "By default, invoked only during routing for resolution; ensure the remote server can reach this DNS"
 // in the language the app shows.
-func DnsRemoteHint() string { return In(i18n.Locale()).DnsRemoteHint() }
+func DnsRemoteHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsRemoteHint() })
+}
 
 // DnsRemoteHint says "By default, invoked only during routing for resolution; ensure the remote server can reach this DNS"
 // in the language of msgs.
@@ -2144,7 +2556,9 @@ func (msgs Messages) DnsRemoteHint() string {
 
 // DnsBootstrapLabel says "Bootstrap DNS"
 // in the language the app shows.
-func DnsBootstrapLabel() string { return In(i18n.Locale()).DnsBootstrapLabel() }
+func DnsBootstrapLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DnsBootstrapLabel() })
+}
 
 // DnsBootstrapLabel says "Bootstrap DNS"
 // in the language of msgs.
@@ -2154,7 +2568,9 @@ func (msgs Messages) DnsBootstrapLabel() string {
 
 // DnsBootstrapHint says "Resolve DNS server domains, requires IP"
 // in the language the app shows.
-func DnsBootstrapHint() string { return In(i18n.Locale()).DnsBootstrapHint() }
+func DnsBootstrapHint() string {
+	return i18n.Say(func(l string) string { return In(l).DnsBootstrapHint() })
+}
 
 // DnsBootstrapHint says "Resolve DNS server domains, requires IP"
 // in the language of msgs.
@@ -2164,7 +2580,9 @@ func (msgs Messages) DnsBootstrapHint() string {
 
 // DohBootstrapLabel says "Domestic / Direct DoH Upstream"
 // in the language the app shows.
-func DohBootstrapLabel() string { return In(i18n.Locale()).DohBootstrapLabel() }
+func DohBootstrapLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DohBootstrapLabel() })
+}
 
 // DohBootstrapLabel says "Domestic / Direct DoH Upstream"
 // in the language of msgs.
@@ -2174,7 +2592,9 @@ func (msgs Messages) DohBootstrapLabel() string {
 
 // DohBootstrapHint says "Leave empty for defaults: https://223.5.5.5/dns-query"
 // in the language the app shows.
-func DohBootstrapHint() string { return In(i18n.Locale()).DohBootstrapHint() }
+func DohBootstrapHint() string {
+	return i18n.Say(func(l string) string { return In(l).DohBootstrapHint() })
+}
 
 // DohBootstrapHint says "Leave empty for defaults: https://223.5.5.5/dns-query"
 // in the language of msgs.
@@ -2184,7 +2604,9 @@ func (msgs Messages) DohBootstrapHint() string {
 
 // DohRemoteLabel says "Remote / Proxy DoH Upstream"
 // in the language the app shows.
-func DohRemoteLabel() string { return In(i18n.Locale()).DohRemoteLabel() }
+func DohRemoteLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DohRemoteLabel() })
+}
 
 // DohRemoteLabel says "Remote / Proxy DoH Upstream"
 // in the language of msgs.
@@ -2194,7 +2616,9 @@ func (msgs Messages) DohRemoteLabel() string {
 
 // DohRemoteHint says "Leave empty for defaults: https://1.1.1.1/dns-query"
 // in the language the app shows.
-func DohRemoteHint() string { return In(i18n.Locale()).DohRemoteHint() }
+func DohRemoteHint() string {
+	return i18n.Say(func(l string) string { return In(l).DohRemoteHint() })
+}
 
 // DohRemoteHint says "Leave empty for defaults: https://1.1.1.1/dns-query"
 // in the language of msgs.
@@ -2204,7 +2628,9 @@ func (msgs Messages) DohRemoteHint() string {
 
 // TrafficModeLabel says "Mode"
 // in the language the app shows.
-func TrafficModeLabel() string { return In(i18n.Locale()).TrafficModeLabel() }
+func TrafficModeLabel() string {
+	return i18n.Say(func(l string) string { return In(l).TrafficModeLabel() })
+}
 
 // TrafficModeLabel says "Mode"
 // in the language of msgs.
@@ -2214,7 +2640,9 @@ func (msgs Messages) TrafficModeLabel() string {
 
 // ModePortOnly says "Port Only"
 // in the language the app shows.
-func ModePortOnly() string { return In(i18n.Locale()).ModePortOnly() }
+func ModePortOnly() string {
+	return i18n.Say(func(l string) string { return In(l).ModePortOnly() })
+}
 
 // ModePortOnly says "Port Only"
 // in the language of msgs.
@@ -2224,7 +2652,9 @@ func (msgs Messages) ModePortOnly() string {
 
 // ModeSysProxy says "System Proxy"
 // in the language the app shows.
-func ModeSysProxy() string { return In(i18n.Locale()).ModeSysProxy() }
+func ModeSysProxy() string {
+	return i18n.Say(func(l string) string { return In(l).ModeSysProxy() })
+}
 
 // ModeSysProxy says "System Proxy"
 // in the language of msgs.
@@ -2234,7 +2664,9 @@ func (msgs Messages) ModeSysProxy() string {
 
 // ModeTun says "TUN"
 // in the language the app shows.
-func ModeTun() string { return In(i18n.Locale()).ModeTun() }
+func ModeTun() string {
+	return i18n.Say(func(l string) string { return In(l).ModeTun() })
+}
 
 // ModeTun says "TUN"
 // in the language of msgs.
@@ -2244,7 +2676,9 @@ func (msgs Messages) ModeTun() string {
 
 // TailnetNotConnected says "Disconnected"
 // in the language the app shows.
-func TailnetNotConnected() string { return In(i18n.Locale()).TailnetNotConnected() }
+func TailnetNotConnected() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetNotConnected() })
+}
 
 // TailnetNotConnected says "Disconnected"
 // in the language of msgs.
@@ -2254,7 +2688,9 @@ func (msgs Messages) TailnetNotConnected() string {
 
 // TailnetConnected says "Connected"
 // in the language the app shows.
-func TailnetConnected() string { return In(i18n.Locale()).TailnetConnected() }
+func TailnetConnected() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetConnected() })
+}
 
 // TailnetConnected says "Connected"
 // in the language of msgs.
@@ -2264,7 +2700,9 @@ func (msgs Messages) TailnetConnected() string {
 
 // NodesTitle says "Nodes"
 // in the language the app shows.
-func NodesTitle() string { return In(i18n.Locale()).NodesTitle() }
+func NodesTitle() string {
+	return i18n.Say(func(l string) string { return In(l).NodesTitle() })
+}
 
 // NodesTitle says "Nodes"
 // in the language of msgs.
@@ -2274,7 +2712,9 @@ func (msgs Messages) NodesTitle() string {
 
 // AutoSelectPool says "Auto-Select Pool"
 // in the language the app shows.
-func AutoSelectPool() string { return In(i18n.Locale()).AutoSelectPool() }
+func AutoSelectPool() string {
+	return i18n.Say(func(l string) string { return In(l).AutoSelectPool() })
+}
 
 // AutoSelectPool says "Auto-Select Pool"
 // in the language of msgs.
@@ -2284,7 +2724,9 @@ func (msgs Messages) AutoSelectPool() string {
 
 // SearchPlaceholder says "Search name or address..."
 // in the language the app shows.
-func SearchPlaceholder() string { return In(i18n.Locale()).SearchPlaceholder() }
+func SearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SearchPlaceholder() })
+}
 
 // SearchPlaceholder says "Search name or address..."
 // in the language of msgs.
@@ -2294,7 +2736,9 @@ func (msgs Messages) SearchPlaceholder() string {
 
 // NewNode says "New Node"
 // in the language the app shows.
-func NewNode() string { return In(i18n.Locale()).NewNode() }
+func NewNode() string {
+	return i18n.Say(func(l string) string { return In(l).NewNode() })
+}
 
 // NewNode says "New Node"
 // in the language of msgs.
@@ -2304,7 +2748,9 @@ func (msgs Messages) NewNode() string {
 
 // NewService says "New Service"
 // in the language the app shows.
-func NewService() string { return In(i18n.Locale()).NewService() }
+func NewService() string {
+	return i18n.Say(func(l string) string { return In(l).NewService() })
+}
 
 // NewService says "New Service"
 // in the language of msgs.
@@ -2314,7 +2760,9 @@ func (msgs Messages) NewService() string {
 
 // ImportClipboard says "Import from Clipboard"
 // in the language the app shows.
-func ImportClipboard() string { return In(i18n.Locale()).ImportClipboard() }
+func ImportClipboard() string {
+	return i18n.Say(func(l string) string { return In(l).ImportClipboard() })
+}
 
 // ImportClipboard says "Import from Clipboard"
 // in the language of msgs.
@@ -2324,7 +2772,9 @@ func (msgs Messages) ImportClipboard() string {
 
 // SpeedTestAll says "Test All"
 // in the language the app shows.
-func SpeedTestAll() string { return In(i18n.Locale()).SpeedTestAll() }
+func SpeedTestAll() string {
+	return i18n.Say(func(l string) string { return In(l).SpeedTestAll() })
+}
 
 // SpeedTestAll says "Test All"
 // in the language of msgs.
@@ -2334,7 +2784,9 @@ func (msgs Messages) SpeedTestAll() string {
 
 // NoNodes says "No Nodes Configured"
 // in the language the app shows.
-func NoNodes() string { return In(i18n.Locale()).NoNodes() }
+func NoNodes() string {
+	return i18n.Say(func(l string) string { return In(l).NoNodes() })
+}
 
 // NoNodes says "No Nodes Configured"
 // in the language of msgs.
@@ -2344,7 +2796,9 @@ func (msgs Messages) NoNodes() string {
 
 // NoNodesDesc says "Click '+New Node' or paste a proxy configuration from clipboard"
 // in the language the app shows.
-func NoNodesDesc() string { return In(i18n.Locale()).NoNodesDesc() }
+func NoNodesDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NoNodesDesc() })
+}
 
 // NoNodesDesc says "Click '+New Node' or paste a proxy configuration from clipboard"
 // in the language of msgs.
@@ -2354,7 +2808,9 @@ func (msgs Messages) NoNodesDesc() string {
 
 // AddNode says "Add Node"
 // in the language the app shows.
-func AddNode() string { return In(i18n.Locale()).AddNode() }
+func AddNode() string {
+	return i18n.Say(func(l string) string { return In(l).AddNode() })
+}
 
 // AddNode says "Add Node"
 // in the language of msgs.
@@ -2364,7 +2820,9 @@ func (msgs Messages) AddNode() string {
 
 // ImportFromClipboard says "Import from Clipboard"
 // in the language the app shows.
-func ImportFromClipboard() string { return In(i18n.Locale()).ImportFromClipboard() }
+func ImportFromClipboard() string {
+	return i18n.Say(func(l string) string { return In(l).ImportFromClipboard() })
+}
 
 // ImportFromClipboard says "Import from Clipboard"
 // in the language of msgs.
@@ -2374,7 +2832,9 @@ func (msgs Messages) ImportFromClipboard() string {
 
 // DirectNoProxy says "Direct (No Proxy)"
 // in the language the app shows.
-func DirectNoProxy() string { return In(i18n.Locale()).DirectNoProxy() }
+func DirectNoProxy() string {
+	return i18n.Say(func(l string) string { return In(l).DirectNoProxy() })
+}
 
 // DirectNoProxy says "Direct (No Proxy)"
 // in the language of msgs.
@@ -2384,7 +2844,9 @@ func (msgs Messages) DirectNoProxy() string {
 
 // AllStoppedBadge says "All Stopped"
 // in the language the app shows.
-func AllStoppedBadge() string { return In(i18n.Locale()).AllStoppedBadge() }
+func AllStoppedBadge() string {
+	return i18n.Say(func(l string) string { return In(l).AllStoppedBadge() })
+}
 
 // AllStoppedBadge says "All Stopped"
 // in the language of msgs.
@@ -2394,7 +2856,9 @@ func (msgs Messages) AllStoppedBadge() string {
 
 // ActionStartAll says "Start All"
 // in the language the app shows.
-func ActionStartAll() string { return In(i18n.Locale()).ActionStartAll() }
+func ActionStartAll() string {
+	return i18n.Say(func(l string) string { return In(l).ActionStartAll() })
+}
 
 // ActionStartAll says "Start All"
 // in the language of msgs.
@@ -2404,7 +2868,9 @@ func (msgs Messages) ActionStartAll() string {
 
 // ActionStopAll says "Stop All"
 // in the language the app shows.
-func ActionStopAll() string { return In(i18n.Locale()).ActionStopAll() }
+func ActionStopAll() string {
+	return i18n.Say(func(l string) string { return In(l).ActionStopAll() })
+}
 
 // ActionStopAll says "Stop All"
 // in the language of msgs.
@@ -2414,7 +2880,9 @@ func (msgs Messages) ActionStopAll() string {
 
 // ActionBatchTest says "Speed Test"
 // in the language the app shows.
-func ActionBatchTest() string { return In(i18n.Locale()).ActionBatchTest() }
+func ActionBatchTest() string {
+	return i18n.Say(func(l string) string { return In(l).ActionBatchTest() })
+}
 
 // ActionBatchTest says "Speed Test"
 // in the language of msgs.
@@ -2424,7 +2892,9 @@ func (msgs Messages) ActionBatchTest() string {
 
 // ActionSettings says "Settings"
 // in the language the app shows.
-func ActionSettings() string { return In(i18n.Locale()).ActionSettings() }
+func ActionSettings() string {
+	return i18n.Say(func(l string) string { return In(l).ActionSettings() })
+}
 
 // ActionSettings says "Settings"
 // in the language of msgs.
@@ -2434,7 +2904,9 @@ func (msgs Messages) ActionSettings() string {
 
 // StatusStarting says "Starting"
 // in the language the app shows.
-func StatusStarting() string { return In(i18n.Locale()).StatusStarting() }
+func StatusStarting() string {
+	return i18n.Say(func(l string) string { return In(l).StatusStarting() })
+}
 
 // StatusStarting says "Starting"
 // in the language of msgs.
@@ -2444,7 +2916,9 @@ func (msgs Messages) StatusStarting() string {
 
 // StatusRunning says "Running"
 // in the language the app shows.
-func StatusRunning() string { return In(i18n.Locale()).StatusRunning() }
+func StatusRunning() string {
+	return i18n.Say(func(l string) string { return In(l).StatusRunning() })
+}
 
 // StatusRunning says "Running"
 // in the language of msgs.
@@ -2454,7 +2928,9 @@ func (msgs Messages) StatusRunning() string {
 
 // StatusUnhealthy says "Unhealthy"
 // in the language the app shows.
-func StatusUnhealthy() string { return In(i18n.Locale()).StatusUnhealthy() }
+func StatusUnhealthy() string {
+	return i18n.Say(func(l string) string { return In(l).StatusUnhealthy() })
+}
 
 // StatusUnhealthy says "Unhealthy"
 // in the language of msgs.
@@ -2464,7 +2940,9 @@ func (msgs Messages) StatusUnhealthy() string {
 
 // StatusError says "Error"
 // in the language the app shows.
-func StatusError() string { return In(i18n.Locale()).StatusError() }
+func StatusError() string {
+	return i18n.Say(func(l string) string { return In(l).StatusError() })
+}
 
 // StatusError says "Error"
 // in the language of msgs.
@@ -2474,7 +2952,9 @@ func (msgs Messages) StatusError() string {
 
 // StatusStopped says "Stopped"
 // in the language the app shows.
-func StatusStopped() string { return In(i18n.Locale()).StatusStopped() }
+func StatusStopped() string {
+	return i18n.Say(func(l string) string { return In(l).StatusStopped() })
+}
 
 // StatusStopped says "Stopped"
 // in the language of msgs.
@@ -2484,7 +2964,9 @@ func (msgs Messages) StatusStopped() string {
 
 // TagManagedNaive says "NAIVE"
 // in the language the app shows.
-func TagManagedNaive() string { return In(i18n.Locale()).TagManagedNaive() }
+func TagManagedNaive() string {
+	return i18n.Say(func(l string) string { return In(l).TagManagedNaive() })
+}
 
 // TagManagedNaive says "NAIVE"
 // in the language of msgs.
@@ -2494,7 +2976,9 @@ func (msgs Messages) TagManagedNaive() string {
 
 // TagExternalProxy says "EXTERNAL"
 // in the language the app shows.
-func TagExternalProxy() string { return In(i18n.Locale()).TagExternalProxy() }
+func TagExternalProxy() string {
+	return i18n.Say(func(l string) string { return In(l).TagExternalProxy() })
+}
 
 // TagExternalProxy says "EXTERNAL"
 // in the language of msgs.
@@ -2504,7 +2988,9 @@ func (msgs Messages) TagExternalProxy() string {
 
 // TagAutoStart says "AutoStart"
 // in the language the app shows.
-func TagAutoStart() string { return In(i18n.Locale()).TagAutoStart() }
+func TagAutoStart() string {
+	return i18n.Say(func(l string) string { return In(l).TagAutoStart() })
+}
 
 // TagAutoStart says "AutoStart"
 // in the language of msgs.
@@ -2514,7 +3000,9 @@ func (msgs Messages) TagAutoStart() string {
 
 // CoreLocal says "Local Core "
 // in the language the app shows.
-func CoreLocal() string { return In(i18n.Locale()).CoreLocal() }
+func CoreLocal() string {
+	return i18n.Say(func(l string) string { return In(l).CoreLocal() })
+}
 
 // CoreLocal says "Local Core "
 // in the language of msgs.
@@ -2524,7 +3012,9 @@ func (msgs Messages) CoreLocal() string {
 
 // CoreNotInstalled says "Core Not Installed"
 // in the language the app shows.
-func CoreNotInstalled() string { return In(i18n.Locale()).CoreNotInstalled() }
+func CoreNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).CoreNotInstalled() })
+}
 
 // CoreNotInstalled says "Core Not Installed"
 // in the language of msgs.
@@ -2534,7 +3024,9 @@ func (msgs Messages) CoreNotInstalled() string {
 
 // ActionStart says "Start"
 // in the language the app shows.
-func ActionStart() string { return In(i18n.Locale()).ActionStart() }
+func ActionStart() string {
+	return i18n.Say(func(l string) string { return In(l).ActionStart() })
+}
 
 // ActionStart says "Start"
 // in the language of msgs.
@@ -2544,7 +3036,9 @@ func (msgs Messages) ActionStart() string {
 
 // ActionStop says "Stop"
 // in the language the app shows.
-func ActionStop() string { return In(i18n.Locale()).ActionStop() }
+func ActionStop() string {
+	return i18n.Say(func(l string) string { return In(l).ActionStop() })
+}
 
 // ActionStop says "Stop"
 // in the language of msgs.
@@ -2554,7 +3048,9 @@ func (msgs Messages) ActionStop() string {
 
 // ActionLatency says "Ping"
 // in the language the app shows.
-func ActionLatency() string { return In(i18n.Locale()).ActionLatency() }
+func ActionLatency() string {
+	return i18n.Say(func(l string) string { return In(l).ActionLatency() })
+}
 
 // ActionLatency says "Ping"
 // in the language of msgs.
@@ -2564,7 +3060,9 @@ func (msgs Messages) ActionLatency() string {
 
 // ActionDownload says "Speed"
 // in the language the app shows.
-func ActionDownload() string { return In(i18n.Locale()).ActionDownload() }
+func ActionDownload() string {
+	return i18n.Say(func(l string) string { return In(l).ActionDownload() })
+}
 
 // ActionDownload says "Speed"
 // in the language of msgs.
@@ -2574,7 +3072,9 @@ func (msgs Messages) ActionDownload() string {
 
 // ActionCancelSpeed says "Cancel Speed"
 // in the language the app shows.
-func ActionCancelSpeed() string { return In(i18n.Locale()).ActionCancelSpeed() }
+func ActionCancelSpeed() string {
+	return i18n.Say(func(l string) string { return In(l).ActionCancelSpeed() })
+}
 
 // ActionCancelSpeed says "Cancel Speed"
 // in the language of msgs.
@@ -2584,7 +3084,9 @@ func (msgs Messages) ActionCancelSpeed() string {
 
 // ActionLogs says "Logs"
 // in the language the app shows.
-func ActionLogs() string { return In(i18n.Locale()).ActionLogs() }
+func ActionLogs() string {
+	return i18n.Say(func(l string) string { return In(l).ActionLogs() })
+}
 
 // ActionLogs says "Logs"
 // in the language of msgs.
@@ -2594,7 +3096,9 @@ func (msgs Messages) ActionLogs() string {
 
 // ActionEdit says "Edit"
 // in the language the app shows.
-func ActionEdit() string { return In(i18n.Locale()).ActionEdit() }
+func ActionEdit() string {
+	return i18n.Say(func(l string) string { return In(l).ActionEdit() })
+}
 
 // ActionEdit says "Edit"
 // in the language of msgs.
@@ -2604,7 +3108,9 @@ func (msgs Messages) ActionEdit() string {
 
 // ActionDetails says "Details"
 // in the language the app shows.
-func ActionDetails() string { return In(i18n.Locale()).ActionDetails() }
+func ActionDetails() string {
+	return i18n.Say(func(l string) string { return In(l).ActionDetails() })
+}
 
 // ActionDetails says "Details"
 // in the language of msgs.
@@ -2614,7 +3120,9 @@ func (msgs Messages) ActionDetails() string {
 
 // ActionMore says "More"
 // in the language the app shows.
-func ActionMore() string { return In(i18n.Locale()).ActionMore() }
+func ActionMore() string {
+	return i18n.Say(func(l string) string { return In(l).ActionMore() })
+}
 
 // ActionMore says "More"
 // in the language of msgs.
@@ -2624,7 +3132,9 @@ func (msgs Messages) ActionMore() string {
 
 // ActionCopyV2rayN says "Copy Local Link"
 // in the language the app shows.
-func ActionCopyV2rayN() string { return In(i18n.Locale()).ActionCopyV2rayN() }
+func ActionCopyV2rayN() string {
+	return i18n.Say(func(l string) string { return In(l).ActionCopyV2rayN() })
+}
 
 // ActionCopyV2rayN says "Copy Local Link"
 // in the language of msgs.
@@ -2634,7 +3144,9 @@ func (msgs Messages) ActionCopyV2rayN() string {
 
 // ActionCopyNaive says "Copy Config Link"
 // in the language the app shows.
-func ActionCopyNaive() string { return In(i18n.Locale()).ActionCopyNaive() }
+func ActionCopyNaive() string {
+	return i18n.Say(func(l string) string { return In(l).ActionCopyNaive() })
+}
 
 // ActionCopyNaive says "Copy Config Link"
 // in the language of msgs.
@@ -2644,7 +3156,9 @@ func (msgs Messages) ActionCopyNaive() string {
 
 // ActionClone says "Clone"
 // in the language the app shows.
-func ActionClone() string { return In(i18n.Locale()).ActionClone() }
+func ActionClone() string {
+	return i18n.Say(func(l string) string { return In(l).ActionClone() })
+}
 
 // ActionClone says "Clone"
 // in the language of msgs.
@@ -2654,7 +3168,9 @@ func (msgs Messages) ActionClone() string {
 
 // ActionDelete says "Delete"
 // in the language the app shows.
-func ActionDelete() string { return In(i18n.Locale()).ActionDelete() }
+func ActionDelete() string {
+	return i18n.Say(func(l string) string { return In(l).ActionDelete() })
+}
 
 // ActionDelete says "Delete"
 // in the language of msgs.
@@ -2664,7 +3180,9 @@ func (msgs Messages) ActionDelete() string {
 
 // DeleteConfirmTitle says "Confirm Deletion"
 // in the language the app shows.
-func DeleteConfirmTitle() string { return In(i18n.Locale()).DeleteConfirmTitle() }
+func DeleteConfirmTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteConfirmTitle() })
+}
 
 // DeleteConfirmTitle says "Confirm Deletion"
 // in the language of msgs.
@@ -2674,7 +3192,9 @@ func (msgs Messages) DeleteConfirmTitle() string {
 
 // DeleteConfirmMsg says "Are you sure you want to delete this node? This cannot be undone."
 // in the language the app shows.
-func DeleteConfirmMsg() string { return In(i18n.Locale()).DeleteConfirmMsg() }
+func DeleteConfirmMsg() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteConfirmMsg() })
+}
 
 // DeleteConfirmMsg says "Are you sure you want to delete this node? This cannot be undone."
 // in the language of msgs.
@@ -2684,7 +3204,9 @@ func (msgs Messages) DeleteConfirmMsg() string {
 
 // Confirm says "Confirm"
 // in the language the app shows.
-func Confirm() string { return In(i18n.Locale()).Confirm() }
+func Confirm() string {
+	return i18n.Say(func(l string) string { return In(l).Confirm() })
+}
 
 // Confirm says "Confirm"
 // in the language of msgs.
@@ -2694,7 +3216,9 @@ func (msgs Messages) Confirm() string {
 
 // Cancel says "Cancel"
 // in the language the app shows.
-func Cancel() string { return In(i18n.Locale()).Cancel() }
+func Cancel() string {
+	return i18n.Say(func(l string) string { return In(l).Cancel() })
+}
 
 // Cancel says "Cancel"
 // in the language of msgs.
@@ -2704,7 +3228,9 @@ func (msgs Messages) Cancel() string {
 
 // LabelLocalListen says "Local:"
 // in the language the app shows.
-func LabelLocalListen() string { return In(i18n.Locale()).LabelLocalListen() }
+func LabelLocalListen() string {
+	return i18n.Say(func(l string) string { return In(l).LabelLocalListen() })
+}
 
 // LabelLocalListen says "Local:"
 // in the language of msgs.
@@ -2714,7 +3240,9 @@ func (msgs Messages) LabelLocalListen() string {
 
 // LabelRemoteNode says "Remote:"
 // in the language the app shows.
-func LabelRemoteNode() string { return In(i18n.Locale()).LabelRemoteNode() }
+func LabelRemoteNode() string {
+	return i18n.Say(func(l string) string { return In(l).LabelRemoteNode() })
+}
 
 // LabelRemoteNode says "Remote:"
 // in the language of msgs.
@@ -2724,7 +3252,9 @@ func (msgs Messages) LabelRemoteNode() string {
 
 // LatencyTesting says "Pinging..."
 // in the language the app shows.
-func LatencyTesting() string { return In(i18n.Locale()).LatencyTesting() }
+func LatencyTesting() string {
+	return i18n.Say(func(l string) string { return In(l).LatencyTesting() })
+}
 
 // LatencyTesting says "Pinging..."
 // in the language of msgs.
@@ -2734,7 +3264,9 @@ func (msgs Messages) LatencyTesting() string {
 
 // AutoProbing says "Background health check in progress..."
 // in the language the app shows.
-func AutoProbing() string { return In(i18n.Locale()).AutoProbing() }
+func AutoProbing() string {
+	return i18n.Say(func(l string) string { return In(l).AutoProbing() })
+}
 
 // AutoProbing says "Background health check in progress..."
 // in the language of msgs.
@@ -2744,7 +3276,9 @@ func (msgs Messages) AutoProbing() string {
 
 // AutoProbingActionHint says "Background health check in progress (click to test manually now)"
 // in the language the app shows.
-func AutoProbingActionHint() string { return In(i18n.Locale()).AutoProbingActionHint() }
+func AutoProbingActionHint() string {
+	return i18n.Say(func(l string) string { return In(l).AutoProbingActionHint() })
+}
 
 // AutoProbingActionHint says "Background health check in progress (click to test manually now)"
 // in the language of msgs.
@@ -2754,7 +3288,9 @@ func (msgs Messages) AutoProbingActionHint() string {
 
 // LatencyFailed says "Ping Failed"
 // in the language the app shows.
-func LatencyFailed() string { return In(i18n.Locale()).LatencyFailed() }
+func LatencyFailed() string {
+	return i18n.Say(func(l string) string { return In(l).LatencyFailed() })
+}
 
 // LatencyFailed says "Ping Failed"
 // in the language of msgs.
@@ -2764,7 +3300,9 @@ func (msgs Messages) LatencyFailed() string {
 
 // DownloadTesting says "Testing Speed..."
 // in the language the app shows.
-func DownloadTesting() string { return In(i18n.Locale()).DownloadTesting() }
+func DownloadTesting() string {
+	return i18n.Say(func(l string) string { return In(l).DownloadTesting() })
+}
 
 // DownloadTesting says "Testing Speed..."
 // in the language of msgs.
@@ -2774,7 +3312,9 @@ func (msgs Messages) DownloadTesting() string {
 
 // DownloadFailed says "Speed Test Failed"
 // in the language the app shows.
-func DownloadFailed() string { return In(i18n.Locale()).DownloadFailed() }
+func DownloadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).DownloadFailed() })
+}
 
 // DownloadFailed says "Speed Test Failed"
 // in the language of msgs.
@@ -2784,7 +3324,9 @@ func (msgs Messages) DownloadFailed() string {
 
 // NoRemoteConfigured says "No remote endpoint configured"
 // in the language the app shows.
-func NoRemoteConfigured() string { return In(i18n.Locale()).NoRemoteConfigured() }
+func NoRemoteConfigured() string {
+	return i18n.Say(func(l string) string { return In(l).NoRemoteConfigured() })
+}
 
 // NoRemoteConfigured says "No remote endpoint configured"
 // in the language of msgs.
@@ -2794,7 +3336,9 @@ func (msgs Messages) NoRemoteConfigured() string {
 
 // LogDrawerTitle says "Live Logs"
 // in the language the app shows.
-func LogDrawerTitle() string { return In(i18n.Locale()).LogDrawerTitle() }
+func LogDrawerTitle() string {
+	return i18n.Say(func(l string) string { return In(l).LogDrawerTitle() })
+}
 
 // LogDrawerTitle says "Live Logs"
 // in the language of msgs.
@@ -2804,7 +3348,9 @@ func (msgs Messages) LogDrawerTitle() string {
 
 // LogAutoScroll says "Auto Scroll"
 // in the language the app shows.
-func LogAutoScroll() string { return In(i18n.Locale()).LogAutoScroll() }
+func LogAutoScroll() string {
+	return i18n.Say(func(l string) string { return In(l).LogAutoScroll() })
+}
 
 // LogAutoScroll says "Auto Scroll"
 // in the language of msgs.
@@ -2814,7 +3360,9 @@ func (msgs Messages) LogAutoScroll() string {
 
 // LogCopy says "Copy"
 // in the language the app shows.
-func LogCopy() string { return In(i18n.Locale()).LogCopy() }
+func LogCopy() string {
+	return i18n.Say(func(l string) string { return In(l).LogCopy() })
+}
 
 // LogCopy says "Copy"
 // in the language of msgs.
@@ -2824,7 +3372,9 @@ func (msgs Messages) LogCopy() string {
 
 // LogClear says "Clear"
 // in the language the app shows.
-func LogClear() string { return In(i18n.Locale()).LogClear() }
+func LogClear() string {
+	return i18n.Say(func(l string) string { return In(l).LogClear() })
+}
 
 // LogClear says "Clear"
 // in the language of msgs.
@@ -2834,7 +3384,9 @@ func (msgs Messages) LogClear() string {
 
 // LogClose says "Close"
 // in the language the app shows.
-func LogClose() string { return In(i18n.Locale()).LogClose() }
+func LogClose() string {
+	return i18n.Say(func(l string) string { return In(l).LogClose() })
+}
 
 // LogClose says "Close"
 // in the language of msgs.
@@ -2844,7 +3396,9 @@ func (msgs Messages) LogClose() string {
 
 // LogEmpty says "No logs recorded yet. Output will stream here once the service starts."
 // in the language the app shows.
-func LogEmpty() string { return In(i18n.Locale()).LogEmpty() }
+func LogEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).LogEmpty() })
+}
 
 // LogEmpty says "No logs recorded yet. Output will stream here once the service starts."
 // in the language of msgs.
@@ -2854,7 +3408,9 @@ func (msgs Messages) LogEmpty() string {
 
 // TestRequiresRunning says "Start the service first to run latency or speed tests"
 // in the language the app shows.
-func TestRequiresRunning() string { return In(i18n.Locale()).TestRequiresRunning() }
+func TestRequiresRunning() string {
+	return i18n.Say(func(l string) string { return In(l).TestRequiresRunning() })
+}
 
 // TestRequiresRunning says "Start the service first to run latency or speed tests"
 // in the language of msgs.
@@ -2864,7 +3420,9 @@ func (msgs Messages) TestRequiresRunning() string {
 
 // AllRunningTip says "All services are currently running"
 // in the language the app shows.
-func AllRunningTip() string { return In(i18n.Locale()).AllRunningTip() }
+func AllRunningTip() string {
+	return i18n.Say(func(l string) string { return In(l).AllRunningTip() })
+}
 
 // AllRunningTip says "All services are currently running"
 // in the language of msgs.
@@ -2874,7 +3432,9 @@ func (msgs Messages) AllRunningTip() string {
 
 // AllStoppedTip says "No services are currently running"
 // in the language the app shows.
-func AllStoppedTip() string { return In(i18n.Locale()).AllStoppedTip() }
+func AllStoppedTip() string {
+	return i18n.Say(func(l string) string { return In(l).AllStoppedTip() })
+}
 
 // AllStoppedTip says "No services are currently running"
 // in the language of msgs.
@@ -2884,7 +3444,9 @@ func (msgs Messages) AllStoppedTip() string {
 
 // ModeComingSoonTip says "System Proxy and TUN Mode will be available in an upcoming release"
 // in the language the app shows.
-func ModeComingSoonTip() string { return In(i18n.Locale()).ModeComingSoonTip() }
+func ModeComingSoonTip() string {
+	return i18n.Say(func(l string) string { return In(l).ModeComingSoonTip() })
+}
 
 // ModeComingSoonTip says "System Proxy and TUN Mode will be available in an upcoming release"
 // in the language of msgs.
@@ -2894,7 +3456,9 @@ func (msgs Messages) ModeComingSoonTip() string {
 
 // BadgeSoon says "Soon"
 // in the language the app shows.
-func BadgeSoon() string { return In(i18n.Locale()).BadgeSoon() }
+func BadgeSoon() string {
+	return i18n.Say(func(l string) string { return In(l).BadgeSoon() })
+}
 
 // BadgeSoon says "Soon"
 // in the language of msgs.
@@ -2904,7 +3468,9 @@ func (msgs Messages) BadgeSoon() string {
 
 // SettingsTitle says "Preferences"
 // in the language the app shows.
-func SettingsTitle() string { return In(i18n.Locale()).SettingsTitle() }
+func SettingsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTitle() })
+}
 
 // SettingsTitle says "Preferences"
 // in the language of msgs.
@@ -2914,7 +3480,9 @@ func (msgs Messages) SettingsTitle() string {
 
 // LanguageLabel says "Display Language"
 // in the language the app shows.
-func LanguageLabel() string { return In(i18n.Locale()).LanguageLabel() }
+func LanguageLabel() string {
+	return i18n.Say(func(l string) string { return In(l).LanguageLabel() })
+}
 
 // LanguageLabel says "Display Language"
 // in the language of msgs.
@@ -2924,7 +3492,9 @@ func (msgs Messages) LanguageLabel() string {
 
 // LanguageDesc says "Choose the interface display language (takes effect immediately)"
 // in the language the app shows.
-func LanguageDesc() string { return In(i18n.Locale()).LanguageDesc() }
+func LanguageDesc() string {
+	return i18n.Say(func(l string) string { return In(l).LanguageDesc() })
+}
 
 // LanguageDesc says "Choose the interface display language (takes effect immediately)"
 // in the language of msgs.
@@ -2934,7 +3504,9 @@ func (msgs Messages) LanguageDesc() string {
 
 // LanguageSystem says "System Default"
 // in the language the app shows.
-func LanguageSystem() string { return In(i18n.Locale()).LanguageSystem() }
+func LanguageSystem() string {
+	return i18n.Say(func(l string) string { return In(l).LanguageSystem() })
+}
 
 // LanguageSystem says "System Default"
 // in the language of msgs.
@@ -2944,7 +3516,9 @@ func (msgs Messages) LanguageSystem() string {
 
 // LanguageZhHans says "简体中文"
 // in the language the app shows.
-func LanguageZhHans() string { return In(i18n.Locale()).LanguageZhHans() }
+func LanguageZhHans() string {
+	return i18n.Say(func(l string) string { return In(l).LanguageZhHans() })
+}
 
 // LanguageZhHans says "简体中文"
 // in the language of msgs.
@@ -2954,7 +3528,9 @@ func (msgs Messages) LanguageZhHans() string {
 
 // LanguageEn says "English"
 // in the language the app shows.
-func LanguageEn() string { return In(i18n.Locale()).LanguageEn() }
+func LanguageEn() string {
+	return i18n.Say(func(l string) string { return In(l).LanguageEn() })
+}
 
 // LanguageEn says "English"
 // in the language of msgs.
@@ -2964,7 +3540,9 @@ func (msgs Messages) LanguageEn() string {
 
 // AutoStartLabel says "Launch at Login"
 // in the language the app shows.
-func AutoStartLabel() string { return In(i18n.Locale()).AutoStartLabel() }
+func AutoStartLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AutoStartLabel() })
+}
 
 // AutoStartLabel says "Launch at Login"
 // in the language of msgs.
@@ -2974,7 +3552,9 @@ func (msgs Messages) AutoStartLabel() string {
 
 // AutoStartDesc says "Automatically launch in the background when logging into the OS"
 // in the language the app shows.
-func AutoStartDesc() string { return In(i18n.Locale()).AutoStartDesc() }
+func AutoStartDesc() string {
+	return i18n.Say(func(l string) string { return In(l).AutoStartDesc() })
+}
 
 // AutoStartDesc says "Automatically launch in the background when logging into the OS"
 // in the language of msgs.
@@ -2984,7 +3564,9 @@ func (msgs Messages) AutoStartDesc() string {
 
 // AppearanceLabel says "Appearance & System Integration"
 // in the language the app shows.
-func AppearanceLabel() string { return In(i18n.Locale()).AppearanceLabel() }
+func AppearanceLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceLabel() })
+}
 
 // AppearanceLabel says "Appearance & System Integration"
 // in the language of msgs.
@@ -2994,7 +3576,9 @@ func (msgs Messages) AppearanceLabel() string {
 
 // AppearanceDesc says "Switch between Light, Dark, or System theme"
 // in the language the app shows.
-func AppearanceDesc() string { return In(i18n.Locale()).AppearanceDesc() }
+func AppearanceDesc() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceDesc() })
+}
 
 // AppearanceDesc says "Switch between Light, Dark, or System theme"
 // in the language of msgs.
@@ -3004,7 +3588,9 @@ func (msgs Messages) AppearanceDesc() string {
 
 // ThemeLabel says "Interface Theme"
 // in the language the app shows.
-func ThemeLabel() string { return In(i18n.Locale()).ThemeLabel() }
+func ThemeLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ThemeLabel() })
+}
 
 // ThemeLabel says "Interface Theme"
 // in the language of msgs.
@@ -3014,7 +3600,9 @@ func (msgs Messages) ThemeLabel() string {
 
 // AppearanceSystem says "System"
 // in the language the app shows.
-func AppearanceSystem() string { return In(i18n.Locale()).AppearanceSystem() }
+func AppearanceSystem() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceSystem() })
+}
 
 // AppearanceSystem says "System"
 // in the language of msgs.
@@ -3024,7 +3612,9 @@ func (msgs Messages) AppearanceSystem() string {
 
 // AppearanceLight says "Light"
 // in the language the app shows.
-func AppearanceLight() string { return In(i18n.Locale()).AppearanceLight() }
+func AppearanceLight() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceLight() })
+}
 
 // AppearanceLight says "Light"
 // in the language of msgs.
@@ -3034,7 +3624,9 @@ func (msgs Messages) AppearanceLight() string {
 
 // AppearanceDark says "Dark"
 // in the language the app shows.
-func AppearanceDark() string { return In(i18n.Locale()).AppearanceDark() }
+func AppearanceDark() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceDark() })
+}
 
 // AppearanceDark says "Dark"
 // in the language of msgs.
@@ -3044,7 +3636,9 @@ func (msgs Messages) AppearanceDark() string {
 
 // AppIconLabel says "App Icon Visibility"
 // in the language the app shows.
-func AppIconLabel() string { return In(i18n.Locale()).AppIconLabel() }
+func AppIconLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AppIconLabel() })
+}
 
 // AppIconLabel says "App Icon Visibility"
 // in the language of msgs.
@@ -3054,7 +3648,9 @@ func (msgs Messages) AppIconLabel() string {
 
 // AppIconBoth says "Dock & Menu Bar"
 // in the language the app shows.
-func AppIconBoth() string { return In(i18n.Locale()).AppIconBoth() }
+func AppIconBoth() string {
+	return i18n.Say(func(l string) string { return In(l).AppIconBoth() })
+}
 
 // AppIconBoth says "Dock & Menu Bar"
 // in the language of msgs.
@@ -3064,7 +3660,9 @@ func (msgs Messages) AppIconBoth() string {
 
 // AppIconDock says "Dock Only"
 // in the language the app shows.
-func AppIconDock() string { return In(i18n.Locale()).AppIconDock() }
+func AppIconDock() string {
+	return i18n.Say(func(l string) string { return In(l).AppIconDock() })
+}
 
 // AppIconDock says "Dock Only"
 // in the language of msgs.
@@ -3074,7 +3672,9 @@ func (msgs Messages) AppIconDock() string {
 
 // AppIconMenubar says "Menu Bar Only"
 // in the language the app shows.
-func AppIconMenubar() string { return In(i18n.Locale()).AppIconMenubar() }
+func AppIconMenubar() string {
+	return i18n.Say(func(l string) string { return In(l).AppIconMenubar() })
+}
 
 // AppIconMenubar says "Menu Bar Only"
 // in the language of msgs.
@@ -3084,7 +3684,9 @@ func (msgs Messages) AppIconMenubar() string {
 
 // ClientSectionTitle says "NaiveClient Updates"
 // in the language the app shows.
-func ClientSectionTitle() string { return In(i18n.Locale()).ClientSectionTitle() }
+func ClientSectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ClientSectionTitle() })
+}
 
 // ClientSectionTitle says "NaiveClient Updates"
 // in the language of msgs.
@@ -3094,7 +3696,9 @@ func (msgs Messages) ClientSectionTitle() string {
 
 // ClientVersionLabel says "Client Version"
 // in the language the app shows.
-func ClientVersionLabel() string { return In(i18n.Locale()).ClientVersionLabel() }
+func ClientVersionLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ClientVersionLabel() })
+}
 
 // ClientVersionLabel says "Client Version"
 // in the language of msgs.
@@ -3104,7 +3708,9 @@ func (msgs Messages) ClientVersionLabel() string {
 
 // ClientAutoCheckLabel says "Automatically check for client updates"
 // in the language the app shows.
-func ClientAutoCheckLabel() string { return In(i18n.Locale()).ClientAutoCheckLabel() }
+func ClientAutoCheckLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ClientAutoCheckLabel() })
+}
 
 // ClientAutoCheckLabel says "Automatically check for client updates"
 // in the language of msgs.
@@ -3114,7 +3720,9 @@ func (msgs Messages) ClientAutoCheckLabel() string {
 
 // ClientAutoDlLabel says "Automatically download new versions in background"
 // in the language the app shows.
-func ClientAutoDlLabel() string { return In(i18n.Locale()).ClientAutoDlLabel() }
+func ClientAutoDlLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ClientAutoDlLabel() })
+}
 
 // ClientAutoDlLabel says "Automatically download new versions in background"
 // in the language of msgs.
@@ -3124,7 +3732,9 @@ func (msgs Messages) ClientAutoDlLabel() string {
 
 // CheckClientUpdates says "Check for Updates"
 // in the language the app shows.
-func CheckClientUpdates() string { return In(i18n.Locale()).CheckClientUpdates() }
+func CheckClientUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).CheckClientUpdates() })
+}
 
 // CheckClientUpdates says "Check for Updates"
 // in the language of msgs.
@@ -3134,7 +3744,9 @@ func (msgs Messages) CheckClientUpdates() string {
 
 // CoreSectionTitle says "NaiveProxy Core & Updates"
 // in the language the app shows.
-func CoreSectionTitle() string { return In(i18n.Locale()).CoreSectionTitle() }
+func CoreSectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CoreSectionTitle() })
+}
 
 // CoreSectionTitle says "NaiveProxy Core & Updates"
 // in the language of msgs.
@@ -3144,7 +3756,9 @@ func (msgs Messages) CoreSectionTitle() string {
 
 // CoreVersionLabel says "Core Version"
 // in the language the app shows.
-func CoreVersionLabel() string { return In(i18n.Locale()).CoreVersionLabel() }
+func CoreVersionLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CoreVersionLabel() })
+}
 
 // CoreVersionLabel says "Core Version"
 // in the language of msgs.
@@ -3154,7 +3768,9 @@ func (msgs Messages) CoreVersionLabel() string {
 
 // CheckUpdates says "Check"
 // in the language the app shows.
-func CheckUpdates() string { return In(i18n.Locale()).CheckUpdates() }
+func CheckUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).CheckUpdates() })
+}
 
 // CheckUpdates says "Check"
 // in the language of msgs.
@@ -3164,7 +3780,9 @@ func (msgs Messages) CheckUpdates() string {
 
 // CheckingUpdates says "Checking for updates..."
 // in the language the app shows.
-func CheckingUpdates() string { return In(i18n.Locale()).CheckingUpdates() }
+func CheckingUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).CheckingUpdates() })
+}
 
 // CheckingUpdates says "Checking for updates..."
 // in the language of msgs.
@@ -3174,7 +3792,9 @@ func (msgs Messages) CheckingUpdates() string {
 
 // UpToDate says "Up to date"
 // in the language the app shows.
-func UpToDate() string { return In(i18n.Locale()).UpToDate() }
+func UpToDate() string {
+	return i18n.Say(func(l string) string { return In(l).UpToDate() })
+}
 
 // UpToDate says "Up to date"
 // in the language of msgs.
@@ -3184,7 +3804,9 @@ func (msgs Messages) UpToDate() string {
 
 // Updating says "Updating core..."
 // in the language the app shows.
-func Updating() string { return In(i18n.Locale()).Updating() }
+func Updating() string {
+	return i18n.Say(func(l string) string { return In(l).Updating() })
+}
 
 // Updating says "Updating core..."
 // in the language of msgs.
@@ -3194,7 +3816,9 @@ func (msgs Messages) Updating() string {
 
 // InstallCore says "Download & Install Core"
 // in the language the app shows.
-func InstallCore() string { return In(i18n.Locale()).InstallCore() }
+func InstallCore() string {
+	return i18n.Say(func(l string) string { return In(l).InstallCore() })
+}
 
 // InstallCore says "Download & Install Core"
 // in the language of msgs.
@@ -3204,7 +3828,9 @@ func (msgs Messages) InstallCore() string {
 
 // CoreAutoCheckLabel says "Check daily for klzgrad/naiveproxy core releases"
 // in the language the app shows.
-func CoreAutoCheckLabel() string { return In(i18n.Locale()).CoreAutoCheckLabel() }
+func CoreAutoCheckLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CoreAutoCheckLabel() })
+}
 
 // CoreAutoCheckLabel says "Check daily for klzgrad/naiveproxy core releases"
 // in the language of msgs.
@@ -3214,7 +3840,9 @@ func (msgs Messages) CoreAutoCheckLabel() string {
 
 // CoreAutoUpdateLabel says "Automatically update core via seamless hot-swap"
 // in the language the app shows.
-func CoreAutoUpdateLabel() string { return In(i18n.Locale()).CoreAutoUpdateLabel() }
+func CoreAutoUpdateLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CoreAutoUpdateLabel() })
+}
 
 // CoreAutoUpdateLabel says "Automatically update core via seamless hot-swap"
 // in the language of msgs.
@@ -3224,7 +3852,9 @@ func (msgs Messages) CoreAutoUpdateLabel() string {
 
 // DownloadChannelTitle says "Resource Downloads & Proxy Channels"
 // in the language the app shows.
-func DownloadChannelTitle() string { return In(i18n.Locale()).DownloadChannelTitle() }
+func DownloadChannelTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DownloadChannelTitle() })
+}
 
 // DownloadChannelTitle says "Resource Downloads & Proxy Channels"
 // in the language of msgs.
@@ -3234,7 +3864,9 @@ func (msgs Messages) DownloadChannelTitle() string {
 
 // DownloadChannelDesc says "Shared network and mirror settings for downloading NaiveProxy core and Loyalsoldier routing databases."
 // in the language the app shows.
-func DownloadChannelDesc() string { return In(i18n.Locale()).DownloadChannelDesc() }
+func DownloadChannelDesc() string {
+	return i18n.Say(func(l string) string { return In(l).DownloadChannelDesc() })
+}
 
 // DownloadChannelDesc says "Shared network and mirror settings for downloading NaiveProxy core and Loyalsoldier routing databases."
 // in the language of msgs.
@@ -3244,7 +3876,9 @@ func (msgs Messages) DownloadChannelDesc() string {
 
 // CoreUseRunningProxy says "Route update checks and downloads through running proxy (for core & ruleset)"
 // in the language the app shows.
-func CoreUseRunningProxy() string { return In(i18n.Locale()).CoreUseRunningProxy() }
+func CoreUseRunningProxy() string {
+	return i18n.Say(func(l string) string { return In(l).CoreUseRunningProxy() })
+}
 
 // CoreUseRunningProxy says "Route update checks and downloads through running proxy (for core & ruleset)"
 // in the language of msgs.
@@ -3254,7 +3888,9 @@ func (msgs Messages) CoreUseRunningProxy() string {
 
 // GitHubMirrorLabel says "GitHub Mirror Prefix (for core & ruleset)"
 // in the language the app shows.
-func GitHubMirrorLabel() string { return In(i18n.Locale()).GitHubMirrorLabel() }
+func GitHubMirrorLabel() string {
+	return i18n.Say(func(l string) string { return In(l).GitHubMirrorLabel() })
+}
 
 // GitHubMirrorLabel says "GitHub Mirror Prefix (for core & ruleset)"
 // in the language of msgs.
@@ -3264,7 +3900,9 @@ func (msgs Messages) GitHubMirrorLabel() string {
 
 // GitHubMirrorHint says "e.g. https://ghfast.top/"
 // in the language the app shows.
-func GitHubMirrorHint() string { return In(i18n.Locale()).GitHubMirrorHint() }
+func GitHubMirrorHint() string {
+	return i18n.Say(func(l string) string { return In(l).GitHubMirrorHint() })
+}
 
 // GitHubMirrorHint says "e.g. https://ghfast.top/"
 // in the language of msgs.
@@ -3274,7 +3912,9 @@ func (msgs Messages) GitHubMirrorHint() string {
 
 // UpdateProxyLabel says "Dedicated Download Proxy URI (for core & ruleset, optional)"
 // in the language the app shows.
-func UpdateProxyLabel() string { return In(i18n.Locale()).UpdateProxyLabel() }
+func UpdateProxyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateProxyLabel() })
+}
 
 // UpdateProxyLabel says "Dedicated Download Proxy URI (for core & ruleset, optional)"
 // in the language of msgs.
@@ -3284,7 +3924,9 @@ func (msgs Messages) UpdateProxyLabel() string {
 
 // CustomCorePathLabel says "Custom naive Binary Path (leave blank for default managed path)"
 // in the language the app shows.
-func CustomCorePathLabel() string { return In(i18n.Locale()).CustomCorePathLabel() }
+func CustomCorePathLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CustomCorePathLabel() })
+}
 
 // CustomCorePathLabel says "Custom naive Binary Path (leave blank for default managed path)"
 // in the language of msgs.
@@ -3294,7 +3936,9 @@ func (msgs Messages) CustomCorePathLabel() string {
 
 // CustomCorePathHint says "Leave blank for default managed path"
 // in the language the app shows.
-func CustomCorePathHint() string { return In(i18n.Locale()).CustomCorePathHint() }
+func CustomCorePathHint() string {
+	return i18n.Say(func(l string) string { return In(l).CustomCorePathHint() })
+}
 
 // CustomCorePathHint says "Leave blank for default managed path"
 // in the language of msgs.
@@ -3304,7 +3948,9 @@ func (msgs Messages) CustomCorePathHint() string {
 
 // TelemetrySectionTitle says "Connectivity & Speed Tests"
 // in the language the app shows.
-func TelemetrySectionTitle() string { return In(i18n.Locale()).TelemetrySectionTitle() }
+func TelemetrySectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TelemetrySectionTitle() })
+}
 
 // TelemetrySectionTitle says "Connectivity & Speed Tests"
 // in the language of msgs.
@@ -3314,7 +3960,9 @@ func (msgs Messages) TelemetrySectionTitle() string {
 
 // AutoProbeOnStart says "Auto-measure latency on service start (Cold-start break-even)"
 // in the language the app shows.
-func AutoProbeOnStart() string { return In(i18n.Locale()).AutoProbeOnStart() }
+func AutoProbeOnStart() string {
+	return i18n.Say(func(l string) string { return In(l).AutoProbeOnStart() })
+}
 
 // AutoProbeOnStart says "Auto-measure latency on service start (Cold-start break-even)"
 // in the language of msgs.
@@ -3324,7 +3972,9 @@ func (msgs Messages) AutoProbeOnStart() string {
 
 // AutoProbePeriodic says "Periodic latency testing (keeps all node metrics fresh)"
 // in the language the app shows.
-func AutoProbePeriodic() string { return In(i18n.Locale()).AutoProbePeriodic() }
+func AutoProbePeriodic() string {
+	return i18n.Say(func(l string) string { return In(l).AutoProbePeriodic() })
+}
 
 // AutoProbePeriodic says "Periodic latency testing (keeps all node metrics fresh)"
 // in the language of msgs.
@@ -3334,7 +3984,9 @@ func (msgs Messages) AutoProbePeriodic() string {
 
 // AutoProbeIntervalLabel says "Periodic Test Interval (minutes)"
 // in the language the app shows.
-func AutoProbeIntervalLabel() string { return In(i18n.Locale()).AutoProbeIntervalLabel() }
+func AutoProbeIntervalLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AutoProbeIntervalLabel() })
+}
 
 // AutoProbeIntervalLabel says "Periodic Test Interval (minutes)"
 // in the language of msgs.
@@ -3344,7 +3996,9 @@ func (msgs Messages) AutoProbeIntervalLabel() string {
 
 // ProbeURLLabel says "HTTP 204 Ping Test Target URL"
 // in the language the app shows.
-func ProbeURLLabel() string { return In(i18n.Locale()).ProbeURLLabel() }
+func ProbeURLLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProbeURLLabel() })
+}
 
 // ProbeURLLabel says "HTTP 204 Ping Test Target URL"
 // in the language of msgs.
@@ -3354,7 +4008,9 @@ func (msgs Messages) ProbeURLLabel() string {
 
 // ProbeURLDropdownLabel says "Show preset Probe URLs"
 // in the language the app shows.
-func ProbeURLDropdownLabel() string { return In(i18n.Locale()).ProbeURLDropdownLabel() }
+func ProbeURLDropdownLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProbeURLDropdownLabel() })
+}
 
 // ProbeURLDropdownLabel says "Show preset Probe URLs"
 // in the language of msgs.
@@ -3364,7 +4020,9 @@ func (msgs Messages) ProbeURLDropdownLabel() string {
 
 // ProbeURLDefaultSuffix says "Default"
 // in the language the app shows.
-func ProbeURLDefaultSuffix() string { return In(i18n.Locale()).ProbeURLDefaultSuffix() }
+func ProbeURLDefaultSuffix() string {
+	return i18n.Say(func(l string) string { return In(l).ProbeURLDefaultSuffix() })
+}
 
 // ProbeURLDefaultSuffix says "Default"
 // in the language of msgs.
@@ -3374,7 +4032,9 @@ func (msgs Messages) ProbeURLDefaultSuffix() string {
 
 // DownloadURLLabel says "Download Speed Test Target URL"
 // in the language the app shows.
-func DownloadURLLabel() string { return In(i18n.Locale()).DownloadURLLabel() }
+func DownloadURLLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DownloadURLLabel() })
+}
 
 // DownloadURLLabel says "Download Speed Test Target URL"
 // in the language of msgs.
@@ -3384,7 +4044,9 @@ func (msgs Messages) DownloadURLLabel() string {
 
 // SaveSettings says "Save Preferences"
 // in the language the app shows.
-func SaveSettings() string { return In(i18n.Locale()).SaveSettings() }
+func SaveSettings() string {
+	return i18n.Say(func(l string) string { return In(l).SaveSettings() })
+}
 
 // SaveSettings says "Save Preferences"
 // in the language of msgs.
@@ -3394,7 +4056,9 @@ func (msgs Messages) SaveSettings() string {
 
 // EditNodeTitle says "Edit Node"
 // in the language the app shows.
-func EditNodeTitle() string { return In(i18n.Locale()).EditNodeTitle() }
+func EditNodeTitle() string {
+	return i18n.Say(func(l string) string { return In(l).EditNodeTitle() })
+}
 
 // EditNodeTitle says "Edit Node"
 // in the language of msgs.
@@ -3404,7 +4068,9 @@ func (msgs Messages) EditNodeTitle() string {
 
 // NewNodeTitle says "New Node"
 // in the language the app shows.
-func NewNodeTitle() string { return In(i18n.Locale()).NewNodeTitle() }
+func NewNodeTitle() string {
+	return i18n.Say(func(l string) string { return In(l).NewNodeTitle() })
+}
 
 // NewNodeTitle says "New Node"
 // in the language of msgs.
@@ -3414,7 +4080,9 @@ func (msgs Messages) NewNodeTitle() string {
 
 // EditorTabBasic says "Basic"
 // in the language the app shows.
-func EditorTabBasic() string { return In(i18n.Locale()).EditorTabBasic() }
+func EditorTabBasic() string {
+	return i18n.Say(func(l string) string { return In(l).EditorTabBasic() })
+}
 
 // EditorTabBasic says "Basic"
 // in the language of msgs.
@@ -3424,7 +4092,9 @@ func (msgs Messages) EditorTabBasic() string {
 
 // EditorTabAdvanced says "Advanced"
 // in the language the app shows.
-func EditorTabAdvanced() string { return In(i18n.Locale()).EditorTabAdvanced() }
+func EditorTabAdvanced() string {
+	return i18n.Say(func(l string) string { return In(l).EditorTabAdvanced() })
+}
 
 // EditorTabAdvanced says "Advanced"
 // in the language of msgs.
@@ -3434,7 +4104,9 @@ func (msgs Messages) EditorTabAdvanced() string {
 
 // EditorTabPreview says "Preview"
 // in the language the app shows.
-func EditorTabPreview() string { return In(i18n.Locale()).EditorTabPreview() }
+func EditorTabPreview() string {
+	return i18n.Say(func(l string) string { return In(l).EditorTabPreview() })
+}
 
 // EditorTabPreview says "Preview"
 // in the language of msgs.
@@ -3444,7 +4116,9 @@ func (msgs Messages) EditorTabPreview() string {
 
 // EditorAdvancedCoreCustomDesc says "Additional JSON properties merged into outbound configuration for custom transport, TLS, or routing behavior."
 // in the language the app shows.
-func EditorAdvancedCoreCustomDesc() string { return In(i18n.Locale()).EditorAdvancedCoreCustomDesc() }
+func EditorAdvancedCoreCustomDesc() string {
+	return i18n.Say(func(l string) string { return In(l).EditorAdvancedCoreCustomDesc() })
+}
 
 // EditorAdvancedCoreCustomDesc says "Additional JSON properties merged into outbound configuration for custom transport, TLS, or routing behavior."
 // in the language of msgs.
@@ -3454,7 +4128,9 @@ func (msgs Messages) EditorAdvancedCoreCustomDesc() string {
 
 // EditorAutoStartDesc says "Auto-start with client"
 // in the language the app shows.
-func EditorAutoStartDesc() string { return In(i18n.Locale()).EditorAutoStartDesc() }
+func EditorAutoStartDesc() string {
+	return i18n.Say(func(l string) string { return In(l).EditorAutoStartDesc() })
+}
 
 // EditorAutoStartDesc says "Auto-start with client"
 // in the language of msgs.
@@ -3464,7 +4140,9 @@ func (msgs Messages) EditorAutoStartDesc() string {
 
 // EditorSaveEdit says "Save Changes"
 // in the language the app shows.
-func EditorSaveEdit() string { return In(i18n.Locale()).EditorSaveEdit() }
+func EditorSaveEdit() string {
+	return i18n.Say(func(l string) string { return In(l).EditorSaveEdit() })
+}
 
 // EditorSaveEdit says "Save Changes"
 // in the language of msgs.
@@ -3474,7 +4152,9 @@ func (msgs Messages) EditorSaveEdit() string {
 
 // EditorSaveCreate says "Create Node"
 // in the language the app shows.
-func EditorSaveCreate() string { return In(i18n.Locale()).EditorSaveCreate() }
+func EditorSaveCreate() string {
+	return i18n.Say(func(l string) string { return In(l).EditorSaveCreate() })
+}
 
 // EditorSaveCreate says "Create Node"
 // in the language of msgs.
@@ -3484,7 +4164,9 @@ func (msgs Messages) EditorSaveCreate() string {
 
 // NodeKindLabel says "Node Type"
 // in the language the app shows.
-func NodeKindLabel() string { return In(i18n.Locale()).NodeKindLabel() }
+func NodeKindLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodeKindLabel() })
+}
 
 // NodeKindLabel says "Node Type"
 // in the language of msgs.
@@ -3494,7 +4176,9 @@ func (msgs Messages) NodeKindLabel() string {
 
 // NodeKindManaged says "NaiveProxy (Managed)"
 // in the language the app shows.
-func NodeKindManaged() string { return In(i18n.Locale()).NodeKindManaged() }
+func NodeKindManaged() string {
+	return i18n.Say(func(l string) string { return In(l).NodeKindManaged() })
+}
 
 // NodeKindManaged says "NaiveProxy (Managed)"
 // in the language of msgs.
@@ -3504,7 +4188,9 @@ func (msgs Messages) NodeKindManaged() string {
 
 // NodeKindExternal says "External Proxy (SOCKS5/HTTP)"
 // in the language the app shows.
-func NodeKindExternal() string { return In(i18n.Locale()).NodeKindExternal() }
+func NodeKindExternal() string {
+	return i18n.Say(func(l string) string { return In(l).NodeKindExternal() })
+}
 
 // NodeKindExternal says "External Proxy (SOCKS5/HTTP)"
 // in the language of msgs.
@@ -3514,7 +4200,9 @@ func (msgs Messages) NodeKindExternal() string {
 
 // NodeNameLabel says "Node Name"
 // in the language the app shows.
-func NodeNameLabel() string { return In(i18n.Locale()).NodeNameLabel() }
+func NodeNameLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodeNameLabel() })
+}
 
 // NodeNameLabel says "Node Name"
 // in the language of msgs.
@@ -3524,7 +4212,9 @@ func (msgs Messages) NodeNameLabel() string {
 
 // ExternalURILabel says "External Proxy Address"
 // in the language the app shows.
-func ExternalURILabel() string { return In(i18n.Locale()).ExternalURILabel() }
+func ExternalURILabel() string {
+	return i18n.Say(func(l string) string { return In(l).ExternalURILabel() })
+}
 
 // ExternalURILabel says "External Proxy Address"
 // in the language of msgs.
@@ -3534,7 +4224,9 @@ func (msgs Messages) ExternalURILabel() string {
 
 // ExternalURIHint says "socks5://1.2.3.4:1080 or http://user:pass@host:8080"
 // in the language the app shows.
-func ExternalURIHint() string { return In(i18n.Locale()).ExternalURIHint() }
+func ExternalURIHint() string {
+	return i18n.Say(func(l string) string { return In(l).ExternalURIHint() })
+}
 
 // ExternalURIHint says "socks5://1.2.3.4:1080 or http://user:pass@host:8080"
 // in the language of msgs.
@@ -3544,7 +4236,9 @@ func (msgs Messages) ExternalURIHint() string {
 
 // ListenPortLabel says "Local Listen Address (listen)"
 // in the language the app shows.
-func ListenPortLabel() string { return In(i18n.Locale()).ListenPortLabel() }
+func ListenPortLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ListenPortLabel() })
+}
 
 // ListenPortLabel says "Local Listen Address (listen)"
 // in the language of msgs.
@@ -3554,7 +4248,9 @@ func (msgs Messages) ListenPortLabel() string {
 
 // EditorListenHint says "Supports socks://, http://, redir://. Separate multiple with comma."
 // in the language the app shows.
-func EditorListenHint() string { return In(i18n.Locale()).EditorListenHint() }
+func EditorListenHint() string {
+	return i18n.Say(func(l string) string { return In(l).EditorListenHint() })
+}
 
 // EditorListenHint says "Supports socks://, http://, redir://. Separate multiple with comma."
 // in the language of msgs.
@@ -3564,7 +4260,9 @@ func (msgs Messages) EditorListenHint() string {
 
 // ProxyURILabel says "Remote Proxy Address (proxy)"
 // in the language the app shows.
-func ProxyURILabel() string { return In(i18n.Locale()).ProxyURILabel() }
+func ProxyURILabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyURILabel() })
+}
 
 // ProxyURILabel says "Remote Proxy Address (proxy)"
 // in the language of msgs.
@@ -3574,7 +4272,9 @@ func (msgs Messages) ProxyURILabel() string {
 
 // ProxyURIHint says "https://user:pass@example.com:443 or quic://user:pass@example.com"
 // in the language the app shows.
-func ProxyURIHint() string { return In(i18n.Locale()).ProxyURIHint() }
+func ProxyURIHint() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyURIHint() })
+}
 
 // ProxyURIHint says "https://user:pass@example.com:443 or quic://user:pass@example.com"
 // in the language of msgs.
@@ -3584,7 +4284,9 @@ func (msgs Messages) ProxyURIHint() string {
 
 // EditorProxyHintFull says "Supports https://, quic://, and proxy chaining via comma"
 // in the language the app shows.
-func EditorProxyHintFull() string { return In(i18n.Locale()).EditorProxyHintFull() }
+func EditorProxyHintFull() string {
+	return i18n.Say(func(l string) string { return In(l).EditorProxyHintFull() })
+}
 
 // EditorProxyHintFull says "Supports https://, quic://, and proxy chaining via comma"
 // in the language of msgs.
@@ -3594,7 +4296,9 @@ func (msgs Messages) EditorProxyHintFull() string {
 
 // TagsLabel says "Tags (comma separated)"
 // in the language the app shows.
-func TagsLabel() string { return In(i18n.Locale()).TagsLabel() }
+func TagsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).TagsLabel() })
+}
 
 // TagsLabel says "Tags (comma separated)"
 // in the language of msgs.
@@ -3604,7 +4308,9 @@ func (msgs Messages) TagsLabel() string {
 
 // TagsHint says "hk, fast, ai"
 // in the language the app shows.
-func TagsHint() string { return In(i18n.Locale()).TagsHint() }
+func TagsHint() string {
+	return i18n.Say(func(l string) string { return In(l).TagsHint() })
+}
 
 // TagsHint says "hk, fast, ai"
 // in the language of msgs.
@@ -3614,7 +4320,9 @@ func (msgs Messages) TagsHint() string {
 
 // EditorConcurrencyLabel says "Concurrency (insecure-concurrency)"
 // in the language the app shows.
-func EditorConcurrencyLabel() string { return In(i18n.Locale()).EditorConcurrencyLabel() }
+func EditorConcurrencyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorConcurrencyLabel() })
+}
 
 // EditorConcurrencyLabel says "Concurrency (insecure-concurrency)"
 // in the language of msgs.
@@ -3624,7 +4332,9 @@ func (msgs Messages) EditorConcurrencyLabel() string {
 
 // EditorNoPQLabel says "Disable Post-Quantum Key Exchange (no-post-quantum)"
 // in the language the app shows.
-func EditorNoPQLabel() string { return In(i18n.Locale()).EditorNoPQLabel() }
+func EditorNoPQLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorNoPQLabel() })
+}
 
 // EditorNoPQLabel says "Disable Post-Quantum Key Exchange (no-post-quantum)"
 // in the language of msgs.
@@ -3634,7 +4344,9 @@ func (msgs Messages) EditorNoPQLabel() string {
 
 // EditorTunnelTimeoutLabel says "Tunnel Timeout Seconds (tunnel-timeout)"
 // in the language the app shows.
-func EditorTunnelTimeoutLabel() string { return In(i18n.Locale()).EditorTunnelTimeoutLabel() }
+func EditorTunnelTimeoutLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorTunnelTimeoutLabel() })
+}
 
 // EditorTunnelTimeoutLabel says "Tunnel Timeout Seconds (tunnel-timeout)"
 // in the language of msgs.
@@ -3644,7 +4356,9 @@ func (msgs Messages) EditorTunnelTimeoutLabel() string {
 
 // EditorIdleTimeoutLabel says "Idle Timeout Seconds (idle-timeout)"
 // in the language the app shows.
-func EditorIdleTimeoutLabel() string { return In(i18n.Locale()).EditorIdleTimeoutLabel() }
+func EditorIdleTimeoutLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorIdleTimeoutLabel() })
+}
 
 // EditorIdleTimeoutLabel says "Idle Timeout Seconds (idle-timeout)"
 // in the language of msgs.
@@ -3654,7 +4368,9 @@ func (msgs Messages) EditorIdleTimeoutLabel() string {
 
 // EditorExtraHeadersLabel says "Custom Request Headers (extra-headers)"
 // in the language the app shows.
-func EditorExtraHeadersLabel() string { return In(i18n.Locale()).EditorExtraHeadersLabel() }
+func EditorExtraHeadersLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorExtraHeadersLabel() })
+}
 
 // EditorExtraHeadersLabel says "Custom Request Headers (extra-headers)"
 // in the language of msgs.
@@ -3664,7 +4380,9 @@ func (msgs Messages) EditorExtraHeadersLabel() string {
 
 // EditorHostRulesLabel says "Host Resolver Rules (host-resolver-rules)"
 // in the language the app shows.
-func EditorHostRulesLabel() string { return In(i18n.Locale()).EditorHostRulesLabel() }
+func EditorHostRulesLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorHostRulesLabel() })
+}
 
 // EditorHostRulesLabel says "Host Resolver Rules (host-resolver-rules)"
 // in the language of msgs.
@@ -3674,7 +4392,9 @@ func (msgs Messages) EditorHostRulesLabel() string {
 
 // EditorResolverRangeLabel says "Virtual Resolver Range (resolver-range)"
 // in the language the app shows.
-func EditorResolverRangeLabel() string { return In(i18n.Locale()).EditorResolverRangeLabel() }
+func EditorResolverRangeLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorResolverRangeLabel() })
+}
 
 // EditorResolverRangeLabel says "Virtual Resolver Range (resolver-range)"
 // in the language of msgs.
@@ -3684,7 +4404,9 @@ func (msgs Messages) EditorResolverRangeLabel() string {
 
 // EditorEnableLogLabel says "Enable Core Standard Logs (--log)"
 // in the language the app shows.
-func EditorEnableLogLabel() string { return In(i18n.Locale()).EditorEnableLogLabel() }
+func EditorEnableLogLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorEnableLogLabel() })
+}
 
 // EditorEnableLogLabel says "Enable Core Standard Logs (--log)"
 // in the language of msgs.
@@ -3694,7 +4416,9 @@ func (msgs Messages) EditorEnableLogLabel() string {
 
 // EditorLogFileLabel says "Log File Path (optional)"
 // in the language the app shows.
-func EditorLogFileLabel() string { return In(i18n.Locale()).EditorLogFileLabel() }
+func EditorLogFileLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorLogFileLabel() })
+}
 
 // EditorLogFileLabel says "Log File Path (optional)"
 // in the language of msgs.
@@ -3704,7 +4428,9 @@ func (msgs Messages) EditorLogFileLabel() string {
 
 // EditorLogFileHint says "Leave blank to output to live log drawer"
 // in the language the app shows.
-func EditorLogFileHint() string { return In(i18n.Locale()).EditorLogFileHint() }
+func EditorLogFileHint() string {
+	return i18n.Say(func(l string) string { return In(l).EditorLogFileHint() })
+}
 
 // EditorLogFileHint says "Leave blank to output to live log drawer"
 // in the language of msgs.
@@ -3714,7 +4440,9 @@ func (msgs Messages) EditorLogFileHint() string {
 
 // EditorNetLogLabel says "NetLog Path (log-net-log)"
 // in the language the app shows.
-func EditorNetLogLabel() string { return In(i18n.Locale()).EditorNetLogLabel() }
+func EditorNetLogLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorNetLogLabel() })
+}
 
 // EditorNetLogLabel says "NetLog Path (log-net-log)"
 // in the language of msgs.
@@ -3724,7 +4452,9 @@ func (msgs Messages) EditorNetLogLabel() string {
 
 // EditorSSLKeyLogLabel says "SSL KeyLog Path (ssl-key-log-file)"
 // in the language the app shows.
-func EditorSSLKeyLogLabel() string { return In(i18n.Locale()).EditorSSLKeyLogLabel() }
+func EditorSSLKeyLogLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorSSLKeyLogLabel() })
+}
 
 // EditorSSLKeyLogLabel says "SSL KeyLog Path (ssl-key-log-file)"
 // in the language of msgs.
@@ -3734,7 +4464,9 @@ func (msgs Messages) EditorSSLKeyLogLabel() string {
 
 // EditorExtraJSONLabel says "Extra JSON Fields (extraJson)"
 // in the language the app shows.
-func EditorExtraJSONLabel() string { return In(i18n.Locale()).EditorExtraJSONLabel() }
+func EditorExtraJSONLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorExtraJSONLabel() })
+}
 
 // EditorExtraJSONLabel says "Extra JSON Fields (extraJson)"
 // in the language of msgs.
@@ -3744,7 +4476,9 @@ func (msgs Messages) EditorExtraJSONLabel() string {
 
 // Save says "Save"
 // in the language the app shows.
-func Save() string { return In(i18n.Locale()).Save() }
+func Save() string {
+	return i18n.Say(func(l string) string { return In(l).Save() })
+}
 
 // Save says "Save"
 // in the language of msgs.
@@ -3754,7 +4488,9 @@ func (msgs Messages) Save() string {
 
 // ImportTitle says "Import from Clipboard"
 // in the language the app shows.
-func ImportTitle() string { return In(i18n.Locale()).ImportTitle() }
+func ImportTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ImportTitle() })
+}
 
 // ImportTitle says "Import from Clipboard"
 // in the language of msgs.
@@ -3764,7 +4500,9 @@ func (msgs Messages) ImportTitle() string {
 
 // ImportDesc says "Supports socks://, socks5://, http://, and naive+https:// links"
 // in the language the app shows.
-func ImportDesc() string { return In(i18n.Locale()).ImportDesc() }
+func ImportDesc() string {
+	return i18n.Say(func(l string) string { return In(l).ImportDesc() })
+}
 
 // ImportDesc says "Supports socks://, socks5://, http://, and naive+https:// links"
 // in the language of msgs.
@@ -3774,7 +4512,9 @@ func (msgs Messages) ImportDesc() string {
 
 // ImportBtn says "Parse & Import"
 // in the language the app shows.
-func ImportBtn() string { return In(i18n.Locale()).ImportBtn() }
+func ImportBtn() string {
+	return i18n.Say(func(l string) string { return In(l).ImportBtn() })
+}
 
 // ImportBtn says "Parse & Import"
 // in the language of msgs.
@@ -3784,7 +4524,9 @@ func (msgs Messages) ImportBtn() string {
 
 // DeleteTitle says "Confirm Deletion"
 // in the language the app shows.
-func DeleteTitle() string { return In(i18n.Locale()).DeleteTitle() }
+func DeleteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteTitle() })
+}
 
 // DeleteTitle says "Confirm Deletion"
 // in the language of msgs.
@@ -3794,7 +4536,9 @@ func (msgs Messages) DeleteTitle() string {
 
 // TrayShow says "Show Window"
 // in the language the app shows.
-func TrayShow() string { return In(i18n.Locale()).TrayShow() }
+func TrayShow() string {
+	return i18n.Say(func(l string) string { return In(l).TrayShow() })
+}
 
 // TrayShow says "Show Window"
 // in the language of msgs.
@@ -3804,7 +4548,9 @@ func (msgs Messages) TrayShow() string {
 
 // TrayHide says "Hide Window"
 // in the language the app shows.
-func TrayHide() string { return In(i18n.Locale()).TrayHide() }
+func TrayHide() string {
+	return i18n.Say(func(l string) string { return In(l).TrayHide() })
+}
 
 // TrayHide says "Hide Window"
 // in the language of msgs.
@@ -3814,7 +4560,9 @@ func (msgs Messages) TrayHide() string {
 
 // TrayQuit says "Quit Naive Client"
 // in the language the app shows.
-func TrayQuit() string { return In(i18n.Locale()).TrayQuit() }
+func TrayQuit() string {
+	return i18n.Say(func(l string) string { return In(l).TrayQuit() })
+}
 
 // TrayQuit says "Quit Naive Client"
 // in the language of msgs.
@@ -3824,7 +4572,9 @@ func (msgs Messages) TrayQuit() string {
 
 // MenuAbout says "About Naive Client"
 // in the language the app shows.
-func MenuAbout() string { return In(i18n.Locale()).MenuAbout() }
+func MenuAbout() string {
+	return i18n.Say(func(l string) string { return In(l).MenuAbout() })
+}
 
 // MenuAbout says "About Naive Client"
 // in the language of msgs.
@@ -3834,7 +4584,9 @@ func (msgs Messages) MenuAbout() string {
 
 // MenuPreferences says "Preferences..."
 // in the language the app shows.
-func MenuPreferences() string { return In(i18n.Locale()).MenuPreferences() }
+func MenuPreferences() string {
+	return i18n.Say(func(l string) string { return In(l).MenuPreferences() })
+}
 
 // MenuPreferences says "Preferences..."
 // in the language of msgs.
@@ -3844,7 +4596,9 @@ func (msgs Messages) MenuPreferences() string {
 
 // MenuFile says "File"
 // in the language the app shows.
-func MenuFile() string { return In(i18n.Locale()).MenuFile() }
+func MenuFile() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFile() })
+}
 
 // MenuFile says "File"
 // in the language of msgs.
@@ -3854,7 +4608,9 @@ func (msgs Messages) MenuFile() string {
 
 // MenuEdit says "Edit"
 // in the language the app shows.
-func MenuEdit() string { return In(i18n.Locale()).MenuEdit() }
+func MenuEdit() string {
+	return i18n.Say(func(l string) string { return In(l).MenuEdit() })
+}
 
 // MenuEdit says "Edit"
 // in the language of msgs.
@@ -3864,7 +4620,9 @@ func (msgs Messages) MenuEdit() string {
 
 // MenuView says "View"
 // in the language the app shows.
-func MenuView() string { return In(i18n.Locale()).MenuView() }
+func MenuView() string {
+	return i18n.Say(func(l string) string { return In(l).MenuView() })
+}
 
 // MenuView says "View"
 // in the language of msgs.
@@ -3874,7 +4632,9 @@ func (msgs Messages) MenuView() string {
 
 // MenuWindow says "Window"
 // in the language the app shows.
-func MenuWindow() string { return In(i18n.Locale()).MenuWindow() }
+func MenuWindow() string {
+	return i18n.Say(func(l string) string { return In(l).MenuWindow() })
+}
 
 // MenuWindow says "Window"
 // in the language of msgs.
@@ -3885,7 +4645,7 @@ func (msgs Messages) MenuWindow() string {
 // RunningCount says "Services ({running}/{total} running)"
 // in the language the app shows.
 func RunningCount(running int, total int) string {
-	return In(i18n.Locale()).RunningCount(running, total)
+	return i18n.Say(func(l string) string { return In(l).RunningCount(running, total) })
 }
 
 // RunningCount says "Services ({running}/{total} running)"
@@ -3896,7 +4656,9 @@ func (msgs Messages) RunningCount(running int, total int) string {
 
 // RunningCountBadge says "{running, plural, one {# Running} other {# Running}}"
 // in the language the app shows.
-func RunningCountBadge(running int) string { return In(i18n.Locale()).RunningCountBadge(running) }
+func RunningCountBadge(running int) string {
+	return i18n.Say(func(l string) string { return In(l).RunningCountBadge(running) })
+}
 
 // RunningCountBadge says "{running, plural, one {# Running} other {# Running}}"
 // in the language of msgs.
@@ -3906,7 +4668,9 @@ func (msgs Messages) RunningCountBadge(running int) string {
 
 // LocalServicesLabel says "Services ({total})"
 // in the language the app shows.
-func LocalServicesLabel(total int) string { return In(i18n.Locale()).LocalServicesLabel(total) }
+func LocalServicesLabel(total int) string {
+	return i18n.Say(func(l string) string { return In(l).LocalServicesLabel(total) })
+}
 
 // LocalServicesLabel says "Services ({total})"
 // in the language of msgs.
@@ -3916,7 +4680,9 @@ func (msgs Messages) LocalServicesLabel(total int) string {
 
 // ProtocolLabel says "Protocol"
 // in the language the app shows.
-func ProtocolLabel() string { return In(i18n.Locale()).ProtocolLabel() }
+func ProtocolLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProtocolLabel() })
+}
 
 // ProtocolLabel says "Protocol"
 // in the language of msgs.
@@ -3926,7 +4692,9 @@ func (msgs Messages) ProtocolLabel() string {
 
 // EngineLabel says "Execution Engine"
 // in the language the app shows.
-func EngineLabel() string { return In(i18n.Locale()).EngineLabel() }
+func EngineLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EngineLabel() })
+}
 
 // EngineLabel says "Execution Engine"
 // in the language of msgs.
@@ -3936,7 +4704,9 @@ func (msgs Messages) EngineLabel() string {
 
 // EngineSingBox says "Sing-Box"
 // in the language the app shows.
-func EngineSingBox() string { return In(i18n.Locale()).EngineSingBox() }
+func EngineSingBox() string {
+	return i18n.Say(func(l string) string { return In(l).EngineSingBox() })
+}
 
 // EngineSingBox says "Sing-Box"
 // in the language of msgs.
@@ -3946,7 +4716,9 @@ func (msgs Messages) EngineSingBox() string {
 
 // EngineSidecarNaive says "NaiveProxy Sidecar"
 // in the language the app shows.
-func EngineSidecarNaive() string { return In(i18n.Locale()).EngineSidecarNaive() }
+func EngineSidecarNaive() string {
+	return i18n.Say(func(l string) string { return In(l).EngineSidecarNaive() })
+}
 
 // EngineSidecarNaive says "NaiveProxy Sidecar"
 // in the language of msgs.
@@ -3956,7 +4728,9 @@ func (msgs Messages) EngineSidecarNaive() string {
 
 // EngineSidecarXray says "Xray Sidecar"
 // in the language the app shows.
-func EngineSidecarXray() string { return In(i18n.Locale()).EngineSidecarXray() }
+func EngineSidecarXray() string {
+	return i18n.Say(func(l string) string { return In(l).EngineSidecarXray() })
+}
 
 // EngineSidecarXray says "Xray Sidecar"
 // in the language of msgs.
@@ -3966,7 +4740,9 @@ func (msgs Messages) EngineSidecarXray() string {
 
 // EngineSingBoxOnly says "Sing-Box Native"
 // in the language the app shows.
-func EngineSingBoxOnly() string { return In(i18n.Locale()).EngineSingBoxOnly() }
+func EngineSingBoxOnly() string {
+	return i18n.Say(func(l string) string { return In(l).EngineSingBoxOnly() })
+}
 
 // EngineSingBoxOnly says "Sing-Box Native"
 // in the language of msgs.
@@ -3976,7 +4752,9 @@ func (msgs Messages) EngineSingBoxOnly() string {
 
 // AutoLoopbackPortLabel says "Auto Allocate Local Loopback Port"
 // in the language the app shows.
-func AutoLoopbackPortLabel() string { return In(i18n.Locale()).AutoLoopbackPortLabel() }
+func AutoLoopbackPortLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AutoLoopbackPortLabel() })
+}
 
 // AutoLoopbackPortLabel says "Auto Allocate Local Loopback Port"
 // in the language of msgs.
@@ -3986,7 +4764,9 @@ func (msgs Messages) AutoLoopbackPortLabel() string {
 
 // AutoLoopbackPortDesc says "Dynamically allocate free local port by system"
 // in the language the app shows.
-func AutoLoopbackPortDesc() string { return In(i18n.Locale()).AutoLoopbackPortDesc() }
+func AutoLoopbackPortDesc() string {
+	return i18n.Say(func(l string) string { return In(l).AutoLoopbackPortDesc() })
+}
 
 // AutoLoopbackPortDesc says "Dynamically allocate free local port by system"
 // in the language of msgs.
@@ -3996,7 +4776,9 @@ func (msgs Messages) AutoLoopbackPortDesc() string {
 
 // ServerLabel says "Server Address"
 // in the language the app shows.
-func ServerLabel() string { return In(i18n.Locale()).ServerLabel() }
+func ServerLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ServerLabel() })
+}
 
 // ServerLabel says "Server Address"
 // in the language of msgs.
@@ -4006,7 +4788,9 @@ func (msgs Messages) ServerLabel() string {
 
 // ServerPortLabel says "Server Port"
 // in the language the app shows.
-func ServerPortLabel() string { return In(i18n.Locale()).ServerPortLabel() }
+func ServerPortLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ServerPortLabel() })
+}
 
 // ServerPortLabel says "Server Port"
 // in the language of msgs.
@@ -4016,7 +4800,9 @@ func (msgs Messages) ServerPortLabel() string {
 
 // UuidLabel says "User ID (UUID)"
 // in the language the app shows.
-func UuidLabel() string { return In(i18n.Locale()).UuidLabel() }
+func UuidLabel() string {
+	return i18n.Say(func(l string) string { return In(l).UuidLabel() })
+}
 
 // UuidLabel says "User ID (UUID)"
 // in the language of msgs.
@@ -4026,7 +4812,9 @@ func (msgs Messages) UuidLabel() string {
 
 // PasswordLabel says "Password"
 // in the language the app shows.
-func PasswordLabel() string { return In(i18n.Locale()).PasswordLabel() }
+func PasswordLabel() string {
+	return i18n.Say(func(l string) string { return In(l).PasswordLabel() })
+}
 
 // PasswordLabel says "Password"
 // in the language of msgs.
@@ -4036,7 +4824,9 @@ func (msgs Messages) PasswordLabel() string {
 
 // SecurityLabel says "Security"
 // in the language the app shows.
-func SecurityLabel() string { return In(i18n.Locale()).SecurityLabel() }
+func SecurityLabel() string {
+	return i18n.Say(func(l string) string { return In(l).SecurityLabel() })
+}
 
 // SecurityLabel says "Security"
 // in the language of msgs.
@@ -4046,7 +4836,9 @@ func (msgs Messages) SecurityLabel() string {
 
 // SniLabel says "TLS SNI"
 // in the language the app shows.
-func SniLabel() string { return In(i18n.Locale()).SniLabel() }
+func SniLabel() string {
+	return i18n.Say(func(l string) string { return In(l).SniLabel() })
+}
 
 // SniLabel says "TLS SNI"
 // in the language of msgs.
@@ -4056,7 +4848,9 @@ func (msgs Messages) SniLabel() string {
 
 // AlpnLabel says "ALPN (comma separated)"
 // in the language the app shows.
-func AlpnLabel() string { return In(i18n.Locale()).AlpnLabel() }
+func AlpnLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AlpnLabel() })
+}
 
 // AlpnLabel says "ALPN (comma separated)"
 // in the language of msgs.
@@ -4066,7 +4860,9 @@ func (msgs Messages) AlpnLabel() string {
 
 // AlpnAutoOption says "Default (Auto)"
 // in the language the app shows.
-func AlpnAutoOption() string { return In(i18n.Locale()).AlpnAutoOption() }
+func AlpnAutoOption() string {
+	return i18n.Say(func(l string) string { return In(l).AlpnAutoOption() })
+}
 
 // AlpnAutoOption says "Default (Auto)"
 // in the language of msgs.
@@ -4076,7 +4872,9 @@ func (msgs Messages) AlpnAutoOption() string {
 
 // AlpnPlaceholder says "Select or type ALPN (e.g. http/1.1, h2)"
 // in the language the app shows.
-func AlpnPlaceholder() string { return In(i18n.Locale()).AlpnPlaceholder() }
+func AlpnPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AlpnPlaceholder() })
+}
 
 // AlpnPlaceholder says "Select or type ALPN (e.g. http/1.1, h2)"
 // in the language of msgs.
@@ -4086,7 +4884,9 @@ func (msgs Messages) AlpnPlaceholder() string {
 
 // AlpnDropdownLabel says "ALPN candidates"
 // in the language the app shows.
-func AlpnDropdownLabel() string { return In(i18n.Locale()).AlpnDropdownLabel() }
+func AlpnDropdownLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AlpnDropdownLabel() })
+}
 
 // AlpnDropdownLabel says "ALPN candidates"
 // in the language of msgs.
@@ -4096,7 +4896,9 @@ func (msgs Messages) AlpnDropdownLabel() string {
 
 // FingerprintLabel says "uTLS Fingerprint"
 // in the language the app shows.
-func FingerprintLabel() string { return In(i18n.Locale()).FingerprintLabel() }
+func FingerprintLabel() string {
+	return i18n.Say(func(l string) string { return In(l).FingerprintLabel() })
+}
 
 // FingerprintLabel says "uTLS Fingerprint"
 // in the language of msgs.
@@ -4106,7 +4908,9 @@ func (msgs Messages) FingerprintLabel() string {
 
 // FingerprintPlaceholder says "Select or type fingerprint (e.g. chrome)"
 // in the language the app shows.
-func FingerprintPlaceholder() string { return In(i18n.Locale()).FingerprintPlaceholder() }
+func FingerprintPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FingerprintPlaceholder() })
+}
 
 // FingerprintPlaceholder says "Select or type fingerprint (e.g. chrome)"
 // in the language of msgs.
@@ -4116,7 +4920,9 @@ func (msgs Messages) FingerprintPlaceholder() string {
 
 // FingerprintDropdownLabel says "uTLS fingerprint candidates"
 // in the language the app shows.
-func FingerprintDropdownLabel() string { return In(i18n.Locale()).FingerprintDropdownLabel() }
+func FingerprintDropdownLabel() string {
+	return i18n.Say(func(l string) string { return In(l).FingerprintDropdownLabel() })
+}
 
 // FingerprintDropdownLabel says "uTLS fingerprint candidates"
 // in the language of msgs.
@@ -4126,7 +4932,9 @@ func (msgs Messages) FingerprintDropdownLabel() string {
 
 // PublicKeyLabel says "REALITY Public Key (pbk)"
 // in the language the app shows.
-func PublicKeyLabel() string { return In(i18n.Locale()).PublicKeyLabel() }
+func PublicKeyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).PublicKeyLabel() })
+}
 
 // PublicKeyLabel says "REALITY Public Key (pbk)"
 // in the language of msgs.
@@ -4136,7 +4944,9 @@ func (msgs Messages) PublicKeyLabel() string {
 
 // ShortIDLabel says "REALITY Short ID (sid)"
 // in the language the app shows.
-func ShortIDLabel() string { return In(i18n.Locale()).ShortIDLabel() }
+func ShortIDLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ShortIDLabel() })
+}
 
 // ShortIDLabel says "REALITY Short ID (sid)"
 // in the language of msgs.
@@ -4146,7 +4956,9 @@ func (msgs Messages) ShortIDLabel() string {
 
 // SpiderXLabel says "REALITY SpiderX (spx)"
 // in the language the app shows.
-func SpiderXLabel() string { return In(i18n.Locale()).SpiderXLabel() }
+func SpiderXLabel() string {
+	return i18n.Say(func(l string) string { return In(l).SpiderXLabel() })
+}
 
 // SpiderXLabel says "REALITY SpiderX (spx)"
 // in the language of msgs.
@@ -4156,7 +4968,9 @@ func (msgs Messages) SpiderXLabel() string {
 
 // FlowLabel says "Flow"
 // in the language the app shows.
-func FlowLabel() string { return In(i18n.Locale()).FlowLabel() }
+func FlowLabel() string {
+	return i18n.Say(func(l string) string { return In(l).FlowLabel() })
+}
 
 // FlowLabel says "Flow"
 // in the language of msgs.
@@ -4166,7 +4980,9 @@ func (msgs Messages) FlowLabel() string {
 
 // NetworkLabel says "Transport Network"
 // in the language the app shows.
-func NetworkLabel() string { return In(i18n.Locale()).NetworkLabel() }
+func NetworkLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NetworkLabel() })
+}
 
 // NetworkLabel says "Transport Network"
 // in the language of msgs.
@@ -4176,7 +4992,9 @@ func (msgs Messages) NetworkLabel() string {
 
 // PathLabel says "Path"
 // in the language the app shows.
-func PathLabel() string { return In(i18n.Locale()).PathLabel() }
+func PathLabel() string {
+	return i18n.Say(func(l string) string { return In(l).PathLabel() })
+}
 
 // PathLabel says "Path"
 // in the language of msgs.
@@ -4186,7 +5004,9 @@ func (msgs Messages) PathLabel() string {
 
 // HostHeaderLabel says "Host Header"
 // in the language the app shows.
-func HostHeaderLabel() string { return In(i18n.Locale()).HostHeaderLabel() }
+func HostHeaderLabel() string {
+	return i18n.Say(func(l string) string { return In(l).HostHeaderLabel() })
+}
 
 // HostHeaderLabel says "Host Header"
 // in the language of msgs.
@@ -4196,7 +5016,9 @@ func (msgs Messages) HostHeaderLabel() string {
 
 // ServiceNameLabel says "gRPC Service Name"
 // in the language the app shows.
-func ServiceNameLabel() string { return In(i18n.Locale()).ServiceNameLabel() }
+func ServiceNameLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ServiceNameLabel() })
+}
 
 // ServiceNameLabel says "gRPC Service Name"
 // in the language of msgs.
@@ -4206,7 +5028,9 @@ func (msgs Messages) ServiceNameLabel() string {
 
 // SsMethodLabel says "Cipher Method"
 // in the language the app shows.
-func SsMethodLabel() string { return In(i18n.Locale()).SsMethodLabel() }
+func SsMethodLabel() string {
+	return i18n.Say(func(l string) string { return In(l).SsMethodLabel() })
+}
 
 // SsMethodLabel says "Cipher Method"
 // in the language of msgs.
@@ -4216,7 +5040,9 @@ func (msgs Messages) SsMethodLabel() string {
 
 // VmessMethodLabel says "Encryption Method"
 // in the language the app shows.
-func VmessMethodLabel() string { return In(i18n.Locale()).VmessMethodLabel() }
+func VmessMethodLabel() string {
+	return i18n.Say(func(l string) string { return In(l).VmessMethodLabel() })
+}
 
 // VmessMethodLabel says "Encryption Method"
 // in the language of msgs.
@@ -4226,7 +5052,9 @@ func (msgs Messages) VmessMethodLabel() string {
 
 // CongestionCtlLabel says "Congestion Control"
 // in the language the app shows.
-func CongestionCtlLabel() string { return In(i18n.Locale()).CongestionCtlLabel() }
+func CongestionCtlLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CongestionCtlLabel() })
+}
 
 // CongestionCtlLabel says "Congestion Control"
 // in the language of msgs.
@@ -4236,7 +5064,9 @@ func (msgs Messages) CongestionCtlLabel() string {
 
 // UpMbpsLabel says "Upload Bandwidth (up_mbps)"
 // in the language the app shows.
-func UpMbpsLabel() string { return In(i18n.Locale()).UpMbpsLabel() }
+func UpMbpsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).UpMbpsLabel() })
+}
 
 // UpMbpsLabel says "Upload Bandwidth (up_mbps)"
 // in the language of msgs.
@@ -4246,7 +5076,9 @@ func (msgs Messages) UpMbpsLabel() string {
 
 // DownMbpsLabel says "Download Bandwidth (down_mbps)"
 // in the language the app shows.
-func DownMbpsLabel() string { return In(i18n.Locale()).DownMbpsLabel() }
+func DownMbpsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DownMbpsLabel() })
+}
 
 // DownMbpsLabel says "Download Bandwidth (down_mbps)"
 // in the language of msgs.
@@ -4256,7 +5088,9 @@ func (msgs Messages) DownMbpsLabel() string {
 
 // InvalidBandwidthMbps says "{field} must be a non-negative integer"
 // in the language the app shows.
-func InvalidBandwidthMbps(field string) string { return In(i18n.Locale()).InvalidBandwidthMbps(field) }
+func InvalidBandwidthMbps(field string) string {
+	return i18n.Say(func(l string) string { return In(l).InvalidBandwidthMbps(field) })
+}
 
 // InvalidBandwidthMbps says "{field} must be a non-negative integer"
 // in the language of msgs.
@@ -4266,7 +5100,9 @@ func (msgs Messages) InvalidBandwidthMbps(field string) string {
 
 // ZeroRTTLabel says "0-RTT Handshake"
 // in the language the app shows.
-func ZeroRTTLabel() string { return In(i18n.Locale()).ZeroRTTLabel() }
+func ZeroRTTLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ZeroRTTLabel() })
+}
 
 // ZeroRTTLabel says "0-RTT Handshake"
 // in the language of msgs.
@@ -4276,7 +5112,9 @@ func (msgs Messages) ZeroRTTLabel() string {
 
 // TriCoreSectionTitle says "Core Engines & Geodata Manager"
 // in the language the app shows.
-func TriCoreSectionTitle() string { return In(i18n.Locale()).TriCoreSectionTitle() }
+func TriCoreSectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TriCoreSectionTitle() })
+}
 
 // TriCoreSectionTitle says "Core Engines & Geodata Manager"
 // in the language of msgs.
@@ -4286,7 +5124,9 @@ func (msgs Messages) TriCoreSectionTitle() string {
 
 // CoreSingBoxTitle says "Embedded Sing-Box Core (In-Process)"
 // in the language the app shows.
-func CoreSingBoxTitle() string { return In(i18n.Locale()).CoreSingBoxTitle() }
+func CoreSingBoxTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CoreSingBoxTitle() })
+}
 
 // CoreSingBoxTitle says "Embedded Sing-Box Core (In-Process)"
 // in the language of msgs.
@@ -4296,7 +5136,9 @@ func (msgs Messages) CoreSingBoxTitle() string {
 
 // CoreSingBoxDesc says "Master routing, TUN takeover, Split-DoH, and Tailscale mesh core"
 // in the language the app shows.
-func CoreSingBoxDesc() string { return In(i18n.Locale()).CoreSingBoxDesc() }
+func CoreSingBoxDesc() string {
+	return i18n.Say(func(l string) string { return In(l).CoreSingBoxDesc() })
+}
 
 // CoreSingBoxDesc says "Master routing, TUN takeover, Split-DoH, and Tailscale mesh core"
 // in the language of msgs.
@@ -4306,7 +5148,9 @@ func (msgs Messages) CoreSingBoxDesc() string {
 
 // CoreSingBoxStatus says "In-Memory Ready"
 // in the language the app shows.
-func CoreSingBoxStatus() string { return In(i18n.Locale()).CoreSingBoxStatus() }
+func CoreSingBoxStatus() string {
+	return i18n.Say(func(l string) string { return In(l).CoreSingBoxStatus() })
+}
 
 // CoreSingBoxStatus says "In-Memory Ready"
 // in the language of msgs.
@@ -4316,7 +5160,9 @@ func (msgs Messages) CoreSingBoxStatus() string {
 
 // CoreNaiveTitle says "Official NaiveProxy Sidecar"
 // in the language the app shows.
-func CoreNaiveTitle() string { return In(i18n.Locale()).CoreNaiveTitle() }
+func CoreNaiveTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CoreNaiveTitle() })
+}
 
 // CoreNaiveTitle says "Official NaiveProxy Sidecar"
 // in the language of msgs.
@@ -4326,7 +5172,9 @@ func (msgs Messages) CoreNaiveTitle() string {
 
 // CoreNaiveDesc says "100% Chromium network stack & TLS fingerprint"
 // in the language the app shows.
-func CoreNaiveDesc() string { return In(i18n.Locale()).CoreNaiveDesc() }
+func CoreNaiveDesc() string {
+	return i18n.Say(func(l string) string { return In(l).CoreNaiveDesc() })
+}
 
 // CoreNaiveDesc says "100% Chromium network stack & TLS fingerprint"
 // in the language of msgs.
@@ -4336,7 +5184,9 @@ func (msgs Messages) CoreNaiveDesc() string {
 
 // CoreXrayTitle says "Official Xray-core Sidecar"
 // in the language the app shows.
-func CoreXrayTitle() string { return In(i18n.Locale()).CoreXrayTitle() }
+func CoreXrayTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CoreXrayTitle() })
+}
 
 // CoreXrayTitle says "Official Xray-core Sidecar"
 // in the language of msgs.
@@ -4346,7 +5196,9 @@ func (msgs Messages) CoreXrayTitle() string {
 
 // CoreXrayDesc says "Loopback sidecar engine for XHTTP, REALITY, and advanced protocols"
 // in the language the app shows.
-func CoreXrayDesc() string { return In(i18n.Locale()).CoreXrayDesc() }
+func CoreXrayDesc() string {
+	return i18n.Say(func(l string) string { return In(l).CoreXrayDesc() })
+}
 
 // CoreXrayDesc says "Loopback sidecar engine for XHTTP, REALITY, and advanced protocols"
 // in the language of msgs.
@@ -4356,7 +5208,9 @@ func (msgs Messages) CoreXrayDesc() string {
 
 // CustomXrayPathLabel says "Custom local xray executable path (leave empty for default)"
 // in the language the app shows.
-func CustomXrayPathLabel() string { return In(i18n.Locale()).CustomXrayPathLabel() }
+func CustomXrayPathLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CustomXrayPathLabel() })
+}
 
 // CustomXrayPathLabel says "Custom local xray executable path (leave empty for default)"
 // in the language of msgs.
@@ -4366,7 +5220,9 @@ func (msgs Messages) CustomXrayPathLabel() string {
 
 // InstallXray says "Download & Install Xray Core"
 // in the language the app shows.
-func InstallXray() string { return In(i18n.Locale()).InstallXray() }
+func InstallXray() string {
+	return i18n.Say(func(l string) string { return In(l).InstallXray() })
+}
 
 // InstallXray says "Download & Install Xray Core"
 // in the language of msgs.
@@ -4376,7 +5232,9 @@ func (msgs Messages) InstallXray() string {
 
 // XrayNotInstalled says "Xray Core Not Installed"
 // in the language the app shows.
-func XrayNotInstalled() string { return In(i18n.Locale()).XrayNotInstalled() }
+func XrayNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).XrayNotInstalled() })
+}
 
 // XrayNotInstalled says "Xray Core Not Installed"
 // in the language of msgs.
@@ -4386,7 +5244,9 @@ func (msgs Messages) XrayNotInstalled() string {
 
 // XrayLocal says "Xray Local "
 // in the language the app shows.
-func XrayLocal() string { return In(i18n.Locale()).XrayLocal() }
+func XrayLocal() string {
+	return i18n.Say(func(l string) string { return In(l).XrayLocal() })
+}
 
 // XrayLocal says "Xray Local "
 // in the language of msgs.
@@ -4396,7 +5256,9 @@ func (msgs Messages) XrayLocal() string {
 
 // XrayAutoCheckLabel says "Check daily for XTLS/Xray-core releases"
 // in the language the app shows.
-func XrayAutoCheckLabel() string { return In(i18n.Locale()).XrayAutoCheckLabel() }
+func XrayAutoCheckLabel() string {
+	return i18n.Say(func(l string) string { return In(l).XrayAutoCheckLabel() })
+}
 
 // XrayAutoCheckLabel says "Check daily for XTLS/Xray-core releases"
 // in the language of msgs.
@@ -4406,7 +5268,9 @@ func (msgs Messages) XrayAutoCheckLabel() string {
 
 // XrayAutoUpdateLabel says "Automatically update Xray-core via seamless hot-swap"
 // in the language the app shows.
-func XrayAutoUpdateLabel() string { return In(i18n.Locale()).XrayAutoUpdateLabel() }
+func XrayAutoUpdateLabel() string {
+	return i18n.Say(func(l string) string { return In(l).XrayAutoUpdateLabel() })
+}
 
 // XrayAutoUpdateLabel says "Automatically update Xray-core via seamless hot-swap"
 // in the language of msgs.
@@ -4416,7 +5280,9 @@ func (msgs Messages) XrayAutoUpdateLabel() string {
 
 // EngineStatusPillTitle says "Engine Status"
 // in the language the app shows.
-func EngineStatusPillTitle() string { return In(i18n.Locale()).EngineStatusPillTitle() }
+func EngineStatusPillTitle() string {
+	return i18n.Say(func(l string) string { return In(l).EngineStatusPillTitle() })
+}
 
 // EngineStatusPillTitle says "Engine Status"
 // in the language of msgs.
@@ -4426,7 +5292,9 @@ func (msgs Messages) EngineStatusPillTitle() string {
 
 // TagSingBox says "SING-BOX"
 // in the language the app shows.
-func TagSingBox() string { return In(i18n.Locale()).TagSingBox() }
+func TagSingBox() string {
+	return i18n.Say(func(l string) string { return In(l).TagSingBox() })
+}
 
 // TagSingBox says "SING-BOX"
 // in the language of msgs.
@@ -4436,7 +5304,9 @@ func (msgs Messages) TagSingBox() string {
 
 // TagSidecar says "SIDECAR"
 // in the language the app shows.
-func TagSidecar() string { return In(i18n.Locale()).TagSidecar() }
+func TagSidecar() string {
+	return i18n.Say(func(l string) string { return In(l).TagSidecar() })
+}
 
 // TagSidecar says "SIDECAR"
 // in the language of msgs.
@@ -4446,7 +5316,9 @@ func (msgs Messages) TagSidecar() string {
 
 // TagLoopback says "Loopback"
 // in the language the app shows.
-func TagLoopback() string { return In(i18n.Locale()).TagLoopback() }
+func TagLoopback() string {
+	return i18n.Say(func(l string) string { return In(l).TagLoopback() })
+}
 
 // TagLoopback says "Loopback"
 // in the language of msgs.
@@ -4456,7 +5328,9 @@ func (msgs Messages) TagLoopback() string {
 
 // TagBuiltin says "Built-in"
 // in the language the app shows.
-func TagBuiltin() string { return In(i18n.Locale()).TagBuiltin() }
+func TagBuiltin() string {
+	return i18n.Say(func(l string) string { return In(l).TagBuiltin() })
+}
 
 // TagBuiltin says "Built-in"
 // in the language of msgs.
@@ -4466,7 +5340,9 @@ func (msgs Messages) TagBuiltin() string {
 
 // EngineMissingSidecar says "Missing Sidecar Core"
 // in the language the app shows.
-func EngineMissingSidecar() string { return In(i18n.Locale()).EngineMissingSidecar() }
+func EngineMissingSidecar() string {
+	return i18n.Say(func(l string) string { return In(l).EngineMissingSidecar() })
+}
 
 // EngineMissingSidecar says "Missing Sidecar Core"
 // in the language of msgs.
@@ -4476,7 +5352,9 @@ func (msgs Messages) EngineMissingSidecar() string {
 
 // SidecarsRunning says "{count} Sidecars Running"
 // in the language the app shows.
-func SidecarsRunning(count int) string { return In(i18n.Locale()).SidecarsRunning(count) }
+func SidecarsRunning(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SidecarsRunning(count) })
+}
 
 // SidecarsRunning says "{count} Sidecars Running"
 // in the language of msgs.
@@ -4486,7 +5364,9 @@ func (msgs Messages) SidecarsRunning(count int) string {
 
 // SidecarsReady says "Sidecars Ready"
 // in the language the app shows.
-func SidecarsReady() string { return In(i18n.Locale()).SidecarsReady() }
+func SidecarsReady() string {
+	return i18n.Say(func(l string) string { return In(l).SidecarsReady() })
+}
 
 // SidecarsReady says "Sidecars Ready"
 // in the language of msgs.
@@ -4496,7 +5376,9 @@ func (msgs Messages) SidecarsReady() string {
 
 // UpdateAvailableBadge says "↑ Update"
 // in the language the app shows.
-func UpdateAvailableBadge() string { return In(i18n.Locale()).UpdateAvailableBadge() }
+func UpdateAvailableBadge() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateAvailableBadge() })
+}
 
 // UpdateAvailableBadge says "↑ Update"
 // in the language of msgs.
@@ -4506,7 +5388,9 @@ func (msgs Messages) UpdateAvailableBadge() string {
 
 // EngineStatusPillHint says "Click to open Settings -> Core Engines & Geodata Manager"
 // in the language the app shows.
-func EngineStatusPillHint() string { return In(i18n.Locale()).EngineStatusPillHint() }
+func EngineStatusPillHint() string {
+	return i18n.Say(func(l string) string { return In(l).EngineStatusPillHint() })
+}
 
 // EngineStatusPillHint says "Click to open Settings -> Core Engines & Geodata Manager"
 // in the language of msgs.
@@ -4516,7 +5400,9 @@ func (msgs Messages) EngineStatusPillHint() string {
 
 // CoreNewVersion says "New Version {version}"
 // in the language the app shows.
-func CoreNewVersion(version string) string { return In(i18n.Locale()).CoreNewVersion(version) }
+func CoreNewVersion(version string) string {
+	return i18n.Say(func(l string) string { return In(l).CoreNewVersion(version) })
+}
 
 // CoreNewVersion says "New Version {version}"
 // in the language of msgs.
@@ -4526,7 +5412,9 @@ func (msgs Messages) CoreNewVersion(version string) string {
 
 // CoreUpdateTo says "Update to {version}"
 // in the language the app shows.
-func CoreUpdateTo(version string) string { return In(i18n.Locale()).CoreUpdateTo(version) }
+func CoreUpdateTo(version string) string {
+	return i18n.Say(func(l string) string { return In(l).CoreUpdateTo(version) })
+}
 
 // CoreUpdateTo says "Update to {version}"
 // in the language of msgs.
@@ -4537,7 +5425,7 @@ func (msgs Messages) CoreUpdateTo(version string) string {
 // CoreSeamlessUpdateTo says "Seamless update to {version}"
 // in the language the app shows.
 func CoreSeamlessUpdateTo(version string) string {
-	return In(i18n.Locale()).CoreSeamlessUpdateTo(version)
+	return i18n.Say(func(l string) string { return In(l).CoreSeamlessUpdateTo(version) })
 }
 
 // CoreSeamlessUpdateTo says "Seamless update to {version}"
@@ -4548,7 +5436,9 @@ func (msgs Messages) CoreSeamlessUpdateTo(version string) string {
 
 // TagFilterAll says "All"
 // in the language the app shows.
-func TagFilterAll() string { return In(i18n.Locale()).TagFilterAll() }
+func TagFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).TagFilterAll() })
+}
 
 // TagFilterAll says "All"
 // in the language of msgs.
@@ -4558,7 +5448,9 @@ func (msgs Messages) TagFilterAll() string {
 
 // EmptyNodesWithTag says "No nodes tagged with #{tag}"
 // in the language the app shows.
-func EmptyNodesWithTag(tag string) string { return In(i18n.Locale()).EmptyNodesWithTag(tag) }
+func EmptyNodesWithTag(tag string) string {
+	return i18n.Say(func(l string) string { return In(l).EmptyNodesWithTag(tag) })
+}
 
 // EmptyNodesWithTag says "No nodes tagged with #{tag}"
 // in the language of msgs.
@@ -4568,7 +5460,9 @@ func (msgs Messages) EmptyNodesWithTag(tag string) string {
 
 // ViewAllNodes says "View All Nodes"
 // in the language the app shows.
-func ViewAllNodes() string { return In(i18n.Locale()).ViewAllNodes() }
+func ViewAllNodes() string {
+	return i18n.Say(func(l string) string { return In(l).ViewAllNodes() })
+}
 
 // ViewAllNodes says "View All Nodes"
 // in the language of msgs.
@@ -4578,7 +5472,9 @@ func (msgs Messages) ViewAllNodes() string {
 
 // ConcurrencyPill says "{count}x Concurrency"
 // in the language the app shows.
-func ConcurrencyPill(count int) string { return In(i18n.Locale()).ConcurrencyPill(count) }
+func ConcurrencyPill(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ConcurrencyPill(count) })
+}
 
 // ConcurrencyPill says "{count}x Concurrency"
 // in the language of msgs.
@@ -4588,7 +5484,9 @@ func (msgs Messages) ConcurrencyPill(count int) string {
 
 // RestartsPill says "Retried {count} times"
 // in the language the app shows.
-func RestartsPill(count int) string { return In(i18n.Locale()).RestartsPill(count) }
+func RestartsPill(count int) string {
+	return i18n.Say(func(l string) string { return In(l).RestartsPill(count) })
+}
 
 // RestartsPill says "Retried {count} times"
 // in the language of msgs.
@@ -4598,7 +5496,9 @@ func (msgs Messages) RestartsPill(count int) string {
 
 // LatencyPill says "Real {ms}ms"
 // in the language the app shows.
-func LatencyPill(ms int) string { return In(i18n.Locale()).LatencyPill(ms) }
+func LatencyPill(ms int) string {
+	return i18n.Say(func(l string) string { return In(l).LatencyPill(ms) })
+}
 
 // LatencyPill says "Real {ms}ms"
 // in the language of msgs.
@@ -4608,7 +5508,9 @@ func (msgs Messages) LatencyPill(ms int) string {
 
 // DefaultNodeName says "Node {index}"
 // in the language the app shows.
-func DefaultNodeName(index int) string { return In(i18n.Locale()).DefaultNodeName(index) }
+func DefaultNodeName(index int) string {
+	return i18n.Say(func(l string) string { return In(l).DefaultNodeName(index) })
+}
 
 // DefaultNodeName says "Node {index}"
 // in the language of msgs.
@@ -4618,7 +5520,9 @@ func (msgs Messages) DefaultNodeName(index int) string {
 
 // PreviewLocalLink says "Local Loopback SOCKS5 Link"
 // in the language the app shows.
-func PreviewLocalLink() string { return In(i18n.Locale()).PreviewLocalLink() }
+func PreviewLocalLink() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewLocalLink() })
+}
 
 // PreviewLocalLink says "Local Loopback SOCKS5 Link"
 // in the language of msgs.
@@ -4628,7 +5532,9 @@ func (msgs Messages) PreviewLocalLink() string {
 
 // PreviewNaiveShareLink says "Config Link Preview"
 // in the language the app shows.
-func PreviewNaiveShareLink() string { return In(i18n.Locale()).PreviewNaiveShareLink() }
+func PreviewNaiveShareLink() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewNaiveShareLink() })
+}
 
 // PreviewNaiveShareLink says "Config Link Preview"
 // in the language of msgs.
@@ -4638,7 +5544,9 @@ func (msgs Messages) PreviewNaiveShareLink() string {
 
 // PreviewNaiveJSON says "Generated NaiveProxy config.json"
 // in the language the app shows.
-func PreviewNaiveJSON() string { return In(i18n.Locale()).PreviewNaiveJSON() }
+func PreviewNaiveJSON() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewNaiveJSON() })
+}
 
 // PreviewNaiveJSON says "Generated NaiveProxy config.json"
 // in the language of msgs.
@@ -4648,7 +5556,9 @@ func (msgs Messages) PreviewNaiveJSON() string {
 
 // PreviewXrayJSON says "Generated Xray-core config.json"
 // in the language the app shows.
-func PreviewXrayJSON() string { return In(i18n.Locale()).PreviewXrayJSON() }
+func PreviewXrayJSON() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewXrayJSON() })
+}
 
 // PreviewXrayJSON says "Generated Xray-core config.json"
 // in the language of msgs.
@@ -4658,7 +5568,9 @@ func (msgs Messages) PreviewXrayJSON() string {
 
 // PreviewSingBoxJSON says "Generated Embedded sing-box Outbound"
 // in the language the app shows.
-func PreviewSingBoxJSON() string { return In(i18n.Locale()).PreviewSingBoxJSON() }
+func PreviewSingBoxJSON() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewSingBoxJSON() })
+}
 
 // PreviewSingBoxJSON says "Generated Embedded sing-box Outbound"
 // in the language of msgs.
@@ -4668,7 +5580,9 @@ func (msgs Messages) PreviewSingBoxJSON() string {
 
 // BtnCopy says "Copy"
 // in the language the app shows.
-func BtnCopy() string { return In(i18n.Locale()).BtnCopy() }
+func BtnCopy() string {
+	return i18n.Say(func(l string) string { return In(l).BtnCopy() })
+}
 
 // BtnCopy says "Copy"
 // in the language of msgs.
@@ -4678,7 +5592,9 @@ func (msgs Messages) BtnCopy() string {
 
 // BtnCopyJSON says "Copy JSON"
 // in the language the app shows.
-func BtnCopyJSON() string { return In(i18n.Locale()).BtnCopyJSON() }
+func BtnCopyJSON() string {
+	return i18n.Say(func(l string) string { return In(l).BtnCopyJSON() })
+}
 
 // BtnCopyJSON says "Copy JSON"
 // in the language of msgs.
@@ -4688,7 +5604,9 @@ func (msgs Messages) BtnCopyJSON() string {
 
 // CopiedLocalLink says "Copied local loopback link"
 // in the language the app shows.
-func CopiedLocalLink() string { return In(i18n.Locale()).CopiedLocalLink() }
+func CopiedLocalLink() string {
+	return i18n.Say(func(l string) string { return In(l).CopiedLocalLink() })
+}
 
 // CopiedLocalLink says "Copied local loopback link"
 // in the language of msgs.
@@ -4698,7 +5616,9 @@ func (msgs Messages) CopiedLocalLink() string {
 
 // CopiedNaiveShareLink says "Copied config link"
 // in the language the app shows.
-func CopiedNaiveShareLink() string { return In(i18n.Locale()).CopiedNaiveShareLink() }
+func CopiedNaiveShareLink() string {
+	return i18n.Say(func(l string) string { return In(l).CopiedNaiveShareLink() })
+}
 
 // CopiedNaiveShareLink says "Copied config link"
 // in the language of msgs.
@@ -4708,7 +5628,9 @@ func (msgs Messages) CopiedNaiveShareLink() string {
 
 // CopiedConfigJSON says "Copied config.json"
 // in the language the app shows.
-func CopiedConfigJSON() string { return In(i18n.Locale()).CopiedConfigJSON() }
+func CopiedConfigJSON() string {
+	return i18n.Say(func(l string) string { return In(l).CopiedConfigJSON() })
+}
 
 // CopiedConfigJSON says "Copied config.json"
 // in the language of msgs.
@@ -4718,7 +5640,9 @@ func (msgs Messages) CopiedConfigJSON() string {
 
 // CopiedXrayJSON says "Copied Xray config"
 // in the language the app shows.
-func CopiedXrayJSON() string { return In(i18n.Locale()).CopiedXrayJSON() }
+func CopiedXrayJSON() string {
+	return i18n.Say(func(l string) string { return In(l).CopiedXrayJSON() })
+}
 
 // CopiedXrayJSON says "Copied Xray config"
 // in the language of msgs.
@@ -4728,7 +5652,9 @@ func (msgs Messages) CopiedXrayJSON() string {
 
 // CopiedSingBoxJSON says "Copied sing-box outbound config"
 // in the language the app shows.
-func CopiedSingBoxJSON() string { return In(i18n.Locale()).CopiedSingBoxJSON() }
+func CopiedSingBoxJSON() string {
+	return i18n.Say(func(l string) string { return In(l).CopiedSingBoxJSON() })
+}
 
 // CopiedSingBoxJSON says "Copied sing-box outbound config"
 // in the language of msgs.
@@ -4738,7 +5664,9 @@ func (msgs Messages) CopiedSingBoxJSON() string {
 
 // CopiedServiceLogs says "Copied service logs to clipboard"
 // in the language the app shows.
-func CopiedServiceLogs() string { return In(i18n.Locale()).CopiedServiceLogs() }
+func CopiedServiceLogs() string {
+	return i18n.Say(func(l string) string { return In(l).CopiedServiceLogs() })
+}
 
 // CopiedServiceLogs says "Copied service logs to clipboard"
 // in the language of msgs.
@@ -4748,7 +5676,9 @@ func (msgs Messages) CopiedServiceLogs() string {
 
 // ToastServiceCreated says "Created service: {name}"
 // in the language the app shows.
-func ToastServiceCreated(name string) string { return In(i18n.Locale()).ToastServiceCreated(name) }
+func ToastServiceCreated(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastServiceCreated(name) })
+}
 
 // ToastServiceCreated says "Created service: {name}"
 // in the language of msgs.
@@ -4759,7 +5689,7 @@ func (msgs Messages) ToastServiceCreated(name string) string {
 // ToastServiceUpdatedRestarted says "Saved and restarted service: {name}"
 // in the language the app shows.
 func ToastServiceUpdatedRestarted(name string) string {
-	return In(i18n.Locale()).ToastServiceUpdatedRestarted(name)
+	return i18n.Say(func(l string) string { return In(l).ToastServiceUpdatedRestarted(name) })
 }
 
 // ToastServiceUpdatedRestarted says "Saved and restarted service: {name}"
@@ -4770,7 +5700,9 @@ func (msgs Messages) ToastServiceUpdatedRestarted(name string) string {
 
 // ToastServiceUpdated says "Saved service: {name}"
 // in the language the app shows.
-func ToastServiceUpdated(name string) string { return In(i18n.Locale()).ToastServiceUpdated(name) }
+func ToastServiceUpdated(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastServiceUpdated(name) })
+}
 
 // ToastServiceUpdated says "Saved service: {name}"
 // in the language of msgs.
@@ -4780,7 +5712,9 @@ func (msgs Messages) ToastServiceUpdated(name string) string {
 
 // ToastServiceDeleted says "Deleted service: {name}"
 // in the language the app shows.
-func ToastServiceDeleted(name string) string { return In(i18n.Locale()).ToastServiceDeleted(name) }
+func ToastServiceDeleted(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastServiceDeleted(name) })
+}
 
 // ToastServiceDeleted says "Deleted service: {name}"
 // in the language of msgs.
@@ -4790,7 +5724,9 @@ func (msgs Messages) ToastServiceDeleted(name string) string {
 
 // ToastImportSingle says "Imported service: {name}"
 // in the language the app shows.
-func ToastImportSingle(name string) string { return In(i18n.Locale()).ToastImportSingle(name) }
+func ToastImportSingle(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastImportSingle(name) })
+}
 
 // ToastImportSingle says "Imported service: {name}"
 // in the language of msgs.
@@ -4800,7 +5736,9 @@ func (msgs Messages) ToastImportSingle(name string) string {
 
 // ToastImportMultiple says "Batch imported {count} services"
 // in the language the app shows.
-func ToastImportMultiple(count int) string { return In(i18n.Locale()).ToastImportMultiple(count) }
+func ToastImportMultiple(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ToastImportMultiple(count) })
+}
 
 // ToastImportMultiple says "Batch imported {count} services"
 // in the language of msgs.
@@ -4810,7 +5748,9 @@ func (msgs Messages) ToastImportMultiple(count int) string {
 
 // ConfigValidationFailed says "Configuration validation failed: {err}"
 // in the language the app shows.
-func ConfigValidationFailed(err string) string { return In(i18n.Locale()).ConfigValidationFailed(err) }
+func ConfigValidationFailed(err string) string {
+	return i18n.Say(func(l string) string { return In(l).ConfigValidationFailed(err) })
+}
 
 // ConfigValidationFailed says "Configuration validation failed: {err}"
 // in the language of msgs.
@@ -4820,7 +5760,9 @@ func (msgs Messages) ConfigValidationFailed(err string) string {
 
 // InsightsSubtitle says "Pi-hole style dual-layer DNS & gateway protection with zero-allocation in-memory analytics"
 // in the language the app shows.
-func InsightsSubtitle() string { return In(i18n.Locale()).InsightsSubtitle() }
+func InsightsSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsSubtitle() })
+}
 
 // InsightsSubtitle says "Pi-hole style dual-layer DNS & gateway protection with zero-allocation in-memory analytics"
 // in the language of msgs.
@@ -4830,7 +5772,9 @@ func (msgs Messages) InsightsSubtitle() string {
 
 // InsightsProtectionActive says "Protection Active"
 // in the language the app shows.
-func InsightsProtectionActive() string { return In(i18n.Locale()).InsightsProtectionActive() }
+func InsightsProtectionActive() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsProtectionActive() })
+}
 
 // InsightsProtectionActive says "Protection Active"
 // in the language of msgs.
@@ -4840,7 +5784,9 @@ func (msgs Messages) InsightsProtectionActive() string {
 
 // InsightsProtectionPaused says "Protection Paused"
 // in the language the app shows.
-func InsightsProtectionPaused() string { return In(i18n.Locale()).InsightsProtectionPaused() }
+func InsightsProtectionPaused() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsProtectionPaused() })
+}
 
 // InsightsProtectionPaused says "Protection Paused"
 // in the language of msgs.
@@ -4850,7 +5796,9 @@ func (msgs Messages) InsightsProtectionPaused() string {
 
 // InsightsStatusActive says "Active"
 // in the language the app shows.
-func InsightsStatusActive() string { return In(i18n.Locale()).InsightsStatusActive() }
+func InsightsStatusActive() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsStatusActive() })
+}
 
 // InsightsStatusActive says "Active"
 // in the language of msgs.
@@ -4860,7 +5808,9 @@ func (msgs Messages) InsightsStatusActive() string {
 
 // InsightsStatusPaused says "Paused"
 // in the language the app shows.
-func InsightsStatusPaused() string { return In(i18n.Locale()).InsightsStatusPaused() }
+func InsightsStatusPaused() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsStatusPaused() })
+}
 
 // InsightsStatusPaused says "Paused"
 // in the language of msgs.
@@ -4871,7 +5821,7 @@ func (msgs Messages) InsightsStatusPaused() string {
 // InsightsToggleProtectionTooltip says "Toggle domain & ad protection"
 // in the language the app shows.
 func InsightsToggleProtectionTooltip() string {
-	return In(i18n.Locale()).InsightsToggleProtectionTooltip()
+	return i18n.Say(func(l string) string { return In(l).InsightsToggleProtectionTooltip() })
 }
 
 // InsightsToggleProtectionTooltip says "Toggle domain & ad protection"
@@ -4882,7 +5832,9 @@ func (msgs Messages) InsightsToggleProtectionTooltip() string {
 
 // InsightsBuiltinAdsOn says "Built-in AdBlock: ON"
 // in the language the app shows.
-func InsightsBuiltinAdsOn() string { return In(i18n.Locale()).InsightsBuiltinAdsOn() }
+func InsightsBuiltinAdsOn() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsBuiltinAdsOn() })
+}
 
 // InsightsBuiltinAdsOn says "Built-in AdBlock: ON"
 // in the language of msgs.
@@ -4892,7 +5844,9 @@ func (msgs Messages) InsightsBuiltinAdsOn() string {
 
 // InsightsBuiltinAdsOff says "Built-in AdBlock: OFF"
 // in the language the app shows.
-func InsightsBuiltinAdsOff() string { return In(i18n.Locale()).InsightsBuiltinAdsOff() }
+func InsightsBuiltinAdsOff() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsBuiltinAdsOff() })
+}
 
 // InsightsBuiltinAdsOff says "Built-in AdBlock: OFF"
 // in the language of msgs.
@@ -4902,7 +5856,9 @@ func (msgs Messages) InsightsBuiltinAdsOff() string {
 
 // InsightsToggleAdsTooltip says "Toggle built-in geosite:category-ads-all rule"
 // in the language the app shows.
-func InsightsToggleAdsTooltip() string { return In(i18n.Locale()).InsightsToggleAdsTooltip() }
+func InsightsToggleAdsTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsToggleAdsTooltip() })
+}
 
 // InsightsToggleAdsTooltip says "Toggle built-in geosite:category-ads-all rule"
 // in the language of msgs.
@@ -4912,7 +5868,9 @@ func (msgs Messages) InsightsToggleAdsTooltip() string {
 
 // InsightsRulesAndSubscriptions says "Rules & Subscriptions"
 // in the language the app shows.
-func InsightsRulesAndSubscriptions() string { return In(i18n.Locale()).InsightsRulesAndSubscriptions() }
+func InsightsRulesAndSubscriptions() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsRulesAndSubscriptions() })
+}
 
 // InsightsRulesAndSubscriptions says "Rules & Subscriptions"
 // in the language of msgs.
@@ -4922,7 +5880,9 @@ func (msgs Messages) InsightsRulesAndSubscriptions() string {
 
 // InsightsManageRulesTooltip says "Manage custom allow/deny lists and external rule subscriptions"
 // in the language the app shows.
-func InsightsManageRulesTooltip() string { return In(i18n.Locale()).InsightsManageRulesTooltip() }
+func InsightsManageRulesTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsManageRulesTooltip() })
+}
 
 // InsightsManageRulesTooltip says "Manage custom allow/deny lists and external rule subscriptions"
 // in the language of msgs.
@@ -4932,7 +5892,9 @@ func (msgs Messages) InsightsManageRulesTooltip() string {
 
 // InsightsKpi24hQueries says "24h Total Queries"
 // in the language the app shows.
-func InsightsKpi24hQueries() string { return In(i18n.Locale()).InsightsKpi24hQueries() }
+func InsightsKpi24hQueries() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsKpi24hQueries() })
+}
 
 // InsightsKpi24hQueries says "24h Total Queries"
 // in the language of msgs.
@@ -4942,7 +5904,9 @@ func (msgs Messages) InsightsKpi24hQueries() string {
 
 // InsightsKpiBlocked says "Blocked Threats & Ads"
 // in the language the app shows.
-func InsightsKpiBlocked() string { return In(i18n.Locale()).InsightsKpiBlocked() }
+func InsightsKpiBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsKpiBlocked() })
+}
 
 // InsightsKpiBlocked says "Blocked Threats & Ads"
 // in the language of msgs.
@@ -4952,7 +5916,9 @@ func (msgs Messages) InsightsKpiBlocked() string {
 
 // InsightsKpiBlockRate says "Block Rate"
 // in the language the app shows.
-func InsightsKpiBlockRate() string { return In(i18n.Locale()).InsightsKpiBlockRate() }
+func InsightsKpiBlockRate() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsKpiBlockRate() })
+}
 
 // InsightsKpiBlockRate says "Block Rate"
 // in the language of msgs.
@@ -4962,7 +5928,9 @@ func (msgs Messages) InsightsKpiBlockRate() string {
 
 // InsightsKpiActiveRules says "Active Rules"
 // in the language the app shows.
-func InsightsKpiActiveRules() string { return In(i18n.Locale()).InsightsKpiActiveRules() }
+func InsightsKpiActiveRules() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsKpiActiveRules() })
+}
 
 // InsightsKpiActiveRules says "Active Rules"
 // in the language of msgs.
@@ -4972,7 +5940,9 @@ func (msgs Messages) InsightsKpiActiveRules() string {
 
 // InsightsTrendTitle says "24-Hour Activity Trend"
 // in the language the app shows.
-func InsightsTrendTitle() string { return In(i18n.Locale()).InsightsTrendTitle() }
+func InsightsTrendTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrendTitle() })
+}
 
 // InsightsTrendTitle says "24-Hour Activity Trend"
 // in the language of msgs.
@@ -4982,7 +5952,9 @@ func (msgs Messages) InsightsTrendTitle() string {
 
 // InsightsTrendTotal says "Total Queries"
 // in the language the app shows.
-func InsightsTrendTotal() string { return In(i18n.Locale()).InsightsTrendTotal() }
+func InsightsTrendTotal() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrendTotal() })
+}
 
 // InsightsTrendTotal says "Total Queries"
 // in the language of msgs.
@@ -4992,7 +5964,9 @@ func (msgs Messages) InsightsTrendTotal() string {
 
 // InsightsTrendBlocked says "Blocked"
 // in the language the app shows.
-func InsightsTrendBlocked() string { return In(i18n.Locale()).InsightsTrendBlocked() }
+func InsightsTrendBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrendBlocked() })
+}
 
 // InsightsTrendBlocked says "Blocked"
 // in the language of msgs.
@@ -5003,7 +5977,7 @@ func (msgs Messages) InsightsTrendBlocked() string {
 // InsightsTrendTooltip says "{hour} | Total: {total}, Blocked: {blocked}"
 // in the language the app shows.
 func InsightsTrendTooltip(hour string, total int, blocked int) string {
-	return In(i18n.Locale()).InsightsTrendTooltip(hour, total, blocked)
+	return i18n.Say(func(l string) string { return In(l).InsightsTrendTooltip(hour, total, blocked) })
 }
 
 // InsightsTrendTooltip says "{hour} | Total: {total}, Blocked: {blocked}"
@@ -5014,7 +5988,9 @@ func (msgs Messages) InsightsTrendTooltip(hour string, total int, blocked int) s
 
 // InsightsTopBlockedTitle says "Top Blocked Domains"
 // in the language the app shows.
-func InsightsTopBlockedTitle() string { return In(i18n.Locale()).InsightsTopBlockedTitle() }
+func InsightsTopBlockedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTopBlockedTitle() })
+}
 
 // InsightsTopBlockedTitle says "Top Blocked Domains"
 // in the language of msgs.
@@ -5024,7 +6000,9 @@ func (msgs Messages) InsightsTopBlockedTitle() string {
 
 // InsightsTopBlockedEmpty says "No blocked queries recorded"
 // in the language the app shows.
-func InsightsTopBlockedEmpty() string { return In(i18n.Locale()).InsightsTopBlockedEmpty() }
+func InsightsTopBlockedEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTopBlockedEmpty() })
+}
 
 // InsightsTopBlockedEmpty says "No blocked queries recorded"
 // in the language of msgs.
@@ -5034,7 +6012,9 @@ func (msgs Messages) InsightsTopBlockedEmpty() string {
 
 // InsightsTopAllowedTitle says "Top Allowed Domains"
 // in the language the app shows.
-func InsightsTopAllowedTitle() string { return In(i18n.Locale()).InsightsTopAllowedTitle() }
+func InsightsTopAllowedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTopAllowedTitle() })
+}
 
 // InsightsTopAllowedTitle says "Top Allowed Domains"
 // in the language of msgs.
@@ -5044,7 +6024,9 @@ func (msgs Messages) InsightsTopAllowedTitle() string {
 
 // InsightsTopAllowedEmpty says "No allowed queries recorded"
 // in the language the app shows.
-func InsightsTopAllowedEmpty() string { return In(i18n.Locale()).InsightsTopAllowedEmpty() }
+func InsightsTopAllowedEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTopAllowedEmpty() })
+}
 
 // InsightsTopAllowedEmpty says "No allowed queries recorded"
 // in the language of msgs.
@@ -5054,7 +6036,9 @@ func (msgs Messages) InsightsTopAllowedEmpty() string {
 
 // InsightsActionWhitelist says "+ Allow"
 // in the language the app shows.
-func InsightsActionWhitelist() string { return In(i18n.Locale()).InsightsActionWhitelist() }
+func InsightsActionWhitelist() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsActionWhitelist() })
+}
 
 // InsightsActionWhitelist says "+ Allow"
 // in the language of msgs.
@@ -5065,7 +6049,7 @@ func (msgs Messages) InsightsActionWhitelist() string {
 // InsightsActionWhitelistTooltip says "Add to allowlist to exempt from blocking"
 // in the language the app shows.
 func InsightsActionWhitelistTooltip() string {
-	return In(i18n.Locale()).InsightsActionWhitelistTooltip()
+	return i18n.Say(func(l string) string { return In(l).InsightsActionWhitelistTooltip() })
 }
 
 // InsightsActionWhitelistTooltip says "Add to allowlist to exempt from blocking"
@@ -5076,7 +6060,9 @@ func (msgs Messages) InsightsActionWhitelistTooltip() string {
 
 // InsightsActionDenylist says "+ Block"
 // in the language the app shows.
-func InsightsActionDenylist() string { return In(i18n.Locale()).InsightsActionDenylist() }
+func InsightsActionDenylist() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsActionDenylist() })
+}
 
 // InsightsActionDenylist says "+ Block"
 // in the language of msgs.
@@ -5086,7 +6072,9 @@ func (msgs Messages) InsightsActionDenylist() string {
 
 // InsightsActionDenylistTooltip says "Add to denylist to block connections"
 // in the language the app shows.
-func InsightsActionDenylistTooltip() string { return In(i18n.Locale()).InsightsActionDenylistTooltip() }
+func InsightsActionDenylistTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsActionDenylistTooltip() })
+}
 
 // InsightsActionDenylistTooltip says "Add to denylist to block connections"
 // in the language of msgs.
@@ -5096,7 +6084,9 @@ func (msgs Messages) InsightsActionDenylistTooltip() string {
 
 // InsightsQueryLogTitle says "Live Query Log"
 // in the language the app shows.
-func InsightsQueryLogTitle() string { return In(i18n.Locale()).InsightsQueryLogTitle() }
+func InsightsQueryLogTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsQueryLogTitle() })
+}
 
 // InsightsQueryLogTitle says "Live Query Log"
 // in the language of msgs.
@@ -5106,7 +6096,9 @@ func (msgs Messages) InsightsQueryLogTitle() string {
 
 // InsightsLogCount says "{count} entries"
 // in the language the app shows.
-func InsightsLogCount(count int) string { return In(i18n.Locale()).InsightsLogCount(count) }
+func InsightsLogCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).InsightsLogCount(count) })
+}
 
 // InsightsLogCount says "{count} entries"
 // in the language of msgs.
@@ -5116,7 +6108,9 @@ func (msgs Messages) InsightsLogCount(count int) string {
 
 // InsightsFilterAll says "All"
 // in the language the app shows.
-func InsightsFilterAll() string { return In(i18n.Locale()).InsightsFilterAll() }
+func InsightsFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsFilterAll() })
+}
 
 // InsightsFilterAll says "All"
 // in the language of msgs.
@@ -5126,7 +6120,9 @@ func (msgs Messages) InsightsFilterAll() string {
 
 // InsightsFilterBlocked says "Blocked Only"
 // in the language the app shows.
-func InsightsFilterBlocked() string { return In(i18n.Locale()).InsightsFilterBlocked() }
+func InsightsFilterBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsFilterBlocked() })
+}
 
 // InsightsFilterBlocked says "Blocked Only"
 // in the language of msgs.
@@ -5136,7 +6132,9 @@ func (msgs Messages) InsightsFilterBlocked() string {
 
 // InsightsFilterAllowed says "Allowed Only"
 // in the language the app shows.
-func InsightsFilterAllowed() string { return In(i18n.Locale()).InsightsFilterAllowed() }
+func InsightsFilterAllowed() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsFilterAllowed() })
+}
 
 // InsightsFilterAllowed says "Allowed Only"
 // in the language of msgs.
@@ -5146,7 +6144,9 @@ func (msgs Messages) InsightsFilterAllowed() string {
 
 // InsightsSearchPlaceholder says "Filter recent queries by domain..."
 // in the language the app shows.
-func InsightsSearchPlaceholder() string { return In(i18n.Locale()).InsightsSearchPlaceholder() }
+func InsightsSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsSearchPlaceholder() })
+}
 
 // InsightsSearchPlaceholder says "Filter recent queries by domain..."
 // in the language of msgs.
@@ -5156,7 +6156,9 @@ func (msgs Messages) InsightsSearchPlaceholder() string {
 
 // InsightsColTime says "Time"
 // in the language the app shows.
-func InsightsColTime() string { return In(i18n.Locale()).InsightsColTime() }
+func InsightsColTime() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColTime() })
+}
 
 // InsightsColTime says "Time"
 // in the language of msgs.
@@ -5166,7 +6168,9 @@ func (msgs Messages) InsightsColTime() string {
 
 // InsightsColSource says "Source"
 // in the language the app shows.
-func InsightsColSource() string { return In(i18n.Locale()).InsightsColSource() }
+func InsightsColSource() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColSource() })
+}
 
 // InsightsColSource says "Source"
 // in the language of msgs.
@@ -5176,7 +6180,9 @@ func (msgs Messages) InsightsColSource() string {
 
 // InsightsColVerdict says "Verdict"
 // in the language the app shows.
-func InsightsColVerdict() string { return In(i18n.Locale()).InsightsColVerdict() }
+func InsightsColVerdict() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColVerdict() })
+}
 
 // InsightsColVerdict says "Verdict"
 // in the language of msgs.
@@ -5186,7 +6192,9 @@ func (msgs Messages) InsightsColVerdict() string {
 
 // InsightsColDuration says "Duration"
 // in the language the app shows.
-func InsightsColDuration() string { return In(i18n.Locale()).InsightsColDuration() }
+func InsightsColDuration() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColDuration() })
+}
 
 // InsightsColDuration says "Duration"
 // in the language of msgs.
@@ -5196,7 +6204,9 @@ func (msgs Messages) InsightsColDuration() string {
 
 // InsightsColDomain says "Domain"
 // in the language the app shows.
-func InsightsColDomain() string { return In(i18n.Locale()).InsightsColDomain() }
+func InsightsColDomain() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColDomain() })
+}
 
 // InsightsColDomain says "Domain"
 // in the language of msgs.
@@ -5206,7 +6216,9 @@ func (msgs Messages) InsightsColDomain() string {
 
 // InsightsColRule says "Chain / 链路"
 // in the language the app shows.
-func InsightsColRule() string { return In(i18n.Locale()).InsightsColRule() }
+func InsightsColRule() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColRule() })
+}
 
 // InsightsColRule says "Chain / 链路"
 // in the language of msgs.
@@ -5216,7 +6228,9 @@ func (msgs Messages) InsightsColRule() string {
 
 // InsightsColAction says "Action"
 // in the language the app shows.
-func InsightsColAction() string { return In(i18n.Locale()).InsightsColAction() }
+func InsightsColAction() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsColAction() })
+}
 
 // InsightsColAction says "Action"
 // in the language of msgs.
@@ -5226,7 +6240,9 @@ func (msgs Messages) InsightsColAction() string {
 
 // InsightsQueryLogEmpty says "No matching query records"
 // in the language the app shows.
-func InsightsQueryLogEmpty() string { return In(i18n.Locale()).InsightsQueryLogEmpty() }
+func InsightsQueryLogEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsQueryLogEmpty() })
+}
 
 // InsightsQueryLogEmpty says "No matching query records"
 // in the language of msgs.
@@ -5236,7 +6252,9 @@ func (msgs Messages) InsightsQueryLogEmpty() string {
 
 // InsightsModalTitle says "Blocker Rules & Subscriptions"
 // in the language the app shows.
-func InsightsModalTitle() string { return In(i18n.Locale()).InsightsModalTitle() }
+func InsightsModalTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsModalTitle() })
+}
 
 // InsightsModalTitle says "Blocker Rules & Subscriptions"
 // in the language of msgs.
@@ -5246,7 +6264,9 @@ func (msgs Messages) InsightsModalTitle() string {
 
 // InsightsModalClose says "Close"
 // in the language the app shows.
-func InsightsModalClose() string { return In(i18n.Locale()).InsightsModalClose() }
+func InsightsModalClose() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsModalClose() })
+}
 
 // InsightsModalClose says "Close"
 // in the language of msgs.
@@ -5256,7 +6276,9 @@ func (msgs Messages) InsightsModalClose() string {
 
 // InsightsAllowlistTitle says "User Custom Allowlist"
 // in the language the app shows.
-func InsightsAllowlistTitle() string { return In(i18n.Locale()).InsightsAllowlistTitle() }
+func InsightsAllowlistTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsAllowlistTitle() })
+}
 
 // InsightsAllowlistTitle says "User Custom Allowlist"
 // in the language of msgs.
@@ -5266,7 +6288,9 @@ func (msgs Messages) InsightsAllowlistTitle() string {
 
 // InsightsAllowlistDesc says "Allowed domains and subdomains always bypass blocking with highest priority"
 // in the language the app shows.
-func InsightsAllowlistDesc() string { return In(i18n.Locale()).InsightsAllowlistDesc() }
+func InsightsAllowlistDesc() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsAllowlistDesc() })
+}
 
 // InsightsAllowlistDesc says "Allowed domains and subdomains always bypass blocking with highest priority"
 // in the language of msgs.
@@ -5276,7 +6300,9 @@ func (msgs Messages) InsightsAllowlistDesc() string {
 
 // InsightsAllowlistPlaceholder says "Enter domain (e.g. example.com)"
 // in the language the app shows.
-func InsightsAllowlistPlaceholder() string { return In(i18n.Locale()).InsightsAllowlistPlaceholder() }
+func InsightsAllowlistPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsAllowlistPlaceholder() })
+}
 
 // InsightsAllowlistPlaceholder says "Enter domain (e.g. example.com)"
 // in the language of msgs.
@@ -5286,7 +6312,9 @@ func (msgs Messages) InsightsAllowlistPlaceholder() string {
 
 // InsightsDenylistTitle says "User Custom Denylist"
 // in the language the app shows.
-func InsightsDenylistTitle() string { return In(i18n.Locale()).InsightsDenylistTitle() }
+func InsightsDenylistTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsDenylistTitle() })
+}
 
 // InsightsDenylistTitle says "User Custom Denylist"
 // in the language of msgs.
@@ -5296,7 +6324,9 @@ func (msgs Messages) InsightsDenylistTitle() string {
 
 // InsightsDenylistDesc says "Blocked domains and subdomains are terminated locally without consuming proxy traffic"
 // in the language the app shows.
-func InsightsDenylistDesc() string { return In(i18n.Locale()).InsightsDenylistDesc() }
+func InsightsDenylistDesc() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsDenylistDesc() })
+}
 
 // InsightsDenylistDesc says "Blocked domains and subdomains are terminated locally without consuming proxy traffic"
 // in the language of msgs.
@@ -5306,7 +6336,9 @@ func (msgs Messages) InsightsDenylistDesc() string {
 
 // InsightsDenylistPlaceholder says "Enter domain (e.g. bad-tracker.com)"
 // in the language the app shows.
-func InsightsDenylistPlaceholder() string { return In(i18n.Locale()).InsightsDenylistPlaceholder() }
+func InsightsDenylistPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsDenylistPlaceholder() })
+}
 
 // InsightsDenylistPlaceholder says "Enter domain (e.g. bad-tracker.com)"
 // in the language of msgs.
@@ -5316,7 +6348,9 @@ func (msgs Messages) InsightsDenylistPlaceholder() string {
 
 // InsightsSubscriptionsTitle says "External Rule Subscriptions (URL)"
 // in the language the app shows.
-func InsightsSubscriptionsTitle() string { return In(i18n.Locale()).InsightsSubscriptionsTitle() }
+func InsightsSubscriptionsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsSubscriptionsTitle() })
+}
 
 // InsightsSubscriptionsTitle says "External Rule Subscriptions (URL)"
 // in the language of msgs.
@@ -5326,7 +6360,9 @@ func (msgs Messages) InsightsSubscriptionsTitle() string {
 
 // InsightsSubscriptionsDesc says "Supports hosts format, plain domain lists, and AdGuard/EasyList basic syntax"
 // in the language the app shows.
-func InsightsSubscriptionsDesc() string { return In(i18n.Locale()).InsightsSubscriptionsDesc() }
+func InsightsSubscriptionsDesc() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsSubscriptionsDesc() })
+}
 
 // InsightsSubscriptionsDesc says "Supports hosts format, plain domain lists, and AdGuard/EasyList basic syntax"
 // in the language of msgs.
@@ -5337,7 +6373,7 @@ func (msgs Messages) InsightsSubscriptionsDesc() string {
 // InsightsSubscriptionsPlaceholder says "Enter subscription URL (https://...)"
 // in the language the app shows.
 func InsightsSubscriptionsPlaceholder() string {
-	return In(i18n.Locale()).InsightsSubscriptionsPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).InsightsSubscriptionsPlaceholder() })
 }
 
 // InsightsSubscriptionsPlaceholder says "Enter subscription URL (https://...)"
@@ -5348,7 +6384,9 @@ func (msgs Messages) InsightsSubscriptionsPlaceholder() string {
 
 // InsightsActionAdd says "+ Add"
 // in the language the app shows.
-func InsightsActionAdd() string { return In(i18n.Locale()).InsightsActionAdd() }
+func InsightsActionAdd() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsActionAdd() })
+}
 
 // InsightsActionAdd says "+ Add"
 // in the language of msgs.
@@ -5358,7 +6396,9 @@ func (msgs Messages) InsightsActionAdd() string {
 
 // InsightsActionSubscribe says "+ Subscribe"
 // in the language the app shows.
-func InsightsActionSubscribe() string { return In(i18n.Locale()).InsightsActionSubscribe() }
+func InsightsActionSubscribe() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsActionSubscribe() })
+}
 
 // InsightsActionSubscribe says "+ Subscribe"
 // in the language of msgs.
@@ -5368,7 +6408,9 @@ func (msgs Messages) InsightsActionSubscribe() string {
 
 // InsightsActionDelete says "Delete"
 // in the language the app shows.
-func InsightsActionDelete() string { return In(i18n.Locale()).InsightsActionDelete() }
+func InsightsActionDelete() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsActionDelete() })
+}
 
 // InsightsActionDelete says "Delete"
 // in the language of msgs.
@@ -5378,7 +6420,9 @@ func (msgs Messages) InsightsActionDelete() string {
 
 // ErrorPrefix says "Error: "
 // in the language the app shows.
-func ErrorPrefix() string { return In(i18n.Locale()).ErrorPrefix() }
+func ErrorPrefix() string {
+	return i18n.Say(func(l string) string { return In(l).ErrorPrefix() })
+}
 
 // ErrorPrefix says "Error: "
 // in the language of msgs.
@@ -5388,7 +6432,9 @@ func (msgs Messages) ErrorPrefix() string {
 
 // ActionCopyError says "Copy Error"
 // in the language the app shows.
-func ActionCopyError() string { return In(i18n.Locale()).ActionCopyError() }
+func ActionCopyError() string {
+	return i18n.Say(func(l string) string { return In(l).ActionCopyError() })
+}
 
 // ActionCopyError says "Copy Error"
 // in the language of msgs.
@@ -5398,7 +6444,9 @@ func (msgs Messages) ActionCopyError() string {
 
 // ToastErrorCopied says "Error message copied to clipboard"
 // in the language the app shows.
-func ToastErrorCopied() string { return In(i18n.Locale()).ToastErrorCopied() }
+func ToastErrorCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ToastErrorCopied() })
+}
 
 // ToastErrorCopied says "Error message copied to clipboard"
 // in the language of msgs.
@@ -5408,7 +6456,9 @@ func (msgs Messages) ToastErrorCopied() string {
 
 // CoreMissingNaiveError says "NaiveProxy core binary not found. Please install the core first."
 // in the language the app shows.
-func CoreMissingNaiveError() string { return In(i18n.Locale()).CoreMissingNaiveError() }
+func CoreMissingNaiveError() string {
+	return i18n.Say(func(l string) string { return In(l).CoreMissingNaiveError() })
+}
 
 // CoreMissingNaiveError says "NaiveProxy core binary not found. Please install the core first."
 // in the language of msgs.
@@ -5418,7 +6468,9 @@ func (msgs Messages) CoreMissingNaiveError() string {
 
 // CoreMissingXrayError says "Xray core binary not found. Please install the core first."
 // in the language the app shows.
-func CoreMissingXrayError() string { return In(i18n.Locale()).CoreMissingXrayError() }
+func CoreMissingXrayError() string {
+	return i18n.Say(func(l string) string { return In(l).CoreMissingXrayError() })
+}
 
 // CoreMissingXrayError says "Xray core binary not found. Please install the core first."
 // in the language of msgs.
@@ -5428,7 +6480,9 @@ func (msgs Messages) CoreMissingXrayError() string {
 
 // ActionGoToSettings says "Settings"
 // in the language the app shows.
-func ActionGoToSettings() string { return In(i18n.Locale()).ActionGoToSettings() }
+func ActionGoToSettings() string {
+	return i18n.Say(func(l string) string { return In(l).ActionGoToSettings() })
+}
 
 // ActionGoToSettings says "Settings"
 // in the language of msgs.
@@ -5438,7 +6492,9 @@ func (msgs Messages) ActionGoToSettings() string {
 
 // ActionInstallCoreShort says "Install Core"
 // in the language the app shows.
-func ActionInstallCoreShort() string { return In(i18n.Locale()).ActionInstallCoreShort() }
+func ActionInstallCoreShort() string {
+	return i18n.Say(func(l string) string { return In(l).ActionInstallCoreShort() })
+}
 
 // ActionInstallCoreShort says "Install Core"
 // in the language of msgs.
@@ -5448,7 +6504,9 @@ func (msgs Messages) ActionInstallCoreShort() string {
 
 // CoreDownloading says "Downloading..."
 // in the language the app shows.
-func CoreDownloading() string { return In(i18n.Locale()).CoreDownloading() }
+func CoreDownloading() string {
+	return i18n.Say(func(l string) string { return In(l).CoreDownloading() })
+}
 
 // CoreDownloading says "Downloading..."
 // in the language of msgs.
@@ -5458,7 +6516,9 @@ func (msgs Messages) CoreDownloading() string {
 
 // RuleNameRequired says "Rule name cannot be empty"
 // in the language the app shows.
-func RuleNameRequired() string { return In(i18n.Locale()).RuleNameRequired() }
+func RuleNameRequired() string {
+	return i18n.Say(func(l string) string { return In(l).RuleNameRequired() })
+}
 
 // RuleNameRequired says "Rule name cannot be empty"
 // in the language of msgs.
@@ -5468,7 +6528,9 @@ func (msgs Messages) RuleNameRequired() string {
 
 // RuleCriteriaRequired says "Please provide at least one matching criterion (Domain suffix, IP-CIDR, Keyword, GeoSite, or GeoIP)"
 // in the language the app shows.
-func RuleCriteriaRequired() string { return In(i18n.Locale()).RuleCriteriaRequired() }
+func RuleCriteriaRequired() string {
+	return i18n.Say(func(l string) string { return In(l).RuleCriteriaRequired() })
+}
 
 // RuleCriteriaRequired says "Please provide at least one matching criterion (Domain suffix, IP-CIDR, Keyword, GeoSite, or GeoIP)"
 // in the language of msgs.
@@ -5478,7 +6540,9 @@ func (msgs Messages) RuleCriteriaRequired() string {
 
 // ToastAddedAllowlist says "Added to allowlist"
 // in the language the app shows.
-func ToastAddedAllowlist() string { return In(i18n.Locale()).ToastAddedAllowlist() }
+func ToastAddedAllowlist() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAddedAllowlist() })
+}
 
 // ToastAddedAllowlist says "Added to allowlist"
 // in the language of msgs.
@@ -5488,7 +6552,9 @@ func (msgs Messages) ToastAddedAllowlist() string {
 
 // ToastRemovedAllowlist says "Removed from allowlist"
 // in the language the app shows.
-func ToastRemovedAllowlist() string { return In(i18n.Locale()).ToastRemovedAllowlist() }
+func ToastRemovedAllowlist() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemovedAllowlist() })
+}
 
 // ToastRemovedAllowlist says "Removed from allowlist"
 // in the language of msgs.
@@ -5498,7 +6564,9 @@ func (msgs Messages) ToastRemovedAllowlist() string {
 
 // ToastAddedDenylist says "Added to denylist"
 // in the language the app shows.
-func ToastAddedDenylist() string { return In(i18n.Locale()).ToastAddedDenylist() }
+func ToastAddedDenylist() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAddedDenylist() })
+}
 
 // ToastAddedDenylist says "Added to denylist"
 // in the language of msgs.
@@ -5508,7 +6576,9 @@ func (msgs Messages) ToastAddedDenylist() string {
 
 // ToastRemovedDenylist says "Removed from denylist"
 // in the language the app shows.
-func ToastRemovedDenylist() string { return In(i18n.Locale()).ToastRemovedDenylist() }
+func ToastRemovedDenylist() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemovedDenylist() })
+}
 
 // ToastRemovedDenylist says "Removed from denylist"
 // in the language of msgs.
@@ -5518,7 +6588,9 @@ func (msgs Messages) ToastRemovedDenylist() string {
 
 // ToastProtectionEnabled says "Domain & ad protection enabled"
 // in the language the app shows.
-func ToastProtectionEnabled() string { return In(i18n.Locale()).ToastProtectionEnabled() }
+func ToastProtectionEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastProtectionEnabled() })
+}
 
 // ToastProtectionEnabled says "Domain & ad protection enabled"
 // in the language of msgs.
@@ -5528,7 +6600,9 @@ func (msgs Messages) ToastProtectionEnabled() string {
 
 // ToastProtectionPaused says "Domain & ad protection paused"
 // in the language the app shows.
-func ToastProtectionPaused() string { return In(i18n.Locale()).ToastProtectionPaused() }
+func ToastProtectionPaused() string {
+	return i18n.Say(func(l string) string { return In(l).ToastProtectionPaused() })
+}
 
 // ToastProtectionPaused says "Domain & ad protection paused"
 // in the language of msgs.
@@ -5538,7 +6612,9 @@ func (msgs Messages) ToastProtectionPaused() string {
 
 // ToastAdsBlockEnabled says "Built-in ad blocking enabled"
 // in the language the app shows.
-func ToastAdsBlockEnabled() string { return In(i18n.Locale()).ToastAdsBlockEnabled() }
+func ToastAdsBlockEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAdsBlockEnabled() })
+}
 
 // ToastAdsBlockEnabled says "Built-in ad blocking enabled"
 // in the language of msgs.
@@ -5548,7 +6624,9 @@ func (msgs Messages) ToastAdsBlockEnabled() string {
 
 // ToastAdsBlockDisabled says "Built-in ad blocking disabled"
 // in the language the app shows.
-func ToastAdsBlockDisabled() string { return In(i18n.Locale()).ToastAdsBlockDisabled() }
+func ToastAdsBlockDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAdsBlockDisabled() })
+}
 
 // ToastAdsBlockDisabled says "Built-in ad blocking disabled"
 // in the language of msgs.
@@ -5558,7 +6636,9 @@ func (msgs Messages) ToastAdsBlockDisabled() string {
 
 // ToastAddedSubscription says "Rule subscription added"
 // in the language the app shows.
-func ToastAddedSubscription() string { return In(i18n.Locale()).ToastAddedSubscription() }
+func ToastAddedSubscription() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAddedSubscription() })
+}
 
 // ToastAddedSubscription says "Rule subscription added"
 // in the language of msgs.
@@ -5568,7 +6648,9 @@ func (msgs Messages) ToastAddedSubscription() string {
 
 // ToastRemovedSubscription says "Rule subscription deleted"
 // in the language the app shows.
-func ToastRemovedSubscription() string { return In(i18n.Locale()).ToastRemovedSubscription() }
+func ToastRemovedSubscription() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemovedSubscription() })
+}
 
 // ToastRemovedSubscription says "Rule subscription deleted"
 // in the language of msgs.
@@ -5578,7 +6660,9 @@ func (msgs Messages) ToastRemovedSubscription() string {
 
 // TailnetCopiedAuthURL says "Login authorization URL copied to clipboard"
 // in the language the app shows.
-func TailnetCopiedAuthURL() string { return In(i18n.Locale()).TailnetCopiedAuthURL() }
+func TailnetCopiedAuthURL() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetCopiedAuthURL() })
+}
 
 // TailnetCopiedAuthURL says "Login authorization URL copied to clipboard"
 // in the language of msgs.
@@ -5588,7 +6672,9 @@ func (msgs Messages) TailnetCopiedAuthURL() string {
 
 // TailnetStarting says "Starting..."
 // in the language the app shows.
-func TailnetStarting() string { return In(i18n.Locale()).TailnetStarting() }
+func TailnetStarting() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetStarting() })
+}
 
 // TailnetStarting says "Starting..."
 // in the language of msgs.
@@ -5598,7 +6684,9 @@ func (msgs Messages) TailnetStarting() string {
 
 // BtnRefresh says "Refresh"
 // in the language the app shows.
-func BtnRefresh() string { return In(i18n.Locale()).BtnRefresh() }
+func BtnRefresh() string {
+	return i18n.Say(func(l string) string { return In(l).BtnRefresh() })
+}
 
 // BtnRefresh says "Refresh"
 // in the language of msgs.
@@ -5608,7 +6696,9 @@ func (msgs Messages) BtnRefresh() string {
 
 // TailnetExitNodeDisconnected says "Disconnected exit node"
 // in the language the app shows.
-func TailnetExitNodeDisconnected() string { return In(i18n.Locale()).TailnetExitNodeDisconnected() }
+func TailnetExitNodeDisconnected() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetExitNodeDisconnected() })
+}
 
 // TailnetExitNodeDisconnected says "Disconnected exit node"
 // in the language of msgs.
@@ -5619,7 +6709,7 @@ func (msgs Messages) TailnetExitNodeDisconnected() string {
 // TailnetExitNodeSwitched says "Switched to exit node {hostname}"
 // in the language the app shows.
 func TailnetExitNodeSwitched(hostname string) string {
-	return In(i18n.Locale()).TailnetExitNodeSwitched(hostname)
+	return i18n.Say(func(l string) string { return In(l).TailnetExitNodeSwitched(hostname) })
 }
 
 // TailnetExitNodeSwitched says "Switched to exit node {hostname}"
@@ -5630,7 +6720,9 @@ func (msgs Messages) TailnetExitNodeSwitched(hostname string) string {
 
 // TailnetApplyReconnect says "Apply & Reconnect"
 // in the language the app shows.
-func TailnetApplyReconnect() string { return In(i18n.Locale()).TailnetApplyReconnect() }
+func TailnetApplyReconnect() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetApplyReconnect() })
+}
 
 // TailnetApplyReconnect says "Apply & Reconnect"
 // in the language of msgs.
@@ -5640,7 +6732,9 @@ func (msgs Messages) TailnetApplyReconnect() string {
 
 // TailnetAppliedRestarted says "Applied and restarted embedded node"
 // in the language the app shows.
-func TailnetAppliedRestarted() string { return In(i18n.Locale()).TailnetAppliedRestarted() }
+func TailnetAppliedRestarted() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAppliedRestarted() })
+}
 
 // TailnetAppliedRestarted says "Applied and restarted embedded node"
 // in the language of msgs.
@@ -5650,7 +6744,9 @@ func (msgs Messages) TailnetAppliedRestarted() string {
 
 // NavLogs says "Logs"
 // in the language the app shows.
-func NavLogs() string { return In(i18n.Locale()).NavLogs() }
+func NavLogs() string {
+	return i18n.Say(func(l string) string { return In(l).NavLogs() })
+}
 
 // NavLogs says "Logs"
 // in the language of msgs.
@@ -5660,7 +6756,9 @@ func (msgs Messages) NavLogs() string {
 
 // LogsPageTitle says "Diagnostic Logs"
 // in the language the app shows.
-func LogsPageTitle() string { return In(i18n.Locale()).LogsPageTitle() }
+func LogsPageTitle() string {
+	return i18n.Say(func(l string) string { return In(l).LogsPageTitle() })
+}
 
 // LogsPageTitle says "Diagnostic Logs"
 // in the language of msgs.
@@ -5670,7 +6768,9 @@ func (msgs Messages) LogsPageTitle() string {
 
 // LogsPageDesc says "Separate real-time streams for sing-box gateway & system events and individual node processes"
 // in the language the app shows.
-func LogsPageDesc() string { return In(i18n.Locale()).LogsPageDesc() }
+func LogsPageDesc() string {
+	return i18n.Say(func(l string) string { return In(l).LogsPageDesc() })
+}
 
 // LogsPageDesc says "Separate real-time streams for sing-box gateway & system events and individual node processes"
 // in the language of msgs.
@@ -5680,7 +6780,9 @@ func (msgs Messages) LogsPageDesc() string {
 
 // LogsTabGateway says "Gateway & System"
 // in the language the app shows.
-func LogsTabGateway() string { return In(i18n.Locale()).LogsTabGateway() }
+func LogsTabGateway() string {
+	return i18n.Say(func(l string) string { return In(l).LogsTabGateway() })
+}
 
 // LogsTabGateway says "Gateway & System"
 // in the language of msgs.
@@ -5690,7 +6792,9 @@ func (msgs Messages) LogsTabGateway() string {
 
 // LogsTabNodes says "Node Processes"
 // in the language the app shows.
-func LogsTabNodes() string { return In(i18n.Locale()).LogsTabNodes() }
+func LogsTabNodes() string {
+	return i18n.Say(func(l string) string { return In(l).LogsTabNodes() })
+}
 
 // LogsTabNodes says "Node Processes"
 // in the language of msgs.
@@ -5700,7 +6804,9 @@ func (msgs Messages) LogsTabNodes() string {
 
 // LogsEngineLevelLabel says "Engine Level:"
 // in the language the app shows.
-func LogsEngineLevelLabel() string { return In(i18n.Locale()).LogsEngineLevelLabel() }
+func LogsEngineLevelLabel() string {
+	return i18n.Say(func(l string) string { return In(l).LogsEngineLevelLabel() })
+}
 
 // LogsEngineLevelLabel says "Engine Level:"
 // in the language of msgs.
@@ -5710,7 +6816,9 @@ func (msgs Messages) LogsEngineLevelLabel() string {
 
 // LogsSourceAll says "All Sources"
 // in the language the app shows.
-func LogsSourceAll() string { return In(i18n.Locale()).LogsSourceAll() }
+func LogsSourceAll() string {
+	return i18n.Say(func(l string) string { return In(l).LogsSourceAll() })
+}
 
 // LogsSourceAll says "All Sources"
 // in the language of msgs.
@@ -5720,7 +6828,9 @@ func (msgs Messages) LogsSourceAll() string {
 
 // LogsSourceGateway says "Gateway (sing-box)"
 // in the language the app shows.
-func LogsSourceGateway() string { return In(i18n.Locale()).LogsSourceGateway() }
+func LogsSourceGateway() string {
+	return i18n.Say(func(l string) string { return In(l).LogsSourceGateway() })
+}
 
 // LogsSourceGateway says "Gateway (sing-box)"
 // in the language of msgs.
@@ -5730,7 +6840,9 @@ func (msgs Messages) LogsSourceGateway() string {
 
 // LogsSourceSystem says "System Events"
 // in the language the app shows.
-func LogsSourceSystem() string { return In(i18n.Locale()).LogsSourceSystem() }
+func LogsSourceSystem() string {
+	return i18n.Say(func(l string) string { return In(l).LogsSourceSystem() })
+}
 
 // LogsSourceSystem says "System Events"
 // in the language of msgs.
@@ -5740,7 +6852,9 @@ func (msgs Messages) LogsSourceSystem() string {
 
 // LogsLevelAll says "All"
 // in the language the app shows.
-func LogsLevelAll() string { return In(i18n.Locale()).LogsLevelAll() }
+func LogsLevelAll() string {
+	return i18n.Say(func(l string) string { return In(l).LogsLevelAll() })
+}
 
 // LogsLevelAll says "All"
 // in the language of msgs.
@@ -5750,7 +6864,9 @@ func (msgs Messages) LogsLevelAll() string {
 
 // LogsLevelDebug says "Debug"
 // in the language the app shows.
-func LogsLevelDebug() string { return In(i18n.Locale()).LogsLevelDebug() }
+func LogsLevelDebug() string {
+	return i18n.Say(func(l string) string { return In(l).LogsLevelDebug() })
+}
 
 // LogsLevelDebug says "Debug"
 // in the language of msgs.
@@ -5760,7 +6876,9 @@ func (msgs Messages) LogsLevelDebug() string {
 
 // LogsLevelInfo says "Info"
 // in the language the app shows.
-func LogsLevelInfo() string { return In(i18n.Locale()).LogsLevelInfo() }
+func LogsLevelInfo() string {
+	return i18n.Say(func(l string) string { return In(l).LogsLevelInfo() })
+}
 
 // LogsLevelInfo says "Info"
 // in the language of msgs.
@@ -5770,7 +6888,9 @@ func (msgs Messages) LogsLevelInfo() string {
 
 // LogsLevelWarn says "Warn"
 // in the language the app shows.
-func LogsLevelWarn() string { return In(i18n.Locale()).LogsLevelWarn() }
+func LogsLevelWarn() string {
+	return i18n.Say(func(l string) string { return In(l).LogsLevelWarn() })
+}
 
 // LogsLevelWarn says "Warn"
 // in the language of msgs.
@@ -5780,7 +6900,9 @@ func (msgs Messages) LogsLevelWarn() string {
 
 // LogsLevelError says "Error"
 // in the language the app shows.
-func LogsLevelError() string { return In(i18n.Locale()).LogsLevelError() }
+func LogsLevelError() string {
+	return i18n.Say(func(l string) string { return In(l).LogsLevelError() })
+}
 
 // LogsLevelError says "Error"
 // in the language of msgs.
@@ -5790,7 +6912,9 @@ func (msgs Messages) LogsLevelError() string {
 
 // LogsSearchPlaceholder says "Filter logs by keyword..."
 // in the language the app shows.
-func LogsSearchPlaceholder() string { return In(i18n.Locale()).LogsSearchPlaceholder() }
+func LogsSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).LogsSearchPlaceholder() })
+}
 
 // LogsSearchPlaceholder says "Filter logs by keyword..."
 // in the language of msgs.
@@ -5800,7 +6924,9 @@ func (msgs Messages) LogsSearchPlaceholder() string {
 
 // LogsActionPause says "Pause"
 // in the language the app shows.
-func LogsActionPause() string { return In(i18n.Locale()).LogsActionPause() }
+func LogsActionPause() string {
+	return i18n.Say(func(l string) string { return In(l).LogsActionPause() })
+}
 
 // LogsActionPause says "Pause"
 // in the language of msgs.
@@ -5810,7 +6936,9 @@ func (msgs Messages) LogsActionPause() string {
 
 // LogsActionResume says "Resume"
 // in the language the app shows.
-func LogsActionResume() string { return In(i18n.Locale()).LogsActionResume() }
+func LogsActionResume() string {
+	return i18n.Say(func(l string) string { return In(l).LogsActionResume() })
+}
 
 // LogsActionResume says "Resume"
 // in the language of msgs.
@@ -5820,7 +6948,9 @@ func (msgs Messages) LogsActionResume() string {
 
 // LogsStatusLive says "LIVE"
 // in the language the app shows.
-func LogsStatusLive() string { return In(i18n.Locale()).LogsStatusLive() }
+func LogsStatusLive() string {
+	return i18n.Say(func(l string) string { return In(l).LogsStatusLive() })
+}
 
 // LogsStatusLive says "LIVE"
 // in the language of msgs.
@@ -5830,7 +6960,9 @@ func (msgs Messages) LogsStatusLive() string {
 
 // LogsStatusPaused says "PAUSED"
 // in the language the app shows.
-func LogsStatusPaused() string { return In(i18n.Locale()).LogsStatusPaused() }
+func LogsStatusPaused() string {
+	return i18n.Say(func(l string) string { return In(l).LogsStatusPaused() })
+}
 
 // LogsStatusPaused says "PAUSED"
 // in the language of msgs.
@@ -5840,7 +6972,9 @@ func (msgs Messages) LogsStatusPaused() string {
 
 // LogsEmpty says "No log output yet."
 // in the language the app shows.
-func LogsEmpty() string { return In(i18n.Locale()).LogsEmpty() }
+func LogsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).LogsEmpty() })
+}
 
 // LogsEmpty says "No log output yet."
 // in the language of msgs.
@@ -5850,7 +6984,9 @@ func (msgs Messages) LogsEmpty() string {
 
 // LogsNoMatch says "No log lines match the current filter."
 // in the language the app shows.
-func LogsNoMatch() string { return In(i18n.Locale()).LogsNoMatch() }
+func LogsNoMatch() string {
+	return i18n.Say(func(l string) string { return In(l).LogsNoMatch() })
+}
 
 // LogsNoMatch says "No log lines match the current filter."
 // in the language of msgs.
@@ -5860,7 +6996,9 @@ func (msgs Messages) LogsNoMatch() string {
 
 // LogsNoNodes says "No proxy nodes configured."
 // in the language the app shows.
-func LogsNoNodes() string { return In(i18n.Locale()).LogsNoNodes() }
+func LogsNoNodes() string {
+	return i18n.Say(func(l string) string { return In(l).LogsNoNodes() })
+}
 
 // LogsNoNodes says "No proxy nodes configured."
 // in the language of msgs.
@@ -5870,7 +7008,9 @@ func (msgs Messages) LogsNoNodes() string {
 
 // LogsOpenFullPage says "Full View"
 // in the language the app shows.
-func LogsOpenFullPage() string { return In(i18n.Locale()).LogsOpenFullPage() }
+func LogsOpenFullPage() string {
+	return i18n.Say(func(l string) string { return In(l).LogsOpenFullPage() })
+}
 
 // LogsOpenFullPage says "Full View"
 // in the language of msgs.
@@ -5881,7 +7021,7 @@ func (msgs Messages) LogsOpenFullPage() string {
 // LogsLineCount says "{matched} / {total} lines"
 // in the language the app shows.
 func LogsLineCount(matched int, total int) string {
-	return In(i18n.Locale()).LogsLineCount(matched, total)
+	return i18n.Say(func(l string) string { return In(l).LogsLineCount(matched, total) })
 }
 
 // LogsLineCount says "{matched} / {total} lines"
@@ -5892,7 +7032,9 @@ func (msgs Messages) LogsLineCount(matched int, total int) string {
 
 // NavCloudflare says "Cloudflare"
 // in the language the app shows.
-func NavCloudflare() string { return In(i18n.Locale()).NavCloudflare() }
+func NavCloudflare() string {
+	return i18n.Say(func(l string) string { return In(l).NavCloudflare() })
+}
 
 // NavCloudflare says "Cloudflare"
 // in the language of msgs.
@@ -5902,7 +7044,9 @@ func (msgs Messages) NavCloudflare() string {
 
 // CloudflarePageTitle says "Cloudflare Ecosystem"
 // in the language the app shows.
-func CloudflarePageTitle() string { return In(i18n.Locale()).CloudflarePageTitle() }
+func CloudflarePageTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflarePageTitle() })
+}
 
 // CloudflarePageTitle says "Cloudflare Ecosystem"
 // in the language of msgs.
@@ -5912,7 +7056,9 @@ func (msgs Messages) CloudflarePageTitle() string {
 
 // CloudflarePageDesc says "Manage Cloudflare WARP egress anonymity and Cloudflare Tunnel ingress penetration"
 // in the language the app shows.
-func CloudflarePageDesc() string { return In(i18n.Locale()).CloudflarePageDesc() }
+func CloudflarePageDesc() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflarePageDesc() })
+}
 
 // CloudflarePageDesc says "Manage Cloudflare WARP egress anonymity and Cloudflare Tunnel ingress penetration"
 // in the language of msgs.
@@ -5922,7 +7068,9 @@ func (msgs Messages) CloudflarePageDesc() string {
 
 // CloudflareSubtabWarp says "WARP Egress"
 // in the language the app shows.
-func CloudflareSubtabWarp() string { return In(i18n.Locale()).CloudflareSubtabWarp() }
+func CloudflareSubtabWarp() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareSubtabWarp() })
+}
 
 // CloudflareSubtabWarp says "WARP Egress"
 // in the language of msgs.
@@ -5932,7 +7080,9 @@ func (msgs Messages) CloudflareSubtabWarp() string {
 
 // CloudflareSubtabTunnel says "Zero Trust Tunnel"
 // in the language the app shows.
-func CloudflareSubtabTunnel() string { return In(i18n.Locale()).CloudflareSubtabTunnel() }
+func CloudflareSubtabTunnel() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareSubtabTunnel() })
+}
 
 // CloudflareSubtabTunnel says "Zero Trust Tunnel"
 // in the language of msgs.
@@ -5942,7 +7092,9 @@ func (msgs Messages) CloudflareSubtabTunnel() string {
 
 // CloudflareWarpAccountTitle says "WARP Device & Credentials"
 // in the language the app shows.
-func CloudflareWarpAccountTitle() string { return In(i18n.Locale()).CloudflareWarpAccountTitle() }
+func CloudflareWarpAccountTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAccountTitle() })
+}
 
 // CloudflareWarpAccountTitle says "WARP Device & Credentials"
 // in the language of msgs.
@@ -5953,7 +7105,7 @@ func (msgs Messages) CloudflareWarpAccountTitle() string {
 // CloudflareWarpAccountRegistered says "Registered"
 // in the language the app shows.
 func CloudflareWarpAccountRegistered() string {
-	return In(i18n.Locale()).CloudflareWarpAccountRegistered()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAccountRegistered() })
 }
 
 // CloudflareWarpAccountRegistered says "Registered"
@@ -5965,7 +7117,7 @@ func (msgs Messages) CloudflareWarpAccountRegistered() string {
 // CloudflareWarpAccountNotRegistered says "Not Registered"
 // in the language the app shows.
 func CloudflareWarpAccountNotRegistered() string {
-	return In(i18n.Locale()).CloudflareWarpAccountNotRegistered()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAccountNotRegistered() })
 }
 
 // CloudflareWarpAccountNotRegistered says "Not Registered"
@@ -5977,7 +7129,7 @@ func (msgs Messages) CloudflareWarpAccountNotRegistered() string {
 // CloudflareWarpAccountRegisterBtn says "One-Click Register"
 // in the language the app shows.
 func CloudflareWarpAccountRegisterBtn() string {
-	return In(i18n.Locale()).CloudflareWarpAccountRegisterBtn()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAccountRegisterBtn() })
 }
 
 // CloudflareWarpAccountRegisterBtn says "One-Click Register"
@@ -5989,7 +7141,7 @@ func (msgs Messages) CloudflareWarpAccountRegisterBtn() string {
 // CloudflareWarpAccountRegistering says "Registering..."
 // in the language the app shows.
 func CloudflareWarpAccountRegistering() string {
-	return In(i18n.Locale()).CloudflareWarpAccountRegistering()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAccountRegistering() })
 }
 
 // CloudflareWarpAccountRegistering says "Registering..."
@@ -6000,7 +7152,9 @@ func (msgs Messages) CloudflareWarpAccountRegistering() string {
 
 // CloudflareWarpRefreshBtn says "Refresh Credentials"
 // in the language the app shows.
-func CloudflareWarpRefreshBtn() string { return In(i18n.Locale()).CloudflareWarpRefreshBtn() }
+func CloudflareWarpRefreshBtn() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpRefreshBtn() })
+}
 
 // CloudflareWarpRefreshBtn says "Refresh Credentials"
 // in the language of msgs.
@@ -6011,7 +7165,7 @@ func (msgs Messages) CloudflareWarpRefreshBtn() string {
 // CloudflareWarpLicenseToggleBtn says "WARP+ Key"
 // in the language the app shows.
 func CloudflareWarpLicenseToggleBtn() string {
-	return In(i18n.Locale()).CloudflareWarpLicenseToggleBtn()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpLicenseToggleBtn() })
 }
 
 // CloudflareWarpLicenseToggleBtn says "WARP+ Key"
@@ -6023,7 +7177,7 @@ func (msgs Messages) CloudflareWarpLicenseToggleBtn() string {
 // CloudflareWarpLicensePlaceholder says "26-character WARP+ License Key"
 // in the language the app shows.
 func CloudflareWarpLicensePlaceholder() string {
-	return In(i18n.Locale()).CloudflareWarpLicensePlaceholder()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpLicensePlaceholder() })
 }
 
 // CloudflareWarpLicensePlaceholder says "26-character WARP+ License Key"
@@ -6034,7 +7188,9 @@ func (msgs Messages) CloudflareWarpLicensePlaceholder() string {
 
 // CloudflareWarpMetricDevice says "Device ID"
 // in the language the app shows.
-func CloudflareWarpMetricDevice() string { return In(i18n.Locale()).CloudflareWarpMetricDevice() }
+func CloudflareWarpMetricDevice() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpMetricDevice() })
+}
 
 // CloudflareWarpMetricDevice says "Device ID"
 // in the language of msgs.
@@ -6045,7 +7201,7 @@ func (msgs Messages) CloudflareWarpMetricDevice() string {
 // CloudflareWarpMetricDeviceCopy says "Device ID (click to copy)"
 // in the language the app shows.
 func CloudflareWarpMetricDeviceCopy() string {
-	return In(i18n.Locale()).CloudflareWarpMetricDeviceCopy()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpMetricDeviceCopy() })
 }
 
 // CloudflareWarpMetricDeviceCopy says "Device ID (click to copy)"
@@ -6056,7 +7212,9 @@ func (msgs Messages) CloudflareWarpMetricDeviceCopy() string {
 
 // CloudflareWarpMetricIPv4 says "Virtual IPv4"
 // in the language the app shows.
-func CloudflareWarpMetricIPv4() string { return In(i18n.Locale()).CloudflareWarpMetricIPv4() }
+func CloudflareWarpMetricIPv4() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpMetricIPv4() })
+}
 
 // CloudflareWarpMetricIPv4 says "Virtual IPv4"
 // in the language of msgs.
@@ -6066,7 +7224,9 @@ func (msgs Messages) CloudflareWarpMetricIPv4() string {
 
 // CloudflareWarpMetricIPv6 says "Virtual IPv6"
 // in the language the app shows.
-func CloudflareWarpMetricIPv6() string { return In(i18n.Locale()).CloudflareWarpMetricIPv6() }
+func CloudflareWarpMetricIPv6() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpMetricIPv6() })
+}
 
 // CloudflareWarpMetricIPv6 says "Virtual IPv6"
 // in the language of msgs.
@@ -6076,7 +7236,9 @@ func (msgs Messages) CloudflareWarpMetricIPv6() string {
 
 // CloudflareWarpFreeTierBadge says "Free"
 // in the language the app shows.
-func CloudflareWarpFreeTierBadge() string { return In(i18n.Locale()).CloudflareWarpFreeTierBadge() }
+func CloudflareWarpFreeTierBadge() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpFreeTierBadge() })
+}
 
 // CloudflareWarpFreeTierBadge says "Free"
 // in the language of msgs.
@@ -6086,7 +7248,9 @@ func (msgs Messages) CloudflareWarpFreeTierBadge() string {
 
 // CloudflareWarpUnlimitedBadge says "WARP+ Unlimited"
 // in the language the app shows.
-func CloudflareWarpUnlimitedBadge() string { return In(i18n.Locale()).CloudflareWarpUnlimitedBadge() }
+func CloudflareWarpUnlimitedBadge() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpUnlimitedBadge() })
+}
 
 // CloudflareWarpUnlimitedBadge says "WARP+ Unlimited"
 // in the language of msgs.
@@ -6097,7 +7261,7 @@ func (msgs Messages) CloudflareWarpUnlimitedBadge() string {
 // CloudflareWarpUnregisteredHint says "Not registered yet. Click One-Click Register or enable any WARP feature to register automatically."
 // in the language the app shows.
 func CloudflareWarpUnregisteredHint() string {
-	return In(i18n.Locale()).CloudflareWarpUnregisteredHint()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpUnregisteredHint() })
 }
 
 // CloudflareWarpUnregisteredHint says "Not registered yet. Click One-Click Register or enable any WARP feature to register automatically."
@@ -6108,7 +7272,9 @@ func (msgs Messages) CloudflareWarpUnregisteredHint() string {
 
 // CloudflareWarpLicenseTitle says "WARP+ License Key"
 // in the language the app shows.
-func CloudflareWarpLicenseTitle() string { return In(i18n.Locale()).CloudflareWarpLicenseTitle() }
+func CloudflareWarpLicenseTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpLicenseTitle() })
+}
 
 // CloudflareWarpLicenseTitle says "WARP+ License Key"
 // in the language of msgs.
@@ -6118,7 +7284,9 @@ func (msgs Messages) CloudflareWarpLicenseTitle() string {
 
 // CloudflareWarpLicenseBindBtn says "Bind License"
 // in the language the app shows.
-func CloudflareWarpLicenseBindBtn() string { return In(i18n.Locale()).CloudflareWarpLicenseBindBtn() }
+func CloudflareWarpLicenseBindBtn() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpLicenseBindBtn() })
+}
 
 // CloudflareWarpLicenseBindBtn says "Bind License"
 // in the language of msgs.
@@ -6128,7 +7296,9 @@ func (msgs Messages) CloudflareWarpLicenseBindBtn() string {
 
 // CloudflareWarpLicenseBinding says "Binding..."
 // in the language the app shows.
-func CloudflareWarpLicenseBinding() string { return In(i18n.Locale()).CloudflareWarpLicenseBinding() }
+func CloudflareWarpLicenseBinding() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpLicenseBinding() })
+}
 
 // CloudflareWarpLicenseBinding says "Binding..."
 // in the language of msgs.
@@ -6139,7 +7309,7 @@ func (msgs Messages) CloudflareWarpLicenseBinding() string {
 // CloudflareWarpDirectSectionTitle says "Direct Local WARP (Direct ➔ WARP)"
 // in the language the app shows.
 func CloudflareWarpDirectSectionTitle() string {
-	return In(i18n.Locale()).CloudflareWarpDirectSectionTitle()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpDirectSectionTitle() })
 }
 
 // CloudflareWarpDirectSectionTitle says "Direct Local WARP (Direct ➔ WARP)"
@@ -6151,7 +7321,7 @@ func (msgs Messages) CloudflareWarpDirectSectionTitle() string {
 // CloudflareWarpChainedSectionTitle says "Chained Proxy WARP (Proxy ➔ WARP)"
 // in the language the app shows.
 func CloudflareWarpChainedSectionTitle() string {
-	return In(i18n.Locale()).CloudflareWarpChainedSectionTitle()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpChainedSectionTitle() })
 }
 
 // CloudflareWarpChainedSectionTitle says "Chained Proxy WARP (Proxy ➔ WARP)"
@@ -6162,7 +7332,9 @@ func (msgs Messages) CloudflareWarpChainedSectionTitle() string {
 
 // CloudflareWarpDirectBadge says "WARP Direct"
 // in the language the app shows.
-func CloudflareWarpDirectBadge() string { return In(i18n.Locale()).CloudflareWarpDirectBadge() }
+func CloudflareWarpDirectBadge() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpDirectBadge() })
+}
 
 // CloudflareWarpDirectBadge says "WARP Direct"
 // in the language of msgs.
@@ -6172,7 +7344,9 @@ func (msgs Messages) CloudflareWarpDirectBadge() string {
 
 // CloudflareWarpTransport says "Direct Transport Protocol"
 // in the language the app shows.
-func CloudflareWarpTransport() string { return In(i18n.Locale()).CloudflareWarpTransport() }
+func CloudflareWarpTransport() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransport() })
+}
 
 // CloudflareWarpTransport says "Direct Transport Protocol"
 // in the language of msgs.
@@ -6183,7 +7357,7 @@ func (msgs Messages) CloudflareWarpTransport() string {
 // CloudflareWarpChainedTransport says "Chained Default Protocol"
 // in the language the app shows.
 func CloudflareWarpChainedTransport() string {
-	return In(i18n.Locale()).CloudflareWarpChainedTransport()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpChainedTransport() })
 }
 
 // CloudflareWarpChainedTransport says "Chained Default Protocol"
@@ -6194,7 +7368,9 @@ func (msgs Messages) CloudflareWarpChainedTransport() string {
 
 // CloudflareWarpTransportMasque says "MASQUE (Anti-QoS / Censorship)"
 // in the language the app shows.
-func CloudflareWarpTransportMasque() string { return In(i18n.Locale()).CloudflareWarpTransportMasque() }
+func CloudflareWarpTransportMasque() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportMasque() })
+}
 
 // CloudflareWarpTransportMasque says "MASQUE (Anti-QoS / Censorship)"
 // in the language of msgs.
@@ -6205,7 +7381,7 @@ func (msgs Messages) CloudflareWarpTransportMasque() string {
 // CloudflareWarpTransportMasqueShort says "MASQUE (443 H3/H2)"
 // in the language the app shows.
 func CloudflareWarpTransportMasqueShort() string {
-	return In(i18n.Locale()).CloudflareWarpTransportMasqueShort()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportMasqueShort() })
 }
 
 // CloudflareWarpTransportMasqueShort says "MASQUE (443 H3/H2)"
@@ -6217,7 +7393,7 @@ func (msgs Messages) CloudflareWarpTransportMasqueShort() string {
 // CloudflareWarpTransportMasqueDesc says "Cloudflare's proprietary MASQUE protocol over port 443 (HTTP/3 with HTTP/2 fallback). Recommended for local/direct co…"
 // in the language the app shows.
 func CloudflareWarpTransportMasqueDesc() string {
-	return In(i18n.Locale()).CloudflareWarpTransportMasqueDesc()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportMasqueDesc() })
 }
 
 // CloudflareWarpTransportMasqueDesc says "Cloudflare's proprietary MASQUE protocol over port 443 (HTTP/3 with HTTP/2 fallback). Recommended for local/direct co…"
@@ -6229,7 +7405,7 @@ func (msgs Messages) CloudflareWarpTransportMasqueDesc() string {
 // CloudflareWarpTransportMasqueSummary says "MASQUE (443 H3/H2): HTTPS-disguised transport to bypass ISP UDP QoS; required for TCP-only upstream proxies."
 // in the language the app shows.
 func CloudflareWarpTransportMasqueSummary() string {
-	return In(i18n.Locale()).CloudflareWarpTransportMasqueSummary()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportMasqueSummary() })
 }
 
 // CloudflareWarpTransportMasqueSummary says "MASQUE (443 H3/H2): HTTPS-disguised transport to bypass ISP UDP QoS; required for TCP-only upstream proxies."
@@ -6241,7 +7417,7 @@ func (msgs Messages) CloudflareWarpTransportMasqueSummary() string {
 // CloudflareWarpTransportWireGuard says "WireGuard (Lightweight UDP)"
 // in the language the app shows.
 func CloudflareWarpTransportWireGuard() string {
-	return In(i18n.Locale()).CloudflareWarpTransportWireGuard()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportWireGuard() })
 }
 
 // CloudflareWarpTransportWireGuard says "WireGuard (Lightweight UDP)"
@@ -6253,7 +7429,7 @@ func (msgs Messages) CloudflareWarpTransportWireGuard() string {
 // CloudflareWarpTransportWireGuardShort says "WireGuard (Lightweight)"
 // in the language the app shows.
 func CloudflareWarpTransportWireGuardShort() string {
-	return In(i18n.Locale()).CloudflareWarpTransportWireGuardShort()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportWireGuardShort() })
 }
 
 // CloudflareWarpTransportWireGuardShort says "WireGuard (Lightweight)"
@@ -6265,7 +7441,7 @@ func (msgs Messages) CloudflareWarpTransportWireGuardShort() string {
 // CloudflareWarpTransportWireGuardDesc says "Classic WireGuard over UDP with Cloudflare's 3-byte reserved client ID and 50+ anti-QoS ports. Lowest overhead and hi…"
 // in the language the app shows.
 func CloudflareWarpTransportWireGuardDesc() string {
-	return In(i18n.Locale()).CloudflareWarpTransportWireGuardDesc()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportWireGuardDesc() })
 }
 
 // CloudflareWarpTransportWireGuardDesc says "Classic WireGuard over UDP with Cloudflare's 3-byte reserved client ID and 50+ anti-QoS ports. Lowest overhead and hi…"
@@ -6277,7 +7453,7 @@ func (msgs Messages) CloudflareWarpTransportWireGuardDesc() string {
 // CloudflareWarpTransportWireGuardSummary says "WireGuard (UDP): Minimal overhead and high throughput; ideal for chained proxy nodes (TCP-only proxies auto-use MASQU…"
 // in the language the app shows.
 func CloudflareWarpTransportWireGuardSummary() string {
-	return In(i18n.Locale()).CloudflareWarpTransportWireGuardSummary()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpTransportWireGuardSummary() })
 }
 
 // CloudflareWarpTransportWireGuardSummary says "WireGuard (UDP): Minimal overhead and high throughput; ideal for chained proxy nodes (TCP-only proxies auto-use MASQU…"
@@ -6288,7 +7464,9 @@ func (msgs Messages) CloudflareWarpTransportWireGuardSummary() string {
 
 // CloudflareWarpPreferH2 says "Prefer HTTP/2 over TCP for MASQUE (Anti UDP QoS)"
 // in the language the app shows.
-func CloudflareWarpPreferH2() string { return In(i18n.Locale()).CloudflareWarpPreferH2() }
+func CloudflareWarpPreferH2() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpPreferH2() })
+}
 
 // CloudflareWarpPreferH2 says "Prefer HTTP/2 over TCP for MASQUE (Anti UDP QoS)"
 // in the language of msgs.
@@ -6298,7 +7476,9 @@ func (msgs Messages) CloudflareWarpPreferH2() string {
 
 // CloudflareWarpPreferH2Desc says "Tries MASQUE over HTTP/2 (TCP 443) before HTTP/3 (QUIC), falling back to HTTP/3 if HTTP/2 fails. Recommended when you…"
 // in the language the app shows.
-func CloudflareWarpPreferH2Desc() string { return In(i18n.Locale()).CloudflareWarpPreferH2Desc() }
+func CloudflareWarpPreferH2Desc() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpPreferH2Desc() })
+}
 
 // CloudflareWarpPreferH2Desc says "Tries MASQUE over HTTP/2 (TCP 443) before HTTP/3 (QUIC), falling back to HTTP/3 if HTTP/2 fails. Recommended when you…"
 // in the language of msgs.
@@ -6308,7 +7488,9 @@ func (msgs Messages) CloudflareWarpPreferH2Desc() string {
 
 // CloudflareWarpCleanEndpoint says "Clean Anycast Endpoint (Direct WARP)"
 // in the language the app shows.
-func CloudflareWarpCleanEndpoint() string { return In(i18n.Locale()).CloudflareWarpCleanEndpoint() }
+func CloudflareWarpCleanEndpoint() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpCleanEndpoint() })
+}
 
 // CloudflareWarpCleanEndpoint says "Clean Anycast Endpoint (Direct WARP)"
 // in the language of msgs.
@@ -6319,7 +7501,7 @@ func (msgs Messages) CloudflareWarpCleanEndpoint() string {
 // CloudflareWarpCleanEndpointPlaceholder says "Leave blank for automatic per-network optimization"
 // in the language the app shows.
 func CloudflareWarpCleanEndpointPlaceholder() string {
-	return In(i18n.Locale()).CloudflareWarpCleanEndpointPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpCleanEndpointPlaceholder() })
 }
 
 // CloudflareWarpCleanEndpointPlaceholder says "Leave blank for automatic per-network optimization"
@@ -6331,7 +7513,7 @@ func (msgs Messages) CloudflareWarpCleanEndpointPlaceholder() string {
 // CloudflareWarpCleanEndpointDesc says "Applies only to direct WARP nodes (such as Built-in Direct WARP). Chained proxy+WARP nodes automatically benchmark an…"
 // in the language the app shows.
 func CloudflareWarpCleanEndpointDesc() string {
-	return In(i18n.Locale()).CloudflareWarpCleanEndpointDesc()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpCleanEndpointDesc() })
 }
 
 // CloudflareWarpCleanEndpointDesc says "Applies only to direct WARP nodes (such as Built-in Direct WARP). Chained proxy+WARP nodes automatically benchmark an…"
@@ -6343,7 +7525,7 @@ func (msgs Messages) CloudflareWarpCleanEndpointDesc() string {
 // CloudflareWarpChainedEndpointPlaceholder says "Leave blank for auto-optimization via this proxy's egress (recommended)"
 // in the language the app shows.
 func CloudflareWarpChainedEndpointPlaceholder() string {
-	return In(i18n.Locale()).CloudflareWarpChainedEndpointPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpChainedEndpointPlaceholder() })
 }
 
 // CloudflareWarpChainedEndpointPlaceholder says "Leave blank for auto-optimization via this proxy's egress (recommended)"
@@ -6355,7 +7537,7 @@ func (msgs Messages) CloudflareWarpChainedEndpointPlaceholder() string {
 // CloudflareWarpEndpointModeAuto says "Auto Optimize"
 // in the language the app shows.
 func CloudflareWarpEndpointModeAuto() string {
-	return In(i18n.Locale()).CloudflareWarpEndpointModeAuto()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpEndpointModeAuto() })
 }
 
 // CloudflareWarpEndpointModeAuto says "Auto Optimize"
@@ -6367,7 +7549,7 @@ func (msgs Messages) CloudflareWarpEndpointModeAuto() string {
 // CloudflareWarpEndpointModeManual says "Manual Override"
 // in the language the app shows.
 func CloudflareWarpEndpointModeManual() string {
-	return In(i18n.Locale()).CloudflareWarpEndpointModeManual()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpEndpointModeManual() })
 }
 
 // CloudflareWarpEndpointModeManual says "Manual Override"
@@ -6378,7 +7560,9 @@ func (msgs Messages) CloudflareWarpEndpointModeManual() string {
 
 // CloudflareWarpScanBtn says "One-Click Scan"
 // in the language the app shows.
-func CloudflareWarpScanBtn() string { return In(i18n.Locale()).CloudflareWarpScanBtn() }
+func CloudflareWarpScanBtn() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpScanBtn() })
+}
 
 // CloudflareWarpScanBtn says "One-Click Scan"
 // in the language of msgs.
@@ -6388,7 +7572,9 @@ func (msgs Messages) CloudflareWarpScanBtn() string {
 
 // CloudflareWarpScanningBtn says "Scanning..."
 // in the language the app shows.
-func CloudflareWarpScanningBtn() string { return In(i18n.Locale()).CloudflareWarpScanningBtn() }
+func CloudflareWarpScanningBtn() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpScanningBtn() })
+}
 
 // CloudflareWarpScanningBtn says "Scanning..."
 // in the language of msgs.
@@ -6398,7 +7584,9 @@ func (msgs Messages) CloudflareWarpScanningBtn() string {
 
 // CloudflareWarpResetAutoBtn says "Auto"
 // in the language the app shows.
-func CloudflareWarpResetAutoBtn() string { return In(i18n.Locale()).CloudflareWarpResetAutoBtn() }
+func CloudflareWarpResetAutoBtn() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpResetAutoBtn() })
+}
 
 // CloudflareWarpResetAutoBtn says "Auto"
 // in the language of msgs.
@@ -6409,7 +7597,7 @@ func (msgs Messages) CloudflareWarpResetAutoBtn() string {
 // CloudflareWarpScanResultsTitle says "Top Available Endpoints (click to apply):"
 // in the language the app shows.
 func CloudflareWarpScanResultsTitle() string {
-	return In(i18n.Locale()).CloudflareWarpScanResultsTitle()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpScanResultsTitle() })
 }
 
 // CloudflareWarpScanResultsTitle says "Top Available Endpoints (click to apply):"
@@ -6421,7 +7609,7 @@ func (msgs Messages) CloudflareWarpScanResultsTitle() string {
 // CloudflareWarpScanSuccess says "Optimal endpoint selected: {endpoint} ({ms}ms, {loss}% loss)"
 // in the language the app shows.
 func CloudflareWarpScanSuccess(endpoint string, ms int, loss int) string {
-	return In(i18n.Locale()).CloudflareWarpScanSuccess(endpoint, ms, loss)
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpScanSuccess(endpoint, ms, loss) })
 }
 
 // CloudflareWarpScanSuccess says "Optimal endpoint selected: {endpoint} ({ms}ms, {loss}% loss)"
@@ -6432,7 +7620,9 @@ func (msgs Messages) CloudflareWarpScanSuccess(endpoint string, ms int, loss int
 
 // CloudflareWarpScanEmpty says "No reachable Cloudflare WARP endpoints found on the current local network"
 // in the language the app shows.
-func CloudflareWarpScanEmpty() string { return In(i18n.Locale()).CloudflareWarpScanEmpty() }
+func CloudflareWarpScanEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpScanEmpty() })
+}
 
 // CloudflareWarpScanEmpty says "No reachable Cloudflare WARP endpoints found on the current local network"
 // in the language of msgs.
@@ -6443,7 +7633,7 @@ func (msgs Messages) CloudflareWarpScanEmpty() string {
 // CloudflareWarpScanFailed says "Endpoint scan failed: {err}"
 // in the language the app shows.
 func CloudflareWarpScanFailed(err string) string {
-	return In(i18n.Locale()).CloudflareWarpScanFailed(err)
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpScanFailed(err) })
 }
 
 // CloudflareWarpScanFailed says "Endpoint scan failed: {err}"
@@ -6454,7 +7644,9 @@ func (msgs Messages) CloudflareWarpScanFailed(err string) string {
 
 // CloudflareWarpAttachedNodes says "Nodes with WARP Egress Enabled"
 // in the language the app shows.
-func CloudflareWarpAttachedNodes() string { return In(i18n.Locale()).CloudflareWarpAttachedNodes() }
+func CloudflareWarpAttachedNodes() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAttachedNodes() })
+}
 
 // CloudflareWarpAttachedNodes says "Nodes with WARP Egress Enabled"
 // in the language of msgs.
@@ -6464,7 +7656,9 @@ func (msgs Messages) CloudflareWarpAttachedNodes() string {
 
 // CloudflareWarpNoAttachedNodes says "No nodes have WARP egress enabled (can be enabled in node editor)"
 // in the language the app shows.
-func CloudflareWarpNoAttachedNodes() string { return In(i18n.Locale()).CloudflareWarpNoAttachedNodes() }
+func CloudflareWarpNoAttachedNodes() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpNoAttachedNodes() })
+}
 
 // CloudflareWarpNoAttachedNodes says "No nodes have WARP egress enabled (can be enabled in node editor)"
 // in the language of msgs.
@@ -6474,7 +7668,9 @@ func (msgs Messages) CloudflareWarpNoAttachedNodes() string {
 
 // CloudflareWarpAdvancedTitle says "Advanced Network Settings"
 // in the language the app shows.
-func CloudflareWarpAdvancedTitle() string { return In(i18n.Locale()).CloudflareWarpAdvancedTitle() }
+func CloudflareWarpAdvancedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpAdvancedTitle() })
+}
 
 // CloudflareWarpAdvancedTitle says "Advanced Network Settings"
 // in the language of msgs.
@@ -6484,7 +7680,9 @@ func (msgs Messages) CloudflareWarpAdvancedTitle() string {
 
 // CloudflareWarpCustomizedBadge says "Customized"
 // in the language the app shows.
-func CloudflareWarpCustomizedBadge() string { return In(i18n.Locale()).CloudflareWarpCustomizedBadge() }
+func CloudflareWarpCustomizedBadge() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpCustomizedBadge() })
+}
 
 // CloudflareWarpCustomizedBadge says "Customized"
 // in the language of msgs.
@@ -6494,7 +7692,9 @@ func (msgs Messages) CloudflareWarpCustomizedBadge() string {
 
 // CloudflareWarpResetDefaultBtn says "Reset Default"
 // in the language the app shows.
-func CloudflareWarpResetDefaultBtn() string { return In(i18n.Locale()).CloudflareWarpResetDefaultBtn() }
+func CloudflareWarpResetDefaultBtn() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpResetDefaultBtn() })
+}
 
 // CloudflareWarpResetDefaultBtn says "Reset Default"
 // in the language of msgs.
@@ -6505,7 +7705,7 @@ func (msgs Messages) CloudflareWarpResetDefaultBtn() string {
 // CloudflareWarpToastCopiedDeviceID says "Device ID copied"
 // in the language the app shows.
 func CloudflareWarpToastCopiedDeviceID() string {
-	return In(i18n.Locale()).CloudflareWarpToastCopiedDeviceID()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpToastCopiedDeviceID() })
 }
 
 // CloudflareWarpToastCopiedDeviceID says "Device ID copied"
@@ -6517,7 +7717,7 @@ func (msgs Messages) CloudflareWarpToastCopiedDeviceID() string {
 // CloudflareWarpToastRegFailed says "WARP registration failed: {err}"
 // in the language the app shows.
 func CloudflareWarpToastRegFailed(err string) string {
-	return In(i18n.Locale()).CloudflareWarpToastRegFailed(err)
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpToastRegFailed(err) })
 }
 
 // CloudflareWarpToastRegFailed says "WARP registration failed: {err}"
@@ -6529,7 +7729,7 @@ func (msgs Messages) CloudflareWarpToastRegFailed(err string) string {
 // CloudflareWarpToastRegSuccess says "WARP credentials registered: {ip}"
 // in the language the app shows.
 func CloudflareWarpToastRegSuccess(ip string) string {
-	return In(i18n.Locale()).CloudflareWarpToastRegSuccess(ip)
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpToastRegSuccess(ip) })
 }
 
 // CloudflareWarpToastRegSuccess says "WARP credentials registered: {ip}"
@@ -6541,7 +7741,7 @@ func (msgs Messages) CloudflareWarpToastRegSuccess(ip string) string {
 // CloudflareWarpToastLicenseEmpty says "License key cannot be empty"
 // in the language the app shows.
 func CloudflareWarpToastLicenseEmpty() string {
-	return In(i18n.Locale()).CloudflareWarpToastLicenseEmpty()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpToastLicenseEmpty() })
 }
 
 // CloudflareWarpToastLicenseEmpty says "License key cannot be empty"
@@ -6553,7 +7753,7 @@ func (msgs Messages) CloudflareWarpToastLicenseEmpty() string {
 // CloudflareWarpToastLicenseFailed says "Failed to bind License: {err}"
 // in the language the app shows.
 func CloudflareWarpToastLicenseFailed(err string) string {
-	return In(i18n.Locale()).CloudflareWarpToastLicenseFailed(err)
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpToastLicenseFailed(err) })
 }
 
 // CloudflareWarpToastLicenseFailed says "Failed to bind License: {err}"
@@ -6565,7 +7765,7 @@ func (msgs Messages) CloudflareWarpToastLicenseFailed(err string) string {
 // CloudflareWarpToastLicenseSuccess says "WARP+ License bound: {accountType}"
 // in the language the app shows.
 func CloudflareWarpToastLicenseSuccess(accountType string) string {
-	return In(i18n.Locale()).CloudflareWarpToastLicenseSuccess(accountType)
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpToastLicenseSuccess(accountType) })
 }
 
 // CloudflareWarpToastLicenseSuccess says "WARP+ License bound: {accountType}"
@@ -6576,7 +7776,9 @@ func (msgs Messages) CloudflareWarpToastLicenseSuccess(accountType string) strin
 
 // CloudflareTunnelTitle says "Zero Trust Tunnel Ingress"
 // in the language the app shows.
-func CloudflareTunnelTitle() string { return In(i18n.Locale()).CloudflareTunnelTitle() }
+func CloudflareTunnelTitle() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelTitle() })
+}
 
 // CloudflareTunnelTitle says "Zero Trust Tunnel Ingress"
 // in the language of msgs.
@@ -6586,7 +7788,9 @@ func (msgs Messages) CloudflareTunnelTitle() string {
 
 // CloudflareTunnelEnable says "Enable Cloudflare Tunnel Ingress"
 // in the language the app shows.
-func CloudflareTunnelEnable() string { return In(i18n.Locale()).CloudflareTunnelEnable() }
+func CloudflareTunnelEnable() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelEnable() })
+}
 
 // CloudflareTunnelEnable says "Enable Cloudflare Tunnel Ingress"
 // in the language of msgs.
@@ -6596,7 +7800,9 @@ func (msgs Messages) CloudflareTunnelEnable() string {
 
 // CloudflareTunnelStatusWaiting says "Waiting for Gateway / Token"
 // in the language the app shows.
-func CloudflareTunnelStatusWaiting() string { return In(i18n.Locale()).CloudflareTunnelStatusWaiting() }
+func CloudflareTunnelStatusWaiting() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelStatusWaiting() })
+}
 
 // CloudflareTunnelStatusWaiting says "Waiting for Gateway / Token"
 // in the language of msgs.
@@ -6607,7 +7813,7 @@ func (msgs Messages) CloudflareTunnelStatusWaiting() string {
 // CloudflareTunnelNeedGatewayHint says "Unified Gateway is not running. Start Gateway to bring Tunnel online."
 // in the language the app shows.
 func CloudflareTunnelNeedGatewayHint() string {
-	return In(i18n.Locale()).CloudflareTunnelNeedGatewayHint()
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelNeedGatewayHint() })
 }
 
 // CloudflareTunnelNeedGatewayHint says "Unified Gateway is not running. Start Gateway to bring Tunnel online."
@@ -6618,7 +7824,9 @@ func (msgs Messages) CloudflareTunnelNeedGatewayHint() string {
 
 // CloudflareTunnelNeedTokenHint says "Tunnel is enabled. Paste a Tunnel Token below to connect."
 // in the language the app shows.
-func CloudflareTunnelNeedTokenHint() string { return In(i18n.Locale()).CloudflareTunnelNeedTokenHint() }
+func CloudflareTunnelNeedTokenHint() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelNeedTokenHint() })
+}
 
 // CloudflareTunnelNeedTokenHint says "Tunnel is enabled. Paste a Tunnel Token below to connect."
 // in the language of msgs.
@@ -6629,7 +7837,7 @@ func (msgs Messages) CloudflareTunnelNeedTokenHint() string {
 // CloudflareTunnelEnableGatewayBtn says "Start Gateway"
 // in the language the app shows.
 func CloudflareTunnelEnableGatewayBtn() string {
-	return In(i18n.Locale()).CloudflareTunnelEnableGatewayBtn()
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelEnableGatewayBtn() })
 }
 
 // CloudflareTunnelEnableGatewayBtn says "Start Gateway"
@@ -6641,7 +7849,7 @@ func (msgs Messages) CloudflareTunnelEnableGatewayBtn() string {
 // CloudflareTunnelGatewayStartFailed says "Failed to start Gateway: {err}"
 // in the language the app shows.
 func CloudflareTunnelGatewayStartFailed(err string) string {
-	return In(i18n.Locale()).CloudflareTunnelGatewayStartFailed(err)
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelGatewayStartFailed(err) })
 }
 
 // CloudflareTunnelGatewayStartFailed says "Failed to start Gateway: {err}"
@@ -6652,7 +7860,9 @@ func (msgs Messages) CloudflareTunnelGatewayStartFailed(err string) string {
 
 // CloudflareTunnelToken says "Tunnel Token"
 // in the language the app shows.
-func CloudflareTunnelToken() string { return In(i18n.Locale()).CloudflareTunnelToken() }
+func CloudflareTunnelToken() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelToken() })
+}
 
 // CloudflareTunnelToken says "Tunnel Token"
 // in the language of msgs.
@@ -6663,7 +7873,7 @@ func (msgs Messages) CloudflareTunnelToken() string {
 // CloudflareTunnelTokenPlaceholder says "Paste Tunnel Token from Cloudflare Zero Trust dashboard"
 // in the language the app shows.
 func CloudflareTunnelTokenPlaceholder() string {
-	return In(i18n.Locale()).CloudflareTunnelTokenPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelTokenPlaceholder() })
 }
 
 // CloudflareTunnelTokenPlaceholder says "Paste Tunnel Token from Cloudflare Zero Trust dashboard"
@@ -6674,7 +7884,9 @@ func (msgs Messages) CloudflareTunnelTokenPlaceholder() string {
 
 // CloudflareTunnelPasteToken says "Paste Token"
 // in the language the app shows.
-func CloudflareTunnelPasteToken() string { return In(i18n.Locale()).CloudflareTunnelPasteToken() }
+func CloudflareTunnelPasteToken() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelPasteToken() })
+}
 
 // CloudflareTunnelPasteToken says "Paste Token"
 // in the language of msgs.
@@ -6684,7 +7896,9 @@ func (msgs Messages) CloudflareTunnelPasteToken() string {
 
 // CloudflareTunnelToastPasted says "Tunnel Token pasted"
 // in the language the app shows.
-func CloudflareTunnelToastPasted() string { return In(i18n.Locale()).CloudflareTunnelToastPasted() }
+func CloudflareTunnelToastPasted() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelToastPasted() })
+}
 
 // CloudflareTunnelToastPasted says "Tunnel Token pasted"
 // in the language of msgs.
@@ -6694,7 +7908,9 @@ func (msgs Messages) CloudflareTunnelToastPasted() string {
 
 // CloudflareTunnelShowToken says "Show"
 // in the language the app shows.
-func CloudflareTunnelShowToken() string { return In(i18n.Locale()).CloudflareTunnelShowToken() }
+func CloudflareTunnelShowToken() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelShowToken() })
+}
 
 // CloudflareTunnelShowToken says "Show"
 // in the language of msgs.
@@ -6704,7 +7920,9 @@ func (msgs Messages) CloudflareTunnelShowToken() string {
 
 // CloudflareTunnelHideToken says "Hide"
 // in the language the app shows.
-func CloudflareTunnelHideToken() string { return In(i18n.Locale()).CloudflareTunnelHideToken() }
+func CloudflareTunnelHideToken() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelHideToken() })
+}
 
 // CloudflareTunnelHideToken says "Hide"
 // in the language of msgs.
@@ -6714,7 +7932,9 @@ func (msgs Messages) CloudflareTunnelHideToken() string {
 
 // CloudflareTunnelProtocol says "Tunnel Protocol"
 // in the language the app shows.
-func CloudflareTunnelProtocol() string { return In(i18n.Locale()).CloudflareTunnelProtocol() }
+func CloudflareTunnelProtocol() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelProtocol() })
+}
 
 // CloudflareTunnelProtocol says "Tunnel Protocol"
 // in the language of msgs.
@@ -6724,7 +7944,9 @@ func (msgs Messages) CloudflareTunnelProtocol() string {
 
 // CloudflareTunnelProtocolDesc says "Choose transport between cloudflared and Cloudflare edge (Auto recommended)"
 // in the language the app shows.
-func CloudflareTunnelProtocolDesc() string { return In(i18n.Locale()).CloudflareTunnelProtocolDesc() }
+func CloudflareTunnelProtocolDesc() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelProtocolDesc() })
+}
 
 // CloudflareTunnelProtocolDesc says "Choose transport between cloudflared and Cloudflare edge (Auto recommended)"
 // in the language of msgs.
@@ -6734,7 +7956,9 @@ func (msgs Messages) CloudflareTunnelProtocolDesc() string {
 
 // CloudflareTunnelHAConnections says "HA Connections"
 // in the language the app shows.
-func CloudflareTunnelHAConnections() string { return In(i18n.Locale()).CloudflareTunnelHAConnections() }
+func CloudflareTunnelHAConnections() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelHAConnections() })
+}
 
 // CloudflareTunnelHAConnections says "HA Connections"
 // in the language of msgs.
@@ -6744,7 +7968,9 @@ func (msgs Messages) CloudflareTunnelHAConnections() string {
 
 // CloudflareTunnelPostQuantum says "Post-Quantum Cryptography"
 // in the language the app shows.
-func CloudflareTunnelPostQuantum() string { return In(i18n.Locale()).CloudflareTunnelPostQuantum() }
+func CloudflareTunnelPostQuantum() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelPostQuantum() })
+}
 
 // CloudflareTunnelPostQuantum says "Post-Quantum Cryptography"
 // in the language of msgs.
@@ -6755,7 +7981,7 @@ func (msgs Messages) CloudflareTunnelPostQuantum() string {
 // CloudflareTunnelPostQuantumDesc says "Enable hybrid post-quantum key agreement for tunnel connections"
 // in the language the app shows.
 func CloudflareTunnelPostQuantumDesc() string {
-	return In(i18n.Locale()).CloudflareTunnelPostQuantumDesc()
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelPostQuantumDesc() })
 }
 
 // CloudflareTunnelPostQuantumDesc says "Enable hybrid post-quantum key agreement for tunnel connections"
@@ -6766,7 +7992,9 @@ func (msgs Messages) CloudflareTunnelPostQuantumDesc() string {
 
 // CloudflareTunnelConnected says "Connected"
 // in the language the app shows.
-func CloudflareTunnelConnected() string { return In(i18n.Locale()).CloudflareTunnelConnected() }
+func CloudflareTunnelConnected() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelConnected() })
+}
 
 // CloudflareTunnelConnected says "Connected"
 // in the language of msgs.
@@ -6776,7 +8004,9 @@ func (msgs Messages) CloudflareTunnelConnected() string {
 
 // CloudflareTunnelDisconnected says "Disconnected"
 // in the language the app shows.
-func CloudflareTunnelDisconnected() string { return In(i18n.Locale()).CloudflareTunnelDisconnected() }
+func CloudflareTunnelDisconnected() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareTunnelDisconnected() })
+}
 
 // CloudflareTunnelDisconnected says "Disconnected"
 // in the language of msgs.
@@ -6786,7 +8016,9 @@ func (msgs Messages) CloudflareTunnelDisconnected() string {
 
 // NodeEditorEnableWarp says "Enable WARP Egress Anonymity"
 // in the language the app shows.
-func NodeEditorEnableWarp() string { return In(i18n.Locale()).NodeEditorEnableWarp() }
+func NodeEditorEnableWarp() string {
+	return i18n.Say(func(l string) string { return In(l).NodeEditorEnableWarp() })
+}
 
 // NodeEditorEnableWarp says "Enable WARP Egress Anonymity"
 // in the language of msgs.
@@ -6796,7 +8028,9 @@ func (msgs Messages) NodeEditorEnableWarp() string {
 
 // NodeEditorEnableWarpDesc says "Chains Cloudflare WARP egress after this proxy node, masking the real VPS IP and unblocking geo-restricted services"
 // in the language the app shows.
-func NodeEditorEnableWarpDesc() string { return In(i18n.Locale()).NodeEditorEnableWarpDesc() }
+func NodeEditorEnableWarpDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeEditorEnableWarpDesc() })
+}
 
 // NodeEditorEnableWarpDesc says "Chains Cloudflare WARP egress after this proxy node, masking the real VPS IP and unblocking geo-restricted services"
 // in the language of msgs.
@@ -6806,7 +8040,9 @@ func (msgs Messages) NodeEditorEnableWarpDesc() string {
 
 // NodeEditorWarpNaiveNotice says "NaiveProxy nodes only support TCP and will automatically detour WARP over pure-TCP MASQUE HTTP/2"
 // in the language the app shows.
-func NodeEditorWarpNaiveNotice() string { return In(i18n.Locale()).NodeEditorWarpNaiveNotice() }
+func NodeEditorWarpNaiveNotice() string {
+	return i18n.Say(func(l string) string { return In(l).NodeEditorWarpNaiveNotice() })
+}
 
 // NodeEditorWarpNaiveNotice says "NaiveProxy nodes only support TCP and will automatically detour WARP over pure-TCP MASQUE HTTP/2"
 // in the language of msgs.
@@ -6816,7 +8052,9 @@ func (msgs Messages) NodeEditorWarpNaiveNotice() string {
 
 // NodeEditorProtocolWarp says "Cloudflare WARP (Direct)"
 // in the language the app shows.
-func NodeEditorProtocolWarp() string { return In(i18n.Locale()).NodeEditorProtocolWarp() }
+func NodeEditorProtocolWarp() string {
+	return i18n.Say(func(l string) string { return In(l).NodeEditorProtocolWarp() })
+}
 
 // NodeEditorProtocolWarp says "Cloudflare WARP (Direct)"
 // in the language of msgs.
@@ -6826,7 +8064,9 @@ func (msgs Messages) NodeEditorProtocolWarp() string {
 
 // RoutingWarp says "WARP Direct"
 // in the language the app shows.
-func RoutingWarp() string { return In(i18n.Locale()).RoutingWarp() }
+func RoutingWarp() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingWarp() })
+}
 
 // RoutingWarp says "WARP Direct"
 // in the language of msgs.
@@ -6836,7 +8076,9 @@ func (msgs Messages) RoutingWarp() string {
 
 // RoutingWarpLanProtected says "LAN Direct Protected"
 // in the language the app shows.
-func RoutingWarpLanProtected() string { return In(i18n.Locale()).RoutingWarpLanProtected() }
+func RoutingWarpLanProtected() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingWarpLanProtected() })
+}
 
 // RoutingWarpLanProtected says "LAN Direct Protected"
 // in the language of msgs.
@@ -6846,7 +8088,9 @@ func (msgs Messages) RoutingWarpLanProtected() string {
 
 // RuleActionWarpHint says "WARP Direct Outbound: Egress through the built-in Cloudflare WARP node to anonymize your home IP while automatically …"
 // in the language the app shows.
-func RuleActionWarpHint() string { return In(i18n.Locale()).RuleActionWarpHint() }
+func RuleActionWarpHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleActionWarpHint() })
+}
 
 // RuleActionWarpHint says "WARP Direct Outbound: Egress through the built-in Cloudflare WARP node to anonymize your home IP while automatically …"
 // in the language of msgs.
@@ -6856,7 +8100,9 @@ func (msgs Messages) RuleActionWarpHint() string {
 
 // RuleDrawerDescWarp says "Traffic matching this rule will route through the built-in Cloudflare WARP node, hiding your public IP while retainin…"
 // in the language the app shows.
-func RuleDrawerDescWarp() string { return In(i18n.Locale()).RuleDrawerDescWarp() }
+func RuleDrawerDescWarp() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDescWarp() })
+}
 
 // RuleDrawerDescWarp says "Traffic matching this rule will route through the built-in Cloudflare WARP node, hiding your public IP while retainin…"
 // in the language of msgs.
@@ -6866,7 +8112,9 @@ func (msgs Messages) RuleDrawerDescWarp() string {
 
 // BuiltinTag says "Built-in"
 // in the language the app shows.
-func BuiltinTag() string { return In(i18n.Locale()).BuiltinTag() }
+func BuiltinTag() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinTag() })
+}
 
 // BuiltinTag says "Built-in"
 // in the language of msgs.
@@ -6876,7 +8124,9 @@ func (msgs Messages) BuiltinTag() string {
 
 // BuiltinWarpNodeName says "Cloudflare WARP"
 // in the language the app shows.
-func BuiltinWarpNodeName() string { return In(i18n.Locale()).BuiltinWarpNodeName() }
+func BuiltinWarpNodeName() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinWarpNodeName() })
+}
 
 // BuiltinWarpNodeName says "Cloudflare WARP"
 // in the language of msgs.
@@ -6886,7 +8136,9 @@ func (msgs Messages) BuiltinWarpNodeName() string {
 
 // BuiltinWarpDeleteTooltip says "Built-in direct node is managed automatically by routing rules and cannot be deleted"
 // in the language the app shows.
-func BuiltinWarpDeleteTooltip() string { return In(i18n.Locale()).BuiltinWarpDeleteTooltip() }
+func BuiltinWarpDeleteTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinWarpDeleteTooltip() })
+}
 
 // BuiltinWarpDeleteTooltip says "Built-in direct node is managed automatically by routing rules and cannot be deleted"
 // in the language of msgs.
@@ -6896,7 +8148,9 @@ func (msgs Messages) BuiltinWarpDeleteTooltip() string {
 
 // CloudflareDirectWarpTakeover says "Route Direct Traffic to WARP (Direct ➔ WARP)"
 // in the language the app shows.
-func CloudflareDirectWarpTakeover() string { return In(i18n.Locale()).CloudflareDirectWarpTakeover() }
+func CloudflareDirectWarpTakeover() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareDirectWarpTakeover() })
+}
 
 // CloudflareDirectWarpTakeover says "Route Direct Traffic to WARP (Direct ➔ WARP)"
 // in the language of msgs.
@@ -6907,7 +8161,7 @@ func (msgs Messages) CloudflareDirectWarpTakeover() string {
 // CloudflareDirectWarpDisabledToast says "Direct ➔ WARP is off and the WARP node is hidden"
 // in the language the app shows.
 func CloudflareDirectWarpDisabledToast() string {
-	return In(i18n.Locale()).CloudflareDirectWarpDisabledToast()
+	return i18n.Say(func(l string) string { return In(l).CloudflareDirectWarpDisabledToast() })
 }
 
 // CloudflareDirectWarpDisabledToast says "Direct ➔ WARP is off and the WARP node is hidden"
@@ -6919,7 +8173,7 @@ func (msgs Messages) CloudflareDirectWarpDisabledToast() string {
 // CloudflareDirectWarpStoppedStillUsedToast says "WARP node stopped; {count} other routing rules still use WARP"
 // in the language the app shows.
 func CloudflareDirectWarpStoppedStillUsedToast(count int) string {
-	return In(i18n.Locale()).CloudflareDirectWarpStoppedStillUsedToast(count)
+	return i18n.Say(func(l string) string { return In(l).CloudflareDirectWarpStoppedStillUsedToast(count) })
 }
 
 // CloudflareDirectWarpStoppedStillUsedToast says "WARP node stopped; {count} other routing rules still use WARP"
@@ -6931,7 +8185,7 @@ func (msgs Messages) CloudflareDirectWarpStoppedStillUsedToast(count int) string
 // CloudflareDirectWarpTakeoverDesc says "Automatically route direct domestic traffic through the built-in WARP node while preserving local LAN subnet connecti…"
 // in the language the app shows.
 func CloudflareDirectWarpTakeoverDesc() string {
-	return In(i18n.Locale()).CloudflareDirectWarpTakeoverDesc()
+	return i18n.Say(func(l string) string { return In(l).CloudflareDirectWarpTakeoverDesc() })
 }
 
 // CloudflareDirectWarpTakeoverDesc says "Automatically route direct domestic traffic through the built-in WARP node while preserving local LAN subnet connecti…"
@@ -6942,7 +8196,9 @@ func (msgs Messages) CloudflareDirectWarpTakeoverDesc() string {
 
 // CloudflareWarpProbeURL says "WARP Probe URL"
 // in the language the app shows.
-func CloudflareWarpProbeURL() string { return In(i18n.Locale()).CloudflareWarpProbeURL() }
+func CloudflareWarpProbeURL() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpProbeURL() })
+}
 
 // CloudflareWarpProbeURL says "WARP Probe URL"
 // in the language of msgs.
@@ -6953,7 +8209,7 @@ func (msgs Messages) CloudflareWarpProbeURL() string {
 // CloudflareWarpProbeURLPlaceholder says "Default http://connect.rom.miui.com/generate_204"
 // in the language the app shows.
 func CloudflareWarpProbeURLPlaceholder() string {
-	return In(i18n.Locale()).CloudflareWarpProbeURLPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).CloudflareWarpProbeURLPlaceholder() })
 }
 
 // CloudflareWarpProbeURLPlaceholder says "Default http://connect.rom.miui.com/generate_204"
@@ -6964,7 +8220,9 @@ func (msgs Messages) CloudflareWarpProbeURLPlaceholder() string {
 
 // WarpServerUnreachablePill says "WARP Unreachable"
 // in the language the app shows.
-func WarpServerUnreachablePill() string { return In(i18n.Locale()).WarpServerUnreachablePill() }
+func WarpServerUnreachablePill() string {
+	return i18n.Say(func(l string) string { return In(l).WarpServerUnreachablePill() })
+}
 
 // WarpServerUnreachablePill says "WARP Unreachable"
 // in the language of msgs.
@@ -6975,7 +8233,7 @@ func (msgs Messages) WarpServerUnreachablePill() string {
 // WarpUnhealthyDirectHint says "Unable to connect to Cloudflare WARP server ({endpoint}): your network may be blocking default WARP nodes (this is no…"
 // in the language the app shows.
 func WarpUnhealthyDirectHint(endpoint string) string {
-	return In(i18n.Locale()).WarpUnhealthyDirectHint(endpoint)
+	return i18n.Say(func(l string) string { return In(l).WarpUnhealthyDirectHint(endpoint) })
 }
 
 // WarpUnhealthyDirectHint says "Unable to connect to Cloudflare WARP server ({endpoint}): your network may be blocking default WARP nodes (this is no…"
@@ -6987,7 +8245,7 @@ func (msgs Messages) WarpUnhealthyDirectHint(endpoint string) string {
 // WarpUnhealthyDetourHint says "Unable to connect to Cloudflare WARP server ({endpoint}) through upstream proxy: please check proxy node connectivity…"
 // in the language the app shows.
 func WarpUnhealthyDetourHint(endpoint string) string {
-	return In(i18n.Locale()).WarpUnhealthyDetourHint(endpoint)
+	return i18n.Say(func(l string) string { return In(l).WarpUnhealthyDetourHint(endpoint) })
 }
 
 // WarpUnhealthyDetourHint says "Unable to connect to Cloudflare WARP server ({endpoint}) through upstream proxy: please check proxy node connectivity…"
@@ -6998,7 +8256,9 @@ func (msgs Messages) WarpUnhealthyDetourHint(endpoint string) string {
 
 // WarpUnhealthyUnregisteredHint says "Cloudflare WARP device credentials have not been registered yet. Please go to the Cloudflare page and click 'One-Clic…"
 // in the language the app shows.
-func WarpUnhealthyUnregisteredHint() string { return In(i18n.Locale()).WarpUnhealthyUnregisteredHint() }
+func WarpUnhealthyUnregisteredHint() string {
+	return i18n.Say(func(l string) string { return In(l).WarpUnhealthyUnregisteredHint() })
+}
 
 // WarpUnhealthyUnregisteredHint says "Cloudflare WARP device credentials have not been registered yet. Please go to the Cloudflare page and click 'One-Clic…"
 // in the language of msgs.
@@ -7008,7 +8268,9 @@ func (msgs Messages) WarpUnhealthyUnregisteredHint() string {
 
 // ActionGoToCloudflare says "Cloudflare Settings"
 // in the language the app shows.
-func ActionGoToCloudflare() string { return In(i18n.Locale()).ActionGoToCloudflare() }
+func ActionGoToCloudflare() string {
+	return i18n.Say(func(l string) string { return In(l).ActionGoToCloudflare() })
+}
 
 // ActionGoToCloudflare says "Cloudflare Settings"
 // in the language of msgs.
@@ -7018,7 +8280,9 @@ func (msgs Messages) ActionGoToCloudflare() string {
 
 // NodeUnhealthyDiagnosticTitle says "Health Diagnostics"
 // in the language the app shows.
-func NodeUnhealthyDiagnosticTitle() string { return In(i18n.Locale()).NodeUnhealthyDiagnosticTitle() }
+func NodeUnhealthyDiagnosticTitle() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUnhealthyDiagnosticTitle() })
+}
 
 // NodeUnhealthyDiagnosticTitle says "Health Diagnostics"
 // in the language of msgs.
@@ -7028,7 +8292,9 @@ func (msgs Messages) NodeUnhealthyDiagnosticTitle() string {
 
 // RuleTargetLabel says "Outbound Targets (Nodes or Tags)"
 // in the language the app shows.
-func RuleTargetLabel() string { return In(i18n.Locale()).RuleTargetLabel() }
+func RuleTargetLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetLabel() })
+}
 
 // RuleTargetLabel says "Outbound Targets (Nodes or Tags)"
 // in the language of msgs.
@@ -7038,7 +8304,9 @@ func (msgs Messages) RuleTargetLabel() string {
 
 // RuleTargetClearAll says "Clear (Global Pool)"
 // in the language the app shows.
-func RuleTargetClearAll() string { return In(i18n.Locale()).RuleTargetClearAll() }
+func RuleTargetClearAll() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetClearAll() })
+}
 
 // RuleTargetClearAll says "Clear (Global Pool)"
 // in the language of msgs.
@@ -7048,7 +8316,9 @@ func (msgs Messages) RuleTargetClearAll() string {
 
 // RuleTargetHintEmpty says "Leave blank for global pool; type #tag or node name..."
 // in the language the app shows.
-func RuleTargetHintEmpty() string { return In(i18n.Locale()).RuleTargetHintEmpty() }
+func RuleTargetHintEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetHintEmpty() })
+}
 
 // RuleTargetHintEmpty says "Leave blank for global pool; type #tag or node name..."
 // in the language of msgs.
@@ -7058,7 +8328,9 @@ func (msgs Messages) RuleTargetHintEmpty() string {
 
 // RuleTargetHintMore says "Add more #tags or nodes..."
 // in the language the app shows.
-func RuleTargetHintMore() string { return In(i18n.Locale()).RuleTargetHintMore() }
+func RuleTargetHintMore() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetHintMore() })
+}
 
 // RuleTargetHintMore says "Add more #tags or nodes..."
 // in the language of msgs.
@@ -7068,7 +8340,9 @@ func (msgs Messages) RuleTargetHintMore() string {
 
 // RuleTargetNodesGroup says "Select Nodes"
 // in the language the app shows.
-func RuleTargetNodesGroup() string { return In(i18n.Locale()).RuleTargetNodesGroup() }
+func RuleTargetNodesGroup() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetNodesGroup() })
+}
 
 // RuleTargetNodesGroup says "Select Nodes"
 // in the language of msgs.
@@ -7078,7 +8352,9 @@ func (msgs Messages) RuleTargetNodesGroup() string {
 
 // RuleTargetTagsGroup says "Match by Tag Pool"
 // in the language the app shows.
-func RuleTargetTagsGroup() string { return In(i18n.Locale()).RuleTargetTagsGroup() }
+func RuleTargetTagsGroup() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetTagsGroup() })
+}
 
 // RuleTargetTagsGroup says "Match by Tag Pool"
 // in the language of msgs.
@@ -7088,7 +8364,9 @@ func (msgs Messages) RuleTargetTagsGroup() string {
 
 // RuleTargetMissingNode says "Node Missing"
 // in the language the app shows.
-func RuleTargetMissingNode() string { return In(i18n.Locale()).RuleTargetMissingNode() }
+func RuleTargetMissingNode() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetMissingNode() })
+}
 
 // RuleTargetMissingNode says "Node Missing"
 // in the language of msgs.
@@ -7098,7 +8376,9 @@ func (msgs Messages) RuleTargetMissingNode() string {
 
 // RuleDispatchPolicyLabel says "Candidate Dispatch Mode"
 // in the language the app shows.
-func RuleDispatchPolicyLabel() string { return In(i18n.Locale()).RuleDispatchPolicyLabel() }
+func RuleDispatchPolicyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDispatchPolicyLabel() })
+}
 
 // RuleDispatchPolicyLabel says "Candidate Dispatch Mode"
 // in the language of msgs.
@@ -7108,7 +8388,9 @@ func (msgs Messages) RuleDispatchPolicyLabel() string {
 
 // RuleDispatchSmart says "Smart EWMA"
 // in the language the app shows.
-func RuleDispatchSmart() string { return In(i18n.Locale()).RuleDispatchSmart() }
+func RuleDispatchSmart() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDispatchSmart() })
+}
 
 // RuleDispatchSmart says "Smart EWMA"
 // in the language of msgs.
@@ -7118,7 +8400,9 @@ func (msgs Messages) RuleDispatchSmart() string {
 
 // RuleDispatchOrder says "Ordered Failover"
 // in the language the app shows.
-func RuleDispatchOrder() string { return In(i18n.Locale()).RuleDispatchOrder() }
+func RuleDispatchOrder() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDispatchOrder() })
+}
 
 // RuleDispatchOrder says "Ordered Failover"
 // in the language of msgs.
@@ -7128,7 +8412,9 @@ func (msgs Messages) RuleDispatchOrder() string {
 
 // RuleDispatchSmartDesc says "Merges matched nodes and dynamically picks the healthiest one by EWMA latency and affinity."
 // in the language the app shows.
-func RuleDispatchSmartDesc() string { return In(i18n.Locale()).RuleDispatchSmartDesc() }
+func RuleDispatchSmartDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDispatchSmartDesc() })
+}
 
 // RuleDispatchSmartDesc says "Merges matched nodes and dynamically picks the healthiest one by EWMA latency and affinity."
 // in the language of msgs.
@@ -7138,7 +8424,9 @@ func (msgs Messages) RuleDispatchSmartDesc() string {
 
 // RuleDispatchOrderDesc says "Tries targets strictly from left to right; fails over only when prior tier fails or trips."
 // in the language the app shows.
-func RuleDispatchOrderDesc() string { return In(i18n.Locale()).RuleDispatchOrderDesc() }
+func RuleDispatchOrderDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDispatchOrderDesc() })
+}
 
 // RuleDispatchOrderDesc says "Tries targets strictly from left to right; fails over only when prior tier fails or trips."
 // in the language of msgs.
@@ -7148,7 +8436,9 @@ func (msgs Messages) RuleDispatchOrderDesc() string {
 
 // RuleFallbackToPoolLabel says "Fallback to Global Pool when unavailable"
 // in the language the app shows.
-func RuleFallbackToPoolLabel() string { return In(i18n.Locale()).RuleFallbackToPoolLabel() }
+func RuleFallbackToPoolLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleFallbackToPoolLabel() })
+}
 
 // RuleFallbackToPoolLabel says "Fallback to Global Pool when unavailable"
 // in the language of msgs.
@@ -7158,7 +8448,9 @@ func (msgs Messages) RuleFallbackToPoolLabel() string {
 
 // RuleStrictIsolationLabel says "Strict Block When Targets Unavailable (Prevent IP Leak)"
 // in the language the app shows.
-func RuleStrictIsolationLabel() string { return In(i18n.Locale()).RuleStrictIsolationLabel() }
+func RuleStrictIsolationLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleStrictIsolationLabel() })
+}
 
 // RuleStrictIsolationLabel says "Strict Block When Targets Unavailable (Prevent IP Leak)"
 // in the language of msgs.
@@ -7168,7 +8460,9 @@ func (msgs Messages) RuleStrictIsolationLabel() string {
 
 // RuleStrictIsolationEmptyDesc says "Global pool is active; select specific nodes or tags above to configure strict isolation vs. pool fallback."
 // in the language the app shows.
-func RuleStrictIsolationEmptyDesc() string { return In(i18n.Locale()).RuleStrictIsolationEmptyDesc() }
+func RuleStrictIsolationEmptyDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleStrictIsolationEmptyDesc() })
+}
 
 // RuleStrictIsolationEmptyDesc says "Global pool is active; select specific nodes or tags above to configure strict isolation vs. pool fallback."
 // in the language of msgs.
@@ -7178,7 +8472,9 @@ func (msgs Messages) RuleStrictIsolationEmptyDesc() string {
 
 // RuleFallbackStrictDesc says "Turn off to automatically fall back to the global proxy pool when all specified targets are offline."
 // in the language the app shows.
-func RuleFallbackStrictDesc() string { return In(i18n.Locale()).RuleFallbackStrictDesc() }
+func RuleFallbackStrictDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleFallbackStrictDesc() })
+}
 
 // RuleFallbackStrictDesc says "Turn off to automatically fall back to the global proxy pool when all specified targets are offline."
 // in the language of msgs.
@@ -7188,7 +8484,9 @@ func (msgs Messages) RuleFallbackStrictDesc() string {
 
 // RuleFallbackOpenDesc says "Strict block disabled: automatically falls back to the global proxy pool if all specified targets fail."
 // in the language the app shows.
-func RuleFallbackOpenDesc() string { return In(i18n.Locale()).RuleFallbackOpenDesc() }
+func RuleFallbackOpenDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleFallbackOpenDesc() })
+}
 
 // RuleFallbackOpenDesc says "Strict block disabled: automatically falls back to the global proxy pool if all specified targets fail."
 // in the language of msgs.
@@ -7198,7 +8496,9 @@ func (msgs Messages) RuleFallbackOpenDesc() string {
 
 // RuleTargetFallbackBadge says "Pool Fallback"
 // in the language the app shows.
-func RuleTargetFallbackBadge() string { return In(i18n.Locale()).RuleTargetFallbackBadge() }
+func RuleTargetFallbackBadge() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetFallbackBadge() })
+}
 
 // RuleTargetFallbackBadge says "Pool Fallback"
 // in the language of msgs.
@@ -7208,7 +8508,9 @@ func (msgs Messages) RuleTargetFallbackBadge() string {
 
 // RuleTargetStrictBadge says "Strict Isolation"
 // in the language the app shows.
-func RuleTargetStrictBadge() string { return In(i18n.Locale()).RuleTargetStrictBadge() }
+func RuleTargetStrictBadge() string {
+	return i18n.Say(func(l string) string { return In(l).RuleTargetStrictBadge() })
+}
 
 // RuleTargetStrictBadge says "Strict Isolation"
 // in the language of msgs.
@@ -7218,7 +8520,9 @@ func (msgs Messages) RuleTargetStrictBadge() string {
 
 // RuleDrawerTargetsTitle says "Configured Targets"
 // in the language the app shows.
-func RuleDrawerTargetsTitle() string { return In(i18n.Locale()).RuleDrawerTargetsTitle() }
+func RuleDrawerTargetsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerTargetsTitle() })
+}
 
 // RuleDrawerTargetsTitle says "Configured Targets"
 // in the language of msgs.
@@ -7228,7 +8532,9 @@ func (msgs Messages) RuleDrawerTargetsTitle() string {
 
 // RuleDrawerDispatchTitle says "Dispatch & Isolation"
 // in the language the app shows.
-func RuleDrawerDispatchTitle() string { return In(i18n.Locale()).RuleDrawerDispatchTitle() }
+func RuleDrawerDispatchTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDispatchTitle() })
+}
 
 // RuleDrawerDispatchTitle says "Dispatch & Isolation"
 // in the language of msgs.
@@ -7238,7 +8544,9 @@ func (msgs Messages) RuleDrawerDispatchTitle() string {
 
 // RuleDrawerCandidatesTitle says "Resolved Candidate Nodes"
 // in the language the app shows.
-func RuleDrawerCandidatesTitle() string { return In(i18n.Locale()).RuleDrawerCandidatesTitle() }
+func RuleDrawerCandidatesTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerCandidatesTitle() })
+}
 
 // RuleDrawerCandidatesTitle says "Resolved Candidate Nodes"
 // in the language of msgs.
@@ -7248,7 +8556,9 @@ func (msgs Messages) RuleDrawerCandidatesTitle() string {
 
 // RuleDrawerStartTargetNodes says "Start target nodes"
 // in the language the app shows.
-func RuleDrawerStartTargetNodes() string { return In(i18n.Locale()).RuleDrawerStartTargetNodes() }
+func RuleDrawerStartTargetNodes() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerStartTargetNodes() })
+}
 
 // RuleDrawerStartTargetNodes says "Start target nodes"
 // in the language of msgs.
@@ -7258,7 +8568,9 @@ func (msgs Messages) RuleDrawerStartTargetNodes() string {
 
 // RuleDirectWarpTitle says "Route via Cloudflare WARP (Direct ➔ WARP)"
 // in the language the app shows.
-func RuleDirectWarpTitle() string { return In(i18n.Locale()).RuleDirectWarpTitle() }
+func RuleDirectWarpTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDirectWarpTitle() })
+}
 
 // RuleDirectWarpTitle says "Route via Cloudflare WARP (Direct ➔ WARP)"
 // in the language of msgs.
@@ -7268,7 +8580,9 @@ func (msgs Messages) RuleDirectWarpTitle() string {
 
 // RuleDirectWarpDesc says "Routes matched direct traffic through the built-in Cloudflare WARP node to hide your real ISP IP while keeping local …"
 // in the language the app shows.
-func RuleDirectWarpDesc() string { return In(i18n.Locale()).RuleDirectWarpDesc() }
+func RuleDirectWarpDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDirectWarpDesc() })
+}
 
 // RuleDirectWarpDesc says "Routes matched direct traffic through the built-in Cloudflare WARP node to hide your real ISP IP while keeping local …"
 // in the language of msgs.
@@ -7279,7 +8593,7 @@ func (msgs Messages) RuleDirectWarpDesc() string {
 // NodesRunningSummary says "{running} / {total} running"
 // in the language the app shows.
 func NodesRunningSummary(running int, total int) string {
-	return In(i18n.Locale()).NodesRunningSummary(running, total)
+	return i18n.Say(func(l string) string { return In(l).NodesRunningSummary(running, total) })
 }
 
 // NodesRunningSummary says "{running} / {total} running"
@@ -7290,7 +8604,9 @@ func (msgs Messages) NodesRunningSummary(running int, total int) string {
 
 // ActionBatchTestShort says "Test"
 // in the language the app shows.
-func ActionBatchTestShort() string { return In(i18n.Locale()).ActionBatchTestShort() }
+func ActionBatchTestShort() string {
+	return i18n.Say(func(l string) string { return In(l).ActionBatchTestShort() })
+}
 
 // ActionBatchTestShort says "Test"
 // in the language of msgs.
@@ -7300,7 +8616,9 @@ func (msgs Messages) ActionBatchTestShort() string {
 
 // BatchTestTooltip says "Test latency and speed for running nodes"
 // in the language the app shows.
-func BatchTestTooltip() string { return In(i18n.Locale()).BatchTestTooltip() }
+func BatchTestTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).BatchTestTooltip() })
+}
 
 // BatchTestTooltip says "Test latency and speed for running nodes"
 // in the language of msgs.
@@ -7310,7 +8628,9 @@ func (msgs Messages) BatchTestTooltip() string {
 
 // ActionImportShort says "Import"
 // in the language the app shows.
-func ActionImportShort() string { return In(i18n.Locale()).ActionImportShort() }
+func ActionImportShort() string {
+	return i18n.Say(func(l string) string { return In(l).ActionImportShort() })
+}
 
 // ActionImportShort says "Import"
 // in the language of msgs.
@@ -7320,7 +8640,9 @@ func (msgs Messages) ActionImportShort() string {
 
 // BatchActionsLabel says "Batch Actions"
 // in the language the app shows.
-func BatchActionsLabel() string { return In(i18n.Locale()).BatchActionsLabel() }
+func BatchActionsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).BatchActionsLabel() })
+}
 
 // BatchActionsLabel says "Batch Actions"
 // in the language of msgs.
@@ -7330,7 +8652,9 @@ func (msgs Messages) BatchActionsLabel() string {
 
 // FilterOnlyRunning says "Running only"
 // in the language the app shows.
-func FilterOnlyRunning() string { return In(i18n.Locale()).FilterOnlyRunning() }
+func FilterOnlyRunning() string {
+	return i18n.Say(func(l string) string { return In(l).FilterOnlyRunning() })
+}
 
 // FilterOnlyRunning says "Running only"
 // in the language of msgs.
@@ -7340,7 +8664,9 @@ func (msgs Messages) FilterOnlyRunning() string {
 
 // EmptyFilteredNodes says "No matching nodes"
 // in the language the app shows.
-func EmptyFilteredNodes() string { return In(i18n.Locale()).EmptyFilteredNodes() }
+func EmptyFilteredNodes() string {
+	return i18n.Say(func(l string) string { return In(l).EmptyFilteredNodes() })
+}
 
 // EmptyFilteredNodes says "No matching nodes"
 // in the language of msgs.
@@ -7350,7 +8676,9 @@ func (msgs Messages) EmptyFilteredNodes() string {
 
 // ResetFilters says "Reset filters"
 // in the language the app shows.
-func ResetFilters() string { return In(i18n.Locale()).ResetFilters() }
+func ResetFilters() string {
+	return i18n.Say(func(l string) string { return In(l).ResetFilters() })
+}
 
 // ResetFilters says "Reset filters"
 // in the language of msgs.
@@ -7360,7 +8688,9 @@ func (msgs Messages) ResetFilters() string {
 
 // ActionDetailsTelemetry says "Details & Telemetry"
 // in the language the app shows.
-func ActionDetailsTelemetry() string { return In(i18n.Locale()).ActionDetailsTelemetry() }
+func ActionDetailsTelemetry() string {
+	return i18n.Say(func(l string) string { return In(l).ActionDetailsTelemetry() })
+}
 
 // ActionDetailsTelemetry says "Details & Telemetry"
 // in the language of msgs.
@@ -7370,7 +8700,9 @@ func (msgs Messages) ActionDetailsTelemetry() string {
 
 // ActionDeleteNode says "Delete Node"
 // in the language the app shows.
-func ActionDeleteNode() string { return In(i18n.Locale()).ActionDeleteNode() }
+func ActionDeleteNode() string {
+	return i18n.Say(func(l string) string { return In(l).ActionDeleteNode() })
+}
 
 // ActionDeleteNode says "Delete Node"
 // in the language of msgs.
@@ -7380,7 +8712,9 @@ func (msgs Messages) ActionDeleteNode() string {
 
 // ActionStartNode says "Start node"
 // in the language the app shows.
-func ActionStartNode() string { return In(i18n.Locale()).ActionStartNode() }
+func ActionStartNode() string {
+	return i18n.Say(func(l string) string { return In(l).ActionStartNode() })
+}
 
 // ActionStartNode says "Start node"
 // in the language of msgs.
@@ -7390,7 +8724,9 @@ func (msgs Messages) ActionStartNode() string {
 
 // ActionStopNode says "Stop node"
 // in the language the app shows.
-func ActionStopNode() string { return In(i18n.Locale()).ActionStopNode() }
+func ActionStopNode() string {
+	return i18n.Say(func(l string) string { return In(l).ActionStopNode() })
+}
 
 // ActionStopNode says "Stop node"
 // in the language of msgs.
@@ -7400,7 +8736,9 @@ func (msgs Messages) ActionStopNode() string {
 
 // MoreActionsForNode says "More actions: {name}"
 // in the language the app shows.
-func MoreActionsForNode(name string) string { return In(i18n.Locale()).MoreActionsForNode(name) }
+func MoreActionsForNode(name string) string {
+	return i18n.Say(func(l string) string { return In(l).MoreActionsForNode(name) })
+}
 
 // MoreActionsForNode says "More actions: {name}"
 // in the language of msgs.
@@ -7410,7 +8748,9 @@ func (msgs Messages) MoreActionsForNode(name string) string {
 
 // LatencyTestingShort says "Pinging…"
 // in the language the app shows.
-func LatencyTestingShort() string { return In(i18n.Locale()).LatencyTestingShort() }
+func LatencyTestingShort() string {
+	return i18n.Say(func(l string) string { return In(l).LatencyTestingShort() })
+}
 
 // LatencyTestingShort says "Pinging…"
 // in the language of msgs.
@@ -7420,7 +8760,9 @@ func (msgs Messages) LatencyTestingShort() string {
 
 // AutoProbingShort says "Probing…"
 // in the language the app shows.
-func AutoProbingShort() string { return In(i18n.Locale()).AutoProbingShort() }
+func AutoProbingShort() string {
+	return i18n.Say(func(l string) string { return In(l).AutoProbingShort() })
+}
 
 // AutoProbingShort says "Probing…"
 // in the language of msgs.
@@ -7431,7 +8773,7 @@ func (msgs Messages) AutoProbingShort() string {
 // LatencyTooltipBoth says "Real traffic EWMA: {ewma} ms · Probe RTT: {probe} ms"
 // in the language the app shows.
 func LatencyTooltipBoth(ewma int, probe int) string {
-	return In(i18n.Locale()).LatencyTooltipBoth(ewma, probe)
+	return i18n.Say(func(l string) string { return In(l).LatencyTooltipBoth(ewma, probe) })
 }
 
 // LatencyTooltipBoth says "Real traffic EWMA: {ewma} ms · Probe RTT: {probe} ms"
@@ -7442,7 +8784,9 @@ func (msgs Messages) LatencyTooltipBoth(ewma int, probe int) string {
 
 // LatencyTooltipEWMA says "Real traffic EWMA: {ms} ms"
 // in the language the app shows.
-func LatencyTooltipEWMA(ms int) string { return In(i18n.Locale()).LatencyTooltipEWMA(ms) }
+func LatencyTooltipEWMA(ms int) string {
+	return i18n.Say(func(l string) string { return In(l).LatencyTooltipEWMA(ms) })
+}
 
 // LatencyTooltipEWMA says "Real traffic EWMA: {ms} ms"
 // in the language of msgs.
@@ -7452,7 +8796,9 @@ func (msgs Messages) LatencyTooltipEWMA(ms int) string {
 
 // LatencyTooltipProbe says "Probe RTT: {ms} ms"
 // in the language the app shows.
-func LatencyTooltipProbe(ms int) string { return In(i18n.Locale()).LatencyTooltipProbe(ms) }
+func LatencyTooltipProbe(ms int) string {
+	return i18n.Say(func(l string) string { return In(l).LatencyTooltipProbe(ms) })
+}
 
 // LatencyTooltipProbe says "Probe RTT: {ms} ms"
 // in the language of msgs.
@@ -7462,7 +8808,9 @@ func (msgs Messages) LatencyTooltipProbe(ms int) string {
 
 // ClonedNodeName says "{name} Copy"
 // in the language the app shows.
-func ClonedNodeName(name string) string { return In(i18n.Locale()).ClonedNodeName(name) }
+func ClonedNodeName(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ClonedNodeName(name) })
+}
 
 // ClonedNodeName says "{name} Copy"
 // in the language of msgs.
@@ -7472,7 +8820,9 @@ func (msgs Messages) ClonedNodeName(name string) string {
 
 // ToastNodeCloned says "Cloned node: {name}"
 // in the language the app shows.
-func ToastNodeCloned(name string) string { return In(i18n.Locale()).ToastNodeCloned(name) }
+func ToastNodeCloned(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastNodeCloned(name) })
+}
 
 // ToastNodeCloned says "Cloned node: {name}"
 // in the language of msgs.
@@ -7482,7 +8832,9 @@ func (msgs Messages) ToastNodeCloned(name string) string {
 
 // NodeDrawerLogsShort says "Logs"
 // in the language the app shows.
-func NodeDrawerLogsShort() string { return In(i18n.Locale()).NodeDrawerLogsShort() }
+func NodeDrawerLogsShort() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerLogsShort() })
+}
 
 // NodeDrawerLogsShort says "Logs"
 // in the language of msgs.
@@ -7492,7 +8844,9 @@ func (msgs Messages) NodeDrawerLogsShort() string {
 
 // NodeDrawerMetricsHelpButton says "Telemetry metric definitions"
 // in the language the app shows.
-func NodeDrawerMetricsHelpButton() string { return In(i18n.Locale()).NodeDrawerMetricsHelpButton() }
+func NodeDrawerMetricsHelpButton() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerMetricsHelpButton() })
+}
 
 // NodeDrawerMetricsHelpButton says "Telemetry metric definitions"
 // in the language of msgs.
@@ -7502,7 +8856,9 @@ func (msgs Messages) NodeDrawerMetricsHelpButton() string {
 
 // NodeDrawerTelemetryHelp says "Telemetry Definitions"
 // in the language the app shows.
-func NodeDrawerTelemetryHelp() string { return In(i18n.Locale()).NodeDrawerTelemetryHelp() }
+func NodeDrawerTelemetryHelp() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerTelemetryHelp() })
+}
 
 // NodeDrawerTelemetryHelp says "Telemetry Definitions"
 // in the language of msgs.
@@ -7512,7 +8868,9 @@ func (msgs Messages) NodeDrawerTelemetryHelp() string {
 
 // NodeDrawerPIDEmbedded says "In-process core"
 // in the language the app shows.
-func NodeDrawerPIDEmbedded() string { return In(i18n.Locale()).NodeDrawerPIDEmbedded() }
+func NodeDrawerPIDEmbedded() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerPIDEmbedded() })
+}
 
 // NodeDrawerPIDEmbedded says "In-process core"
 // in the language of msgs.
@@ -7522,7 +8880,9 @@ func (msgs Messages) NodeDrawerPIDEmbedded() string {
 
 // NodeDrawerAutoStart says "Auto-start"
 // in the language the app shows.
-func NodeDrawerAutoStart() string { return In(i18n.Locale()).NodeDrawerAutoStart() }
+func NodeDrawerAutoStart() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerAutoStart() })
+}
 
 // NodeDrawerAutoStart says "Auto-start"
 // in the language of msgs.
@@ -7532,7 +8892,9 @@ func (msgs Messages) NodeDrawerAutoStart() string {
 
 // NodeDrawerEnabled says "On"
 // in the language the app shows.
-func NodeDrawerEnabled() string { return In(i18n.Locale()).NodeDrawerEnabled() }
+func NodeDrawerEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerEnabled() })
+}
 
 // NodeDrawerEnabled says "On"
 // in the language of msgs.
@@ -7542,7 +8904,9 @@ func (msgs Messages) NodeDrawerEnabled() string {
 
 // NodeDrawerDisabled says "Off"
 // in the language the app shows.
-func NodeDrawerDisabled() string { return In(i18n.Locale()).NodeDrawerDisabled() }
+func NodeDrawerDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerDisabled() })
+}
 
 // NodeDrawerDisabled says "Off"
 // in the language of msgs.
@@ -7552,7 +8916,9 @@ func (msgs Messages) NodeDrawerDisabled() string {
 
 // NodeDrawerConcurrency says "Concurrency"
 // in the language the app shows.
-func NodeDrawerConcurrency() string { return In(i18n.Locale()).NodeDrawerConcurrency() }
+func NodeDrawerConcurrency() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerConcurrency() })
+}
 
 // NodeDrawerConcurrency says "Concurrency"
 // in the language of msgs.
@@ -7562,7 +8928,9 @@ func (msgs Messages) NodeDrawerConcurrency() string {
 
 // NodeDrawerWarpChain says "WARP Chain"
 // in the language the app shows.
-func NodeDrawerWarpChain() string { return In(i18n.Locale()).NodeDrawerWarpChain() }
+func NodeDrawerWarpChain() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerWarpChain() })
+}
 
 // NodeDrawerWarpChain says "WARP Chain"
 // in the language of msgs.
@@ -7572,7 +8940,9 @@ func (msgs Messages) NodeDrawerWarpChain() string {
 
 // NodeDrawerCircuitLabel says "Circuit"
 // in the language the app shows.
-func NodeDrawerCircuitLabel() string { return In(i18n.Locale()).NodeDrawerCircuitLabel() }
+func NodeDrawerCircuitLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCircuitLabel() })
+}
 
 // NodeDrawerCircuitLabel says "Circuit"
 // in the language of msgs.
@@ -7582,7 +8952,9 @@ func (msgs Messages) NodeDrawerCircuitLabel() string {
 
 // NodeDrawerBandwidthLabel says "Bandwidth"
 // in the language the app shows.
-func NodeDrawerBandwidthLabel() string { return In(i18n.Locale()).NodeDrawerBandwidthLabel() }
+func NodeDrawerBandwidthLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerBandwidthLabel() })
+}
 
 // NodeDrawerBandwidthLabel says "Bandwidth"
 // in the language of msgs.
@@ -7592,7 +8964,9 @@ func (msgs Messages) NodeDrawerBandwidthLabel() string {
 
 // NodeDrawerExpandPreview says "Expand preview"
 // in the language the app shows.
-func NodeDrawerExpandPreview() string { return In(i18n.Locale()).NodeDrawerExpandPreview() }
+func NodeDrawerExpandPreview() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerExpandPreview() })
+}
 
 // NodeDrawerExpandPreview says "Expand preview"
 // in the language of msgs.
@@ -7602,7 +8976,9 @@ func (msgs Messages) NodeDrawerExpandPreview() string {
 
 // NodeDrawerCollapsePreview says "Collapse"
 // in the language the app shows.
-func NodeDrawerCollapsePreview() string { return In(i18n.Locale()).NodeDrawerCollapsePreview() }
+func NodeDrawerCollapsePreview() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerCollapsePreview() })
+}
 
 // NodeDrawerCollapsePreview says "Collapse"
 // in the language of msgs.
@@ -7612,7 +8988,9 @@ func (msgs Messages) NodeDrawerCollapsePreview() string {
 
 // NodeDrawerScorePts says "{score} pts"
 // in the language the app shows.
-func NodeDrawerScorePts(score string) string { return In(i18n.Locale()).NodeDrawerScorePts(score) }
+func NodeDrawerScorePts(score string) string {
+	return i18n.Say(func(l string) string { return In(l).NodeDrawerScorePts(score) })
+}
 
 // NodeDrawerScorePts says "{score} pts"
 // in the language of msgs.
@@ -7622,7 +9000,9 @@ func (msgs Messages) NodeDrawerScorePts(score string) string {
 
 // EditorBackToDetails says "Back to Details"
 // in the language the app shows.
-func EditorBackToDetails() string { return In(i18n.Locale()).EditorBackToDetails() }
+func EditorBackToDetails() string {
+	return i18n.Say(func(l string) string { return In(l).EditorBackToDetails() })
+}
 
 // EditorBackToDetails says "Back to Details"
 // in the language of msgs.
@@ -7632,7 +9012,9 @@ func (msgs Messages) EditorBackToDetails() string {
 
 // EditorGroupConnection says "Connection & Transport"
 // in the language the app shows.
-func EditorGroupConnection() string { return In(i18n.Locale()).EditorGroupConnection() }
+func EditorGroupConnection() string {
+	return i18n.Say(func(l string) string { return In(l).EditorGroupConnection() })
+}
 
 // EditorGroupConnection says "Connection & Transport"
 // in the language of msgs.
@@ -7642,7 +9024,9 @@ func (msgs Messages) EditorGroupConnection() string {
 
 // EditorGroupWarpTransport says "WARP Transport"
 // in the language the app shows.
-func EditorGroupWarpTransport() string { return In(i18n.Locale()).EditorGroupWarpTransport() }
+func EditorGroupWarpTransport() string {
+	return i18n.Say(func(l string) string { return In(l).EditorGroupWarpTransport() })
+}
 
 // EditorGroupWarpTransport says "WARP Transport"
 // in the language of msgs.
@@ -7652,7 +9036,9 @@ func (msgs Messages) EditorGroupWarpTransport() string {
 
 // EditorGroupAdvanced says "Advanced Options & Extensions"
 // in the language the app shows.
-func EditorGroupAdvanced() string { return In(i18n.Locale()).EditorGroupAdvanced() }
+func EditorGroupAdvanced() string {
+	return i18n.Say(func(l string) string { return In(l).EditorGroupAdvanced() })
+}
 
 // EditorGroupAdvanced says "Advanced Options & Extensions"
 // in the language of msgs.
@@ -7662,7 +9048,9 @@ func (msgs Messages) EditorGroupAdvanced() string {
 
 // EditorEngineWarpDesc says "Built-in native direct outbound"
 // in the language the app shows.
-func EditorEngineWarpDesc() string { return In(i18n.Locale()).EditorEngineWarpDesc() }
+func EditorEngineWarpDesc() string {
+	return i18n.Say(func(l string) string { return In(l).EditorEngineWarpDesc() })
+}
 
 // EditorEngineWarpDesc says "Built-in native direct outbound"
 // in the language of msgs.
@@ -7672,7 +9060,9 @@ func (msgs Messages) EditorEngineWarpDesc() string {
 
 // EditorEngineSwitchDesc says "Embedded Sing-Box / Xray compatible"
 // in the language the app shows.
-func EditorEngineSwitchDesc() string { return In(i18n.Locale()).EditorEngineSwitchDesc() }
+func EditorEngineSwitchDesc() string {
+	return i18n.Say(func(l string) string { return In(l).EditorEngineSwitchDesc() })
+}
 
 // EditorEngineSwitchDesc says "Embedded Sing-Box / Xray compatible"
 // in the language of msgs.
@@ -7682,7 +9072,9 @@ func (msgs Messages) EditorEngineSwitchDesc() string {
 
 // EditorEngineFixedDesc says "Embedded Sing-Box native engine"
 // in the language the app shows.
-func EditorEngineFixedDesc() string { return In(i18n.Locale()).EditorEngineFixedDesc() }
+func EditorEngineFixedDesc() string {
+	return i18n.Say(func(l string) string { return In(l).EditorEngineFixedDesc() })
+}
 
 // EditorEngineFixedDesc says "Embedded Sing-Box native engine"
 // in the language of msgs.
@@ -7692,7 +9084,9 @@ func (msgs Messages) EditorEngineFixedDesc() string {
 
 // EditorEngineExternalDesc says "External upstream proxy"
 // in the language the app shows.
-func EditorEngineExternalDesc() string { return In(i18n.Locale()).EditorEngineExternalDesc() }
+func EditorEngineExternalDesc() string {
+	return i18n.Say(func(l string) string { return In(l).EditorEngineExternalDesc() })
+}
 
 // EditorEngineExternalDesc says "External upstream proxy"
 // in the language of msgs.
@@ -7702,7 +9096,9 @@ func (msgs Messages) EditorEngineExternalDesc() string {
 
 // AutoLoopbackPortShortDesc says "Turn off to set a fixed local SOCKS5/HTTP port"
 // in the language the app shows.
-func AutoLoopbackPortShortDesc() string { return In(i18n.Locale()).AutoLoopbackPortShortDesc() }
+func AutoLoopbackPortShortDesc() string {
+	return i18n.Say(func(l string) string { return In(l).AutoLoopbackPortShortDesc() })
+}
 
 // AutoLoopbackPortShortDesc says "Turn off to set a fixed local SOCKS5/HTTP port"
 // in the language of msgs.
@@ -7712,7 +9108,9 @@ func (msgs Messages) AutoLoopbackPortShortDesc() string {
 
 // WarpCustomPrivKeyLabel says "WARP Private Key (optional)"
 // in the language the app shows.
-func WarpCustomPrivKeyLabel() string { return In(i18n.Locale()).WarpCustomPrivKeyLabel() }
+func WarpCustomPrivKeyLabel() string {
+	return i18n.Say(func(l string) string { return In(l).WarpCustomPrivKeyLabel() })
+}
 
 // WarpCustomPrivKeyLabel says "WARP Private Key (optional)"
 // in the language of msgs.
@@ -7722,7 +9120,9 @@ func (msgs Messages) WarpCustomPrivKeyLabel() string {
 
 // WarpCustomPrivKeyHint says "Leave blank to use global registration credential"
 // in the language the app shows.
-func WarpCustomPrivKeyHint() string { return In(i18n.Locale()).WarpCustomPrivKeyHint() }
+func WarpCustomPrivKeyHint() string {
+	return i18n.Say(func(l string) string { return In(l).WarpCustomPrivKeyHint() })
+}
 
 // WarpCustomPrivKeyHint says "Leave blank to use global registration credential"
 // in the language of msgs.
@@ -7732,7 +9132,9 @@ func (msgs Messages) WarpCustomPrivKeyHint() string {
 
 // WarpCustomIPv4Label says "WARP Virtual IPv4 (optional)"
 // in the language the app shows.
-func WarpCustomIPv4Label() string { return In(i18n.Locale()).WarpCustomIPv4Label() }
+func WarpCustomIPv4Label() string {
+	return i18n.Say(func(l string) string { return In(l).WarpCustomIPv4Label() })
+}
 
 // WarpCustomIPv4Label says "WARP Virtual IPv4 (optional)"
 // in the language of msgs.
@@ -7742,7 +9144,9 @@ func (msgs Messages) WarpCustomIPv4Label() string {
 
 // WarpCustomIPv6Label says "WARP Virtual IPv6 (optional)"
 // in the language the app shows.
-func WarpCustomIPv6Label() string { return In(i18n.Locale()).WarpCustomIPv6Label() }
+func WarpCustomIPv6Label() string {
+	return i18n.Say(func(l string) string { return In(l).WarpCustomIPv6Label() })
+}
 
 // WarpCustomIPv6Label says "WARP Virtual IPv6 (optional)"
 // in the language of msgs.
@@ -7752,7 +9156,9 @@ func (msgs Messages) WarpCustomIPv6Label() string {
 
 // LogDrawerCopyTooltip says "Copy all visible logs (or drag mouse to select & Cmd+C)"
 // in the language the app shows.
-func LogDrawerCopyTooltip() string { return In(i18n.Locale()).LogDrawerCopyTooltip() }
+func LogDrawerCopyTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).LogDrawerCopyTooltip() })
+}
 
 // LogDrawerCopyTooltip says "Copy all visible logs (or drag mouse to select & Cmd+C)"
 // in the language of msgs.
@@ -7762,7 +9168,9 @@ func (msgs Messages) LogDrawerCopyTooltip() string {
 
 // LogJumpToLatest says "Latest"
 // in the language the app shows.
-func LogJumpToLatest() string { return In(i18n.Locale()).LogJumpToLatest() }
+func LogJumpToLatest() string {
+	return i18n.Say(func(l string) string { return In(l).LogJumpToLatest() })
+}
 
 // LogJumpToLatest says "Latest"
 // in the language of msgs.
@@ -7772,7 +9180,9 @@ func (msgs Messages) LogJumpToLatest() string {
 
 // LogDrawerSelectionHint says "Drag to select · Cmd+C"
 // in the language the app shows.
-func LogDrawerSelectionHint() string { return In(i18n.Locale()).LogDrawerSelectionHint() }
+func LogDrawerSelectionHint() string {
+	return i18n.Say(func(l string) string { return In(l).LogDrawerSelectionHint() })
+}
 
 // LogDrawerSelectionHint says "Drag to select · Cmd+C"
 // in the language of msgs.
@@ -7783,7 +9193,7 @@ func (msgs Messages) LogDrawerSelectionHint() string {
 // RoutingEnabledSummary says "{enabled} / {total} enabled"
 // in the language the app shows.
 func RoutingEnabledSummary(enabled int, total int) string {
-	return In(i18n.Locale()).RoutingEnabledSummary(enabled, total)
+	return i18n.Say(func(l string) string { return In(l).RoutingEnabledSummary(enabled, total) })
 }
 
 // RoutingEnabledSummary says "{enabled} / {total} enabled"
@@ -7794,7 +9204,9 @@ func (msgs Messages) RoutingEnabledSummary(enabled int, total int) string {
 
 // RoutingSearchPlaceholder says "Search rules or domains..."
 // in the language the app shows.
-func RoutingSearchPlaceholder() string { return In(i18n.Locale()).RoutingSearchPlaceholder() }
+func RoutingSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingSearchPlaceholder() })
+}
 
 // RoutingSearchPlaceholder says "Search rules or domains..."
 // in the language of msgs.
@@ -7804,7 +9216,9 @@ func (msgs Messages) RoutingSearchPlaceholder() string {
 
 // RoutingStrategyHelpBtn says "Scheduling"
 // in the language the app shows.
-func RoutingStrategyHelpBtn() string { return In(i18n.Locale()).RoutingStrategyHelpBtn() }
+func RoutingStrategyHelpBtn() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingStrategyHelpBtn() })
+}
 
 // RoutingStrategyHelpBtn says "Scheduling"
 // in the language of msgs.
@@ -7814,7 +9228,9 @@ func (msgs Messages) RoutingStrategyHelpBtn() string {
 
 // RoutingStrategyHelpTooltip says "Matching order, DNS alignment & Smart pool scheduling"
 // in the language the app shows.
-func RoutingStrategyHelpTooltip() string { return In(i18n.Locale()).RoutingStrategyHelpTooltip() }
+func RoutingStrategyHelpTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingStrategyHelpTooltip() })
+}
 
 // RoutingStrategyHelpTooltip says "Matching order, DNS alignment & Smart pool scheduling"
 // in the language of msgs.
@@ -7824,7 +9240,9 @@ func (msgs Messages) RoutingStrategyHelpTooltip() string {
 
 // RoutingMatchOrderTitle says "Top-Down Evaluation Order"
 // in the language the app shows.
-func RoutingMatchOrderTitle() string { return In(i18n.Locale()).RoutingMatchOrderTitle() }
+func RoutingMatchOrderTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingMatchOrderTitle() })
+}
 
 // RoutingMatchOrderTitle says "Top-Down Evaluation Order"
 // in the language of msgs.
@@ -7834,7 +9252,9 @@ func (msgs Messages) RoutingMatchOrderTitle() string {
 
 // RoutingMatchOrderDesc says "Custom rules are evaluated first in order, followed by preset rule groups, and finally the undeletable Final fallback…"
 // in the language the app shows.
-func RoutingMatchOrderDesc() string { return In(i18n.Locale()).RoutingMatchOrderDesc() }
+func RoutingMatchOrderDesc() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingMatchOrderDesc() })
+}
 
 // RoutingMatchOrderDesc says "Custom rules are evaluated first in order, followed by preset rule groups, and finally the undeletable Final fallback…"
 // in the language of msgs.
@@ -7844,7 +9264,9 @@ func (msgs Messages) RoutingMatchOrderDesc() string {
 
 // RoutingMoreActions says "More routing actions"
 // in the language the app shows.
-func RoutingMoreActions() string { return In(i18n.Locale()).RoutingMoreActions() }
+func RoutingMoreActions() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingMoreActions() })
+}
 
 // RoutingMoreActions says "More routing actions"
 // in the language of msgs.
@@ -7854,7 +9276,9 @@ func (msgs Messages) RoutingMoreActions() string {
 
 // RoutingCustomPriorityHint says "Top priority"
 // in the language the app shows.
-func RoutingCustomPriorityHint() string { return In(i18n.Locale()).RoutingCustomPriorityHint() }
+func RoutingCustomPriorityHint() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingCustomPriorityHint() })
+}
 
 // RoutingCustomPriorityHint says "Top priority"
 // in the language of msgs.
@@ -7864,7 +9288,9 @@ func (msgs Messages) RoutingCustomPriorityHint() string {
 
 // RoutingPresetsFallbackHint says "Incl. Final fallback"
 // in the language the app shows.
-func RoutingPresetsFallbackHint() string { return In(i18n.Locale()).RoutingPresetsFallbackHint() }
+func RoutingPresetsFallbackHint() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingPresetsFallbackHint() })
+}
 
 // RoutingPresetsFallbackHint says "Incl. Final fallback"
 // in the language of msgs.
@@ -7874,7 +9300,9 @@ func (msgs Messages) RoutingPresetsFallbackHint() string {
 
 // RoutingEmptySearch says "No routing rules match your search"
 // in the language the app shows.
-func RoutingEmptySearch() string { return In(i18n.Locale()).RoutingEmptySearch() }
+func RoutingEmptySearch() string {
+	return i18n.Say(func(l string) string { return In(l).RoutingEmptySearch() })
+}
 
 // RoutingEmptySearch says "No routing rules match your search"
 // in the language of msgs.
@@ -7884,7 +9312,9 @@ func (msgs Messages) RoutingEmptySearch() string {
 
 // RuleDrawerDomainFullTitle says "Full Domains"
 // in the language the app shows.
-func RuleDrawerDomainFullTitle() string { return In(i18n.Locale()).RuleDrawerDomainFullTitle() }
+func RuleDrawerDomainFullTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerDomainFullTitle() })
+}
 
 // RuleDrawerDomainFullTitle says "Full Domains"
 // in the language of msgs.
@@ -7894,7 +9324,9 @@ func (msgs Messages) RuleDrawerDomainFullTitle() string {
 
 // RuleFullDomainsLabel says "Full Domains (exact match)"
 // in the language the app shows.
-func RuleFullDomainsLabel() string { return In(i18n.Locale()).RuleFullDomainsLabel() }
+func RuleFullDomainsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).RuleFullDomainsLabel() })
+}
 
 // RuleFullDomainsLabel says "Full Domains (exact match)"
 // in the language of msgs.
@@ -7904,7 +9336,9 @@ func (msgs Messages) RuleFullDomainsLabel() string {
 
 // RuleFullDomainsHint says "One full domain per line, e.g. api.example.com"
 // in the language the app shows.
-func RuleFullDomainsHint() string { return In(i18n.Locale()).RuleFullDomainsHint() }
+func RuleFullDomainsHint() string {
+	return i18n.Say(func(l string) string { return In(l).RuleFullDomainsHint() })
+}
 
 // RuleFullDomainsHint says "One full domain per line, e.g. api.example.com"
 // in the language of msgs.
@@ -7914,7 +9348,9 @@ func (msgs Messages) RuleFullDomainsHint() string {
 
 // RuleEditorSectionOutbound says "Outbound Action & Scheduling"
 // in the language the app shows.
-func RuleEditorSectionOutbound() string { return In(i18n.Locale()).RuleEditorSectionOutbound() }
+func RuleEditorSectionOutbound() string {
+	return i18n.Say(func(l string) string { return In(l).RuleEditorSectionOutbound() })
+}
 
 // RuleEditorSectionOutbound says "Outbound Action & Scheduling"
 // in the language of msgs.
@@ -7924,7 +9360,9 @@ func (msgs Messages) RuleEditorSectionOutbound() string {
 
 // RuleEditorSectionCriteria says "Matching Criteria"
 // in the language the app shows.
-func RuleEditorSectionCriteria() string { return In(i18n.Locale()).RuleEditorSectionCriteria() }
+func RuleEditorSectionCriteria() string {
+	return i18n.Say(func(l string) string { return In(l).RuleEditorSectionCriteria() })
+}
 
 // RuleEditorSectionCriteria says "Matching Criteria"
 // in the language of msgs.
@@ -7934,7 +9372,9 @@ func (msgs Messages) RuleEditorSectionCriteria() string {
 
 // CloudflareStatusReady says "WARP Ready"
 // in the language the app shows.
-func CloudflareStatusReady() string { return In(i18n.Locale()).CloudflareStatusReady() }
+func CloudflareStatusReady() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareStatusReady() })
+}
 
 // CloudflareStatusReady says "WARP Ready"
 // in the language of msgs.
@@ -7945,7 +9385,7 @@ func (msgs Messages) CloudflareStatusReady() string {
 // CloudflareStatusDirectTakeover says "Direct ➔ WARP"
 // in the language the app shows.
 func CloudflareStatusDirectTakeover() string {
-	return In(i18n.Locale()).CloudflareStatusDirectTakeover()
+	return i18n.Say(func(l string) string { return In(l).CloudflareStatusDirectTakeover() })
 }
 
 // CloudflareStatusDirectTakeover says "Direct ➔ WARP"
@@ -7956,7 +9396,9 @@ func (msgs Messages) CloudflareStatusDirectTakeover() string {
 
 // CloudflareAttachedNodesHint says "Click a node to open details"
 // in the language the app shows.
-func CloudflareAttachedNodesHint() string { return In(i18n.Locale()).CloudflareAttachedNodesHint() }
+func CloudflareAttachedNodesHint() string {
+	return i18n.Say(func(l string) string { return In(l).CloudflareAttachedNodesHint() })
+}
 
 // CloudflareAttachedNodesHint says "Click a node to open details"
 // in the language of msgs.
@@ -7966,7 +9408,9 @@ func (msgs Messages) CloudflareAttachedNodesHint() string {
 
 // InsightsProtectionShort says "Protection"
 // in the language the app shows.
-func InsightsProtectionShort() string { return In(i18n.Locale()).InsightsProtectionShort() }
+func InsightsProtectionShort() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsProtectionShort() })
+}
 
 // InsightsProtectionShort says "Protection"
 // in the language of msgs.
@@ -7976,7 +9420,9 @@ func (msgs Messages) InsightsProtectionShort() string {
 
 // InsightsBuiltinAdsShort says "Built-in Ads"
 // in the language the app shows.
-func InsightsBuiltinAdsShort() string { return In(i18n.Locale()).InsightsBuiltinAdsShort() }
+func InsightsBuiltinAdsShort() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsBuiltinAdsShort() })
+}
 
 // InsightsBuiltinAdsShort says "Built-in Ads"
 // in the language of msgs.
@@ -7986,7 +9432,9 @@ func (msgs Messages) InsightsBuiltinAdsShort() string {
 
 // InsightsDrawerEyebrow says "Blocker Config"
 // in the language the app shows.
-func InsightsDrawerEyebrow() string { return In(i18n.Locale()).InsightsDrawerEyebrow() }
+func InsightsDrawerEyebrow() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsDrawerEyebrow() })
+}
 
 // InsightsDrawerEyebrow says "Blocker Config"
 // in the language of msgs.
@@ -7997,7 +9445,7 @@ func (msgs Messages) InsightsDrawerEyebrow() string {
 // InsightsRulesCountShort says "{count} rules"
 // in the language the app shows.
 func InsightsRulesCountShort(count int) string {
-	return In(i18n.Locale()).InsightsRulesCountShort(count)
+	return i18n.Say(func(l string) string { return In(l).InsightsRulesCountShort(count) })
 }
 
 // InsightsRulesCountShort says "{count} rules"
@@ -8008,7 +9456,9 @@ func (msgs Messages) InsightsRulesCountShort(count int) string {
 
 // LogsNodeSelectorLabel says "Select node"
 // in the language the app shows.
-func LogsNodeSelectorLabel() string { return In(i18n.Locale()).LogsNodeSelectorLabel() }
+func LogsNodeSelectorLabel() string {
+	return i18n.Say(func(l string) string { return In(l).LogsNodeSelectorLabel() })
+}
 
 // LogsNodeSelectorLabel says "Select node"
 // in the language of msgs.
@@ -8018,7 +9468,9 @@ func (msgs Messages) LogsNodeSelectorLabel() string {
 
 // TailnetCopyAddress says "Copy Address"
 // in the language the app shows.
-func TailnetCopyAddress() string { return In(i18n.Locale()).TailnetCopyAddress() }
+func TailnetCopyAddress() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetCopyAddress() })
+}
 
 // TailnetCopyAddress says "Copy Address"
 // in the language of msgs.
@@ -8028,7 +9480,9 @@ func (msgs Messages) TailnetCopyAddress() string {
 
 // TailnetAddressCopied says "Copied Tailnet address"
 // in the language the app shows.
-func TailnetAddressCopied() string { return In(i18n.Locale()).TailnetAddressCopied() }
+func TailnetAddressCopied() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetAddressCopied() })
+}
 
 // TailnetAddressCopied says "Copied Tailnet address"
 // in the language of msgs.
@@ -8039,7 +9493,7 @@ func (msgs Messages) TailnetAddressCopied() string {
 // TailnetOnlinePeersSummary says "{online}/{total} peers online"
 // in the language the app shows.
 func TailnetOnlinePeersSummary(online int, total int) string {
-	return In(i18n.Locale()).TailnetOnlinePeersSummary(online, total)
+	return i18n.Say(func(l string) string { return In(l).TailnetOnlinePeersSummary(online, total) })
 }
 
 // TailnetOnlinePeersSummary says "{online}/{total} peers online"
@@ -8050,7 +9504,9 @@ func (msgs Messages) TailnetOnlinePeersSummary(online int, total int) string {
 
 // TailnetPeerOffline says "Offline"
 // in the language the app shows.
-func TailnetPeerOffline() string { return In(i18n.Locale()).TailnetPeerOffline() }
+func TailnetPeerOffline() string {
+	return i18n.Say(func(l string) string { return In(l).TailnetPeerOffline() })
+}
 
 // TailnetPeerOffline says "Offline"
 // in the language of msgs.
@@ -8060,7 +9516,9 @@ func (msgs Messages) TailnetPeerOffline() string {
 
 // SettingsTabGeneral says "General"
 // in the language the app shows.
-func SettingsTabGeneral() string { return In(i18n.Locale()).SettingsTabGeneral() }
+func SettingsTabGeneral() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTabGeneral() })
+}
 
 // SettingsTabGeneral says "General"
 // in the language of msgs.
@@ -8070,7 +9528,9 @@ func (msgs Messages) SettingsTabGeneral() string {
 
 // SettingsTabGateway says "Gateway & DoH"
 // in the language the app shows.
-func SettingsTabGateway() string { return In(i18n.Locale()).SettingsTabGateway() }
+func SettingsTabGateway() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTabGateway() })
+}
 
 // SettingsTabGateway says "Gateway & DoH"
 // in the language of msgs.
@@ -8080,7 +9540,9 @@ func (msgs Messages) SettingsTabGateway() string {
 
 // SettingsTabCore says "Core Engines"
 // in the language the app shows.
-func SettingsTabCore() string { return In(i18n.Locale()).SettingsTabCore() }
+func SettingsTabCore() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTabCore() })
+}
 
 // SettingsTabCore says "Core Engines"
 // in the language of msgs.
@@ -8090,7 +9552,9 @@ func (msgs Messages) SettingsTabCore() string {
 
 // SettingsTabTelemetry says "Probe & Updates"
 // in the language the app shows.
-func SettingsTabTelemetry() string { return In(i18n.Locale()).SettingsTabTelemetry() }
+func SettingsTabTelemetry() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTabTelemetry() })
+}
 
 // SettingsTabTelemetry says "Probe & Updates"
 // in the language of msgs.
@@ -8100,7 +9564,9 @@ func (msgs Messages) SettingsTabTelemetry() string {
 
 // SettingsCoreAdvancedToggle says "Advanced"
 // in the language the app shows.
-func SettingsCoreAdvancedToggle() string { return In(i18n.Locale()).SettingsCoreAdvancedToggle() }
+func SettingsCoreAdvancedToggle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCoreAdvancedToggle() })
+}
 
 // SettingsCoreAdvancedToggle says "Advanced"
 // in the language of msgs.
@@ -8110,7 +9576,9 @@ func (msgs Messages) SettingsCoreAdvancedToggle() string {
 
 // SettingsCoreBuiltInLabel says "Built-in"
 // in the language the app shows.
-func SettingsCoreBuiltInLabel() string { return In(i18n.Locale()).SettingsCoreBuiltInLabel() }
+func SettingsCoreBuiltInLabel() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCoreBuiltInLabel() })
+}
 
 // SettingsCoreBuiltInLabel says "Built-in"
 // in the language of msgs.
@@ -8120,7 +9588,9 @@ func (msgs Messages) SettingsCoreBuiltInLabel() string {
 
 // SettingsCoreUpToDate says "Up to date"
 // in the language the app shows.
-func SettingsCoreUpToDate() string { return In(i18n.Locale()).SettingsCoreUpToDate() }
+func SettingsCoreUpToDate() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCoreUpToDate() })
+}
 
 // SettingsCoreUpToDate says "Up to date"
 // in the language of msgs.
@@ -8130,7 +9600,9 @@ func (msgs Messages) SettingsCoreUpToDate() string {
 
 // ActionRetry says "Retry"
 // in the language the app shows.
-func ActionRetry() string { return In(i18n.Locale()).ActionRetry() }
+func ActionRetry() string {
+	return i18n.Say(func(l string) string { return In(l).ActionRetry() })
+}
 
 // ActionRetry says "Retry"
 // in the language of msgs.
@@ -8140,7 +9612,9 @@ func (msgs Messages) ActionRetry() string {
 
 // ActionRestartNode says "Restart Node"
 // in the language the app shows.
-func ActionRestartNode() string { return In(i18n.Locale()).ActionRestartNode() }
+func ActionRestartNode() string {
+	return i18n.Say(func(l string) string { return In(l).ActionRestartNode() })
+}
 
 // ActionRestartNode says "Restart Node"
 // in the language of msgs.
@@ -8150,7 +9624,9 @@ func (msgs Messages) ActionRestartNode() string {
 
 // ActionRestartH2Tooltip says "Restart sidecar to rebuild HTTP/2 connection"
 // in the language the app shows.
-func ActionRestartH2Tooltip() string { return In(i18n.Locale()).ActionRestartH2Tooltip() }
+func ActionRestartH2Tooltip() string {
+	return i18n.Say(func(l string) string { return In(l).ActionRestartH2Tooltip() })
+}
 
 // ActionRestartH2Tooltip says "Restart sidecar to rebuild HTTP/2 connection"
 // in the language of msgs.
@@ -8160,7 +9636,9 @@ func (msgs Messages) ActionRestartH2Tooltip() string {
 
 // NaiveH2TelemetryHint says "Naive HTTP/2 reuses a single connection by default. If throughput feels slow while latency looks normal, restart to r…"
 // in the language the app shows.
-func NaiveH2TelemetryHint() string { return In(i18n.Locale()).NaiveH2TelemetryHint() }
+func NaiveH2TelemetryHint() string {
+	return i18n.Say(func(l string) string { return In(l).NaiveH2TelemetryHint() })
+}
 
 // NaiveH2TelemetryHint says "Naive HTTP/2 reuses a single connection by default. If throughput feels slow while latency looks normal, restart to r…"
 // in the language of msgs.
@@ -8170,7 +9648,9 @@ func (msgs Messages) NaiveH2TelemetryHint() string {
 
 // ToastServiceRestarted says "Restarted service: {name}"
 // in the language the app shows.
-func ToastServiceRestarted(name string) string { return In(i18n.Locale()).ToastServiceRestarted(name) }
+func ToastServiceRestarted(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastServiceRestarted(name) })
+}
 
 // ToastServiceRestarted says "Restarted service: {name}"
 // in the language of msgs.
@@ -8181,7 +9661,7 @@ func (msgs Messages) ToastServiceRestarted(name string) string {
 // ToastServiceRestartFailed says "Failed to restart {name}: {err}"
 // in the language the app shows.
 func ToastServiceRestartFailed(name string, err string) string {
-	return In(i18n.Locale()).ToastServiceRestartFailed(name, err)
+	return i18n.Say(func(l string) string { return In(l).ToastServiceRestartFailed(name, err) })
 }
 
 // ToastServiceRestartFailed says "Failed to restart {name}: {err}"
@@ -8192,7 +9672,9 @@ func (msgs Messages) ToastServiceRestartFailed(name string, err string) string {
 
 // NodeIPv6CapabilityLabel says "IPv6 Egress"
 // in the language the app shows.
-func NodeIPv6CapabilityLabel() string { return In(i18n.Locale()).NodeIPv6CapabilityLabel() }
+func NodeIPv6CapabilityLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6CapabilityLabel() })
+}
 
 // NodeIPv6CapabilityLabel says "IPv6 Egress"
 // in the language of msgs.
@@ -8202,7 +9684,9 @@ func (msgs Messages) NodeIPv6CapabilityLabel() string {
 
 // NodeIPv6ModeAuto says "Auto Detect"
 // in the language the app shows.
-func NodeIPv6ModeAuto() string { return In(i18n.Locale()).NodeIPv6ModeAuto() }
+func NodeIPv6ModeAuto() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6ModeAuto() })
+}
 
 // NodeIPv6ModeAuto says "Auto Detect"
 // in the language of msgs.
@@ -8212,7 +9696,9 @@ func (msgs Messages) NodeIPv6ModeAuto() string {
 
 // NodeIPv6ModeSupported says "Supported"
 // in the language the app shows.
-func NodeIPv6ModeSupported() string { return In(i18n.Locale()).NodeIPv6ModeSupported() }
+func NodeIPv6ModeSupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6ModeSupported() })
+}
 
 // NodeIPv6ModeSupported says "Supported"
 // in the language of msgs.
@@ -8222,7 +9708,9 @@ func (msgs Messages) NodeIPv6ModeSupported() string {
 
 // NodeIPv6ModeUnsupported says "IPv4 Only"
 // in the language the app shows.
-func NodeIPv6ModeUnsupported() string { return In(i18n.Locale()).NodeIPv6ModeUnsupported() }
+func NodeIPv6ModeUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6ModeUnsupported() })
+}
 
 // NodeIPv6ModeUnsupported says "IPv4 Only"
 // in the language of msgs.
@@ -8232,7 +9720,9 @@ func (msgs Messages) NodeIPv6ModeUnsupported() string {
 
 // NodeIPv6StatusUnknown says "Not Tested"
 // in the language the app shows.
-func NodeIPv6StatusUnknown() string { return In(i18n.Locale()).NodeIPv6StatusUnknown() }
+func NodeIPv6StatusUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6StatusUnknown() })
+}
 
 // NodeIPv6StatusUnknown says "Not Tested"
 // in the language of msgs.
@@ -8242,7 +9732,9 @@ func (msgs Messages) NodeIPv6StatusUnknown() string {
 
 // NodeIPv6StatusSupported says "IPv6 Ready"
 // in the language the app shows.
-func NodeIPv6StatusSupported() string { return In(i18n.Locale()).NodeIPv6StatusSupported() }
+func NodeIPv6StatusSupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6StatusSupported() })
+}
 
 // NodeIPv6StatusSupported says "IPv6 Ready"
 // in the language of msgs.
@@ -8252,7 +9744,9 @@ func (msgs Messages) NodeIPv6StatusSupported() string {
 
 // NodeIPv6StatusSupportedWarp says "IPv6 Ready (WARP)"
 // in the language the app shows.
-func NodeIPv6StatusSupportedWarp() string { return In(i18n.Locale()).NodeIPv6StatusSupportedWarp() }
+func NodeIPv6StatusSupportedWarp() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6StatusSupportedWarp() })
+}
 
 // NodeIPv6StatusSupportedWarp says "IPv6 Ready (WARP)"
 // in the language of msgs.
@@ -8262,7 +9756,9 @@ func (msgs Messages) NodeIPv6StatusSupportedWarp() string {
 
 // NodeIPv6StatusUnsupported says "IPv4 Only"
 // in the language the app shows.
-func NodeIPv6StatusUnsupported() string { return In(i18n.Locale()).NodeIPv6StatusUnsupported() }
+func NodeIPv6StatusUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6StatusUnsupported() })
+}
 
 // NodeIPv6StatusUnsupported says "IPv4 Only"
 // in the language of msgs.
@@ -8272,7 +9768,9 @@ func (msgs Messages) NodeIPv6StatusUnsupported() string {
 
 // NodeIPv6EditorHint says "Controls how the proxy pool routes IPv6 traffic through this node (auto-detected during probes)"
 // in the language the app shows.
-func NodeIPv6EditorHint() string { return In(i18n.Locale()).NodeIPv6EditorHint() }
+func NodeIPv6EditorHint() string {
+	return i18n.Say(func(l string) string { return In(l).NodeIPv6EditorHint() })
+}
 
 // NodeIPv6EditorHint says "Controls how the proxy pool routes IPv6 traffic through this node (auto-detected during probes)"
 // in the language of msgs.
@@ -8282,7 +9780,9 @@ func (msgs Messages) NodeIPv6EditorHint() string {
 
 // SoftwareUpdateTitle says "Software Update"
 // in the language the app shows.
-func SoftwareUpdateTitle() string { return In(i18n.Locale()).SoftwareUpdateTitle() }
+func SoftwareUpdateTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateTitle() })
+}
 
 // SoftwareUpdateTitle says "Software Update"
 // in the language of msgs.
@@ -8292,7 +9792,9 @@ func (msgs Messages) SoftwareUpdateTitle() string {
 
 // SoftwareUpdateDesc says "Manage client version and automatic update preferences"
 // in the language the app shows.
-func SoftwareUpdateDesc() string { return In(i18n.Locale()).SoftwareUpdateDesc() }
+func SoftwareUpdateDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateDesc() })
+}
 
 // SoftwareUpdateDesc says "Manage client version and automatic update preferences"
 // in the language of msgs.
@@ -8303,7 +9805,7 @@ func (msgs Messages) SoftwareUpdateDesc() string {
 // SoftwareUpdateLastChecked says "Last checked: {time}"
 // in the language the app shows.
 func SoftwareUpdateLastChecked(time_ string) string {
-	return In(i18n.Locale()).SoftwareUpdateLastChecked(time_)
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateLastChecked(time_) })
 }
 
 // SoftwareUpdateLastChecked says "Last checked: {time}"
@@ -8315,7 +9817,7 @@ func (msgs Messages) SoftwareUpdateLastChecked(time_ string) string {
 // SoftwareUpdateCurrentVersionLabel says "Current Version"
 // in the language the app shows.
 func SoftwareUpdateCurrentVersionLabel() string {
-	return In(i18n.Locale()).SoftwareUpdateCurrentVersionLabel()
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateCurrentVersionLabel() })
 }
 
 // SoftwareUpdateCurrentVersionLabel says "Current Version"
@@ -8326,7 +9828,9 @@ func (msgs Messages) SoftwareUpdateCurrentVersionLabel() string {
 
 // SoftwareUpdateVersionDev says "Dev"
 // in the language the app shows.
-func SoftwareUpdateVersionDev() string { return In(i18n.Locale()).SoftwareUpdateVersionDev() }
+func SoftwareUpdateVersionDev() string {
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateVersionDev() })
+}
 
 // SoftwareUpdateVersionDev says "Dev"
 // in the language of msgs.
@@ -8336,7 +9840,9 @@ func (msgs Messages) SoftwareUpdateVersionDev() string {
 
 // SoftwareUpdateCheckButton says "Check for Updates"
 // in the language the app shows.
-func SoftwareUpdateCheckButton() string { return In(i18n.Locale()).SoftwareUpdateCheckButton() }
+func SoftwareUpdateCheckButton() string {
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateCheckButton() })
+}
 
 // SoftwareUpdateCheckButton says "Check for Updates"
 // in the language of msgs.
@@ -8346,7 +9852,9 @@ func (msgs Messages) SoftwareUpdateCheckButton() string {
 
 // SoftwareUpdateAutoCheckLabel says "Automatically check for updates"
 // in the language the app shows.
-func SoftwareUpdateAutoCheckLabel() string { return In(i18n.Locale()).SoftwareUpdateAutoCheckLabel() }
+func SoftwareUpdateAutoCheckLabel() string {
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateAutoCheckLabel() })
+}
 
 // SoftwareUpdateAutoCheckLabel says "Automatically check for updates"
 // in the language of msgs.
@@ -8356,7 +9864,9 @@ func (msgs Messages) SoftwareUpdateAutoCheckLabel() string {
 
 // SoftwareUpdateAutoCheckDesc says "Periodically check for new versions in the background"
 // in the language the app shows.
-func SoftwareUpdateAutoCheckDesc() string { return In(i18n.Locale()).SoftwareUpdateAutoCheckDesc() }
+func SoftwareUpdateAutoCheckDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateAutoCheckDesc() })
+}
 
 // SoftwareUpdateAutoCheckDesc says "Periodically check for new versions in the background"
 // in the language of msgs.
@@ -8367,7 +9877,7 @@ func (msgs Messages) SoftwareUpdateAutoCheckDesc() string {
 // SoftwareUpdateAutoDownloadLabel says "Automatically download and install"
 // in the language the app shows.
 func SoftwareUpdateAutoDownloadLabel() string {
-	return In(i18n.Locale()).SoftwareUpdateAutoDownloadLabel()
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateAutoDownloadLabel() })
 }
 
 // SoftwareUpdateAutoDownloadLabel says "Automatically download and install"
@@ -8379,7 +9889,7 @@ func (msgs Messages) SoftwareUpdateAutoDownloadLabel() string {
 // SoftwareUpdateAutoDownloadDesc says "Download updates in the background and install on next launch"
 // in the language the app shows.
 func SoftwareUpdateAutoDownloadDesc() string {
-	return In(i18n.Locale()).SoftwareUpdateAutoDownloadDesc()
+	return i18n.Say(func(l string) string { return In(l).SoftwareUpdateAutoDownloadDesc() })
 }
 
 // SoftwareUpdateAutoDownloadDesc says "Download updates in the background and install on next launch"
@@ -8390,7 +9900,9 @@ func (msgs Messages) SoftwareUpdateAutoDownloadDesc() string {
 
 // NavDashboard says "Overview"
 // in the language the app shows.
-func NavDashboard() string { return In(i18n.Locale()).NavDashboard() }
+func NavDashboard() string {
+	return i18n.Say(func(l string) string { return In(l).NavDashboard() })
+}
 
 // NavDashboard says "Overview"
 // in the language of msgs.
@@ -8400,7 +9912,9 @@ func (msgs Messages) NavDashboard() string {
 
 // DashboardSubtitle says "Concurrent Multi-Lane Routing"
 // in the language the app shows.
-func DashboardSubtitle() string { return In(i18n.Locale()).DashboardSubtitle() }
+func DashboardSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSubtitle() })
+}
 
 // DashboardSubtitle says "Concurrent Multi-Lane Routing"
 // in the language of msgs.
@@ -8411,7 +9925,7 @@ func (msgs Messages) DashboardSubtitle() string {
 // DashboardHeaderSummary says "{conns} active conns · Today {total}"
 // in the language the app shows.
 func DashboardHeaderSummary(conns int, total string) string {
-	return In(i18n.Locale()).DashboardHeaderSummary(conns, total)
+	return i18n.Say(func(l string) string { return In(l).DashboardHeaderSummary(conns, total) })
 }
 
 // DashboardHeaderSummary says "{conns} active conns · Today {total}"
@@ -8423,7 +9937,7 @@ func (msgs Messages) DashboardHeaderSummary(conns int, total string) string {
 // DashboardHeaderPool says "Pool {online}/{total}"
 // in the language the app shows.
 func DashboardHeaderPool(online int, total int) string {
-	return In(i18n.Locale()).DashboardHeaderPool(online, total)
+	return i18n.Say(func(l string) string { return In(l).DashboardHeaderPool(online, total) })
 }
 
 // DashboardHeaderPool says "Pool {online}/{total}"
@@ -8435,7 +9949,7 @@ func (msgs Messages) DashboardHeaderPool(online int, total int) string {
 // DashboardHeaderBlocked says "24h Blocked {count}"
 // in the language the app shows.
 func DashboardHeaderBlocked(count string) string {
-	return In(i18n.Locale()).DashboardHeaderBlocked(count)
+	return i18n.Say(func(l string) string { return In(l).DashboardHeaderBlocked(count) })
 }
 
 // DashboardHeaderBlocked says "24h Blocked {count}"
@@ -8447,7 +9961,7 @@ func (msgs Messages) DashboardHeaderBlocked(count string) string {
 // DashboardFailureAlertPill says "{count} anomalies"
 // in the language the app shows.
 func DashboardFailureAlertPill(count int) string {
-	return In(i18n.Locale()).DashboardFailureAlertPill(count)
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureAlertPill(count) })
 }
 
 // DashboardFailureAlertPill says "{count} anomalies"
@@ -8458,7 +9972,9 @@ func (msgs Messages) DashboardFailureAlertPill(count int) string {
 
 // DashboardFailureDismissAll says "Dismiss All"
 // in the language the app shows.
-func DashboardFailureDismissAll() string { return In(i18n.Locale()).DashboardFailureDismissAll() }
+func DashboardFailureDismissAll() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureDismissAll() })
+}
 
 // DashboardFailureDismissAll says "Dismiss All"
 // in the language of msgs.
@@ -8468,7 +9984,9 @@ func (msgs Messages) DashboardFailureDismissAll() string {
 
 // DashboardFailureOpenInsights says "Open Insights →"
 // in the language the app shows.
-func DashboardFailureOpenInsights() string { return In(i18n.Locale()).DashboardFailureOpenInsights() }
+func DashboardFailureOpenInsights() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureOpenInsights() })
+}
 
 // DashboardFailureOpenInsights says "Open Insights →"
 // in the language of msgs.
@@ -8478,7 +9996,9 @@ func (msgs Messages) DashboardFailureOpenInsights() string {
 
 // DashboardSpeedDownload says "Download"
 // in the language the app shows.
-func DashboardSpeedDownload() string { return In(i18n.Locale()).DashboardSpeedDownload() }
+func DashboardSpeedDownload() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSpeedDownload() })
+}
 
 // DashboardSpeedDownload says "Download"
 // in the language of msgs.
@@ -8488,7 +10008,9 @@ func (msgs Messages) DashboardSpeedDownload() string {
 
 // DashboardSpeedUpload says "Upload"
 // in the language the app shows.
-func DashboardSpeedUpload() string { return In(i18n.Locale()).DashboardSpeedUpload() }
+func DashboardSpeedUpload() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSpeedUpload() })
+}
 
 // DashboardSpeedUpload says "Upload"
 // in the language of msgs.
@@ -8498,7 +10020,9 @@ func (msgs Messages) DashboardSpeedUpload() string {
 
 // DashboardSpeedPeak says "Peak {peak}"
 // in the language the app shows.
-func DashboardSpeedPeak(peak string) string { return In(i18n.Locale()).DashboardSpeedPeak(peak) }
+func DashboardSpeedPeak(peak string) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSpeedPeak(peak) })
+}
 
 // DashboardSpeedPeak says "Peak {peak}"
 // in the language of msgs.
@@ -8508,7 +10032,9 @@ func (msgs Messages) DashboardSpeedPeak(peak string) string {
 
 // DashboardEwmaHelpTitle says "EWMA Scheduling Formula"
 // in the language the app shows.
-func DashboardEwmaHelpTitle() string { return In(i18n.Locale()).DashboardEwmaHelpTitle() }
+func DashboardEwmaHelpTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaHelpTitle() })
+}
 
 // DashboardEwmaHelpTitle says "EWMA Scheduling Formula"
 // in the language of msgs.
@@ -8518,7 +10044,9 @@ func (msgs Messages) DashboardEwmaHelpTitle() string {
 
 // DashboardEwmaHelpDesc says "Lower score wins. Latency uses exponential weighted moving average (EWMA), penalized quadratically when dial success …"
 // in the language the app shows.
-func DashboardEwmaHelpDesc() string { return In(i18n.Locale()).DashboardEwmaHelpDesc() }
+func DashboardEwmaHelpDesc() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaHelpDesc() })
+}
 
 // DashboardEwmaHelpDesc says "Lower score wins. Latency uses exponential weighted moving average (EWMA), penalized quadratically when dial success …"
 // in the language of msgs.
@@ -8528,7 +10056,9 @@ func (msgs Messages) DashboardEwmaHelpDesc() string {
 
 // DashboardAppsColTraffic says "Traffic"
 // in the language the app shows.
-func DashboardAppsColTraffic() string { return In(i18n.Locale()).DashboardAppsColTraffic() }
+func DashboardAppsColTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsColTraffic() })
+}
 
 // DashboardAppsColTraffic says "Traffic"
 // in the language of msgs.
@@ -8538,7 +10068,9 @@ func (msgs Messages) DashboardAppsColTraffic() string {
 
 // DashboardTopologyTitle says "Concurrent Routing Topology"
 // in the language the app shows.
-func DashboardTopologyTitle() string { return In(i18n.Locale()).DashboardTopologyTitle() }
+func DashboardTopologyTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardTopologyTitle() })
+}
 
 // DashboardTopologyTitle says "Concurrent Routing Topology"
 // in the language of msgs.
@@ -8548,7 +10080,9 @@ func (msgs Messages) DashboardTopologyTitle() string {
 
 // DashboardTopologyHint says "Click a lane to highlight apps & nodes · Low-activity rules stack below"
 // in the language the app shows.
-func DashboardTopologyHint() string { return In(i18n.Locale()).DashboardTopologyHint() }
+func DashboardTopologyHint() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardTopologyHint() })
+}
 
 // DashboardTopologyHint says "Click a lane to highlight apps & nodes · Low-activity rules stack below"
 // in the language of msgs.
@@ -8558,7 +10092,9 @@ func (msgs Messages) DashboardTopologyHint() string {
 
 // DashboardTopologyViewLanes says "Routing"
 // in the language the app shows.
-func DashboardTopologyViewLanes() string { return In(i18n.Locale()).DashboardTopologyViewLanes() }
+func DashboardTopologyViewLanes() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardTopologyViewLanes() })
+}
 
 // DashboardTopologyViewLanes says "Routing"
 // in the language of msgs.
@@ -8568,7 +10104,9 @@ func (msgs Messages) DashboardTopologyViewLanes() string {
 
 // DashboardTopologyViewMap says "Global Map"
 // in the language the app shows.
-func DashboardTopologyViewMap() string { return In(i18n.Locale()).DashboardTopologyViewMap() }
+func DashboardTopologyViewMap() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardTopologyViewMap() })
+}
 
 // DashboardTopologyViewMap says "Global Map"
 // in the language of msgs.
@@ -8578,7 +10116,9 @@ func (msgs Messages) DashboardTopologyViewMap() string {
 
 // DashboardMapExpand says "Expand Panoramic View"
 // in the language the app shows.
-func DashboardMapExpand() string { return In(i18n.Locale()).DashboardMapExpand() }
+func DashboardMapExpand() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapExpand() })
+}
 
 // DashboardMapExpand says "Expand Panoramic View"
 // in the language of msgs.
@@ -8588,7 +10128,9 @@ func (msgs Messages) DashboardMapExpand() string {
 
 // DashboardMapCollapse says "Collapse ▴"
 // in the language the app shows.
-func DashboardMapCollapse() string { return In(i18n.Locale()).DashboardMapCollapse() }
+func DashboardMapCollapse() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapCollapse() })
+}
 
 // DashboardMapCollapse says "Collapse ▴"
 // in the language of msgs.
@@ -8598,7 +10140,9 @@ func (msgs Messages) DashboardMapCollapse() string {
 
 // DashboardMapZoomIn says "Zoom in"
 // in the language the app shows.
-func DashboardMapZoomIn() string { return In(i18n.Locale()).DashboardMapZoomIn() }
+func DashboardMapZoomIn() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapZoomIn() })
+}
 
 // DashboardMapZoomIn says "Zoom in"
 // in the language of msgs.
@@ -8608,7 +10152,9 @@ func (msgs Messages) DashboardMapZoomIn() string {
 
 // DashboardMapZoomOut says "Zoom out"
 // in the language the app shows.
-func DashboardMapZoomOut() string { return In(i18n.Locale()).DashboardMapZoomOut() }
+func DashboardMapZoomOut() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapZoomOut() })
+}
 
 // DashboardMapZoomOut says "Zoom out"
 // in the language of msgs.
@@ -8618,7 +10164,9 @@ func (msgs Messages) DashboardMapZoomOut() string {
 
 // DashboardMapFitView says "Fit to nodes"
 // in the language the app shows.
-func DashboardMapFitView() string { return In(i18n.Locale()).DashboardMapFitView() }
+func DashboardMapFitView() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapFitView() })
+}
 
 // DashboardMapFitView says "Fit to nodes"
 // in the language of msgs.
@@ -8628,7 +10176,9 @@ func (msgs Messages) DashboardMapFitView() string {
 
 // DashboardMapResetGlobal says "Global view"
 // in the language the app shows.
-func DashboardMapResetGlobal() string { return In(i18n.Locale()).DashboardMapResetGlobal() }
+func DashboardMapResetGlobal() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapResetGlobal() })
+}
 
 // DashboardMapResetGlobal says "Global view"
 // in the language of msgs.
@@ -8638,7 +10188,9 @@ func (msgs Messages) DashboardMapResetGlobal() string {
 
 // DashboardMapFocusSelected says "Focus selected path"
 // in the language the app shows.
-func DashboardMapFocusSelected() string { return In(i18n.Locale()).DashboardMapFocusSelected() }
+func DashboardMapFocusSelected() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapFocusSelected() })
+}
 
 // DashboardMapFocusSelected says "Focus selected path"
 // in the language of msgs.
@@ -8648,7 +10200,9 @@ func (msgs Messages) DashboardMapFocusSelected() string {
 
 // DashboardMapExpandedTitle says "Global Real-Time Traffic Trajectory"
 // in the language the app shows.
-func DashboardMapExpandedTitle() string { return In(i18n.Locale()).DashboardMapExpandedTitle() }
+func DashboardMapExpandedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapExpandedTitle() })
+}
 
 // DashboardMapExpandedTitle says "Global Real-Time Traffic Trajectory"
 // in the language of msgs.
@@ -8658,7 +10212,9 @@ func (msgs Messages) DashboardMapExpandedTitle() string {
 
 // DashboardMapExitsTitle says "Active Exits"
 // in the language the app shows.
-func DashboardMapExitsTitle() string { return In(i18n.Locale()).DashboardMapExitsTitle() }
+func DashboardMapExitsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapExitsTitle() })
+}
 
 // DashboardMapExitsTitle says "Active Exits"
 // in the language of msgs.
@@ -8668,7 +10224,9 @@ func (msgs Messages) DashboardMapExitsTitle() string {
 
 // DashboardMapEmptyHint says "Start a proxy node to visualize global trajectories"
 // in the language the app shows.
-func DashboardMapEmptyHint() string { return In(i18n.Locale()).DashboardMapEmptyHint() }
+func DashboardMapEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapEmptyHint() })
+}
 
 // DashboardMapEmptyHint says "Start a proxy node to visualize global trajectories"
 // in the language of msgs.
@@ -8678,7 +10236,9 @@ func (msgs Messages) DashboardMapEmptyHint() string {
 
 // DashboardMapLegendOrigin says "Local"
 // in the language the app shows.
-func DashboardMapLegendOrigin() string { return In(i18n.Locale()).DashboardMapLegendOrigin() }
+func DashboardMapLegendOrigin() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendOrigin() })
+}
 
 // DashboardMapLegendOrigin says "Local"
 // in the language of msgs.
@@ -8688,7 +10248,9 @@ func (msgs Messages) DashboardMapLegendOrigin() string {
 
 // DashboardMapLegendRelay says "Relay"
 // in the language the app shows.
-func DashboardMapLegendRelay() string { return In(i18n.Locale()).DashboardMapLegendRelay() }
+func DashboardMapLegendRelay() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendRelay() })
+}
 
 // DashboardMapLegendRelay says "Relay"
 // in the language of msgs.
@@ -8698,7 +10260,9 @@ func (msgs Messages) DashboardMapLegendRelay() string {
 
 // DashboardMapLegendProxy says "Proxy"
 // in the language the app shows.
-func DashboardMapLegendProxy() string { return In(i18n.Locale()).DashboardMapLegendProxy() }
+func DashboardMapLegendProxy() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendProxy() })
+}
 
 // DashboardMapLegendProxy says "Proxy"
 // in the language of msgs.
@@ -8708,7 +10272,9 @@ func (msgs Messages) DashboardMapLegendProxy() string {
 
 // DashboardMapLegendWarp says "WARP"
 // in the language the app shows.
-func DashboardMapLegendWarp() string { return In(i18n.Locale()).DashboardMapLegendWarp() }
+func DashboardMapLegendWarp() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendWarp() })
+}
 
 // DashboardMapLegendWarp says "WARP"
 // in the language of msgs.
@@ -8718,7 +10284,9 @@ func (msgs Messages) DashboardMapLegendWarp() string {
 
 // DashboardMapLegendDirect says "Direct"
 // in the language the app shows.
-func DashboardMapLegendDirect() string { return In(i18n.Locale()).DashboardMapLegendDirect() }
+func DashboardMapLegendDirect() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendDirect() })
+}
 
 // DashboardMapLegendDirect says "Direct"
 // in the language of msgs.
@@ -8728,7 +10296,9 @@ func (msgs Messages) DashboardMapLegendDirect() string {
 
 // DashboardMapLegendDirectFull says "Direct / Mesh"
 // in the language the app shows.
-func DashboardMapLegendDirectFull() string { return In(i18n.Locale()).DashboardMapLegendDirectFull() }
+func DashboardMapLegendDirectFull() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendDirectFull() })
+}
 
 // DashboardMapLegendDirectFull says "Direct / Mesh"
 // in the language of msgs.
@@ -8738,7 +10308,9 @@ func (msgs Messages) DashboardMapLegendDirectFull() string {
 
 // DashboardMapLegendFault says "Fault"
 // in the language the app shows.
-func DashboardMapLegendFault() string { return In(i18n.Locale()).DashboardMapLegendFault() }
+func DashboardMapLegendFault() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapLegendFault() })
+}
 
 // DashboardMapLegendFault says "Fault"
 // in the language of msgs.
@@ -8748,7 +10320,9 @@ func (msgs Messages) DashboardMapLegendFault() string {
 
 // DashboardMapDirectShort says "DIR"
 // in the language the app shows.
-func DashboardMapDirectShort() string { return In(i18n.Locale()).DashboardMapDirectShort() }
+func DashboardMapDirectShort() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapDirectShort() })
+}
 
 // DashboardMapDirectShort says "DIR"
 // in the language of msgs.
@@ -8759,7 +10333,7 @@ func (msgs Messages) DashboardMapDirectShort() string {
 // DashboardMapOriginTooltip says "Local Origin · {region}"
 // in the language the app shows.
 func DashboardMapOriginTooltip(region string) string {
-	return In(i18n.Locale()).DashboardMapOriginTooltip(region)
+	return i18n.Say(func(l string) string { return In(l).DashboardMapOriginTooltip(region) })
 }
 
 // DashboardMapOriginTooltip says "Local Origin · {region}"
@@ -8770,7 +10344,9 @@ func (msgs Messages) DashboardMapOriginTooltip(region string) string {
 
 // DashboardMapIdleStatus says "Standby"
 // in the language the app shows.
-func DashboardMapIdleStatus() string { return In(i18n.Locale()).DashboardMapIdleStatus() }
+func DashboardMapIdleStatus() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapIdleStatus() })
+}
 
 // DashboardMapIdleStatus says "Standby"
 // in the language of msgs.
@@ -8780,7 +10356,9 @@ func (msgs Messages) DashboardMapIdleStatus() string {
 
 // DashboardMapFaultStatus says "Fault"
 // in the language the app shows.
-func DashboardMapFaultStatus() string { return In(i18n.Locale()).DashboardMapFaultStatus() }
+func DashboardMapFaultStatus() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapFaultStatus() })
+}
 
 // DashboardMapFaultStatus says "Fault"
 // in the language of msgs.
@@ -8791,7 +10369,7 @@ func (msgs Messages) DashboardMapFaultStatus() string {
 // DashboardMapActiveConns says "{count} active"
 // in the language the app shows.
 func DashboardMapActiveConns(count int) string {
-	return In(i18n.Locale()).DashboardMapActiveConns(count)
+	return i18n.Say(func(l string) string { return In(l).DashboardMapActiveConns(count) })
 }
 
 // DashboardMapActiveConns says "{count} active"
@@ -8802,7 +10380,9 @@ func (msgs Messages) DashboardMapActiveConns(count int) string {
 
 // DashboardClearFilter says "Clear Filter"
 // in the language the app shows.
-func DashboardClearFilter() string { return In(i18n.Locale()).DashboardClearFilter() }
+func DashboardClearFilter() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardClearFilter() })
+}
 
 // DashboardClearFilter says "Clear Filter"
 // in the language of msgs.
@@ -8812,7 +10392,9 @@ func (msgs Messages) DashboardClearFilter() string {
 
 // DashboardExpandAll says "Expand All ({count}) ▾"
 // in the language the app shows.
-func DashboardExpandAll(count int) string { return In(i18n.Locale()).DashboardExpandAll(count) }
+func DashboardExpandAll(count int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardExpandAll(count) })
+}
 
 // DashboardExpandAll says "Expand All ({count}) ▾"
 // in the language of msgs.
@@ -8822,7 +10404,9 @@ func (msgs Messages) DashboardExpandAll(count int) string {
 
 // DashboardCollapseStack says "Collapse ▴"
 // in the language the app shows.
-func DashboardCollapseStack() string { return In(i18n.Locale()).DashboardCollapseStack() }
+func DashboardCollapseStack() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardCollapseStack() })
+}
 
 // DashboardCollapseStack says "Collapse ▴"
 // in the language of msgs.
@@ -8832,7 +10416,9 @@ func (msgs Messages) DashboardCollapseStack() string {
 
 // DashboardStackedLabel says "{count} More Rules"
 // in the language the app shows.
-func DashboardStackedLabel(count int) string { return In(i18n.Locale()).DashboardStackedLabel(count) }
+func DashboardStackedLabel(count int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardStackedLabel(count) })
+}
 
 // DashboardStackedLabel says "{count} More Rules"
 // in the language of msgs.
@@ -8842,7 +10428,9 @@ func (msgs Messages) DashboardStackedLabel(count int) string {
 
 // DashboardUnstackAction says "Expand ▾"
 // in the language the app shows.
-func DashboardUnstackAction() string { return In(i18n.Locale()).DashboardUnstackAction() }
+func DashboardUnstackAction() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardUnstackAction() })
+}
 
 // DashboardUnstackAction says "Expand ▾"
 // in the language of msgs.
@@ -8852,7 +10440,9 @@ func (msgs Messages) DashboardUnstackAction() string {
 
 // DashboardHubModePort says "Port Listen"
 // in the language the app shows.
-func DashboardHubModePort() string { return In(i18n.Locale()).DashboardHubModePort() }
+func DashboardHubModePort() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubModePort() })
+}
 
 // DashboardHubModePort says "Port Listen"
 // in the language of msgs.
@@ -8862,7 +10452,9 @@ func (msgs Messages) DashboardHubModePort() string {
 
 // DashboardHubModeSysproxy says "System Proxy"
 // in the language the app shows.
-func DashboardHubModeSysproxy() string { return In(i18n.Locale()).DashboardHubModeSysproxy() }
+func DashboardHubModeSysproxy() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubModeSysproxy() })
+}
 
 // DashboardHubModeSysproxy says "System Proxy"
 // in the language of msgs.
@@ -8872,7 +10464,9 @@ func (msgs Messages) DashboardHubModeSysproxy() string {
 
 // DashboardHubModeTun says "TUN Interface"
 // in the language the app shows.
-func DashboardHubModeTun() string { return In(i18n.Locale()).DashboardHubModeTun() }
+func DashboardHubModeTun() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubModeTun() })
+}
 
 // DashboardHubModeTun says "TUN Interface"
 // in the language of msgs.
@@ -8883,7 +10477,7 @@ func (msgs Messages) DashboardHubModeTun() string {
 // DashboardHubThroughputMeta says "Total · {conns} active conns"
 // in the language the app shows.
 func DashboardHubThroughputMeta(conns int) string {
-	return In(i18n.Locale()).DashboardHubThroughputMeta(conns)
+	return i18n.Say(func(l string) string { return In(l).DashboardHubThroughputMeta(conns) })
 }
 
 // DashboardHubThroughputMeta says "Total · {conns} active conns"
@@ -8894,7 +10488,9 @@ func (msgs Messages) DashboardHubThroughputMeta(conns int) string {
 
 // DashboardHubDNSLabel says "DNS"
 // in the language the app shows.
-func DashboardHubDNSLabel() string { return In(i18n.Locale()).DashboardHubDNSLabel() }
+func DashboardHubDNSLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubDNSLabel() })
+}
 
 // DashboardHubDNSLabel says "DNS"
 // in the language of msgs.
@@ -8904,7 +10500,9 @@ func (msgs Messages) DashboardHubDNSLabel() string {
 
 // DashboardHubDNSValue says "Split-DoH · No FakeIP"
 // in the language the app shows.
-func DashboardHubDNSValue() string { return In(i18n.Locale()).DashboardHubDNSValue() }
+func DashboardHubDNSValue() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubDNSValue() })
+}
 
 // DashboardHubDNSValue says "Split-DoH · No FakeIP"
 // in the language of msgs.
@@ -8914,7 +10512,9 @@ func (msgs Messages) DashboardHubDNSValue() string {
 
 // DashboardHubPoolLabel says "Proxy Pool"
 // in the language the app shows.
-func DashboardHubPoolLabel() string { return In(i18n.Locale()).DashboardHubPoolLabel() }
+func DashboardHubPoolLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubPoolLabel() })
+}
 
 // DashboardHubPoolLabel says "Proxy Pool"
 // in the language of msgs.
@@ -8925,7 +10525,7 @@ func (msgs Messages) DashboardHubPoolLabel() string {
 // DashboardHubPoolValue says "{online} / {total} online"
 // in the language the app shows.
 func DashboardHubPoolValue(online int, total int) string {
-	return In(i18n.Locale()).DashboardHubPoolValue(online, total)
+	return i18n.Say(func(l string) string { return In(l).DashboardHubPoolValue(online, total) })
 }
 
 // DashboardHubPoolValue says "{online} / {total} online"
@@ -8936,7 +10536,9 @@ func (msgs Messages) DashboardHubPoolValue(online int, total int) string {
 
 // DashboardHubBlockedLabel says "24h Blocked"
 // in the language the app shows.
-func DashboardHubBlockedLabel() string { return In(i18n.Locale()).DashboardHubBlockedLabel() }
+func DashboardHubBlockedLabel() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardHubBlockedLabel() })
+}
 
 // DashboardHubBlockedLabel says "24h Blocked"
 // in the language of msgs.
@@ -8947,7 +10549,7 @@ func (msgs Messages) DashboardHubBlockedLabel() string {
 // DashboardLaneBlockedCount says "{count} hits"
 // in the language the app shows.
 func DashboardLaneBlockedCount(count string) string {
-	return In(i18n.Locale()).DashboardLaneBlockedCount(count)
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneBlockedCount(count) })
 }
 
 // DashboardLaneBlockedCount says "{count} hits"
@@ -8959,7 +10561,7 @@ func (msgs Messages) DashboardLaneBlockedCount(count string) string {
 // DashboardLaneBlockedRate says "{rate}% blocked"
 // in the language the app shows.
 func DashboardLaneBlockedRate(rate string) string {
-	return In(i18n.Locale()).DashboardLaneBlockedRate(rate)
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneBlockedRate(rate) })
 }
 
 // DashboardLaneBlockedRate says "{rate}% blocked"
@@ -8970,7 +10572,9 @@ func (msgs Messages) DashboardLaneBlockedRate(rate string) string {
 
 // DashboardLaneDualBlock says "Dual-Layer Block"
 // in the language the app shows.
-func DashboardLaneDualBlock() string { return In(i18n.Locale()).DashboardLaneDualBlock() }
+func DashboardLaneDualBlock() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneDualBlock() })
+}
 
 // DashboardLaneDualBlock says "Dual-Layer Block"
 // in the language of msgs.
@@ -8980,7 +10584,9 @@ func (msgs Messages) DashboardLaneDualBlock() string {
 
 // DashboardLaneFallback says "Fallback Policy"
 // in the language the app shows.
-func DashboardLaneFallback() string { return In(i18n.Locale()).DashboardLaneFallback() }
+func DashboardLaneFallback() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneFallback() })
+}
 
 // DashboardLaneFallback says "Fallback Policy"
 // in the language of msgs.
@@ -8990,7 +10596,9 @@ func (msgs Messages) DashboardLaneFallback() string {
 
 // DashboardLaneTailnet says "Tailnet Mesh"
 // in the language the app shows.
-func DashboardLaneTailnet() string { return In(i18n.Locale()).DashboardLaneTailnet() }
+func DashboardLaneTailnet() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneTailnet() })
+}
 
 // DashboardLaneTailnet says "Tailnet Mesh"
 // in the language of msgs.
@@ -9000,7 +10608,9 @@ func (msgs Messages) DashboardLaneTailnet() string {
 
 // DashboardLaneTailnetHost says "Host Coop"
 // in the language the app shows.
-func DashboardLaneTailnetHost() string { return In(i18n.Locale()).DashboardLaneTailnetHost() }
+func DashboardLaneTailnetHost() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneTailnetHost() })
+}
 
 // DashboardLaneTailnetHost says "Host Coop"
 // in the language of msgs.
@@ -9010,7 +10620,9 @@ func (msgs Messages) DashboardLaneTailnetHost() string {
 
 // DashboardLaneTailnetEmbedded says "Embedded tsnet"
 // in the language the app shows.
-func DashboardLaneTailnetEmbedded() string { return In(i18n.Locale()).DashboardLaneTailnetEmbedded() }
+func DashboardLaneTailnetEmbedded() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneTailnetEmbedded() })
+}
 
 // DashboardLaneTailnetEmbedded says "Embedded tsnet"
 // in the language of msgs.
@@ -9020,7 +10632,9 @@ func (msgs Messages) DashboardLaneTailnetEmbedded() string {
 
 // DashboardLaneDirect says "Direct"
 // in the language the app shows.
-func DashboardLaneDirect() string { return In(i18n.Locale()).DashboardLaneDirect() }
+func DashboardLaneDirect() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneDirect() })
+}
 
 // DashboardLaneDirect says "Direct"
 // in the language of msgs.
@@ -9030,7 +10644,9 @@ func (msgs Messages) DashboardLaneDirect() string {
 
 // DashboardLaneWarp says "WARP+"
 // in the language the app shows.
-func DashboardLaneWarp() string { return In(i18n.Locale()).DashboardLaneWarp() }
+func DashboardLaneWarp() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneWarp() })
+}
 
 // DashboardLaneWarp says "WARP+"
 // in the language of msgs.
@@ -9040,7 +10656,9 @@ func (msgs Messages) DashboardLaneWarp() string {
 
 // DashboardLaneNoActiveNodes says "No online nodes"
 // in the language the app shows.
-func DashboardLaneNoActiveNodes() string { return In(i18n.Locale()).DashboardLaneNoActiveNodes() }
+func DashboardLaneNoActiveNodes() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneNoActiveNodes() })
+}
 
 // DashboardLaneNoActiveNodes says "No online nodes"
 // in the language of msgs.
@@ -9051,7 +10669,7 @@ func (msgs Messages) DashboardLaneNoActiveNodes() string {
 // DashboardLaneRulesCount says "{count} rules"
 // in the language the app shows.
 func DashboardLaneRulesCount(count string) string {
-	return In(i18n.Locale()).DashboardLaneRulesCount(count)
+	return i18n.Say(func(l string) string { return In(l).DashboardLaneRulesCount(count) })
 }
 
 // DashboardLaneRulesCount says "{count} rules"
@@ -9062,7 +10680,9 @@ func (msgs Messages) DashboardLaneRulesCount(count string) string {
 
 // DashboardSpeedTitle says "60s Live Throughput"
 // in the language the app shows.
-func DashboardSpeedTitle() string { return In(i18n.Locale()).DashboardSpeedTitle() }
+func DashboardSpeedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSpeedTitle() })
+}
 
 // DashboardSpeedTitle says "60s Live Throughput"
 // in the language of msgs.
@@ -9072,7 +10692,9 @@ func (msgs Messages) DashboardSpeedTitle() string {
 
 // DashboardSpeedLegend says "DL Cobalt · UL Emerald"
 // in the language the app shows.
-func DashboardSpeedLegend() string { return In(i18n.Locale()).DashboardSpeedLegend() }
+func DashboardSpeedLegend() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSpeedLegend() })
+}
 
 // DashboardSpeedLegend says "DL Cobalt · UL Emerald"
 // in the language of msgs.
@@ -9082,7 +10704,9 @@ func (msgs Messages) DashboardSpeedLegend() string {
 
 // DashboardSpeedPeakNow says "Peak {peak} · Now"
 // in the language the app shows.
-func DashboardSpeedPeakNow(peak string) string { return In(i18n.Locale()).DashboardSpeedPeakNow(peak) }
+func DashboardSpeedPeakNow(peak string) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardSpeedPeakNow(peak) })
+}
 
 // DashboardSpeedPeakNow says "Peak {peak} · Now"
 // in the language of msgs.
@@ -9092,7 +10716,9 @@ func (msgs Messages) DashboardSpeedPeakNow(peak string) string {
 
 // DashboardFailureTitle says "Failure Monitor"
 // in the language the app shows.
-func DashboardFailureTitle() string { return In(i18n.Locale()).DashboardFailureTitle() }
+func DashboardFailureTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureTitle() })
+}
 
 // DashboardFailureTitle says "Failure Monitor"
 // in the language of msgs.
@@ -9103,7 +10729,7 @@ func (msgs Messages) DashboardFailureTitle() string {
 // DashboardFailureUnresolved says "{count} unresolved"
 // in the language the app shows.
 func DashboardFailureUnresolved(count int) string {
-	return In(i18n.Locale()).DashboardFailureUnresolved(count)
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureUnresolved(count) })
 }
 
 // DashboardFailureUnresolved says "{count} unresolved"
@@ -9114,7 +10740,9 @@ func (msgs Messages) DashboardFailureUnresolved(count int) string {
 
 // DashboardFailureAllClear says "All Clear"
 // in the language the app shows.
-func DashboardFailureAllClear() string { return In(i18n.Locale()).DashboardFailureAllClear() }
+func DashboardFailureAllClear() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureAllClear() })
+}
 
 // DashboardFailureAllClear says "All Clear"
 // in the language of msgs.
@@ -9124,7 +10752,9 @@ func (msgs Messages) DashboardFailureAllClear() string {
 
 // DashboardFailureEmpty says "No unresolved connection or DNS failures"
 // in the language the app shows.
-func DashboardFailureEmpty() string { return In(i18n.Locale()).DashboardFailureEmpty() }
+func DashboardFailureEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureEmpty() })
+}
 
 // DashboardFailureEmpty says "No unresolved connection or DNS failures"
 // in the language of msgs.
@@ -9134,7 +10764,9 @@ func (msgs Messages) DashboardFailureEmpty() string {
 
 // DashboardFailureCatDirect says "Direct Fail"
 // in the language the app shows.
-func DashboardFailureCatDirect() string { return In(i18n.Locale()).DashboardFailureCatDirect() }
+func DashboardFailureCatDirect() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureCatDirect() })
+}
 
 // DashboardFailureCatDirect says "Direct Fail"
 // in the language of msgs.
@@ -9144,7 +10776,9 @@ func (msgs Messages) DashboardFailureCatDirect() string {
 
 // DashboardFailureCatProxy says "Proxy Fail"
 // in the language the app shows.
-func DashboardFailureCatProxy() string { return In(i18n.Locale()).DashboardFailureCatProxy() }
+func DashboardFailureCatProxy() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureCatProxy() })
+}
 
 // DashboardFailureCatProxy says "Proxy Fail"
 // in the language of msgs.
@@ -9154,7 +10788,9 @@ func (msgs Messages) DashboardFailureCatProxy() string {
 
 // DashboardFailureCatDNS says "DNS Fail"
 // in the language the app shows.
-func DashboardFailureCatDNS() string { return In(i18n.Locale()).DashboardFailureCatDNS() }
+func DashboardFailureCatDNS() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureCatDNS() })
+}
 
 // DashboardFailureCatDNS says "DNS Fail"
 // in the language of msgs.
@@ -9165,7 +10801,7 @@ func (msgs Messages) DashboardFailureCatDNS() string {
 // DashboardFailureSub says "{category} ×{count} · Rule: {rule}"
 // in the language the app shows.
 func DashboardFailureSub(category string, count int, rule string) string {
-	return In(i18n.Locale()).DashboardFailureSub(category, count, rule)
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureSub(category, count, rule) })
 }
 
 // DashboardFailureSub says "{category} ×{count} · Rule: {rule}"
@@ -9176,7 +10812,9 @@ func (msgs Messages) DashboardFailureSub(category string, count int, rule string
 
 // DashboardFailureSuggestProxy says "Route via Proxy"
 // in the language the app shows.
-func DashboardFailureSuggestProxy() string { return In(i18n.Locale()).DashboardFailureSuggestProxy() }
+func DashboardFailureSuggestProxy() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureSuggestProxy() })
+}
 
 // DashboardFailureSuggestProxy says "Route via Proxy"
 // in the language of msgs.
@@ -9186,7 +10824,9 @@ func (msgs Messages) DashboardFailureSuggestProxy() string {
 
 // DashboardFailureSuggestDirect says "Route Direct"
 // in the language the app shows.
-func DashboardFailureSuggestDirect() string { return In(i18n.Locale()).DashboardFailureSuggestDirect() }
+func DashboardFailureSuggestDirect() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureSuggestDirect() })
+}
 
 // DashboardFailureSuggestDirect says "Route Direct"
 // in the language of msgs.
@@ -9196,7 +10836,9 @@ func (msgs Messages) DashboardFailureSuggestDirect() string {
 
 // DashboardAppsTitle says "App Traffic"
 // in the language the app shows.
-func DashboardAppsTitle() string { return In(i18n.Locale()).DashboardAppsTitle() }
+func DashboardAppsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsTitle() })
+}
 
 // DashboardAppsTitle says "App Traffic"
 // in the language of msgs.
@@ -9207,7 +10849,7 @@ func (msgs Messages) DashboardAppsTitle() string {
 // DashboardAppsFocus says "Focus \"{rule}\" · {range}"
 // in the language the app shows.
 func DashboardAppsFocus(rule string, range_ string) string {
-	return In(i18n.Locale()).DashboardAppsFocus(rule, range_)
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsFocus(rule, range_) })
 }
 
 // DashboardAppsFocus says "Focus \"{rule}\" · {range}"
@@ -9218,7 +10860,9 @@ func (msgs Messages) DashboardAppsFocus(rule string, range_ string) string {
 
 // DashboardAppsRangeToday says "Today"
 // in the language the app shows.
-func DashboardAppsRangeToday() string { return In(i18n.Locale()).DashboardAppsRangeToday() }
+func DashboardAppsRangeToday() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsRangeToday() })
+}
 
 // DashboardAppsRangeToday says "Today"
 // in the language of msgs.
@@ -9228,7 +10872,9 @@ func (msgs Messages) DashboardAppsRangeToday() string {
 
 // DashboardAppsRange7d says "7d"
 // in the language the app shows.
-func DashboardAppsRange7d() string { return In(i18n.Locale()).DashboardAppsRange7d() }
+func DashboardAppsRange7d() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsRange7d() })
+}
 
 // DashboardAppsRange7d says "7d"
 // in the language of msgs.
@@ -9238,7 +10884,9 @@ func (msgs Messages) DashboardAppsRange7d() string {
 
 // DashboardAppsRange30d says "30d"
 // in the language the app shows.
-func DashboardAppsRange30d() string { return In(i18n.Locale()).DashboardAppsRange30d() }
+func DashboardAppsRange30d() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsRange30d() })
+}
 
 // DashboardAppsRange30d says "30d"
 // in the language of msgs.
@@ -9248,7 +10896,9 @@ func (msgs Messages) DashboardAppsRange30d() string {
 
 // DashboardAppsRange7dLong says "Last 7d"
 // in the language the app shows.
-func DashboardAppsRange7dLong() string { return In(i18n.Locale()).DashboardAppsRange7dLong() }
+func DashboardAppsRange7dLong() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsRange7dLong() })
+}
 
 // DashboardAppsRange7dLong says "Last 7d"
 // in the language of msgs.
@@ -9258,7 +10908,9 @@ func (msgs Messages) DashboardAppsRange7dLong() string {
 
 // DashboardAppsRange30dLong says "Last 30d"
 // in the language the app shows.
-func DashboardAppsRange30dLong() string { return In(i18n.Locale()).DashboardAppsRange30dLong() }
+func DashboardAppsRange30dLong() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsRange30dLong() })
+}
 
 // DashboardAppsRange30dLong says "Last 30d"
 // in the language of msgs.
@@ -9268,7 +10920,9 @@ func (msgs Messages) DashboardAppsRange30dLong() string {
 
 // DashboardAppsColApp says "App"
 // in the language the app shows.
-func DashboardAppsColApp() string { return In(i18n.Locale()).DashboardAppsColApp() }
+func DashboardAppsColApp() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsColApp() })
+}
 
 // DashboardAppsColApp says "App"
 // in the language of msgs.
@@ -9278,7 +10932,9 @@ func (msgs Messages) DashboardAppsColApp() string {
 
 // DashboardAppsColLane says "Primary Lane"
 // in the language the app shows.
-func DashboardAppsColLane() string { return In(i18n.Locale()).DashboardAppsColLane() }
+func DashboardAppsColLane() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsColLane() })
+}
 
 // DashboardAppsColLane says "Primary Lane"
 // in the language of msgs.
@@ -9288,7 +10944,9 @@ func (msgs Messages) DashboardAppsColLane() string {
 
 // DashboardAppsColShare says "Share"
 // in the language the app shows.
-func DashboardAppsColShare() string { return In(i18n.Locale()).DashboardAppsColShare() }
+func DashboardAppsColShare() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsColShare() })
+}
 
 // DashboardAppsColShare says "Share"
 // in the language of msgs.
@@ -9298,7 +10956,9 @@ func (msgs Messages) DashboardAppsColShare() string {
 
 // DashboardAppsColDLUL says "DL / UL"
 // in the language the app shows.
-func DashboardAppsColDLUL() string { return In(i18n.Locale()).DashboardAppsColDLUL() }
+func DashboardAppsColDLUL() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsColDLUL() })
+}
 
 // DashboardAppsColDLUL says "DL / UL"
 // in the language of msgs.
@@ -9308,7 +10968,9 @@ func (msgs Messages) DashboardAppsColDLUL() string {
 
 // DashboardAppsColTotal says "Total"
 // in the language the app shows.
-func DashboardAppsColTotal() string { return In(i18n.Locale()).DashboardAppsColTotal() }
+func DashboardAppsColTotal() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsColTotal() })
+}
 
 // DashboardAppsColTotal says "Total"
 // in the language of msgs.
@@ -9318,7 +10980,9 @@ func (msgs Messages) DashboardAppsColTotal() string {
 
 // DashboardAppsEmpty says "No application traffic recorded in this window yet"
 // in the language the app shows.
-func DashboardAppsEmpty() string { return In(i18n.Locale()).DashboardAppsEmpty() }
+func DashboardAppsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsEmpty() })
+}
 
 // DashboardAppsEmpty says "No application traffic recorded in this window yet"
 // in the language of msgs.
@@ -9328,7 +10992,9 @@ func (msgs Messages) DashboardAppsEmpty() string {
 
 // DashboardAppSystem says "System"
 // in the language the app shows.
-func DashboardAppSystem() string { return In(i18n.Locale()).DashboardAppSystem() }
+func DashboardAppSystem() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppSystem() })
+}
 
 // DashboardAppSystem says "System"
 // in the language of msgs.
@@ -9338,7 +11004,9 @@ func (msgs Messages) DashboardAppSystem() string {
 
 // DashboardAppLAN says "LAN Client"
 // in the language the app shows.
-func DashboardAppLAN() string { return In(i18n.Locale()).DashboardAppLAN() }
+func DashboardAppLAN() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppLAN() })
+}
 
 // DashboardAppLAN says "LAN Client"
 // in the language of msgs.
@@ -9348,7 +11016,9 @@ func (msgs Messages) DashboardAppLAN() string {
 
 // DashboardEwmaTitle says "Proxy Pool EWMA Scoring"
 // in the language the app shows.
-func DashboardEwmaTitle() string { return In(i18n.Locale()).DashboardEwmaTitle() }
+func DashboardEwmaTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaTitle() })
+}
 
 // DashboardEwmaTitle says "Proxy Pool EWMA Scoring"
 // in the language of msgs.
@@ -9358,7 +11028,9 @@ func (msgs Messages) DashboardEwmaTitle() string {
 
 // DashboardEwmaFormula says "EWMA / SR² + Circuit Penalty"
 // in the language the app shows.
-func DashboardEwmaFormula() string { return In(i18n.Locale()).DashboardEwmaFormula() }
+func DashboardEwmaFormula() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaFormula() })
+}
 
 // DashboardEwmaFormula says "EWMA / SR² + Circuit Penalty"
 // in the language of msgs.
@@ -9368,7 +11040,9 @@ func (msgs Messages) DashboardEwmaFormula() string {
 
 // DashboardManageNodes says "Manage Nodes →"
 // in the language the app shows.
-func DashboardManageNodes() string { return In(i18n.Locale()).DashboardManageNodes() }
+func DashboardManageNodes() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardManageNodes() })
+}
 
 // DashboardManageNodes says "Manage Nodes →"
 // in the language of msgs.
@@ -9378,7 +11052,9 @@ func (msgs Messages) DashboardManageNodes() string {
 
 // DashboardEwmaColNode says "Node / Engine"
 // in the language the app shows.
-func DashboardEwmaColNode() string { return In(i18n.Locale()).DashboardEwmaColNode() }
+func DashboardEwmaColNode() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaColNode() })
+}
 
 // DashboardEwmaColNode says "Node / Engine"
 // in the language of msgs.
@@ -9388,7 +11064,9 @@ func (msgs Messages) DashboardEwmaColNode() string {
 
 // DashboardEwmaColEWMA says "EWMA"
 // in the language the app shows.
-func DashboardEwmaColEWMA() string { return In(i18n.Locale()).DashboardEwmaColEWMA() }
+func DashboardEwmaColEWMA() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaColEWMA() })
+}
 
 // DashboardEwmaColEWMA says "EWMA"
 // in the language of msgs.
@@ -9398,7 +11076,9 @@ func (msgs Messages) DashboardEwmaColEWMA() string {
 
 // DashboardEwmaColSR says "Success"
 // in the language the app shows.
-func DashboardEwmaColSR() string { return In(i18n.Locale()).DashboardEwmaColSR() }
+func DashboardEwmaColSR() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaColSR() })
+}
 
 // DashboardEwmaColSR says "Success"
 // in the language of msgs.
@@ -9408,7 +11088,9 @@ func (msgs Messages) DashboardEwmaColSR() string {
 
 // DashboardEwmaColScore says "Score"
 // in the language the app shows.
-func DashboardEwmaColScore() string { return In(i18n.Locale()).DashboardEwmaColScore() }
+func DashboardEwmaColScore() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaColScore() })
+}
 
 // DashboardEwmaColScore says "Score"
 // in the language of msgs.
@@ -9418,7 +11100,9 @@ func (msgs Messages) DashboardEwmaColScore() string {
 
 // DashboardEwmaColCircuit says "Circuit"
 // in the language the app shows.
-func DashboardEwmaColCircuit() string { return In(i18n.Locale()).DashboardEwmaColCircuit() }
+func DashboardEwmaColCircuit() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaColCircuit() })
+}
 
 // DashboardEwmaColCircuit says "Circuit"
 // in the language of msgs.
@@ -9428,7 +11112,9 @@ func (msgs Messages) DashboardEwmaColCircuit() string {
 
 // DashboardEwmaColAction says "Probe"
 // in the language the app shows.
-func DashboardEwmaColAction() string { return In(i18n.Locale()).DashboardEwmaColAction() }
+func DashboardEwmaColAction() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaColAction() })
+}
 
 // DashboardEwmaColAction says "Probe"
 // in the language of msgs.
@@ -9438,7 +11124,9 @@ func (msgs Messages) DashboardEwmaColAction() string {
 
 // DashboardEwmaEmpty says "No proxy nodes configured yet"
 // in the language the app shows.
-func DashboardEwmaEmpty() string { return In(i18n.Locale()).DashboardEwmaEmpty() }
+func DashboardEwmaEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaEmpty() })
+}
 
 // DashboardEwmaEmpty says "No proxy nodes configured yet"
 // in the language of msgs.
@@ -9448,7 +11136,9 @@ func (msgs Messages) DashboardEwmaEmpty() string {
 
 // DashboardEwmaEmptyRunning says "No active proxy nodes running"
 // in the language the app shows.
-func DashboardEwmaEmptyRunning() string { return In(i18n.Locale()).DashboardEwmaEmptyRunning() }
+func DashboardEwmaEmptyRunning() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaEmptyRunning() })
+}
 
 // DashboardEwmaEmptyRunning says "No active proxy nodes running"
 // in the language of msgs.
@@ -9458,7 +11148,9 @@ func (msgs Messages) DashboardEwmaEmptyRunning() string {
 
 // DashboardEwmaCircuitNormal says "Healthy"
 // in the language the app shows.
-func DashboardEwmaCircuitNormal() string { return In(i18n.Locale()).DashboardEwmaCircuitNormal() }
+func DashboardEwmaCircuitNormal() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaCircuitNormal() })
+}
 
 // DashboardEwmaCircuitNormal says "Healthy"
 // in the language of msgs.
@@ -9468,7 +11160,9 @@ func (msgs Messages) DashboardEwmaCircuitNormal() string {
 
 // DashboardEwmaCircuitHalfOpen says "Half-Open"
 // in the language the app shows.
-func DashboardEwmaCircuitHalfOpen() string { return In(i18n.Locale()).DashboardEwmaCircuitHalfOpen() }
+func DashboardEwmaCircuitHalfOpen() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaCircuitHalfOpen() })
+}
 
 // DashboardEwmaCircuitHalfOpen says "Half-Open"
 // in the language of msgs.
@@ -9478,7 +11172,9 @@ func (msgs Messages) DashboardEwmaCircuitHalfOpen() string {
 
 // DashboardEwmaCircuitOpen says "Tripped"
 // in the language the app shows.
-func DashboardEwmaCircuitOpen() string { return In(i18n.Locale()).DashboardEwmaCircuitOpen() }
+func DashboardEwmaCircuitOpen() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaCircuitOpen() })
+}
 
 // DashboardEwmaCircuitOpen says "Tripped"
 // in the language of msgs.
@@ -9489,7 +11185,7 @@ func (msgs Messages) DashboardEwmaCircuitOpen() string {
 // DashboardEwmaProbeTooltip says "Probe {name}"
 // in the language the app shows.
 func DashboardEwmaProbeTooltip(name string) string {
-	return In(i18n.Locale()).DashboardEwmaProbeTooltip(name)
+	return i18n.Say(func(l string) string { return In(l).DashboardEwmaProbeTooltip(name) })
 }
 
 // DashboardEwmaProbeTooltip says "Probe {name}"
@@ -9500,7 +11196,9 @@ func (msgs Messages) DashboardEwmaProbeTooltip(name string) string {
 
 // NodesSortLabel says "Sort"
 // in the language the app shows.
-func NodesSortLabel() string { return In(i18n.Locale()).NodesSortLabel() }
+func NodesSortLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSortLabel() })
+}
 
 // NodesSortLabel says "Sort"
 // in the language of msgs.
@@ -9510,7 +11208,9 @@ func (msgs Messages) NodesSortLabel() string {
 
 // NodesSortCustom says "Custom"
 // in the language the app shows.
-func NodesSortCustom() string { return In(i18n.Locale()).NodesSortCustom() }
+func NodesSortCustom() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSortCustom() })
+}
 
 // NodesSortCustom says "Custom"
 // in the language of msgs.
@@ -9520,7 +11220,9 @@ func (msgs Messages) NodesSortCustom() string {
 
 // NodesSortLatency says "Lowest Latency"
 // in the language the app shows.
-func NodesSortLatency() string { return In(i18n.Locale()).NodesSortLatency() }
+func NodesSortLatency() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSortLatency() })
+}
 
 // NodesSortLatency says "Lowest Latency"
 // in the language of msgs.
@@ -9530,7 +11232,9 @@ func (msgs Messages) NodesSortLatency() string {
 
 // NodesSortName says "Name (A–Z)"
 // in the language the app shows.
-func NodesSortName() string { return In(i18n.Locale()).NodesSortName() }
+func NodesSortName() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSortName() })
+}
 
 // NodesSortName says "Name (A–Z)"
 // in the language of msgs.
@@ -9540,7 +11244,9 @@ func (msgs Messages) NodesSortName() string {
 
 // NodesSortLatencyNoData says "Start or probe nodes to sort by latency"
 // in the language the app shows.
-func NodesSortLatencyNoData() string { return In(i18n.Locale()).NodesSortLatencyNoData() }
+func NodesSortLatencyNoData() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSortLatencyNoData() })
+}
 
 // NodesSortLatencyNoData says "Start or probe nodes to sort by latency"
 // in the language of msgs.
@@ -9550,7 +11256,9 @@ func (msgs Messages) NodesSortLatencyNoData() string {
 
 // NodesSortRefreshOrder says "Re-sort by latest latency"
 // in the language the app shows.
-func NodesSortRefreshOrder() string { return In(i18n.Locale()).NodesSortRefreshOrder() }
+func NodesSortRefreshOrder() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSortRefreshOrder() })
+}
 
 // NodesSortRefreshOrder says "Re-sort by latest latency"
 // in the language of msgs.
@@ -9560,7 +11268,9 @@ func (msgs Messages) NodesSortRefreshOrder() string {
 
 // ActionPinNode says "Pin to Top"
 // in the language the app shows.
-func ActionPinNode() string { return In(i18n.Locale()).ActionPinNode() }
+func ActionPinNode() string {
+	return i18n.Say(func(l string) string { return In(l).ActionPinNode() })
+}
 
 // ActionPinNode says "Pin to Top"
 // in the language of msgs.
@@ -9570,7 +11280,9 @@ func (msgs Messages) ActionPinNode() string {
 
 // ActionUnpinNode says "Unpin"
 // in the language the app shows.
-func ActionUnpinNode() string { return In(i18n.Locale()).ActionUnpinNode() }
+func ActionUnpinNode() string {
+	return i18n.Say(func(l string) string { return In(l).ActionUnpinNode() })
+}
 
 // ActionUnpinNode says "Unpin"
 // in the language of msgs.
@@ -9580,7 +11292,9 @@ func (msgs Messages) ActionUnpinNode() string {
 
 // ActionMoveNodeToTop says "Move to Top"
 // in the language the app shows.
-func ActionMoveNodeToTop() string { return In(i18n.Locale()).ActionMoveNodeToTop() }
+func ActionMoveNodeToTop() string {
+	return i18n.Say(func(l string) string { return In(l).ActionMoveNodeToTop() })
+}
 
 // ActionMoveNodeToTop says "Move to Top"
 // in the language of msgs.
@@ -9590,7 +11304,9 @@ func (msgs Messages) ActionMoveNodeToTop() string {
 
 // ActionMoveNodeUp says "Move Up"
 // in the language the app shows.
-func ActionMoveNodeUp() string { return In(i18n.Locale()).ActionMoveNodeUp() }
+func ActionMoveNodeUp() string {
+	return i18n.Say(func(l string) string { return In(l).ActionMoveNodeUp() })
+}
 
 // ActionMoveNodeUp says "Move Up"
 // in the language of msgs.
@@ -9600,7 +11316,9 @@ func (msgs Messages) ActionMoveNodeUp() string {
 
 // ActionMoveNodeDown says "Move Down"
 // in the language the app shows.
-func ActionMoveNodeDown() string { return In(i18n.Locale()).ActionMoveNodeDown() }
+func ActionMoveNodeDown() string {
+	return i18n.Say(func(l string) string { return In(l).ActionMoveNodeDown() })
+}
 
 // ActionMoveNodeDown says "Move Down"
 // in the language of msgs.
@@ -9610,7 +11328,9 @@ func (msgs Messages) ActionMoveNodeDown() string {
 
 // NodePinnedBadgeTooltip says "Pinned · Click to unpin"
 // in the language the app shows.
-func NodePinnedBadgeTooltip() string { return In(i18n.Locale()).NodePinnedBadgeTooltip() }
+func NodePinnedBadgeTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).NodePinnedBadgeTooltip() })
+}
 
 // NodePinnedBadgeTooltip says "Pinned · Click to unpin"
 // in the language of msgs.
@@ -9620,7 +11340,9 @@ func (msgs Messages) NodePinnedBadgeTooltip() string {
 
 // NodeDragReorderTooltip says "Drag to reorder"
 // in the language the app shows.
-func NodeDragReorderTooltip() string { return In(i18n.Locale()).NodeDragReorderTooltip() }
+func NodeDragReorderTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).NodeDragReorderTooltip() })
+}
 
 // NodeDragReorderTooltip says "Drag to reorder"
 // in the language of msgs.
@@ -9630,7 +11352,9 @@ func (msgs Messages) NodeDragReorderTooltip() string {
 
 // ToastNodePinned says "Pinned {name}"
 // in the language the app shows.
-func ToastNodePinned(name string) string { return In(i18n.Locale()).ToastNodePinned(name) }
+func ToastNodePinned(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastNodePinned(name) })
+}
 
 // ToastNodePinned says "Pinned {name}"
 // in the language of msgs.
@@ -9640,7 +11364,9 @@ func (msgs Messages) ToastNodePinned(name string) string {
 
 // ToastNodeUnpinned says "Unpinned {name}"
 // in the language the app shows.
-func ToastNodeUnpinned(name string) string { return In(i18n.Locale()).ToastNodeUnpinned(name) }
+func ToastNodeUnpinned(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastNodeUnpinned(name) })
+}
 
 // ToastNodeUnpinned says "Unpinned {name}"
 // in the language of msgs.
@@ -9650,7 +11376,9 @@ func (msgs Messages) ToastNodeUnpinned(name string) string {
 
 // ToastSwitchedToCustomOrder says "Switched to Custom order"
 // in the language the app shows.
-func ToastSwitchedToCustomOrder() string { return In(i18n.Locale()).ToastSwitchedToCustomOrder() }
+func ToastSwitchedToCustomOrder() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSwitchedToCustomOrder() })
+}
 
 // ToastSwitchedToCustomOrder says "Switched to Custom order"
 // in the language of msgs.
@@ -9660,7 +11388,9 @@ func (msgs Messages) ToastSwitchedToCustomOrder() string {
 
 // DashboardAppsFullStats says "Full Stats →"
 // in the language the app shows.
-func DashboardAppsFullStats() string { return In(i18n.Locale()).DashboardAppsFullStats() }
+func DashboardAppsFullStats() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardAppsFullStats() })
+}
 
 // DashboardAppsFullStats says "Full Stats →"
 // in the language of msgs.
@@ -9670,7 +11400,9 @@ func (msgs Messages) DashboardAppsFullStats() string {
 
 // InsightsTabSecurity says "Security & Blocking"
 // in the language the app shows.
-func InsightsTabSecurity() string { return In(i18n.Locale()).InsightsTabSecurity() }
+func InsightsTabSecurity() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTabSecurity() })
+}
 
 // InsightsTabSecurity says "Security & Blocking"
 // in the language of msgs.
@@ -9680,7 +11412,9 @@ func (msgs Messages) InsightsTabSecurity() string {
 
 // InsightsTabTraffic says "Traffic Statistics"
 // in the language the app shows.
-func InsightsTabTraffic() string { return In(i18n.Locale()).InsightsTabTraffic() }
+func InsightsTabTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTabTraffic() })
+}
 
 // InsightsTabTraffic says "Traffic Statistics"
 // in the language of msgs.
@@ -9691,7 +11425,7 @@ func (msgs Messages) InsightsTabTraffic() string {
 // InsightsTrafficHeaderSummary says "{range} · {total}"
 // in the language the app shows.
 func InsightsTrafficHeaderSummary(range_ string, total string) string {
-	return In(i18n.Locale()).InsightsTrafficHeaderSummary(range_, total)
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficHeaderSummary(range_, total) })
 }
 
 // InsightsTrafficHeaderSummary says "{range} · {total}"
@@ -9702,7 +11436,9 @@ func (msgs Messages) InsightsTrafficHeaderSummary(range_ string, total string) s
 
 // InsightsTrafficKpiTotal says "Total Traffic"
 // in the language the app shows.
-func InsightsTrafficKpiTotal() string { return In(i18n.Locale()).InsightsTrafficKpiTotal() }
+func InsightsTrafficKpiTotal() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficKpiTotal() })
+}
 
 // InsightsTrafficKpiTotal says "Total Traffic"
 // in the language of msgs.
@@ -9712,7 +11448,9 @@ func (msgs Messages) InsightsTrafficKpiTotal() string {
 
 // InsightsTrafficKpiDownload says "Download"
 // in the language the app shows.
-func InsightsTrafficKpiDownload() string { return In(i18n.Locale()).InsightsTrafficKpiDownload() }
+func InsightsTrafficKpiDownload() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficKpiDownload() })
+}
 
 // InsightsTrafficKpiDownload says "Download"
 // in the language of msgs.
@@ -9722,7 +11460,9 @@ func (msgs Messages) InsightsTrafficKpiDownload() string {
 
 // InsightsTrafficKpiUpload says "Upload"
 // in the language the app shows.
-func InsightsTrafficKpiUpload() string { return In(i18n.Locale()).InsightsTrafficKpiUpload() }
+func InsightsTrafficKpiUpload() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficKpiUpload() })
+}
 
 // InsightsTrafficKpiUpload says "Upload"
 // in the language of msgs.
@@ -9732,7 +11472,9 @@ func (msgs Messages) InsightsTrafficKpiUpload() string {
 
 // InsightsTrafficKpiApps says "Tracked Apps"
 // in the language the app shows.
-func InsightsTrafficKpiApps() string { return In(i18n.Locale()).InsightsTrafficKpiApps() }
+func InsightsTrafficKpiApps() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficKpiApps() })
+}
 
 // InsightsTrafficKpiApps says "Tracked Apps"
 // in the language of msgs.
@@ -9742,7 +11484,9 @@ func (msgs Messages) InsightsTrafficKpiApps() string {
 
 // InsightsTrafficKpiDomains says "Tracked Domains"
 // in the language the app shows.
-func InsightsTrafficKpiDomains() string { return In(i18n.Locale()).InsightsTrafficKpiDomains() }
+func InsightsTrafficKpiDomains() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficKpiDomains() })
+}
 
 // InsightsTrafficKpiDomains says "Tracked Domains"
 // in the language of msgs.
@@ -9752,7 +11496,9 @@ func (msgs Messages) InsightsTrafficKpiDomains() string {
 
 // InsightsTrafficDimApps says "By App"
 // in the language the app shows.
-func InsightsTrafficDimApps() string { return In(i18n.Locale()).InsightsTrafficDimApps() }
+func InsightsTrafficDimApps() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficDimApps() })
+}
 
 // InsightsTrafficDimApps says "By App"
 // in the language of msgs.
@@ -9762,7 +11508,9 @@ func (msgs Messages) InsightsTrafficDimApps() string {
 
 // InsightsTrafficDimDomains says "By Domain"
 // in the language the app shows.
-func InsightsTrafficDimDomains() string { return In(i18n.Locale()).InsightsTrafficDimDomains() }
+func InsightsTrafficDimDomains() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficDimDomains() })
+}
 
 // InsightsTrafficDimDomains says "By Domain"
 // in the language of msgs.
@@ -9772,7 +11520,9 @@ func (msgs Messages) InsightsTrafficDimDomains() string {
 
 // InsightsTrafficCount says "{count} items"
 // in the language the app shows.
-func InsightsTrafficCount(count int) string { return In(i18n.Locale()).InsightsTrafficCount(count) }
+func InsightsTrafficCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficCount(count) })
+}
 
 // InsightsTrafficCount says "{count} items"
 // in the language of msgs.
@@ -9783,7 +11533,7 @@ func (msgs Messages) InsightsTrafficCount(count int) string {
 // InsightsTrafficFilteredCount says "{shown} / {total}"
 // in the language the app shows.
 func InsightsTrafficFilteredCount(shown int, total int) string {
-	return In(i18n.Locale()).InsightsTrafficFilteredCount(shown, total)
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficFilteredCount(shown, total) })
 }
 
 // InsightsTrafficFilteredCount says "{shown} / {total}"
@@ -9795,7 +11545,7 @@ func (msgs Messages) InsightsTrafficFilteredCount(shown int, total int) string {
 // InsightsTrafficSearchAppsPlaceholder says "Filter apps or lanes..."
 // in the language the app shows.
 func InsightsTrafficSearchAppsPlaceholder() string {
-	return In(i18n.Locale()).InsightsTrafficSearchAppsPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficSearchAppsPlaceholder() })
 }
 
 // InsightsTrafficSearchAppsPlaceholder says "Filter apps or lanes..."
@@ -9807,7 +11557,7 @@ func (msgs Messages) InsightsTrafficSearchAppsPlaceholder() string {
 // InsightsTrafficSearchDomainsPlaceholder says "Filter domains, IPs, or lanes..."
 // in the language the app shows.
 func InsightsTrafficSearchDomainsPlaceholder() string {
-	return In(i18n.Locale()).InsightsTrafficSearchDomainsPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficSearchDomainsPlaceholder() })
 }
 
 // InsightsTrafficSearchDomainsPlaceholder says "Filter domains, IPs, or lanes..."
@@ -9818,7 +11568,9 @@ func (msgs Messages) InsightsTrafficSearchDomainsPlaceholder() string {
 
 // InsightsTrafficColApp says "Application"
 // in the language the app shows.
-func InsightsTrafficColApp() string { return In(i18n.Locale()).InsightsTrafficColApp() }
+func InsightsTrafficColApp() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColApp() })
+}
 
 // InsightsTrafficColApp says "Application"
 // in the language of msgs.
@@ -9828,7 +11580,9 @@ func (msgs Messages) InsightsTrafficColApp() string {
 
 // InsightsTrafficColDomain says "Domain / Target"
 // in the language the app shows.
-func InsightsTrafficColDomain() string { return In(i18n.Locale()).InsightsTrafficColDomain() }
+func InsightsTrafficColDomain() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColDomain() })
+}
 
 // InsightsTrafficColDomain says "Domain / Target"
 // in the language of msgs.
@@ -9838,7 +11592,9 @@ func (msgs Messages) InsightsTrafficColDomain() string {
 
 // InsightsTrafficColLane says "Primary Lane"
 // in the language the app shows.
-func InsightsTrafficColLane() string { return In(i18n.Locale()).InsightsTrafficColLane() }
+func InsightsTrafficColLane() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColLane() })
+}
 
 // InsightsTrafficColLane says "Primary Lane"
 // in the language of msgs.
@@ -9848,7 +11604,9 @@ func (msgs Messages) InsightsTrafficColLane() string {
 
 // InsightsTrafficColShare says "Share"
 // in the language the app shows.
-func InsightsTrafficColShare() string { return In(i18n.Locale()).InsightsTrafficColShare() }
+func InsightsTrafficColShare() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColShare() })
+}
 
 // InsightsTrafficColShare says "Share"
 // in the language of msgs.
@@ -9858,7 +11616,9 @@ func (msgs Messages) InsightsTrafficColShare() string {
 
 // InsightsTrafficColDownload says "Download"
 // in the language the app shows.
-func InsightsTrafficColDownload() string { return In(i18n.Locale()).InsightsTrafficColDownload() }
+func InsightsTrafficColDownload() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColDownload() })
+}
 
 // InsightsTrafficColDownload says "Download"
 // in the language of msgs.
@@ -9868,7 +11628,9 @@ func (msgs Messages) InsightsTrafficColDownload() string {
 
 // InsightsTrafficColUpload says "Upload"
 // in the language the app shows.
-func InsightsTrafficColUpload() string { return In(i18n.Locale()).InsightsTrafficColUpload() }
+func InsightsTrafficColUpload() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColUpload() })
+}
 
 // InsightsTrafficColUpload says "Upload"
 // in the language of msgs.
@@ -9878,7 +11640,9 @@ func (msgs Messages) InsightsTrafficColUpload() string {
 
 // InsightsTrafficColTotal says "Total"
 // in the language the app shows.
-func InsightsTrafficColTotal() string { return In(i18n.Locale()).InsightsTrafficColTotal() }
+func InsightsTrafficColTotal() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColTotal() })
+}
 
 // InsightsTrafficColTotal says "Total"
 // in the language of msgs.
@@ -9888,7 +11652,9 @@ func (msgs Messages) InsightsTrafficColTotal() string {
 
 // InsightsTrafficColAction says "Action"
 // in the language the app shows.
-func InsightsTrafficColAction() string { return In(i18n.Locale()).InsightsTrafficColAction() }
+func InsightsTrafficColAction() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficColAction() })
+}
 
 // InsightsTrafficColAction says "Action"
 // in the language of msgs.
@@ -9898,7 +11664,9 @@ func (msgs Messages) InsightsTrafficColAction() string {
 
 // InsightsTrafficCreateRule says "Create Rule"
 // in the language the app shows.
-func InsightsTrafficCreateRule() string { return In(i18n.Locale()).InsightsTrafficCreateRule() }
+func InsightsTrafficCreateRule() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficCreateRule() })
+}
 
 // InsightsTrafficCreateRule says "Create Rule"
 // in the language of msgs.
@@ -9909,7 +11677,7 @@ func (msgs Messages) InsightsTrafficCreateRule() string {
 // InsightsTrafficCreateRuleTooltip says "Create a routing rule for {target}"
 // in the language the app shows.
 func InsightsTrafficCreateRuleTooltip(target string) string {
-	return In(i18n.Locale()).InsightsTrafficCreateRuleTooltip(target)
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficCreateRuleTooltip(target) })
 }
 
 // InsightsTrafficCreateRuleTooltip says "Create a routing rule for {target}"
@@ -9921,7 +11689,7 @@ func (msgs Messages) InsightsTrafficCreateRuleTooltip(target string) string {
 // InsightsTrafficActiveConns says "{count} active"
 // in the language the app shows.
 func InsightsTrafficActiveConns(count int) string {
-	return In(i18n.Locale()).InsightsTrafficActiveConns(count)
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficActiveConns(count) })
 }
 
 // InsightsTrafficActiveConns says "{count} active"
@@ -9932,7 +11700,9 @@ func (msgs Messages) InsightsTrafficActiveConns(count int) string {
 
 // InsightsTrafficEmptyApps says "No application traffic recorded in this time window"
 // in the language the app shows.
-func InsightsTrafficEmptyApps() string { return In(i18n.Locale()).InsightsTrafficEmptyApps() }
+func InsightsTrafficEmptyApps() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficEmptyApps() })
+}
 
 // InsightsTrafficEmptyApps says "No application traffic recorded in this time window"
 // in the language of msgs.
@@ -9942,7 +11712,9 @@ func (msgs Messages) InsightsTrafficEmptyApps() string {
 
 // InsightsTrafficEmptyDomains says "No domain traffic recorded in this time window"
 // in the language the app shows.
-func InsightsTrafficEmptyDomains() string { return In(i18n.Locale()).InsightsTrafficEmptyDomains() }
+func InsightsTrafficEmptyDomains() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficEmptyDomains() })
+}
 
 // InsightsTrafficEmptyDomains says "No domain traffic recorded in this time window"
 // in the language of msgs.
@@ -9952,7 +11724,9 @@ func (msgs Messages) InsightsTrafficEmptyDomains() string {
 
 // InsightsTrafficSearchEmpty says "No matching traffic records"
 // in the language the app shows.
-func InsightsTrafficSearchEmpty() string { return In(i18n.Locale()).InsightsTrafficSearchEmpty() }
+func InsightsTrafficSearchEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficSearchEmpty() })
+}
 
 // InsightsTrafficSearchEmpty says "No matching traffic records"
 // in the language of msgs.
@@ -9962,7 +11736,9 @@ func (msgs Messages) InsightsTrafficSearchEmpty() string {
 
 // InsightsTrafficClearSearch says "Clear Search"
 // in the language the app shows.
-func InsightsTrafficClearSearch() string { return In(i18n.Locale()).InsightsTrafficClearSearch() }
+func InsightsTrafficClearSearch() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTrafficClearSearch() })
+}
 
 // InsightsTrafficClearSearch says "Clear Search"
 // in the language of msgs.
@@ -9973,7 +11749,7 @@ func (msgs Messages) InsightsTrafficClearSearch() string {
 // DashboardHeaderActiveConns says "{conns} active conns"
 // in the language the app shows.
 func DashboardHeaderActiveConns(conns int) string {
-	return In(i18n.Locale()).DashboardHeaderActiveConns(conns)
+	return i18n.Say(func(l string) string { return In(l).DashboardHeaderActiveConns(conns) })
 }
 
 // DashboardHeaderActiveConns says "{conns} active conns"
@@ -9985,7 +11761,7 @@ func (msgs Messages) DashboardHeaderActiveConns(conns int) string {
 // DashboardHeaderActiveConnsTooltip says "View live active connections in Insights"
 // in the language the app shows.
 func DashboardHeaderActiveConnsTooltip() string {
-	return In(i18n.Locale()).DashboardHeaderActiveConnsTooltip()
+	return i18n.Say(func(l string) string { return In(l).DashboardHeaderActiveConnsTooltip() })
 }
 
 // DashboardHeaderActiveConnsTooltip says "View live active connections in Insights"
@@ -9997,7 +11773,7 @@ func (msgs Messages) DashboardHeaderActiveConnsTooltip() string {
 // DashboardHeaderTodayTotal says "Today {total}"
 // in the language the app shows.
 func DashboardHeaderTodayTotal(total string) string {
-	return In(i18n.Locale()).DashboardHeaderTodayTotal(total)
+	return i18n.Say(func(l string) string { return In(l).DashboardHeaderTodayTotal(total) })
 }
 
 // DashboardHeaderTodayTotal says "Today {total}"
@@ -10008,7 +11784,9 @@ func (msgs Messages) DashboardHeaderTodayTotal(total string) string {
 
 // InsightsTabConnections says "Active Connections"
 // in the language the app shows.
-func InsightsTabConnections() string { return In(i18n.Locale()).InsightsTabConnections() }
+func InsightsTabConnections() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsTabConnections() })
+}
 
 // InsightsTabConnections says "Active Connections"
 // in the language of msgs.
@@ -10019,7 +11797,7 @@ func (msgs Messages) InsightsTabConnections() string {
 // InsightsConnsHeaderSummary says "{count} live · ↓ {dl} · ↑ {ul}"
 // in the language the app shows.
 func InsightsConnsHeaderSummary(count int, dl string, ul string) string {
-	return In(i18n.Locale()).InsightsConnsHeaderSummary(count, dl, ul)
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsHeaderSummary(count, dl, ul) })
 }
 
 // InsightsConnsHeaderSummary says "{count} live · ↓ {dl} · ↑ {ul}"
@@ -10031,7 +11809,7 @@ func (msgs Messages) InsightsConnsHeaderSummary(count int, dl string, ul string)
 // InsightsConnsHeaderPaused says "Paused · {count} snapshot"
 // in the language the app shows.
 func InsightsConnsHeaderPaused(count int) string {
-	return In(i18n.Locale()).InsightsConnsHeaderPaused(count)
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsHeaderPaused(count) })
 }
 
 // InsightsConnsHeaderPaused says "Paused · {count} snapshot"
@@ -10042,7 +11820,9 @@ func (msgs Messages) InsightsConnsHeaderPaused(count int) string {
 
 // InsightsConnsCloseAll says "Close All"
 // in the language the app shows.
-func InsightsConnsCloseAll() string { return In(i18n.Locale()).InsightsConnsCloseAll() }
+func InsightsConnsCloseAll() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsCloseAll() })
+}
 
 // InsightsConnsCloseAll says "Close All"
 // in the language of msgs.
@@ -10052,7 +11832,9 @@ func (msgs Messages) InsightsConnsCloseAll() string {
 
 // InsightsConnsCloseAllTooltip says "Force-close all active connections so apps reconnect with current routing rules"
 // in the language the app shows.
-func InsightsConnsCloseAllTooltip() string { return In(i18n.Locale()).InsightsConnsCloseAllTooltip() }
+func InsightsConnsCloseAllTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsCloseAllTooltip() })
+}
 
 // InsightsConnsCloseAllTooltip says "Force-close all active connections so apps reconnect with current routing rules"
 // in the language of msgs.
@@ -10062,7 +11844,9 @@ func (msgs Messages) InsightsConnsCloseAllTooltip() string {
 
 // InsightsConnsKpiActive says "Active Connections"
 // in the language the app shows.
-func InsightsConnsKpiActive() string { return In(i18n.Locale()).InsightsConnsKpiActive() }
+func InsightsConnsKpiActive() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsKpiActive() })
+}
 
 // InsightsConnsKpiActive says "Active Connections"
 // in the language of msgs.
@@ -10072,7 +11856,9 @@ func (msgs Messages) InsightsConnsKpiActive() string {
 
 // InsightsConnsKpiDownloadRate says "Live Download"
 // in the language the app shows.
-func InsightsConnsKpiDownloadRate() string { return In(i18n.Locale()).InsightsConnsKpiDownloadRate() }
+func InsightsConnsKpiDownloadRate() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsKpiDownloadRate() })
+}
 
 // InsightsConnsKpiDownloadRate says "Live Download"
 // in the language of msgs.
@@ -10082,7 +11868,9 @@ func (msgs Messages) InsightsConnsKpiDownloadRate() string {
 
 // InsightsConnsKpiUploadRate says "Live Upload"
 // in the language the app shows.
-func InsightsConnsKpiUploadRate() string { return In(i18n.Locale()).InsightsConnsKpiUploadRate() }
+func InsightsConnsKpiUploadRate() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsKpiUploadRate() })
+}
 
 // InsightsConnsKpiUploadRate says "Live Upload"
 // in the language of msgs.
@@ -10092,7 +11880,9 @@ func (msgs Messages) InsightsConnsKpiUploadRate() string {
 
 // InsightsConnsKpiVolume says "Live Session Volume"
 // in the language the app shows.
-func InsightsConnsKpiVolume() string { return In(i18n.Locale()).InsightsConnsKpiVolume() }
+func InsightsConnsKpiVolume() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsKpiVolume() })
+}
 
 // InsightsConnsKpiVolume says "Live Session Volume"
 // in the language of msgs.
@@ -10102,7 +11892,9 @@ func (msgs Messages) InsightsConnsKpiVolume() string {
 
 // InsightsConnsNetAll says "All"
 // in the language the app shows.
-func InsightsConnsNetAll() string { return In(i18n.Locale()).InsightsConnsNetAll() }
+func InsightsConnsNetAll() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsNetAll() })
+}
 
 // InsightsConnsNetAll says "All"
 // in the language of msgs.
@@ -10113,7 +11905,7 @@ func (msgs Messages) InsightsConnsNetAll() string {
 // InsightsConnsSearchPlaceholder says "Filter apps, domains, rules, or nodes..."
 // in the language the app shows.
 func InsightsConnsSearchPlaceholder() string {
-	return In(i18n.Locale()).InsightsConnsSearchPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsSearchPlaceholder() })
 }
 
 // InsightsConnsSearchPlaceholder says "Filter apps, domains, rules, or nodes..."
@@ -10124,7 +11916,9 @@ func (msgs Messages) InsightsConnsSearchPlaceholder() string {
 
 // InsightsConnsColApp says "App"
 // in the language the app shows.
-func InsightsConnsColApp() string { return In(i18n.Locale()).InsightsConnsColApp() }
+func InsightsConnsColApp() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColApp() })
+}
 
 // InsightsConnsColApp says "App"
 // in the language of msgs.
@@ -10134,7 +11928,9 @@ func (msgs Messages) InsightsConnsColApp() string {
 
 // InsightsConnsColTarget says "Target"
 // in the language the app shows.
-func InsightsConnsColTarget() string { return In(i18n.Locale()).InsightsConnsColTarget() }
+func InsightsConnsColTarget() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColTarget() })
+}
 
 // InsightsConnsColTarget says "Target"
 // in the language of msgs.
@@ -10144,7 +11940,9 @@ func (msgs Messages) InsightsConnsColTarget() string {
 
 // InsightsConnsColRoute says "Route / Outbound"
 // in the language the app shows.
-func InsightsConnsColRoute() string { return In(i18n.Locale()).InsightsConnsColRoute() }
+func InsightsConnsColRoute() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColRoute() })
+}
 
 // InsightsConnsColRoute says "Route / Outbound"
 // in the language of msgs.
@@ -10154,7 +11952,9 @@ func (msgs Messages) InsightsConnsColRoute() string {
 
 // InsightsConnsColRate says "Rate"
 // in the language the app shows.
-func InsightsConnsColRate() string { return In(i18n.Locale()).InsightsConnsColRate() }
+func InsightsConnsColRate() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColRate() })
+}
 
 // InsightsConnsColRate says "Rate"
 // in the language of msgs.
@@ -10164,7 +11964,9 @@ func (msgs Messages) InsightsConnsColRate() string {
 
 // InsightsConnsColTraffic says "Traffic"
 // in the language the app shows.
-func InsightsConnsColTraffic() string { return In(i18n.Locale()).InsightsConnsColTraffic() }
+func InsightsConnsColTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColTraffic() })
+}
 
 // InsightsConnsColTraffic says "Traffic"
 // in the language of msgs.
@@ -10174,7 +11976,9 @@ func (msgs Messages) InsightsConnsColTraffic() string {
 
 // InsightsConnsColDuration says "Age"
 // in the language the app shows.
-func InsightsConnsColDuration() string { return In(i18n.Locale()).InsightsConnsColDuration() }
+func InsightsConnsColDuration() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColDuration() })
+}
 
 // InsightsConnsColDuration says "Age"
 // in the language of msgs.
@@ -10184,7 +11988,9 @@ func (msgs Messages) InsightsConnsColDuration() string {
 
 // InsightsConnsColAction says "Action"
 // in the language the app shows.
-func InsightsConnsColAction() string { return In(i18n.Locale()).InsightsConnsColAction() }
+func InsightsConnsColAction() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsColAction() })
+}
 
 // InsightsConnsColAction says "Action"
 // in the language of msgs.
@@ -10194,7 +12000,9 @@ func (msgs Messages) InsightsConnsColAction() string {
 
 // InsightsConnsActionClose says "Disconnect"
 // in the language the app shows.
-func InsightsConnsActionClose() string { return In(i18n.Locale()).InsightsConnsActionClose() }
+func InsightsConnsActionClose() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsActionClose() })
+}
 
 // InsightsConnsActionClose says "Disconnect"
 // in the language of msgs.
@@ -10204,7 +12012,9 @@ func (msgs Messages) InsightsConnsActionClose() string {
 
 // InsightsConnsEmpty says "No active connections right now"
 // in the language the app shows.
-func InsightsConnsEmpty() string { return In(i18n.Locale()).InsightsConnsEmpty() }
+func InsightsConnsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsEmpty() })
+}
 
 // InsightsConnsEmpty says "No active connections right now"
 // in the language of msgs.
@@ -10214,7 +12024,9 @@ func (msgs Messages) InsightsConnsEmpty() string {
 
 // InsightsConnsSearchEmpty says "No matching active connections"
 // in the language the app shows.
-func InsightsConnsSearchEmpty() string { return In(i18n.Locale()).InsightsConnsSearchEmpty() }
+func InsightsConnsSearchEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsSearchEmpty() })
+}
 
 // InsightsConnsSearchEmpty says "No matching active connections"
 // in the language of msgs.
@@ -10225,7 +12037,7 @@ func (msgs Messages) InsightsConnsSearchEmpty() string {
 // InsightsConnsOverflowHint says "Showing top {shown} of {total} active connections"
 // in the language the app shows.
 func InsightsConnsOverflowHint(shown int, total int) string {
-	return In(i18n.Locale()).InsightsConnsOverflowHint(shown, total)
+	return i18n.Say(func(l string) string { return In(l).InsightsConnsOverflowHint(shown, total) })
 }
 
 // InsightsConnsOverflowHint says "Showing top {shown} of {total} active connections"

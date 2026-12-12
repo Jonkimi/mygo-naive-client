@@ -1,3 +1,5 @@
+//go:build mygo_v0_legacy
+
 package app
 
 import (
@@ -129,13 +131,6 @@ func (a *app) view(c *ui.Context) {
 	if msg := a.consumePendingToast(); msg != "" {
 		c.Toast(msg)
 	}
-}
-
-func (a *app) activeRunningCount() int {
-	if a.mgr == nil {
-		return 0
-	}
-	return a.mgr.RunningOrStartingCount()
 }
 
 func (a *app) renderPlaceholderPage(c *ui.Context, p palette, title, desc string) {
@@ -1387,58 +1382,6 @@ func nodeProtocolDisplayName(p config.Protocol) string {
 	default:
 		return strings.ToUpper(string(p))
 	}
-}
-
-// resolveRuntimeService substitutes an active sidecar's auto-allocated loopback
-// port (:0 or empty listen) with rt.AllocatedPort for UI display and link copy.
-func resolveRuntimeService(svc config.Service, rt runner.Status) config.Service {
-	if svc.EffectiveEngine() != config.EngineSidecar {
-		return svc
-	}
-	isActive := rt.State == runner.StateRunning || rt.State == runner.StateStarting
-	if !isActive || rt.AllocatedPort <= 0 {
-		return svc
-	}
-	primary := svc.PrimaryListen()
-	ep, parseErr := config.ParseListenURI(primary)
-	if parseErr == nil && ep.Port > 0 {
-		return svc
-	}
-	proto := "socks"
-	host := "127.0.0.1"
-	auth := ""
-	if parseErr == nil {
-		if ep.Proto != "" {
-			proto = ep.Proto
-		}
-		if ep.Addr != "" && ep.Addr != "0.0.0.0" && ep.Addr != "::" {
-			host = ep.Addr
-		}
-		if ep.User != "" || ep.Pass != "" {
-			if ep.Pass != "" {
-				auth = url.UserPassword(ep.User, ep.Pass).String() + "@"
-			} else {
-				auth = url.PathEscape(ep.User) + "@"
-			}
-		}
-	}
-	resolved := fmt.Sprintf("%s://%s%s", proto, auth, net.JoinHostPort(host, strconv.Itoa(rt.AllocatedPort)))
-	if len(svc.Listens) == 0 {
-		svc.Listens = []string{resolved}
-	} else {
-		listens := make([]string, len(svc.Listens))
-		copy(listens, svc.Listens)
-		listens[0] = resolved
-		svc.Listens = listens
-	}
-	return svc
-}
-
-func (a *app) resolveDisplayService(svc config.Service) config.Service {
-	if a == nil || a.mgr == nil {
-		return svc
-	}
-	return resolveRuntimeService(svc, a.mgr.StatusOf(svc.ID))
 }
 
 func nodeCompactMeta(svc config.Service) string {

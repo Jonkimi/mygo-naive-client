@@ -1,6 +1,11 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // Design system typography, spacing, radius, control height, and drawer layout tokens.
 // Keep visual rhythm consistent across pages, forms, cards, and slide-over drawers by
@@ -65,17 +70,212 @@ const (
 	dsDetailGroupGap   float32 = 8
 )
 
-// dsPageHeader renders the unified fixed top header bar across workbench pages.
-func dsPageHeader(c *ui.Context, p palette, key string, wrap bool, left, right func()) {
-	row := ui.Row(c.Key(key)).
-		Padding(dsPageHeaderPadV, dsPageHeaderPadH, dsPageHeaderPadV, dsPageHeaderPadH).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(dsSpaceLG).
-		Background(p.surface).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle)
-	if wrap {
-		row.Wrap()
+var (
+	dsDrawerTransition = &ui.Transition{
+		Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:   true,
+		Pose:      true,
 	}
-	row.Children(func() {
+
+	stylePageHeader = s.Of(
+		s.Padding(dsPageHeaderPadV, dsPageHeaderPadH, dsPageHeaderPadV, dsPageHeaderPadH),
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(dsSpaceLG),
+		s.Background(pal.surface),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	stylePageTitle = s.Of(
+		s.FontSize(dsFontPageTitle),
+		s.FontWeight(s.Bold),
+		s.TextColor(pal.text),
+		s.NoWrap(true),
+	)
+
+	styleHelpPopoverPanel = s.Of(
+		s.Direction(s.Vertical),
+		s.Margin(dsSpaceSM, 0, 0, 0),
+		s.Padding(dsCardPad),
+		s.Gap(dsSpaceMD),
+		s.Radius(dsRadiusLG),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.Shadow(pal.popoverShadow()),
+	)
+
+	styleModalPanel = s.Of(
+		s.Direction(s.Vertical),
+		s.Padding(dsSpace2XL),
+		s.Gap(14),
+		s.Radius(dsRadiusXL),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.Shadow(pal.modalShadow()),
+	)
+
+	styleDrawerBackdropBase = s.Of(
+		s.Position(s.Absolute),
+		s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+		s.Enter(s.Opacity(0)),
+		s.Exit(s.Opacity(0)),
+		ui.Animate(dsDrawerTransition),
+	)
+	styleDrawerPanel = s.Of(
+		s.Position(s.Absolute),
+		s.Top(0), s.Right(0), s.Bottom(0),
+		s.Width(dsDrawerWidth),
+		s.MaxWidth(s.Percent(100)),
+		s.Background(pal.drawerBg),
+		s.BorderWidth(0, 0, 0, 1),
+		s.BorderColor(pal.border),
+		s.Shadow(pal.drawerShadow()),
+		s.Enter(s.X(dsDrawerWidth)),
+		s.Exit(s.X(dsDrawerWidth)),
+		ui.Animate(dsDrawerTransition),
+	)
+	styleDrawerHeader = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(dsSpaceMD),
+		s.Padding(dsDrawerHeaderPadV, dsDrawerPadH, dsDrawerHeaderPadV, dsDrawerPadH),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleDrawerBody = s.Of(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Background(pal.surface),
+		s.Padding(dsDrawerBodyPadTop, dsDrawerPadH, dsDrawerPadH, dsDrawerPadH),
+		s.Gap(dsDrawerBodyGap),
+	)
+	styleDetailBody = s.Of(
+		styleDrawerBody,
+		s.Padding(dsDetailBodyPadTop, dsDrawerPadH, dsDrawerPadH, dsDrawerPadH),
+	)
+	styleDrawerFooter = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(dsSpaceMD),
+		s.Padding(dsDrawerFooterPadTop, dsDrawerPadH, dsDrawerFooterPadBot, dsDrawerPadH),
+		s.Background(pal.drawerBg),
+		s.BorderWidth(1, 0, 0, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+
+	styleCard = s.Of(
+		s.Gap(dsCardGap),
+		s.Padding(dsCardPad),
+		s.Radius(dsRadiusLG),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleInsetBox = s.Of(
+		s.Gap(dsInsetGap),
+		s.Padding(dsInsetPad),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.surface),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleSectionLabel = s.Of(
+		s.FontSize(dsFontSectionTitle),
+		s.FontWeight(s.Semibold),
+		s.TextColor(pal.text),
+	)
+	styleHintText = s.Of(
+		s.FontSize(dsFontCaption),
+		s.LineHeight(dsLineHeightBody),
+	)
+
+	styleDetailHeaderEyebrowRow = s.Of(
+		s.Align(s.Center),
+		s.Gap(dsSpaceSM),
+	)
+	styleDetailEyebrowDim = s.Of(
+		s.FontSize(dsFontCaption),
+		s.FontWeight(s.Semibold),
+		s.TextColor(pal.textDim),
+		s.NoWrap(true),
+	)
+	styleDetailEyebrowDot = s.Of(
+		s.FontSize(dsFontCaption),
+		s.TextColor(pal.textDim),
+	)
+	styleDetailEyebrowStatus = s.Of(
+		s.FontSize(dsFontCaption),
+		s.FontWeight(s.Semibold),
+		s.NoWrap(true),
+	)
+	styleDetailCard = s.Of(
+		s.Gap(dsDetailCardGap),
+		s.Padding(dsDetailCardPad),
+		s.Radius(dsRadiusLG),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleDetailSectionTitle = s.Of(
+		s.FontSize(dsFontCaption),
+		s.FontWeight(s.Semibold),
+		s.TextColor(pal.textDim),
+	)
+	styleDetailSubTitle = s.Of(
+		s.FontSize(dsFontCaption),
+		s.FontWeight(s.Medium),
+		s.TextColor(pal.textMuted),
+	)
+	styleDetailKvGroup = s.Gap(dsDetailGroupGap)
+	styleDetailKvRow   = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(dsSpaceLG),
+	)
+	styleDetailKvLabel = s.Of(
+		s.FontSize(dsFontBody),
+		s.TextColor(pal.textMuted),
+		s.NoWrap(true),
+		s.NoShrink(true),
+	)
+	styleDetailKvValue = s.Of(
+		s.FontSize(dsFontBody),
+		s.TextAlign(s.End),
+		s.SingleLine(true),
+		s.Ellipsis("…"),
+		s.Shrink(1),
+		s.MinWidth(0),
+	)
+	styleDetailKvValueMono = s.Of(
+		styleDetailKvValue,
+		s.Font("monospace"),
+		s.FontSize(dsFontCaption),
+	)
+	styleDetailMetricTile = s.Of(
+		s.Gap(dsSpaceXS),
+		s.Padding(10, 12, 10, 12),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.surface),
+	)
+	styleDetailInsetBlock = s.Of(
+		s.Padding(10, 12, 10, 12),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.codeBg),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+	)
+)
+
+// dsPageHeader renders the unified fixed top header bar across workbench pages.
+func dsPageHeader(key string, wrap bool, left, right func()) {
+	st := stylePageHeader
+	if wrap {
+		st = s.Of(st, s.Wrap(true))
+	}
+	ui.Row().Key(key).Style(st).Children(func() {
 		if left != nil {
 			left()
 		}
@@ -86,33 +286,22 @@ func dsPageHeader(c *ui.Context, p palette, key string, wrap bool, left, right f
 }
 
 // dsPageTitle renders the unified primary page heading inside dsPageHeader.
-func dsPageTitle(c *ui.Context, p palette, title string) {
-	ui.Text(c, title).FontSize(dsFontPageTitle).FontWeight(700).TextColor(p.text).NoWrap()
+func dsPageTitle[V ui.StringValue](title V) {
+	ui.Text(title).Style(stylePageTitle)
 }
 
 // dsHelpPopover renders a standardized anchored help popover for inline '?' and strategy help triggers.
-func dsHelpPopover(c *ui.Context, p palette, anchor ui.Element, open *bool, width float32, anchorEdge, panelEdge ui.Anchor, children func()) {
-	ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		panel.Column().
-			AttachTo(anchor, anchorEdge, panelEdge).
-			Margin(dsSpaceSM, 0, 0, 0).
-			Width(width).Padding(dsCardPad).Gap(dsSpaceMD).Radius(dsRadiusLG).
-			Background(p.card).Border(1, p.border).
-			Shadow(p.popoverShadow()).
-			Children(children)
-	})
+func dsHelpPopover(anchor ui.Element, open *ui.Signal[bool], width float32, place ui.Placement, children func()) {
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		panel.Style(styleHelpPopoverPanel, s.Width(width)).Children(children)
+	}, place)
 }
 
 // dsModalDialog renders a standardized centered modal dialog for focused import and destructive confirmations.
-func dsModalDialog(c *ui.Context, p palette, key string, open *bool, width float32, build func()) {
-	ui.DialogBase(c.Key(key), open, func(backdrop, panel ui.Element) {
-		backdrop.Background(p.modalBackdrop())
-		panel.Column().
-			Width(width).
-			Padding(dsSpace2XL).Gap(14).
-			Radius(dsRadiusXL).Background(p.card).Border(1, p.border).
-			Shadow(p.modalShadow()).
-			Children(build)
+func dsModalDialog(key string, open *ui.Signal[bool], width float32, build func()) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(pal.modalBackdrop()))
+		panel.Key(key).Style(styleModalPanel, s.Width(width)).Children(build)
 	})
 }
 
@@ -126,32 +315,22 @@ type dsDrawerSpec struct {
 
 // dsDrawerShell renders the standardized right-edge slide-over drawer backdrop, panel geometry,
 // transition, border, shadow, and optional modal Escape handling.
-func dsDrawerShell(c *ui.Context, p palette, spec dsDrawerSpec, build func()) {
-	backdrop := ui.Box(c.Key(spec.BackdropKey)).
-		Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(p.drawerBackdrop(spec.Modal)).
-		Transition(ui.ElementTransition{
-			Enter: &ui.Motion{Opacity: 0},
-			Exit:  &ui.Motion{Opacity: 0},
-		})
-	if backdrop.Clicked() && spec.OnDismiss != nil {
-		spec.OnDismiss()
+func dsDrawerShell(spec dsDrawerSpec, build func()) {
+	backdrop := ui.Box().
+		Key(spec.BackdropKey).
+		Style(styleDrawerBackdropBase, s.Background(pal.drawerBackdrop(spec.Modal)))
+	if spec.OnDismiss != nil {
+		backdrop.OnClick(spec.OnDismiss)
 	}
 
-	panel := ui.Column(c.Key(spec.PanelKey)).
-		Absolute().Top(0).Right(0).Bottom(0).Width(dsDrawerWidth).MaxWidthPercent(100).
-		Transition(ui.ElementTransition{
-			Enter: &ui.Motion{X: dsDrawerWidth},
-			Exit:  &ui.Motion{X: dsDrawerWidth},
-		}).
-		Background(p.drawerBg).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.border).
-		Shadow(p.drawerShadow())
+	panel := ui.Column().
+		Key(spec.PanelKey).
+		Style(styleDrawerPanel)
 
 	if spec.Modal {
 		panel.Modal()
-		if spec.OnDismiss != nil && panel.OverlayShortcut(0, ui.KeyEscape) {
-			spec.OnDismiss()
+		if spec.OnDismiss != nil {
+			panel.OverlayShortcut(0, ui.KeyEscape, spec.OnDismiss)
 		}
 	}
 
@@ -159,28 +338,20 @@ func dsDrawerShell(c *ui.Context, p palette, spec dsDrawerSpec, build func()) {
 }
 
 // dsDrawerHeader renders the standardized drawer header bar with bottom hairline border.
-func dsDrawerHeader(c *ui.Context, p palette, left, right func()) {
-	ui.Row(c).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(dsSpaceMD).
-		Padding(dsDrawerHeaderPadV, dsDrawerPadH, dsDrawerHeaderPadV, dsDrawerPadH).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
-		Children(func() {
-			if left != nil {
-				left()
-			}
-			if right != nil {
-				right()
-			}
-		})
+func dsDrawerHeader(left, right func()) {
+	ui.Row().Style(styleDrawerHeader).Children(func() {
+		if left != nil {
+			left()
+		}
+		if right != nil {
+			right()
+		}
+	})
 }
 
 // dsDrawerBody renders the standardized scrollable drawer content region.
-func dsDrawerBody(c *ui.Context, p palette, key string, scroll *ui.ScrollState, children func()) ui.Element {
-	sc := ui.Scroll(c.Key(key)).
-		Grow(1).Fill().
-		Background(p.surface).
-		Padding(dsDrawerBodyPadTop, dsDrawerPadH, dsDrawerPadH, dsDrawerPadH).
-		Gap(dsDrawerBodyGap)
+func dsDrawerBody(key string, scroll *ui.ScrollState, children func()) ui.Element {
+	sc := ui.ScrollView().Key(key).Style(styleDrawerBody)
 	if scroll != nil {
 		sc.TrackScroll(scroll)
 	}
@@ -188,179 +359,191 @@ func dsDrawerBody(c *ui.Context, p palette, key string, scroll *ui.ScrollState, 
 }
 
 // dsDrawerFooter renders the standardized sticky drawer footer bar.
-func dsDrawerFooter(c *ui.Context, p palette, left, right func()) {
-	ui.Row(c).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(dsSpaceMD).
-		Padding(dsDrawerFooterPadTop, dsDrawerPadH, dsDrawerFooterPadBot, dsDrawerPadH).
-		Background(p.drawerBg).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.borderSubtle).
-		Children(func() {
-			if left != nil {
-				left()
-			} else {
-				ui.Box(c)
-			}
-			if right != nil {
-				right()
-			}
-		})
+func dsDrawerFooter(left, right func()) {
+	ui.Row().Style(styleDrawerFooter).Children(func() {
+		if left != nil {
+			left()
+		} else {
+			ui.Box()
+		}
+		if right != nil {
+			right()
+		}
+	})
 }
 
 // dsDrawerErrorBanner renders a consistent inline error alert inside drawers with a copy button.
-func dsDrawerErrorBanner(c *ui.Context, p palette, rowKey, copyBtnKey, errText, copyLabel, copyTooltip string, onCopy func()) {
-	if errText == "" {
-		return
-	}
-	ui.Box(c).Padding(dsSpaceLG, dsDrawerPadH, 0, dsDrawerPadH).Children(func() {
-		ui.Row(c.Key(rowKey)).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(dsSpaceMD).
-			PaddingX(dsSpaceLG).PaddingY(dsSpaceMD).Radius(dsRadiusMD).
-			Background(p.redBg).Border(1, p.red.Alpha(0.24)).
-			Children(func() {
-				ui.Text(c, errText).FontSize(dsFontBody).FontWeight(500).TextColor(p.redText).LineHeight(dsLineHeightBody).Grow(1)
-				btnCopy := ui.ButtonBase(c.Key(copyBtnKey)).
+func dsDrawerErrorBanner(rowKey, copyBtnKey string, errText func() string, copyLabel, copyTooltip func() string, onCopy func()) {
+	ui.Show(func() bool { return errText() != "" }, func() {
+		ui.Box().Style(s.Padding(dsSpaceLG, dsDrawerPadH, 0, dsDrawerPadH)).Children(func() {
+			ui.Row().Key(rowKey).Style(
+				s.Align(s.Center),
+				s.Justify(s.SpaceBetween),
+				s.Gap(dsSpaceMD),
+				s.PaddingX(dsSpaceLG),
+				s.PaddingY(dsSpaceMD),
+				s.Radius(dsRadiusMD),
+				s.Background(pal.redBg),
+				s.BorderWidth(1),
+				s.BorderColor(pal.red.Alpha(0.24)),
+			).Children(func() {
+				ui.Text(errText).Style(
+					s.FontSize(dsFontBody),
+					s.FontWeight(s.Medium),
+					s.TextColor(pal.redText),
+					s.LineHeight(dsLineHeightBody),
+					s.Grow(1),
+				)
+				btnCopy := ui.ButtonBase().
+					Key(copyBtnKey).
 					Label(copyBtnKey).
-					Padding(2, 6, 2, 6).Radius(dsRadiusXS).
-					Background(p.card).Border(1, p.borderSubtle).
 					Tooltip(copyTooltip).
-					Children(func() {
-						ui.Text(c, copyLabel).FontSize(dsFontMicro).TextColor(p.textDim)
-					})
-				if btnCopy.Clicked() && onCopy != nil {
-					onCopy()
+					Style(
+						s.Padding(2, 6, 2, 6),
+						s.Radius(dsRadiusXS),
+						s.Background(pal.card),
+						s.BorderWidth(1),
+						s.BorderColor(pal.borderSubtle),
+					)
+				if onCopy != nil {
+					btnCopy.OnClick(onCopy)
 				}
+				btnCopy.Children(func() {
+					ui.Text(copyLabel).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim))
+				})
 			})
+		})
 	})
 }
 
 // dsCard renders a primary form or detail card container.
-func dsCard(c *ui.Context, p palette, children func()) {
-	ui.Column(c).Gap(dsCardGap).Padding(dsCardPad).Radius(dsRadiusLG).
-		Background(p.card).Border(1, p.borderSubtle).
-		Children(children)
+func dsCard(children func()) {
+	ui.Column().Style(styleCard).Children(children)
 }
 
 // dsInsetBox renders a secondary nested surface inside a card (e.g., policy bar, picker box).
-func dsInsetBox(c *ui.Context, p palette, key string, children func()) {
-	box := ui.Column(c)
+func dsInsetBox(key string, children func()) {
+	box := ui.Column().Style(styleInsetBox)
 	if key != "" {
-		box = ui.Column(c.Key(key))
+		box.Key(key)
 	}
-	box.Gap(dsInsetGap).Padding(dsInsetPad).Radius(dsRadiusMD).
-		Background(p.surface).Border(1, p.borderSubtle).
-		Children(children)
+	box.Children(children)
 }
 
 // dsSectionLabel renders a card section heading using the unified typography scale.
-func dsSectionLabel(c *ui.Context, p palette, text string) {
-	ui.Text(c, text).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text)
+func dsSectionLabel[V ui.StringValue](text V) {
+	ui.Text(text).Style(styleSectionLabel)
 }
 
 // dsHintText renders secondary helper or warning text with unified caption line-height.
-func dsHintText(c *ui.Context, text string, col ui.Color) {
-	ui.Text(c, text).FontSize(dsFontCaption).TextColor(col).LineHeight(dsLineHeightBody)
+func dsHintText[V ui.StringValue, C s.ColorValue](text V, col C) {
+	ui.Text(text).Style(styleHintText, s.TextColor(col))
 }
 
 // dsSettingHeaderRow renders a standardized setting row with a title + right-aligned control on row 1
 // and an optional full-width description underneath.
-func dsSettingHeaderRow(c *ui.Context, p palette, key, title, desc string, control func()) {
-	col := ui.Column(c)
+func dsSettingHeaderRow[T, D ui.StringValue](key string, title T, desc D, hasDesc bool, control func()) {
+	col := ui.Column().Style(s.Gap(dsSpaceXS))
 	if key != "" {
-		col = ui.Column(c.Key(key))
+		col.Key(key)
 	}
-	col.Gap(dsSpaceXS).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Children(func() {
-			ui.Text(c, title).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).Grow(1).MinWidth(0)
+	col.Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+			ui.Text(title).Style(styleSectionLabel, s.Grow(1), s.MinWidth(0))
 			if control != nil {
-				ui.Row(c).Shrink(0).Children(control)
+				ui.Row().Style(s.NoShrink(true)).Children(control)
 			}
 		})
-		if desc != "" {
-			dsHintText(c, desc, p.textMuted)
+		if hasDesc {
+			dsHintText(desc, pal.textMuted)
 		}
 	})
 }
 
 // dsDetailBody renders the standardized scrollable body for read-only detail drawers.
-func dsDetailBody(c *ui.Context, p palette, key string, scroll *ui.ScrollState, children func()) ui.Element {
-	return dsDrawerBody(c, p, key, scroll, children).
-		Padding(dsDetailBodyPadTop, dsDrawerPadH, dsDrawerPadH, dsDrawerPadH).
-		Gap(dsDrawerBodyGap)
+func dsDetailBody(key string, scroll *ui.ScrollState, children func()) ui.Element {
+	sc := ui.ScrollView().Key(key).Style(styleDetailBody)
+	if scroll != nil {
+		sc.TrackScroll(scroll)
+	}
+	return sc.Children(children)
 }
 
 // dsDetailHeaderEyebrow renders the compact eyebrow status line ("Title · Status") in detail drawer headers.
-func dsDetailHeaderEyebrow(c *ui.Context, p palette, title, statusText string, statusCol ui.Color) {
-	ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-		ui.Text(c, title).FontSize(dsFontCaption).FontWeight(600).TextColor(p.textDim).NoWrap()
-		ui.Text(c, "·").FontSize(dsFontCaption).TextColor(p.textDim)
-		ui.Text(c, statusText).FontSize(dsFontCaption).FontWeight(600).TextColor(statusCol).NoWrap()
+func dsDetailHeaderEyebrow[T, S ui.StringValue, C s.ColorValue](title T, statusText S, statusCol C) {
+	ui.Row().Style(styleDetailHeaderEyebrowRow).Children(func() {
+		ui.Text(title).Style(styleDetailEyebrowDim)
+		ui.Text("·").Style(styleDetailEyebrowDot)
+		ui.Text(statusText).Style(styleDetailEyebrowStatus, s.TextColor(statusCol))
 	})
 }
 
 // dsDetailCard renders a light, well-spaced section card inside detail drawers.
-func dsDetailCard(c *ui.Context, p palette, children func()) {
-	ui.Column(c).Gap(dsDetailCardGap).Padding(dsDetailCardPad).Radius(dsRadiusLG).
-		Background(p.card).Border(1, p.borderSubtle).
-		Children(children)
+func dsDetailCard(children func()) {
+	ui.Column().Style(styleDetailCard).Children(children)
 }
 
 // dsDetailSectionTitle renders a restrained card group heading in detail drawers.
-func dsDetailSectionTitle(c *ui.Context, p palette, text string) {
-	ui.Text(c, text).FontSize(dsFontCaption).FontWeight(600).TextColor(p.textDim)
+func dsDetailSectionTitle[V ui.StringValue](text V) {
+	ui.Text(text).Style(styleDetailSectionTitle)
 }
 
 // dsDetailSubTitle renders a subordinate sub-group heading inside a detail card.
-func dsDetailSubTitle(c *ui.Context, p palette, text string) {
-	ui.Text(c, text).FontSize(dsFontCaption).FontWeight(500).TextColor(p.textMuted)
+func dsDetailSubTitle[V ui.StringValue](text V) {
+	ui.Text(text).Style(styleDetailSubTitle)
 }
 
 // dsDetailKvGroup groups key-value rows inside a detail card with consistent vertical rhythm.
-func dsDetailKvGroup(c *ui.Context, children func()) {
-	ui.Column(c).Gap(dsDetailGroupGap).Children(children)
+func dsDetailKvGroup(children func()) {
+	ui.Column().Style(styleDetailKvGroup).Children(children)
 }
 
 // dsDetailKvRow renders a two-column key-value metadata row inside detail drawers.
-func dsDetailKvRow(c *ui.Context, p palette, label, value string, mono, tabular bool, valColor ui.Color, tip string) {
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(dsSpaceLG).Children(func() {
-		ui.Text(c, label).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap().Shrink(0)
-		v := ui.Text(c, value).FontSize(dsFontBody).TextColor(valColor).TextAlign(ui.End).
-			SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+func dsDetailKvRow[L, V ui.StringValue, C s.ColorValue](label L, value V, mono, tabular bool, valColor C, tip ...func() string) {
+	ui.Row().Style(styleDetailKvRow).Children(func() {
+		ui.Text(label).Style(styleDetailKvLabel)
+		base := styleDetailKvValue
 		if mono {
-			v.Font("monospace").FontSize(dsFontCaption)
+			base = styleDetailKvValueMono
 		} else {
-			v.FontWeight(400)
+			base = s.Of(base, s.FontWeight(s.Regular))
 		}
 		if tabular {
-			v.FontFeatures("tnum")
+			base = s.Of(base, s.FontFeatures("tnum"))
 		}
-		if tip != "" {
-			v.Tooltip(tip)
+		v := ui.Text(value).Style(base, s.TextColor(valColor))
+		if len(tip) > 0 && tip[0] != nil {
+			v.Tooltip(tip[0])
 		}
 	})
 }
 
 // dsDetailMetricTile renders a compact telemetry metric cell inside detail drawers.
-func dsDetailMetricTile(c *ui.Context, p palette, label, value string, valColor ui.Color, compactVal bool, tip string) {
-	tile := ui.Column(c).Gap(dsSpaceXS).Padding(10, 12, 10, 12).Radius(dsRadiusMD).Background(p.surface)
-	if tip != "" {
-		tile.Tooltip(tip)
+func dsDetailMetricTile[L, V ui.StringValue, C s.ColorValue](label L, value V, valColor C, compactVal bool, tip ...func() string) {
+	tile := ui.Column().Style(styleDetailMetricTile)
+	if len(tip) > 0 && tip[0] != nil {
+		tile.Tooltip(tip[0])
 	}
 	tile.Children(func() {
-		ui.Text(c, label).FontSize(dsFontCaption).TextColor(p.textDim).SingleLine().Ellipsis("…")
+		ui.Text(label).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 		size := dsFontCardTitle
-		weight := 600
+		weight := s.Semibold
 		if compactVal {
 			size = dsFontBody
-			weight = 500
+			weight = s.Medium
 		}
-		ui.Text(c, value).FontSize(size).FontWeight(weight).FontFeatures("tnum").TextColor(valColor).
-			SingleLine().Ellipsis("…")
+		ui.Text(value).Style(
+			s.FontSize(size),
+			s.FontWeight(weight),
+			s.FontFeatures("tnum"),
+			s.TextColor(valColor),
+			s.SingleLine(true),
+			s.Ellipsis("…"),
+		)
 	})
 }
 
 // dsDetailInsetBlock renders a subtle code/URI preview inset block inside detail drawers.
-func dsDetailInsetBlock(c *ui.Context, p palette, gap float32, children func()) {
-	ui.Column(c).Gap(gap).Padding(10, 12, 10, 12).Radius(dsRadiusMD).
-		Background(p.codeBg).Border(1, p.borderSubtle).
-		Children(children)
+func dsDetailInsetBlock(gap float32, children func()) {
+	ui.Column().Style(styleDetailInsetBlock, s.Gap(gap)).Children(children)
 }

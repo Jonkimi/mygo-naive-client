@@ -639,6 +639,8 @@ func (a *app) loadState() {
 	a.syncBuiltinWarpService()
 	a.syncRouter()
 	a.syncBlocker()
+	a.syncRoutingSignals()
+	a.syncRuntimeSignals()
 	if a.mgr != nil {
 		effProxy := st.ProxyDNSStrategy
 		if effProxy == "" {
@@ -738,10 +740,12 @@ func (a *app) persistStateFiles(st PersistedState, rev uint64) {
 
 func (a *app) saveState() {
 	if !a.stateLoaded {
+		a.syncRoutingSignals()
 		return
 	}
 	a.syncBuiltinWarpService()
 	a.syncRouter()
+	a.syncRoutingSignals()
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.UpdateConfigAsync(a.state.tailnetConfig())
 	}

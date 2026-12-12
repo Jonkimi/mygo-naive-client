@@ -2,357 +2,702 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
 )
 
-func (a *app) renderRuleDrawer(c *ui.Context, p palette) {
-	if a.activeRuleDrawerID == "" {
-		return
-	}
+var (
+	styleRuleDrawerHeader = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(10),
+		s.Padding(14, 20, 14, 20),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleRuleDrawerTitleCol = s.Of(
+		s.Grow(1),
+		s.Shrink(1),
+		s.MinWidth(0),
+		s.Gap(4),
+	)
+	styleRuleDrawerTitleRow = s.Of(
+		s.Align(s.Center),
+		s.Gap(8),
+		s.MinWidth(0),
+	)
+	styleRuleDrawerTitleText = s.Of(
+		s.FontSize(15),
+		s.FontWeight(s.Bold),
+		s.TextColor(pal.text),
+		s.SingleLine(true),
+		s.Ellipsis("…"),
+		s.Shrink(1),
+		s.MinWidth(0),
+	)
+	styleRuleDrawerActionsRow = s.Of(
+		s.Align(s.Center),
+		s.Gap(4),
+		s.NoShrink(true),
+	)
+	styleRuleDrawerDivider = s.Of(
+		s.Width(1),
+		s.Height(16),
+		s.Background(pal.borderSubtle),
+		s.Margin(0, 4, 0, 4),
+		s.NoShrink(true),
+	)
+	styleRuleDrawerDesc = s.Of(
+		s.FontSize(12),
+		s.TextColor(pal.textMuted),
+		s.LineHeight(1.45),
+	)
+	styleRuleDrawerActionNote = s.Of(
+		s.FontSize(11),
+		s.LineHeight(1.4),
+	)
+	styleRuleDrawerCandidatesWrap = s.Of(
+		s.Gap(6),
+		s.Padding(8, 0, 0, 0),
+		s.BorderWidth(1, 0, 0, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleRuleCriteriaWrap = s.Of(
+		s.Align(s.Center),
+		s.Gap(6),
+		s.Wrap(true),
+	)
+	styleRuleCriteriaGroupTitle = s.Of(
+		s.FontSize(11),
+		s.FontWeight(s.Medium),
+		s.FontFeatures("tnum"),
+		s.TextColor(pal.textMuted),
+	)
+	styleRuleCriteriaChip = s.Of(
+		s.Align(s.Center),
+		s.PaddingX(8),
+		s.PaddingY(3),
+		s.Radius(6),
+		s.Background(pal.elevated),
+	)
+	styleRuleCriteriaText = s.Of(
+		s.FontSize(11),
+		s.TextColor(pal.text),
+	)
+	styleRuleCriteriaTextMono = s.Of(
+		styleRuleCriteriaText,
+		s.Font("monospace"),
+	)
+)
 
-	cat := a.catalog()
-	hasGeo := a.hasGeoData()
-	var runningIDs map[string]bool
-	if a.mgr != nil {
-		runningIDs = a.mgr.RunningServiceIDs()
-	}
+type ruleDrawerViewState struct {
+	found     bool
+	isFinal   bool
+	ruleIndex int
+	rule      routing.Rule
+}
 
-	var targetRule routing.Rule
-	ruleIndex := -1
-	isFinal := false
+type ruleDrawerProxyInfo struct {
+	targets      []routing.TargetRef
+	res          targetResolution
+	isDirectWarp bool
+	activeCount  int
+	hasOnline    bool
+}
 
-	if a.activeRuleDrawerID == "final" {
-		isFinal = true
-		targetRule = routing.Rule{
-			ID:          "final",
-			Name:        cat.RoutingFinalFallback(),
-			Description: cat.RoutingFinalDesc(),
-			Enabled:     true,
-			Action:      a.state.RoutingFinal,
+func (a *app) renderRuleDrawer() {
+	stateMemo := ui.NewMemoFunc(func() ruleDrawerViewState {
+		id := a.sig.activeRuleDrawerID.Get()
+		if id == "" {
+			return ruleDrawerViewState{}
 		}
-	} else {
-		for i, r := range a.state.RoutingRules {
-			if r.ID == a.activeRuleDrawerID {
-				targetRule = r
-				ruleIndex = i
-				break
+		if id == "final" {
+			return ruleDrawerViewState{
+				found:     true,
+				isFinal:   true,
+				ruleIndex: -1,
+				rule: routing.Rule{
+					ID:      "final",
+					Enabled: true,
+					Action:  a.sig.routingFinal.Get(),
+				},
 			}
 		}
-		if ruleIndex == -1 {
-			a.activeRuleDrawerID = ""
-			return
+		rules := a.sig.routingRules.Get()
+		for i, r := range rules {
+			if r.ID == id {
+				return ruleDrawerViewState{
+					found:     true,
+					isFinal:   false,
+					ruleIndex: i,
+					rule:      r,
+				}
+			}
 		}
-	}
+		return ruleDrawerViewState{}
+	}, nil)
 
-	dsDrawerShell(c, p, dsDrawerSpec{
+	// Auto-dismiss via Watch (not inside a memo or view body) if the open rule
+	// is removed from RoutingRules while the drawer is visible.
+	ui.Watch(func() bool {
+		return a.sig.activeRuleDrawerID.Get() != "" && !stateMemo.Get().found
+	}, func(missing, _ bool) {
+		if missing {
+			a.setActiveRuleDrawerID("")
+		}
+	})
+
+	ui.Show(func() bool { return stateMemo.Get().found }, func() {
+		a.renderRuleDrawerContent(stateMemo)
+	})
+}
+
+func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
+	proxyInfoMemo := ui.NewMemoFunc(func() ruleDrawerProxyInfo {
+		st := stateMemo.Get()
+		if !st.found || !st.rule.Action.IsProxyAction() {
+			return ruleDrawerProxyInfo{}
+		}
+		// Subscribe to services and runtime status changes so online/offline
+		// counts and target labels refresh in place.
+		_ = a.sig.services.Get()
+		runningIDs := a.sig.runningIDs.Get()
+		runningCount := a.sig.runningCount.Get()
+
+		targets := st.rule.Action.NormalizedTargets()
+		res := a.resolveActionTargets(st.rule.Action, runningIDs)
+		isDirectWarp := !st.isFinal && isSingleWarpTarget(st.rule.Action) && isRuleDomesticDNS(st.rule)
+		activeCount := res.OnlineCount
+		if len(targets) == 0 && activeCount == 0 && !a.isBuiltinWarpNeeded() {
+			activeCount = runningCount
+		}
+		hasOnline := res.OnlineCount > 0
+		if len(targets) == 0 {
+			hasOnline = activeCount > 0
+		}
+		return ruleDrawerProxyInfo{
+			targets:      targets,
+			res:          res,
+			isDirectWarp: isDirectWarp,
+			activeCount:  activeCount,
+			hasOnline:    hasOnline,
+		}
+	}, nil)
+
+	descMemo := ui.NewMemo(func() string {
+		st := stateMemo.Get()
+		cat := a.catalogTracked()
+		if st.isFinal {
+			return cat.RoutingFinalDesc()
+		}
+		return localizedRuleDescriptionWith(cat, st.rule)
+	})
+
+	dsDrawerShell(dsDrawerSpec{
 		BackdropKey: "rule-drawer-backdrop",
 		PanelKey:    "rule-drawer-panel",
-		OnDismiss:   func() { a.activeRuleDrawerID = "" },
+		OnDismiss:   func() { a.setActiveRuleDrawerID("") },
 	}, func() {
-			// Header aligned with ui_drawer_node.go
-			statusText := cat.StatusStopped()
-			statusCol := p.textDim
-			if isFinal {
-				statusText = "FINAL"
-				statusCol = p.accentText
-			} else if targetRule.Enabled {
-				statusText = cat.StatusRunning()
-				statusCol = p.greenText
-			}
-
-			ui.Row(c).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).
-				Padding(14, 20, 14, 20).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
-				Children(func() {
-					// Left: eyebrow + dot & rule name
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-						dsDetailHeaderEyebrow(c, p, cat.RuleDrawerTitle(), statusText, statusCol)
-						ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
-							if targetRule.Enabled || isFinal {
-								statusDot(c, p.green)
-							} else {
-								hollowStatusDot(c, p.textDim.Alpha(0.5))
-							}
-							ui.Text(c, a.localizedRuleName(targetRule)).FontSize(15).FontWeight(700).TextColor(p.text).
-								SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-						})
+		// Header aligned with ui_drawer_node.go
+		ui.Row().Style(styleRuleDrawerHeader).Children(func() {
+			// Left: eyebrow + dot & rule name
+			ui.Column().Style(styleRuleDrawerTitleCol).Children(func() {
+				dsDetailHeaderEyebrow(
+					func() string { return a.catalogTracked().RuleDrawerTitle() },
+					func() string {
+						st := stateMemo.Get()
+						cat := a.catalogTracked()
+						if st.isFinal {
+							return "FINAL"
+						}
+						if st.rule.Enabled {
+							return cat.StatusRunning()
+						}
+						return cat.StatusStopped()
+					},
+					func() s.Color {
+						st := stateMemo.Get()
+						if st.isFinal {
+							return pal.accentText
+						}
+						if st.rule.Enabled {
+							return pal.greenText
+						}
+						return pal.textDim
+					},
+				)
+				ui.Row().Style(styleRuleDrawerTitleRow).Children(func() {
+					ui.Show(func() bool {
+						st := stateMemo.Get()
+						return st.rule.Enabled || st.isFinal
+					}, func() {
+						statusDot(pal.green)
+					}, func() {
+						hollowStatusDot(pal.textDim.Alpha(0.5))
 					})
-
-					// Right: Edit | Quick Switch (non-final) + Close
-					ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-						editBtn := subtleActionChip(c.Key("btn-drawer-edit-rule"), p, iconEdit, cat.ActionEdit(), false).
-							Label(cat.RuleDrawerEdit()).
-							Tooltip(cat.RuleDrawerEdit())
-						if editBtn.Clicked() {
-							if isFinal {
-								a.openEditFinalRuleFromDrawer()
-							} else {
-								a.openEditRuleFromDrawer(targetRule)
-							}
+					ui.Text(func() string {
+						st := stateMemo.Get()
+						cat := a.catalogTracked()
+						if st.isFinal {
+							return cat.RoutingFinalFallback()
 						}
-
-						if !isFinal {
-							ui.Box(c).Size(1, 16).Background(p.borderSubtle).Margin(0, 4, 0, 4).Shrink(0)
-							enabled := targetRule.Enabled
-							if ui.Switch(c.Key("drawer-toggle-rule"), &enabled).Label("drawer-toggle-rule").Changed() {
-								if isCategoryAdsBlockRule(targetRule) {
-									a.setBlockerBlockAds(enabled)
-									if enabled {
-										a.toast("已启用内置广告拦截")
-									} else {
-										a.toast("已关闭内置广告拦截")
-									}
-								} else {
-									a.state.RoutingRules[ruleIndex].Enabled = enabled
-									a.saveState()
-									if enabled && a.state.RoutingRules[ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID) {
-										a.startBuiltinWarpService()
-									}
-								}
-							}
-						}
-
-						closeBtn := quietRowIconButton(c.Key("btn-drawer-close-rule"), p, iconClose, cat.RuleDrawerClose(), false, false).
-							Tooltip(cat.RuleDrawerClose())
-						if closeBtn.Clicked() {
-							a.activeRuleDrawerID = ""
-						}
-					})
+						return localizedRuleNameWith(cat, st.rule)
+					}).Style(styleRuleDrawerTitleText)
 				})
+			})
 
-			// Body: Scrollable section cards
-			dsDetailBody(c, p, "rule-drawer-scroll", nil, func() {
-				// 1. Basic Info Section
-				dsDetailCard(c, p, func() {
-					dsDetailSectionTitle(c, p, cat.RuleDrawerBasic())
-					if desc := a.localizedRuleDescription(targetRule); desc != "" {
-						ui.Text(c, desc).FontSize(12).TextColor(p.textMuted).LineHeight(1.45)
-					}
-					dsDetailKvGroup(c, func() {
-						if !isFinal {
-							dsDetailKvRow(c, p, cat.RuleDrawerRuleID(), targetRule.ID, true, false, p.text, "")
+			// Right: Edit | Quick Switch (non-final) + Close
+			ui.Row().Style(styleRuleDrawerActionsRow).Children(func() {
+				subtleActionChip(iconEdit, func() string { return a.catalogTracked().ActionEdit() }, false).
+					Key("btn-drawer-edit-rule").
+					Label(func() string { return a.catalogTracked().RuleDrawerEdit() }).
+					Tooltip(func() string { return a.catalogTracked().RuleDrawerEdit() }).
+					OnClick(func() {
+						st := stateMemo.Peek()
+						if st.isFinal {
+							a.openEditFinalRuleFromDrawer()
 						} else {
-							dsDetailKvRow(c, p, cat.RuleDrawerRuleID(), "FINAL", true, false, p.accentText, "")
+							a.openEditRuleFromDrawer(st.rule)
 						}
 					})
+
+				ui.Show(func() bool { return !stateMemo.Get().isFinal }, func() {
+					ui.Box().Style(styleRuleDrawerDivider)
+					switchOn := ui.NewSignal(stateMemo.Peek().rule.Enabled)
+					ui.Watch(func() bool { return stateMemo.Get().rule.Enabled }, func(enabled, _ bool) {
+						if switchOn.Peek() != enabled {
+							switchOn.Set(enabled)
+						}
+					})
+					ui.Switch(switchOn, "").
+						Key("drawer-toggle-rule").
+						Label("drawer-toggle-rule").
+						OnChange(func() {
+							a.applyRuleDrawerToggle(stateMemo.Peek(), switchOn.Peek())
+						})
 				})
 
-				// 2. Outbound Action & Scheduling Section
-				dsDetailCard(c, p, func() {
-					dsDetailSectionTitle(c, p, cat.RuleDrawerAction())
+				quietRowIconButton(iconClose, func() string { return a.catalogTracked().RuleDrawerClose() }, false, false).
+					Key("btn-drawer-close-rule").
+					Tooltip(func() string { return a.catalogTracked().RuleDrawerClose() }).
+					OnClick(func() { a.setActiveRuleDrawerID("") })
+			})
+		})
 
-					switch targetRule.Action.Type {
+		// Body: Scrollable section cards
+		dsDetailBody("rule-drawer-scroll", nil, func() {
+			// 1. Basic Info Section
+			dsDetailCard(func() {
+				dsDetailSectionTitle(func() string { return a.catalogTracked().RuleDrawerBasic() })
+				ui.Show(func() bool { return descMemo.Get() != "" }, func() {
+					ui.Text(descMemo).Style(styleRuleDrawerDesc)
+				})
+				dsDetailKvGroup(func() {
+					dsDetailKvRow(
+						func() string { return a.catalogTracked().RuleDrawerRuleID() },
+						func() string {
+							st := stateMemo.Get()
+							if st.isFinal {
+								return "FINAL"
+							}
+							return st.rule.ID
+						},
+						true,
+						false,
+						func() s.Color {
+							if stateMemo.Get().isFinal {
+								return pal.accentText
+							}
+							return pal.text
+						},
+					)
+				})
+			})
+
+			// 2. Outbound Action & Scheduling Section
+			dsDetailCard(func() {
+				dsDetailSectionTitle(func() string { return a.catalogTracked().RuleDrawerAction() })
+
+				ui.DynamicOn(func() routing.ActionType {
+					return stateMemo.Get().rule.Action.Type
+				}, func(actType routing.ActionType) {
+					switch actType {
 					case routing.ActionBlock:
-						dsDetailKvGroup(c, func() {
-							dsDetailKvRow(c, p, cat.RuleActionLabel(), cat.RoutingBlock(), false, false, p.redText, "")
+						dsDetailKvGroup(func() {
+							dsDetailKvRow(
+								func() string { return a.catalogTracked().RuleActionLabel() },
+								func() string { return a.catalogTracked().RoutingBlock() },
+								false, false, pal.redText,
+							)
 						})
-						ui.Text(c, cat.RuleDrawerDescBlock()).FontSize(11).TextColor(p.textMuted).LineHeight(1.4)
+						ui.Text(func() string { return a.catalogTracked().RuleDrawerDescBlock() }).
+							Style(styleRuleDrawerActionNote, s.TextColor(pal.textMuted))
 
 					case routing.ActionDirect:
-						dsDetailKvGroup(c, func() {
-							dsDetailKvRow(c, p, cat.RuleActionLabel(), cat.RoutingDirect(), false, false, p.text, "")
-							dsDetailKvRow(c, p, "DNS", cat.DnsDomesticBadge(), false, false, p.textMuted, "")
+						dsDetailKvGroup(func() {
+							dsDetailKvRow(
+								func() string { return a.catalogTracked().RuleActionLabel() },
+								func() string { return a.catalogTracked().RoutingDirect() },
+								false, false, pal.text,
+							)
+							dsDetailKvRow(
+								"DNS",
+								func() string { return a.catalogTracked().DnsDomesticBadge() },
+								false, false, pal.textMuted,
+							)
 						})
-						ui.Text(c, cat.RuleDrawerDescDirect()).FontSize(11).TextColor(p.textMuted).LineHeight(1.4)
+						ui.Text(func() string { return a.catalogTracked().RuleDrawerDescDirect() }).
+							Style(styleRuleDrawerActionNote, s.TextColor(pal.textMuted))
 
 					default:
-						targets := targetRule.Action.NormalizedTargets()
-						res := a.resolveActionTargets(targetRule.Action, runningIDs)
-						isDirectWarp := !isFinal && isSingleWarpTarget(targetRule.Action) && isRuleDomesticDNS(targetRule)
-
-						dsDetailKvGroup(c, func() {
-							actionLabel := cat.RoutingProxy()
-							if isDirectWarp {
-								actionLabel = cat.RoutingWarp()
-							}
-							dsDetailKvRow(c, p, cat.RuleActionLabel(), actionLabel, false, false, p.text, "")
-
-							dnsLabel := cat.DnsRemoteBadge()
-							if !isFinal && isRuleDomesticDNS(targetRule) {
-								dnsLabel = cat.DnsDomesticBadge()
-							}
-							dsDetailKvRow(c, p, "DNS", dnsLabel, false, false, p.textMuted, "")
-
-							if len(targets) == 0 {
-								dsDetailKvRow(c, p, cat.RuleDrawerTargetsTitle(), cat.RoutingProxyPool(), false, false, p.text, "")
-								activeCount := res.OnlineCount
-								if activeCount == 0 && !a.isBuiltinWarpNeeded() {
-									activeCount = a.activeRunningCount()
-								}
-								if activeCount > 0 {
-									dsDetailKvRow(c, p, cat.RuleDrawerActiveNodes(), cat.RuleDrawerNodesOnline(fmt.Sprint(activeCount)), false, true, p.greenText, "")
-								} else {
-									dsDetailKvRow(c, p, cat.RuleDrawerActiveNodes(), cat.RuleDrawerNoNodesOnline(), false, true, p.amberText, "")
-								}
-							} else {
-								isOrder := targetRule.Action.EffectiveDispatchPolicy() == routing.DispatchOrder
-								var targetParts []string
-								for _, t := range targets {
-									if t.Kind == routing.TargetNode {
-										if svc, ok := a.serviceOrBuiltinWarp(t.Value); ok {
-											part := svc.Name
-											if svc.EnableWARP {
-												part += " +WARP"
-											}
-											targetParts = append(targetParts, part)
-										} else {
-											targetParts = append(targetParts, t.Value+" ("+cat.RuleTargetMissingNode()+")")
-										}
-									} else {
-										targetParts = append(targetParts, "#"+t.Value)
-									}
-								}
-								sep := ", "
-								if isOrder && len(targets) > 1 {
-									sep = " → "
-								}
-								targetSummary := strings.Join(targetParts, sep)
-								targetCol := p.text
-								if len(res.MissingNodeIDs) > 0 {
-									targetCol = p.amberText
-								}
-								dsDetailKvRow(c, p, cat.RuleDrawerTargetsTitle(), targetSummary, false, false, targetCol, targetSummary)
-
-								dispatchLabel := cat.RuleDispatchSmart()
-								if isOrder {
-									dispatchLabel = cat.RuleDispatchOrder()
-								}
-								if targetRule.Action.FallbackToPool {
-									dispatchLabel += " · " + cat.RuleTargetFallbackBadge()
-								} else {
-									dispatchLabel += " · " + cat.RuleTargetStrictBadge()
-								}
-								dsDetailKvRow(c, p, cat.RuleDrawerDispatchTitle(), dispatchLabel, false, false, p.textMuted, "")
-
-								if res.OnlineCount > 0 {
-									dsDetailKvRow(c, p, cat.RuleDrawerActiveNodes(), cat.RuleDrawerNodesOnline(fmt.Sprint(res.OnlineCount)), false, true, p.greenText, "")
-								} else {
-									dsDetailKvRow(c, p, cat.RuleDrawerActiveNodes(), cat.RuleDrawerNoNodesOnline(), false, true, p.amberText, "")
-								}
-							}
-						})
-
-						hasOnline := res.OnlineCount > 0
-						if len(targets) == 0 {
-							activeCount := res.OnlineCount
-							if activeCount == 0 && !a.isBuiltinWarpNeeded() {
-								activeCount = a.activeRunningCount()
-							}
-							hasOnline = activeCount > 0
-							if hasOnline {
-								ui.Text(c, cat.RuleDrawerDescProxyPool()).FontSize(11).TextColor(p.textMuted).LineHeight(1.4)
-							} else {
-								ui.Text(c, cat.RuleDrawerDescProxyPoolEmpty()).FontSize(11).TextColor(p.amberText).LineHeight(1.4)
-							}
-						} else if isDirectWarp {
-							ui.Text(c, cat.RuleDrawerDescWarp()).FontSize(11).TextColor(p.textMuted).LineHeight(1.4)
-						}
-
-						if !hasOnline && len(res.OfflineNodes) > 0 {
-							ui.Row(c).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
-								if subtleActionChip(c.Key("btn-drawer-start-rule-nodes"), p, iconPlay, cat.RuleDrawerStartTargetNodes(), false).Clicked() {
-									a.startServicesSubset(res.OfflineNodes)
-								}
-							})
-						}
-
-						if len(res.OnlineNodes) > 0 {
-							ui.Column(c).Gap(6).Padding(8, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.borderSubtle).Children(func() {
-								ui.Text(c, cat.RuleDrawerCandidatesTitle()).FontSize(11).FontWeight(500).TextColor(p.textDim)
-								ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-									for _, svc := range res.OnlineNodes {
-										renderRuleCriteriaChip(c, p, svc.Name, true)
-									}
-								})
-							})
-						}
+						a.renderRuleDrawerProxyAction(stateMemo, proxyInfoMemo)
 					}
 				})
+			})
 
-				// 3. Routing Criteria Section
-				dsDetailCard(c, p, func() {
-					hasGeoCriteria := len(targetRule.GeoSite) > 0 || len(targetRule.GeoIP) > 0
-					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						dsDetailSectionTitle(c, p, cat.RuleDrawerCriteria())
-						if hasGeoCriteria {
-							if hasGeo {
-								ui.Text(c, cat.GeodataStatusReady()).FontSize(11).FontWeight(500).TextColor(p.greenText)
-							} else {
-								ui.Text(c, cat.RulePendingGeoData()).FontSize(11).FontWeight(500).TextColor(p.amberText)
-							}
-						}
-					})
+			// 3. Routing Criteria Section
+			a.renderRuleDrawerCriteriaCard(stateMemo)
+		})
+	})
+}
 
-					hasAnyCriteria := false
-					ui.Column(c).Gap(10).Children(func() {
-						renderCriteriaGroup := func(title string, items []string, prefix, suffix string) {
-							if len(items) == 0 {
-								return
-							}
-							hasAnyCriteria = true
-							ui.Column(c).Gap(6).Children(func() {
-								ui.Text(c, fmt.Sprintf("%s (%d)", title, len(items))).
-									FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(p.textMuted)
-								ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-									for _, item := range items {
-										renderRuleCriteriaChip(c, p, prefix+item+suffix, true)
-									}
-								})
-							})
-						}
+func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState], proxyInfoMemo *ui.Memo[ruleDrawerProxyInfo]) {
+	targetSummaryMemo := ui.NewMemo(func() string {
+		st := stateMemo.Get()
+		p := proxyInfoMemo.Get()
+		cat := a.catalogTracked()
+		if len(p.targets) == 0 {
+			return ""
+		}
+		isOrder := st.rule.Action.EffectiveDispatchPolicy() == routing.DispatchOrder
+		targetParts := make([]string, 0, len(p.targets))
+		for _, t := range p.targets {
+			if t.Kind == routing.TargetNode {
+				if svc, ok := a.serviceOrBuiltinWarp(t.Value); ok {
+					part := svc.Name
+					if svc.EnableWARP {
+						part += " +WARP"
+					}
+					targetParts = append(targetParts, part)
+				} else {
+					targetParts = append(targetParts, t.Value+" ("+cat.RuleTargetMissingNode()+")")
+				}
+			} else {
+				targetParts = append(targetParts, "#"+t.Value)
+			}
+		}
+		sep := ", "
+		if isOrder && len(p.targets) > 1 {
+			sep = " → "
+		}
+		return strings.Join(targetParts, sep)
+	})
 
-						if len(targetRule.GeoSite) > 0 {
-							hasAnyCriteria = true
-							ui.Column(c).Gap(6).Children(func() {
-								dsDetailSubTitle(c, p, cat.RuleDrawerGeoSiteTitle())
-								ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-									for _, gs := range targetRule.GeoSite {
-										renderRuleCriteriaChip(c, p, "geosite:"+gs, true)
-									}
-								})
-							})
-						}
-						if len(targetRule.GeoIP) > 0 {
-							hasAnyCriteria = true
-							ui.Column(c).Gap(6).Children(func() {
-								dsDetailSubTitle(c, p, cat.RuleDrawerGeoIPTitle())
-								ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-									for _, gi := range targetRule.GeoIP {
-										renderRuleCriteriaChip(c, p, "geoip:"+gi, true)
-									}
-								})
-							})
-						}
-						renderCriteriaGroup(cat.RuleDrawerDomainFullTitle(), targetRule.DomainFull, "", "")
-						renderCriteriaGroup(cat.RuleDrawerDomainSuffixTitle(), targetRule.DomainSuffix, "", "")
-						renderCriteriaGroup(cat.RuleDrawerIPCidrTitle(), targetRule.IPCidr, "", "")
-						renderCriteriaGroup(cat.RuleDrawerKeywordTitle(), targetRule.DomainKeyword, "*", "*")
+	dsDetailKvGroup(func() {
+		dsDetailKvRow(
+			func() string { return a.catalogTracked().RuleActionLabel() },
+			func() string {
+				cat := a.catalogTracked()
+				if proxyInfoMemo.Get().isDirectWarp {
+					return cat.RoutingWarp()
+				}
+				return cat.RoutingProxy()
+			},
+			false, false, pal.text,
+		)
 
-						if !hasAnyCriteria {
-							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-								renderRuleCriteriaChip(c, p, "MATCH: *", true)
-								ui.Text(c, cat.RuleDrawerNoCriteria()).FontSize(11).TextColor(p.textMuted).Grow(1).Shrink(1).MinWidth(0)
-							})
-						}
-					})
+		dsDetailKvRow(
+			"DNS",
+			func() string {
+				st := stateMemo.Get()
+				cat := a.catalogTracked()
+				if !st.isFinal && isRuleDomesticDNS(st.rule) {
+					return cat.DnsDomesticBadge()
+				}
+				return cat.DnsRemoteBadge()
+			},
+			false, false, pal.textMuted,
+		)
+
+		ui.Show(func() bool { return len(proxyInfoMemo.Get().targets) == 0 }, func() {
+			dsDetailKvRow(
+				func() string { return a.catalogTracked().RuleDrawerTargetsTitle() },
+				func() string { return a.catalogTracked().RoutingProxyPool() },
+				false, false, pal.text,
+			)
+			dsDetailKvRow(
+				func() string { return a.catalogTracked().RuleDrawerActiveNodes() },
+				func() string {
+					cat := a.catalogTracked()
+					if n := proxyInfoMemo.Get().activeCount; n > 0 {
+						return cat.RuleDrawerNodesOnline(fmt.Sprint(n))
+					}
+					return cat.RuleDrawerNoNodesOnline()
+				},
+				false, true,
+				func() s.Color {
+					if proxyInfoMemo.Get().activeCount > 0 {
+						return pal.greenText
+					}
+					return pal.amberText
+				},
+			)
+		}, func() {
+			dsDetailKvRow(
+				func() string { return a.catalogTracked().RuleDrawerTargetsTitle() },
+				targetSummaryMemo,
+				false, false,
+				func() s.Color {
+					if len(proxyInfoMemo.Get().res.MissingNodeIDs) > 0 {
+						return pal.amberText
+					}
+					return pal.text
+				},
+				targetSummaryMemo.Get,
+			)
+			dsDetailKvRow(
+				func() string { return a.catalogTracked().RuleDrawerDispatchTitle() },
+				func() string {
+					st := stateMemo.Get()
+					cat := a.catalogTracked()
+					dispatchLabel := cat.RuleDispatchSmart()
+					if st.rule.Action.EffectiveDispatchPolicy() == routing.DispatchOrder {
+						dispatchLabel = cat.RuleDispatchOrder()
+					}
+					if st.rule.Action.FallbackToPool {
+						dispatchLabel += " · " + cat.RuleTargetFallbackBadge()
+					} else {
+						dispatchLabel += " · " + cat.RuleTargetStrictBadge()
+					}
+					return dispatchLabel
+				},
+				false, false, pal.textMuted,
+			)
+			dsDetailKvRow(
+				func() string { return a.catalogTracked().RuleDrawerActiveNodes() },
+				func() string {
+					cat := a.catalogTracked()
+					if n := proxyInfoMemo.Get().res.OnlineCount; n > 0 {
+						return cat.RuleDrawerNodesOnline(fmt.Sprint(n))
+					}
+					return cat.RuleDrawerNoNodesOnline()
+				},
+				false, true,
+				func() s.Color {
+					if proxyInfoMemo.Get().res.OnlineCount > 0 {
+						return pal.greenText
+					}
+					return pal.amberText
+				},
+			)
+		})
+	})
+
+	ui.Show(func() bool {
+		p := proxyInfoMemo.Get()
+		return len(p.targets) == 0 || p.isDirectWarp
+	}, func() {
+		ui.Text(func() string {
+			p := proxyInfoMemo.Get()
+			cat := a.catalogTracked()
+			if len(p.targets) == 0 {
+				if p.hasOnline {
+					return cat.RuleDrawerDescProxyPool()
+				}
+				return cat.RuleDrawerDescProxyPoolEmpty()
+			}
+			return cat.RuleDrawerDescWarp()
+		}).Style(
+			styleRuleDrawerActionNote,
+			s.TextColor(func() s.Color {
+				p := proxyInfoMemo.Get()
+				if len(p.targets) == 0 && !p.hasOnline {
+					return pal.amberText
+				}
+				return pal.textMuted
+			}),
+		)
+	})
+
+	ui.Show(func() bool {
+		p := proxyInfoMemo.Get()
+		return !p.hasOnline && len(p.res.OfflineNodes) > 0
+	}, func() {
+		ui.Row().Style(s.Align(s.Center), s.Padding(4, 0, 0, 0)).Children(func() {
+			subtleActionChip(iconPlay, func() string { return a.catalogTracked().RuleDrawerStartTargetNodes() }, false).
+				Key("btn-drawer-start-rule-nodes").
+				OnClick(func() {
+					a.startServicesSubset(proxyInfoMemo.Peek().res.OfflineNodes)
+				})
+		})
+	})
+
+	onlineNodesMemo := ui.NewMemoFunc(func() []config.Service {
+		return proxyInfoMemo.Get().res.OnlineNodes
+	}, func(x, y []config.Service) bool {
+		if len(x) != len(y) {
+			return false
+		}
+		for i := range x {
+			if x[i].ID != y[i].ID || x[i].Name != y[i].Name {
+				return false
+			}
+		}
+		return true
+	})
+
+	ui.Show(func() bool { return len(onlineNodesMemo.Get()) > 0 }, func() {
+		ui.Column().Style(styleRuleDrawerCandidatesWrap).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().RuleDrawerCandidatesTitle() }).
+				Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
+			ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
+				ui.For(onlineNodesMemo, func(svc config.Service) string { return svc.ID }, func(svc config.Service) {
+					renderRuleCriteriaChip(svc.Name, true)
 				})
 			})
 		})
+	})
 }
 
-func renderRuleCriteriaChip(c *ui.Context, p palette, text string, mono bool) {
-	ui.Row(c).AlignItems(ui.Center).PaddingX(8).PaddingY(3).Radius(6).
-		Background(p.elevated).
-		Children(func() {
-			t := ui.Text(c, text).FontSize(11).TextColor(p.text)
-			if mono {
-				t.Font("monospace")
-			}
+func (a *app) renderRuleDrawerCriteriaCard(stateMemo *ui.Memo[ruleDrawerViewState]) {
+	hasGeoCriteria := ui.NewMemo(func() bool {
+		r := stateMemo.Get().rule
+		return len(r.GeoSite) > 0 || len(r.GeoIP) > 0
+	})
+	hasAnyCriteria := ui.NewMemo(func() bool {
+		r := stateMemo.Get().rule
+		return len(r.GeoSite) > 0 || len(r.GeoIP) > 0 ||
+			len(r.DomainFull) > 0 || len(r.DomainSuffix) > 0 ||
+			len(r.IPCidr) > 0 || len(r.DomainKeyword) > 0
+	})
+
+	geoSiteMemo := ui.NewMemoFunc(func() []string { return stateMemo.Get().rule.GeoSite }, slices.Equal)
+	geoIPMemo := ui.NewMemoFunc(func() []string { return stateMemo.Get().rule.GeoIP }, slices.Equal)
+	domainFullMemo := ui.NewMemoFunc(func() []string { return stateMemo.Get().rule.DomainFull }, slices.Equal)
+	domainSuffixMemo := ui.NewMemoFunc(func() []string { return stateMemo.Get().rule.DomainSuffix }, slices.Equal)
+	ipCidrMemo := ui.NewMemoFunc(func() []string { return stateMemo.Get().rule.IPCidr }, slices.Equal)
+	domainKeywordMemo := ui.NewMemoFunc(func() []string { return stateMemo.Get().rule.DomainKeyword }, slices.Equal)
+
+	dsDetailCard(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			dsDetailSectionTitle(func() string { return a.catalogTracked().RuleDrawerCriteria() })
+			ui.Show(hasGeoCriteria.Get, func() {
+				ui.Text(func() string {
+					cat := a.catalogTracked()
+					if a.sig.geoDataReady.Get() {
+						return cat.GeodataStatusReady()
+					}
+					return cat.RulePendingGeoData()
+				}).Style(
+					s.FontSize(11),
+					s.FontWeight(s.Medium),
+					s.TextColor(func() s.Color {
+						if a.sig.geoDataReady.Get() {
+							return pal.greenText
+						}
+						return pal.amberText
+					}),
+				)
+			})
 		})
+
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Show(func() bool { return len(geoSiteMemo.Get()) > 0 }, func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					dsDetailSubTitle(func() string { return a.catalogTracked().RuleDrawerGeoSiteTitle() })
+					ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
+						ui.For(geoSiteMemo, func(gs string) string { return gs }, func(gs string) {
+							renderRuleCriteriaChip("geosite:"+gs, true)
+						})
+					})
+				})
+			})
+
+			ui.Show(func() bool { return len(geoIPMemo.Get()) > 0 }, func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					dsDetailSubTitle(func() string { return a.catalogTracked().RuleDrawerGeoIPTitle() })
+					ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
+						ui.For(geoIPMemo, func(gi string) string { return gi }, func(gi string) {
+							renderRuleCriteriaChip("geoip:"+gi, true)
+						})
+					})
+				})
+			})
+
+			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerDomainFullTitle() }, domainFullMemo, "", "")
+			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerDomainSuffixTitle() }, domainSuffixMemo, "", "")
+			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerIPCidrTitle() }, ipCidrMemo, "", "")
+			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerKeywordTitle() }, domainKeywordMemo, "*", "*")
+
+			ui.Show(func() bool { return !hasAnyCriteria.Get() }, func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					renderRuleCriteriaChip("MATCH: *", true)
+					ui.Text(func() string { return a.catalogTracked().RuleDrawerNoCriteria() }).
+						Style(s.FontSize(11), s.TextColor(pal.textMuted), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				})
+			})
+		})
+	})
+}
+
+func renderRuleCriteriaGroup(title func() string, items *ui.Memo[[]string], prefix, suffix string) {
+	ui.Show(func() bool { return len(items.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(6)).Children(func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("%s (%d)", title(), len(items.Get()))
+			}).Style(styleRuleCriteriaGroupTitle)
+			ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
+				ui.For(items, func(item string) string { return item }, func(item string) {
+					renderRuleCriteriaChip(prefix+item+suffix, true)
+				})
+			})
+		})
+	})
+}
+
+func (a *app) applyRuleDrawerToggle(st ruleDrawerViewState, enabled bool) {
+	if !st.found || st.isFinal {
+		return
+	}
+	if isCategoryAdsBlockRule(st.rule) {
+		a.setBlockerBlockAds(enabled)
+		if enabled {
+			a.toast("已启用内置广告拦截")
+		} else {
+			a.toast("已关闭内置广告拦截")
+		}
+		return
+	}
+	if st.ruleIndex < 0 || st.ruleIndex >= len(a.state.RoutingRules) || a.state.RoutingRules[st.ruleIndex].ID != st.rule.ID {
+		for i, r := range a.state.RoutingRules {
+			if r.ID == st.rule.ID {
+				st.ruleIndex = i
+				break
+			}
+		}
+	}
+	if st.ruleIndex < 0 || st.ruleIndex >= len(a.state.RoutingRules) {
+		return
+	}
+	a.state.RoutingRules[st.ruleIndex].Enabled = enabled
+	a.saveState()
+	if enabled && a.state.RoutingRules[st.ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID) {
+		a.startBuiltinWarpService()
+	}
+}
+
+func renderRuleCriteriaChip(text string, mono bool) {
+	ui.Row().Style(styleRuleCriteriaChip).Children(func() {
+		if mono {
+			ui.Text(text).Style(styleRuleCriteriaTextMono)
+		} else {
+			ui.Text(text).Style(styleRuleCriteriaText)
+		}
+	})
 }

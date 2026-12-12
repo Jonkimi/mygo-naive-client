@@ -1,3 +1,5 @@
+//go:build mygo_v0_legacy
+
 package app
 
 import (
@@ -13,46 +15,6 @@ import (
 	"naive-client/internal/runner"
 	"naive-client/internal/warp"
 )
-
-func (a *app) isCnDirectWarpEnabled() bool {
-	for _, r := range a.state.RoutingRules {
-		if r.ID == "preset-cn-direct" {
-			return r.Enabled && r.Action.TargetsNode(config.BuiltinWarpServiceID)
-		}
-	}
-	return false
-}
-
-func (a *app) setCnDirectWarpEnabled(enabled bool) {
-	idx := -1
-	for i := range a.state.RoutingRules {
-		if a.state.RoutingRules[i].ID == "preset-cn-direct" {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		for _, def := range routing.DefaultPresets() {
-			if def.ID == "preset-cn-direct" {
-				a.state.RoutingRules = append(a.state.RoutingRules, def)
-				idx = len(a.state.RoutingRules) - 1
-				break
-			}
-		}
-	}
-	if idx >= 0 {
-		if enabled {
-			a.state.RoutingRules[idx].Enabled = true
-			a.state.RoutingRules[idx].Action = routing.NewWarpTargetAction()
-		} else {
-			a.state.RoutingRules[idx].Action = routing.RouteAction{Type: routing.ActionDirect}
-		}
-	}
-	a.saveState()
-	if enabled {
-		a.startBuiltinWarpService()
-	}
-}
 
 func (a *app) renderCloudflarePage(c *ui.Context, p palette) {
 	cat := a.catalog()

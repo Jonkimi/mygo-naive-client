@@ -1,3 +1,5 @@
+//go:build mygo_v0_legacy
+
 package app
 
 import (

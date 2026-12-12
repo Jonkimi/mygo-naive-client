@@ -3,111 +3,223 @@ package app
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type palette struct {
 	dark bool
 
-	bg        ui.Color
-	sidebarBg ui.Color
-	surface   ui.Color
-	card      ui.Color
-	cardHover ui.Color
-	elevated  ui.Color
-	drawerBg  ui.Color
-	codeBg    ui.Color
+	bg        s.Color
+	sidebarBg s.Color
+	surface   s.Color
+	card      s.Color
+	cardHover s.Color
+	elevated  s.Color
+	drawerBg  s.Color
+	codeBg    s.Color
 
-	border       ui.Color
-	borderSubtle ui.Color
-	switchOff    ui.Color
+	border       s.Color
+	borderSubtle s.Color
+	switchOff    s.Color
 
-	text      ui.Color
-	textMuted ui.Color
-	textDim   ui.Color
+	text      s.Color
+	textMuted s.Color
+	textDim   s.Color
 
-	accent        ui.Color
-	accentHover   ui.Color
-	accentPressed ui.Color
-	accentBg      ui.Color
-	accentText    ui.Color
+	accent        s.Color
+	accentHover   s.Color
+	accentPressed s.Color
+	accentBg      s.Color
+	accentText    s.Color
 
-	green     ui.Color
-	greenBg   ui.Color
-	greenText ui.Color
-	amber     ui.Color
-	amberBg   ui.Color
-	amberText ui.Color
-	red       ui.Color
-	redBg     ui.Color
-	redText   ui.Color
-	redFill   ui.Color
+	green     s.Color
+	greenBg   s.Color
+	greenText s.Color
+	amber     s.Color
+	amberBg   s.Color
+	amberText s.Color
+	red       s.Color
+	redBg     s.Color
+	redText   s.Color
+	redFill   s.Color
+
+	// Adaptive derived colors (populated on pal via s.LightDark).
+	navActive          s.Color
+	cardBorderCol      s.Color
+	segTrackBg         s.Color
+	segActiveBg        s.Color
+	segHoverBg         s.Color
+	cardShadowCol      s.Color
+	popoverShadowCol   s.Color
+	dropdownShadowCol  s.Color
+	modalShadowCol     s.Color
+	drawerShadowCol    s.Color
+	modalBackdropCol   s.Color
+	drawerBackdropCol  s.Color
+	drawerModalBgCol   s.Color
+	segActiveShadowCol s.Color
 }
 
 var lightPalette = palette{
-	dark:          false,
-	bg:            ui.RGB(242, 244, 248),
-	sidebarBg:     ui.RGB(242, 244, 248),
-	surface:       ui.RGB(248, 250, 252),
-	card:          ui.RGB(255, 255, 255),
-	cardHover:     ui.RGB(245, 247, 250),
-	elevated:      ui.RGB(241, 243, 247),
-	drawerBg:      ui.RGB(255, 255, 255),
-	codeBg:        ui.RGB(242, 244, 248),
-	border:        ui.RGB(209, 215, 224),
-	borderSubtle:  ui.RGB(229, 233, 240),
-	switchOff:     ui.RGB(184, 191, 204),
-	text:          ui.RGB(20, 24, 33),
-	textMuted:     ui.RGB(76, 85, 101),
-	textDim:       ui.RGB(100, 109, 124),
-	accent:        ui.RGB(37, 99, 235),
-	accentHover:   ui.RGB(29, 78, 216),
-	accentPressed: ui.RGB(30, 64, 175),
-	accentBg:      ui.RGB(239, 246, 255),
-	accentText:    ui.RGB(29, 78, 216),
-	green:         ui.RGB(22, 163, 74),
-	greenBg:       ui.RGB(240, 253, 244),
-	greenText:     ui.RGB(21, 128, 61),
-	amber:         ui.RGB(217, 119, 6),
-	amberBg:       ui.RGB(255, 251, 235),
-	amberText:     ui.RGB(180, 83, 9),
-	red:           ui.RGB(220, 38, 38),
-	redBg:         ui.RGB(254, 245, 245),
-	redText:       ui.RGB(220, 38, 38),
-	redFill:       ui.RGB(220, 38, 38),
+	dark:               false,
+	bg:                 s.RGB(242, 244, 248),
+	sidebarBg:          s.RGB(242, 244, 248),
+	surface:            s.RGB(248, 250, 252),
+	card:               s.RGB(255, 255, 255),
+	cardHover:          s.RGB(245, 247, 250),
+	elevated:           s.RGB(241, 243, 247),
+	drawerBg:           s.RGB(255, 255, 255),
+	codeBg:             s.RGB(242, 244, 248),
+	border:             s.RGB(209, 215, 224),
+	borderSubtle:       s.RGB(229, 233, 240),
+	switchOff:          s.RGB(184, 191, 204),
+	text:               s.RGB(20, 24, 33),
+	textMuted:          s.RGB(76, 85, 101),
+	textDim:            s.RGB(100, 109, 124),
+	accent:             s.RGB(37, 99, 235),
+	accentHover:        s.RGB(29, 78, 216),
+	accentPressed:      s.RGB(30, 64, 175),
+	accentBg:           s.RGB(239, 246, 255),
+	accentText:         s.RGB(29, 78, 216),
+	green:              s.RGB(22, 163, 74),
+	greenBg:            s.RGB(240, 253, 244),
+	greenText:          s.RGB(21, 128, 61),
+	amber:              s.RGB(217, 119, 6),
+	amberBg:            s.RGB(255, 251, 235),
+	amberText:          s.RGB(180, 83, 9),
+	red:                s.RGB(220, 38, 38),
+	redBg:              s.RGB(254, 245, 245),
+	redText:            s.RGB(220, 38, 38),
+	redFill:            s.RGB(220, 38, 38),
+	navActive:          s.RGB(37, 99, 235),
+	cardBorderCol:      s.RGB(229, 233, 240).Alpha(0.72),
+	segTrackBg:         s.RGB(241, 243, 247),
+	segActiveBg:        s.RGB(255, 255, 255),
+	segHoverBg:         s.RGBA(255, 255, 255, 0.55),
+	cardShadowCol:      s.RGBA(15, 23, 42, 0.05),
+	popoverShadowCol:   s.RGBA(0, 0, 0, 0.18),
+	dropdownShadowCol:  s.RGBA(0, 0, 0, 0.16),
+	modalShadowCol:     s.RGBA(0, 0, 0, 0.28),
+	drawerShadowCol:    s.RGBA(0, 0, 0, 0.30),
+	modalBackdropCol:   s.RGBA(0, 0, 0, 0.42),
+	drawerBackdropCol:  s.RGBA(0, 0, 0, 0.26),
+	drawerModalBgCol:   s.RGBA(0, 0, 0, 0.34),
+	segActiveShadowCol: s.RGBA(0, 0, 0, 0.08),
 }
 
 var darkPalette = palette{
-	dark:          true,
-	bg:            ui.RGB(11, 13, 19),
-	sidebarBg:     ui.RGB(11, 13, 19),
-	surface:       ui.RGB(17, 20, 29),
-	card:          ui.RGB(24, 28, 40),
-	cardHover:     ui.RGB(32, 38, 54),
-	elevated:      ui.RGB(30, 35, 50),
-	drawerBg:      ui.RGB(26, 31, 44),
-	codeBg:        ui.RGB(14, 16, 24),
-	border:        ui.RGB(48, 56, 78),
-	borderSubtle:  ui.RGB(36, 42, 60),
-	switchOff:     ui.RGB(64, 78, 102),
-	text:          ui.RGB(241, 245, 249),
-	textMuted:     ui.RGB(158, 172, 193),
-	textDim:       ui.RGB(132, 146, 169),
-	accent:        ui.RGB(37, 99, 235),
-	accentHover:   ui.RGB(59, 130, 246),
-	accentPressed: ui.RGB(29, 78, 216),
-	accentBg:      ui.RGBA(59, 130, 246, 0.16),
-	accentText:    ui.RGB(147, 197, 253),
-	green:         ui.RGB(34, 197, 94),
-	greenBg:       ui.RGBA(34, 197, 94, 0.16),
-	greenText:     ui.RGB(34, 197, 94),
-	amber:         ui.RGB(245, 158, 11),
-	amberBg:       ui.RGBA(245, 158, 11, 0.16),
-	amberText:     ui.RGB(245, 158, 11),
-	red:           ui.RGB(248, 113, 113),
-	redBg:         ui.RGBA(239, 68, 68, 0.16),
-	redText:       ui.RGB(248, 113, 113),
-	redFill:       ui.RGB(220, 38, 38),
+	dark:               true,
+	bg:                 s.RGB(11, 13, 19),
+	sidebarBg:          s.RGB(11, 13, 19),
+	surface:            s.RGB(17, 20, 29),
+	card:               s.RGB(24, 28, 40),
+	cardHover:          s.RGB(32, 38, 54),
+	elevated:           s.RGB(30, 35, 50),
+	drawerBg:           s.RGB(26, 31, 44),
+	codeBg:             s.RGB(14, 16, 24),
+	border:             s.RGB(48, 56, 78),
+	borderSubtle:       s.RGB(36, 42, 60),
+	switchOff:          s.RGB(64, 78, 102),
+	text:               s.RGB(241, 245, 249),
+	textMuted:          s.RGB(158, 172, 193),
+	textDim:            s.RGB(132, 146, 169),
+	accent:             s.RGB(37, 99, 235),
+	accentHover:        s.RGB(59, 130, 246),
+	accentPressed:      s.RGB(29, 78, 216),
+	accentBg:           s.RGBA(59, 130, 246, 0.16),
+	accentText:         s.RGB(147, 197, 253),
+	green:              s.RGB(34, 197, 94),
+	greenBg:            s.RGBA(34, 197, 94, 0.16),
+	greenText:          s.RGB(34, 197, 94),
+	amber:              s.RGB(245, 158, 11),
+	amberBg:            s.RGBA(245, 158, 11, 0.16),
+	amberText:          s.RGB(245, 158, 11),
+	red:                s.RGB(248, 113, 113),
+	redBg:              s.RGBA(239, 68, 68, 0.16),
+	redText:            s.RGB(248, 113, 113),
+	redFill:            s.RGB(220, 38, 38),
+	navActive:          s.RGB(147, 197, 253),
+	cardBorderCol:      s.RGB(36, 42, 60),
+	segTrackBg:         s.RGB(14, 16, 24),
+	segActiveBg:        s.RGB(30, 35, 50),
+	segHoverBg:         s.RGB(24, 28, 40),
+	cardShadowCol:      s.Transparent,
+	popoverShadowCol:   s.RGBA(0, 0, 0, 0.52),
+	dropdownShadowCol:  s.RGBA(0, 0, 0, 0.48),
+	modalShadowCol:     s.RGBA(0, 0, 0, 0.62),
+	drawerShadowCol:    s.RGBA(0, 0, 0, 0.58),
+	modalBackdropCol:   s.RGBA(0, 0, 0, 0.60),
+	drawerBackdropCol:  s.RGBA(0, 0, 0, 0.45),
+	drawerModalBgCol:   s.RGBA(0, 0, 0, 0.55),
+	segActiveShadowCol: s.RGBA(0, 0, 0, 0.28),
+}
+
+// pal holds package-level s.LightDark tokens that automatically follow the
+// window's light/dark theme at paint time without reactive bindings.
+// Always define LightDark pairs once here (MyGo allows up to 224 pairs).
+var pal = palette{
+	bg:                 s.LightDark(lightPalette.bg, darkPalette.bg),
+	sidebarBg:          s.LightDark(lightPalette.sidebarBg, darkPalette.sidebarBg),
+	surface:            s.LightDark(lightPalette.surface, darkPalette.surface),
+	card:               s.LightDark(lightPalette.card, darkPalette.card),
+	cardHover:          s.LightDark(lightPalette.cardHover, darkPalette.cardHover),
+	elevated:           s.LightDark(lightPalette.elevated, darkPalette.elevated),
+	drawerBg:           s.LightDark(lightPalette.drawerBg, darkPalette.drawerBg),
+	codeBg:             s.LightDark(lightPalette.codeBg, darkPalette.codeBg),
+	border:             s.LightDark(lightPalette.border, darkPalette.border),
+	borderSubtle:       s.LightDark(lightPalette.borderSubtle, darkPalette.borderSubtle),
+	switchOff:          s.LightDark(lightPalette.switchOff, darkPalette.switchOff),
+	text:               s.LightDark(lightPalette.text, darkPalette.text),
+	textMuted:          s.LightDark(lightPalette.textMuted, darkPalette.textMuted),
+	textDim:            s.LightDark(lightPalette.textDim, darkPalette.textDim),
+	accent:             s.LightDark(lightPalette.accent, darkPalette.accent),
+	accentHover:        s.LightDark(lightPalette.accentHover, darkPalette.accentHover),
+	accentPressed:      s.LightDark(lightPalette.accentPressed, darkPalette.accentPressed),
+	accentBg:           s.LightDark(lightPalette.accentBg, darkPalette.accentBg),
+	accentText:         s.LightDark(lightPalette.accentText, darkPalette.accentText),
+	green:              s.LightDark(lightPalette.green, darkPalette.green),
+	greenBg:            s.LightDark(lightPalette.greenBg, darkPalette.greenBg),
+	greenText:          s.LightDark(lightPalette.greenText, darkPalette.greenText),
+	amber:              s.LightDark(lightPalette.amber, darkPalette.amber),
+	amberBg:            s.LightDark(lightPalette.amberBg, darkPalette.amberBg),
+	amberText:          s.LightDark(lightPalette.amberText, darkPalette.amberText),
+	red:                s.LightDark(lightPalette.red, darkPalette.red),
+	redBg:              s.LightDark(lightPalette.redBg, darkPalette.redBg),
+	redText:            s.LightDark(lightPalette.redText, darkPalette.redText),
+	redFill:            s.LightDark(lightPalette.redFill, darkPalette.redFill),
+	navActive:          s.LightDark(lightPalette.navActive, darkPalette.navActive),
+	cardBorderCol:      s.LightDark(lightPalette.cardBorderCol, darkPalette.cardBorderCol),
+	segTrackBg:         s.LightDark(lightPalette.segTrackBg, darkPalette.segTrackBg),
+	segActiveBg:        s.LightDark(lightPalette.segActiveBg, darkPalette.segActiveBg),
+	segHoverBg:         s.LightDark(lightPalette.segHoverBg, darkPalette.segHoverBg),
+	cardShadowCol:      s.LightDark(lightPalette.cardShadowCol, darkPalette.cardShadowCol),
+	popoverShadowCol:   s.LightDark(lightPalette.popoverShadowCol, darkPalette.popoverShadowCol),
+	dropdownShadowCol:  s.LightDark(lightPalette.dropdownShadowCol, darkPalette.dropdownShadowCol),
+	modalShadowCol:     s.LightDark(lightPalette.modalShadowCol, darkPalette.modalShadowCol),
+	drawerShadowCol:    s.LightDark(lightPalette.drawerShadowCol, darkPalette.drawerShadowCol),
+	modalBackdropCol:   s.LightDark(lightPalette.modalBackdropCol, darkPalette.modalBackdropCol),
+	drawerBackdropCol:  s.LightDark(lightPalette.drawerBackdropCol, darkPalette.drawerBackdropCol),
+	drawerModalBgCol:   s.LightDark(lightPalette.drawerModalBgCol, darkPalette.drawerModalBgCol),
+	segActiveShadowCol: s.LightDark(lightPalette.segActiveShadowCol, darkPalette.segActiveShadowCol),
+}
+
+var (
+	appLightTheme = buildAppTheme(false)
+	appDarkTheme  = buildAppTheme(true)
+)
+
+func buildAppTheme(dark bool) *ui.Theme {
+	var t *ui.Theme
+	p := lightPalette
+	if dark {
+		t = ui.DarkTheme()
+		p = darkPalette
+	} else {
+		t = ui.LightTheme()
+	}
+	p.applyToTheme(t)
+	return t
 }
 
 func paletteFor(t *ui.Theme) palette {
@@ -131,7 +243,7 @@ func (p palette) applyToTheme(t *ui.Theme) {
 	t.Accent = p.accent
 	t.AccentHover = p.accentHover
 	t.AccentPressed = p.accentPressed
-	t.AccentText = ui.RGB(255, 255, 255)
+	t.AccentText = s.RGB(255, 255, 255)
 	t.Danger = p.redFill
 	t.Warning = p.amber
 	t.Success = p.green
@@ -151,228 +263,441 @@ func (p palette) applyToTheme(t *ui.Theme) {
 	t.FontSize = dsFontBody
 }
 
-func (p palette) navActiveColor() ui.Color {
-	if !p.dark {
-		return p.accent
-	}
-	return p.accentText
+func (p palette) navActiveColor() s.Color { return p.navActive }
+func (p palette) cardBorder() s.Color     { return p.cardBorderCol }
+
+func (p palette) cardShadow() s.BoxShadow {
+	return s.BoxShadow{X: 0, Y: 1, Blur: 4, Spread: 0, Color: p.cardShadowCol}
 }
 
-func (p palette) cardBorder() ui.Color {
-	if p.dark {
-		return p.borderSubtle
-	}
-	return p.borderSubtle.Alpha(0.72)
+func (p palette) popoverShadow() s.BoxShadow {
+	return s.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: p.popoverShadowCol}
 }
 
-func (p palette) cardShadow() (float32, float32, float32, float32, ui.Color) {
-	if p.dark {
-		return 0, 0, 0, 0, ui.Transparent
-	}
-	return 0, 1, 4, 0, ui.RGBA(15, 23, 42, 0.05)
+func (p palette) dropdownShadow() s.BoxShadow {
+	return s.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: p.dropdownShadowCol}
 }
 
-func (p palette) popoverShadow() (float32, float32, float32, float32, ui.Color) {
-	if p.dark {
-		return 0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.52)
-	}
-	return 0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.18)
+func (p palette) modalShadow() s.BoxShadow {
+	return s.BoxShadow{X: 0, Y: 14, Blur: 40, Spread: 0, Color: p.modalShadowCol}
 }
 
-func (p palette) dropdownShadow() (float32, float32, float32, float32, ui.Color) {
-	if p.dark {
-		return 0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.48)
-	}
-	return 0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.16)
+func (p palette) drawerShadow() s.BoxShadow {
+	return s.BoxShadow{X: 0, Y: 8, Blur: 36, Spread: 0, Color: p.drawerShadowCol}
 }
 
-func (p palette) modalShadow() (float32, float32, float32, float32, ui.Color) {
-	if p.dark {
-		return 0, 16, 44, 0, ui.RGBA(0, 0, 0, 0.62)
-	}
-	return 0, 12, 36, 0, ui.RGBA(0, 0, 0, 0.28)
-}
+func (p palette) modalBackdrop() s.Color { return p.modalBackdropCol }
 
-func (p palette) drawerShadow() (float32, float32, float32, float32, ui.Color) {
-	if p.dark {
-		return 0, 8, 40, 0, ui.RGBA(0, 0, 0, 0.58)
-	}
-	return 0, 8, 36, 0, ui.RGBA(0, 0, 0, 0.30)
-}
-
-func (p palette) modalBackdrop() ui.Color {
-	if p.dark {
-		return ui.RGBA(0, 0, 0, 0.60)
-	}
-	return ui.RGBA(0, 0, 0, 0.42)
-}
-
-func (p palette) drawerBackdrop(modal bool) ui.Color {
-	if p.dark {
-		if modal {
-			return ui.RGBA(0, 0, 0, 0.55)
-		}
-		return ui.RGBA(0, 0, 0, 0.45)
-	}
+func (p palette) drawerBackdrop(modal bool) s.Color {
 	if modal {
-		return ui.RGBA(0, 0, 0, 0.34)
+		return p.drawerModalBgCol
 	}
-	return ui.RGBA(0, 0, 0, 0.26)
+	return p.drawerBackdropCol
 }
 
-func tagPill(c *ui.Context, label string, fg, bg ui.Color) {
-	ui.Row(c).AlignItems(ui.Center).Shrink(0).
-		PaddingX(dsSpaceMD).PaddingY(3).Radius(dsRadiusSM).Background(bg).
-		Children(func() {
-			ui.Text(c, label).FontSize(dsFontCaption).FontWeight(500).TextColor(fg)
-		})
+// Package-level reusable style bundles composed from adaptive pal tokens.
+var (
+	styleTagPill = s.Of(
+		s.Align(s.Center),
+		s.NoShrink(true),
+		s.PaddingX(dsSpaceMD),
+		s.PaddingY(3),
+		s.Radius(dsRadiusSM),
+	)
+	styleTagPillText = s.Of(
+		s.FontSize(dsFontCaption),
+		s.FontWeight(s.Medium),
+	)
+
+	styleActionChip = s.Of(
+		s.Height(dsHeightRowAction),
+		s.PaddingX(10),
+		s.Radius(dsRadiusSM),
+		s.Background(pal.elevated),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+		s.TextColor(pal.text),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.borderSubtle)),
+		s.Disabled(s.Background(pal.elevated.Alpha(0.5)), s.TextColor(pal.textDim)),
+	)
+
+	styleSubtleChip = s.Of(
+		s.Height(dsHeightRowAction),
+		s.PaddingX(dsSpaceMD),
+		s.Radius(dsRadiusSM),
+		s.Background(s.Transparent),
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.elevated), s.TextColor(pal.text)),
+		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.text)),
+		s.Disabled(s.TextColor(pal.textDim.Alpha(0.6))),
+	)
+
+	styleCompactSubtleChip = s.Of(
+		s.Height(dsHeightCompact),
+		s.PaddingX(7),
+		s.Radius(dsRadiusSM),
+		s.Background(s.Transparent),
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.elevated), s.TextColor(pal.text)),
+		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.text)),
+		s.Disabled(s.TextColor(pal.textDim.Alpha(0.6))),
+	)
+
+	styleCompactDangerChip = s.Of(
+		s.Height(dsHeightCompact),
+		s.PaddingX(7),
+		s.Radius(dsRadiusSM),
+		s.Background(pal.redBg),
+		s.TextColor(pal.redText),
+		s.Hover(s.Background(pal.red.Alpha(0.22)), s.TextColor(pal.redText)),
+		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.redText)),
+	)
+
+	styleDangerChip = s.Of(
+		s.Height(dsHeightRowAction),
+		s.PaddingX(dsSpaceMD),
+		s.Radius(dsRadiusSM),
+		s.Background(s.Transparent),
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.redBg), s.TextColor(pal.redText)),
+		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.redText)),
+		s.Disabled(s.TextColor(pal.textDim.Alpha(0.6))),
+	)
+
+	styleChipContentRow = s.Of(
+		s.Align(s.Center),
+		s.Gap(5),
+	)
+	styleCompactChipContentRow = s.Of(
+		s.Align(s.Center),
+		s.Gap(4),
+	)
+	styleChipLabel = s.Of(
+		s.FontSize(dsFontBody),
+		s.FontWeight(s.Medium),
+	)
+	styleCompactChipLabel = s.Of(
+		s.FontSize(dsFontCaption),
+		s.FontWeight(s.Medium),
+	)
+
+	stylePrimaryPillBase = s.Of(
+		s.Height(dsHeightControl),
+		s.PaddingX(13),
+		s.Radius(dsRadiusMD),
+		s.TextColor(s.RGB(255, 255, 255)),
+		s.Disabled(s.TextColor(s.RGBA(255, 255, 255, 0.55))),
+	)
+	stylePrimaryPillAccent = s.Of(
+		stylePrimaryPillBase,
+		s.Background(pal.accent),
+		s.Hover(s.Background(pal.accentHover)),
+		s.Pressed(s.Background(pal.accentPressed)),
+		s.Disabled(s.Background(pal.accent.Alpha(0.5))),
+	)
+
+	styleAmberOutlineBtn = s.Of(
+		s.Height(dsHeightControl),
+		s.PaddingX(dsSpaceLG),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.amber.Alpha(0.45)),
+		s.TextColor(pal.amberText),
+		s.Hover(s.Background(pal.amberBg), s.BorderColor(pal.amber.Alpha(0.65))),
+		s.Pressed(s.Background(pal.amber.Alpha(0.18))),
+		s.Disabled(s.TextColor(pal.amberText.Alpha(0.5)), s.BorderColor(pal.amber.Alpha(0.25))),
+	)
+
+	styleQuietToolbarBtn = s.Of(
+		s.Height(dsHeightControl),
+		s.PaddingX(10),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.TextColor(pal.text),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleQuietToolbarBtnDimmed = s.Of(
+		s.Height(dsHeightControl),
+		s.PaddingX(10),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.TextColor(pal.textDim),
+	)
+
+	styleQuietToolbarIconBtn = s.Of(
+		s.Width(dsHeightControl),
+		s.Height(dsHeightControl),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.cardHover), s.TextColor(pal.text)),
+		s.Pressed(s.Background(pal.elevated), s.TextColor(pal.text)),
+	)
+
+	styleQuietRowIconBtn = s.Of(
+		s.Width(dsHeightRowAction),
+		s.Height(dsHeightRowAction),
+		s.Radius(dsRadiusSM),
+		s.Background(s.Transparent),
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.elevated), s.TextColor(pal.text)),
+		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.text)),
+	)
+	styleQuietRowIconBtnActive = s.Of(
+		styleQuietRowIconBtn,
+		s.Background(pal.elevated),
+		s.TextColor(pal.text),
+	)
+	styleQuietRowIconBtnDimmed = s.Of(
+		s.Width(dsHeightRowAction),
+		s.Height(dsHeightRowAction),
+		s.Radius(dsRadiusSM),
+		s.Background(s.Transparent),
+		s.TextColor(pal.textDim.Alpha(0.45)),
+	)
+
+	styleCompactStripBtn = s.Of(
+		s.Padding(4, 8, 4, 8),
+		s.Radius(dsRadiusSM),
+		s.Background(pal.elevated),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.borderSubtle)),
+	)
+
+	styleStatusDot = s.Of(
+		s.Width(7),
+		s.Height(7),
+		s.Radius(dsRadiusPill),
+		s.NoShrink(true),
+	)
+	styleHollowStatusDot = s.Of(
+		s.Width(7),
+		s.Height(7),
+		s.Radius(dsRadiusPill),
+		s.BorderWidth(1.5),
+		s.NoShrink(true),
+	)
+
+	styleSegTrackStandard = s.Of(
+		s.Align(s.Stretch),
+		s.Padding(3),
+		s.Gap(3),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.segTrackBg),
+	)
+	styleSegTrackCompact = s.Of(
+		s.Align(s.Stretch),
+		s.Padding(2),
+		s.Gap(2),
+		s.Radius(dsRadiusSM),
+		s.Background(pal.segTrackBg),
+	)
+	styleSegItemBase = s.Of(
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.segHoverBg), s.TextColor(pal.text)),
+		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.text)),
+		s.Checked(
+			s.Background(pal.segActiveBg),
+			s.TextColor(pal.text),
+			s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: pal.segActiveShadowCol}),
+		),
+	)
+	styleSegItemStandard = s.Of(
+		styleSegItemBase,
+		s.Padding(5, 10, 5, 10),
+		s.Radius(dsRadiusSM),
+	)
+	styleSegItemCompact = s.Of(
+		styleSegItemBase,
+		s.Padding(3.5, dsSpaceMD, 3.5, dsSpaceMD),
+		s.Radius(dsRadiusXS),
+	)
+
+	stylePopoverMenuItem = s.Of(
+		s.Width(s.Fill),
+		s.Height(30),
+		s.PaddingX(10),
+		s.Radius(dsRadiusSM),
+		s.Justify(s.Start),
+		s.Align(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(pal.elevated)),
+		s.Pressed(s.Background(pal.borderSubtle)),
+	)
+	stylePopoverMenuItemDanger = s.Of(
+		s.Width(s.Fill),
+		s.Height(30),
+		s.PaddingX(10),
+		s.Radius(dsRadiusSM),
+		s.Justify(s.Start),
+		s.Align(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(pal.redBg)),
+		s.Pressed(s.Background(pal.red.Alpha(0.24))),
+	)
+	stylePopoverMenuItemDimmed = s.Of(
+		s.Width(s.Fill),
+		s.Height(30),
+		s.PaddingX(10),
+		s.Radius(dsRadiusSM),
+		s.Justify(s.Start),
+		s.Align(s.Center),
+		s.Background(s.Transparent),
+	)
+
+	styleComboboxInput = s.Of(
+		s.Padding(6, 10),
+		s.PaddingEnd(28),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.surface),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.Hover(s.BorderColor(pal.textDim)),
+		s.Focused(s.BorderColor(pal.accent)),
+	)
+	styleComboboxPanel = s.Of(
+		s.Margin(4, 0, 0, 0),
+		s.Padding(4),
+		s.Radius(dsRadiusMD+2),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.Shadow(pal.dropdownShadow()),
+	)
+	styleComboboxItem = s.Of(
+		s.PaddingX(10),
+		s.PaddingY(6),
+		s.Radius(dsRadiusMD),
+		s.TextColor(pal.text),
+		s.Checked(s.Background(pal.accent), s.TextColor(s.Palette.AccentText)),
+	)
+)
+
+func tagPill[V ui.StringValue](label V, fg, bg s.Color) {
+	ui.Row().Style(styleTagPill, s.Background(bg)).Children(func() {
+		ui.Text(label).Style(styleTagPillText, s.TextColor(fg))
+	})
 }
 
-func actionChip(c *ui.Context, p palette, iconSVG *ui.SVG, label string, disabled bool) ui.Element {
-	fg := p.text
-	bg := p.elevated
-	if disabled {
-		fg = p.textDim
-		bg = p.elevated.Alpha(0.5)
-	}
-	btn := ui.ButtonBase(c).
-		Height(dsHeightRowAction).PaddingX(10).Radius(dsRadiusSM).
-		Background(bg).
-		Border(1, p.borderSubtle).
-		Disabled(disabled).DimDisabled(false)
-	if !disabled {
-		if btn.Pressed() {
-			btn.Background(p.borderSubtle)
-		} else if btn.Hovered() {
-			btn.Background(p.cardHover)
-		}
-	}
+func actionChip[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label L, disabled D) ui.Element {
+	btn := ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		Style(styleActionChip)
 	return btn.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(5).TextColor(fg).Children(func() {
+		ui.Row().Style(styleChipContentRow).Children(func() {
 			if iconSVG != nil {
-				ui.Icon(c, iconSVG).Size(13, 13)
+				ui.Icon(iconSVG).Style(s.Width(13), s.Height(13))
 			}
-			ui.Text(c, label).FontSize(dsFontBody).FontWeight(500)
+			ui.Text(label).Style(styleChipLabel)
 		})
 	})
 }
 
-func styledActionChip(c *ui.Context, p palette, iconSVG *ui.SVG, label string, fg, bg, hoverFg, hoverBg ui.Color, disabled, compact bool) ui.Element {
-	if disabled {
-		fg = p.textDim.Alpha(0.6)
-	}
-	height := dsHeightRowAction
-	padX := dsSpaceMD
-	gap := float32(5)
-	iconSize := float32(13)
-	fontSize := dsFontBody
-	if compact {
-		height = dsHeightCompact
-		padX = 7
-		gap = 4
-		iconSize = 12
-		fontSize = dsFontCaption
-	}
-	btn := ui.ButtonBase(c).
-		Height(height).PaddingX(padX).Radius(dsRadiusSM).
-		Background(bg).
-		Disabled(disabled).DimDisabled(false)
-	if !disabled {
-		if btn.Pressed() {
-			fg = hoverFg
-			btn.Background(p.borderSubtle)
-		} else if btn.Hovered() {
-			fg = hoverFg
-			btn.Background(hoverBg)
-		}
-	}
+func subtleActionChip[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label L, disabled D) ui.Element {
+	btn := ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		Style(styleSubtleChip)
 	return btn.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(gap).TextColor(fg).Children(func() {
+		ui.Row().Style(styleChipContentRow).Children(func() {
 			if iconSVG != nil {
-				ui.Icon(c, iconSVG).Size(iconSize, iconSize)
+				ui.Icon(iconSVG).Style(s.Width(13), s.Height(13))
 			}
-			ui.Text(c, label).FontSize(fontSize).FontWeight(500)
+			ui.Text(label).Style(styleChipLabel)
 		})
 	})
 }
 
-func subtleActionChip(c *ui.Context, p palette, iconSVG *ui.SVG, label string, disabled bool) ui.Element {
-	return styledActionChip(c, p, iconSVG, label, p.textMuted, ui.Transparent, p.text, p.elevated, disabled, false)
-}
-
-func compactSubtleActionChip(c *ui.Context, p palette, iconSVG *ui.SVG, label string, disabled bool) ui.Element {
-	return styledActionChip(c, p, iconSVG, label, p.textMuted, ui.Transparent, p.text, p.elevated, disabled, true)
-}
-
-func compactDangerActionChip(c *ui.Context, p palette, iconSVG *ui.SVG, label string) ui.Element {
-	return styledActionChip(c, p, iconSVG, label, p.redText, p.redBg, p.redText, p.red.Alpha(0.22), false, true)
-}
-
-func dangerActionChip(c *ui.Context, p palette, iconSVG *ui.SVG, label string, disabled bool) ui.Element {
-	return styledActionChip(c, p, iconSVG, label, p.textMuted, ui.Transparent, p.redText, p.redBg, disabled, false)
-}
-
-func primaryPillButton(c *ui.Context, p palette, iconSVG *ui.SVG, label string, bg ui.Color, disabled bool) ui.Element {
-	fg := ui.RGB(255, 255, 255)
-	fillBg := bg
-	if disabled {
-		fg = fg.Alpha(0.55)
-		fillBg = bg.Alpha(0.5)
-	}
-	btn := ui.ButtonBase(c).
-		Height(dsHeightControl).PaddingX(13).Radius(dsRadiusMD).
-		Background(fillBg).
-		Disabled(disabled).DimDisabled(false)
-	if !disabled {
-		if btn.Pressed() {
-			if bg == p.accent {
-				btn.Background(p.accentPressed)
-			} else {
-				btn.Background(bg.Alpha(0.76))
-			}
-		} else if btn.Hovered() {
-			if bg == p.accent {
-				btn.Background(p.accentHover)
-			} else {
-				btn.Background(bg.Alpha(0.88))
-			}
-		}
-	}
+func compactSubtleActionChip[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label L, disabled D) ui.Element {
+	btn := ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		Style(styleCompactSubtleChip)
 	return btn.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).TextColor(fg).Children(func() {
+		ui.Row().Style(styleCompactChipContentRow).Children(func() {
 			if iconSVG != nil {
-				ui.Icon(c, iconSVG).Size(14, 14)
+				ui.Icon(iconSVG).Style(s.Width(12), s.Height(12))
 			}
-			ui.Text(c, label).FontSize(dsFontBody).FontWeight(600)
+			ui.Text(label).Style(styleCompactChipLabel)
 		})
 	})
 }
 
-func amberOutlineButton(c *ui.Context, p palette, iconSVG *ui.SVG, label string, disabled bool) ui.Element {
-	fg := p.amberText
-	borderCol := p.amber.Alpha(0.45)
-	bg := p.card
-	if disabled {
-		fg = p.amberText.Alpha(0.5)
-		borderCol = p.amber.Alpha(0.25)
-	}
-	btn := ui.ButtonBase(c).
-		Height(dsHeightControl).PaddingX(dsSpaceLG).Radius(dsRadiusMD).
-		Background(bg).Border(1, borderCol).
-		Disabled(disabled).DimDisabled(false)
-	if !disabled {
-		if btn.Pressed() {
-			btn.Background(p.amber.Alpha(0.18))
-		} else if btn.Hovered() {
-			btn.Background(p.amberBg).Border(1, p.amber.Alpha(0.65))
-		}
-	}
+func compactDangerActionChip[L ui.StringValue](iconSVG *ui.SVG, label L) ui.Element {
+	btn := ui.ButtonBase().
+		DimDisabled(false).
+		Style(styleCompactDangerChip)
 	return btn.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).TextColor(fg).Children(func() {
+		ui.Row().Style(styleCompactChipContentRow).Children(func() {
 			if iconSVG != nil {
-				ui.Icon(c, iconSVG).Size(14, 14)
+				ui.Icon(iconSVG).Style(s.Width(12), s.Height(12))
 			}
-			ui.Text(c, label).FontSize(dsFontBody).FontWeight(600).NoWrap()
+			ui.Text(label).Style(styleCompactChipLabel)
+		})
+	})
+}
+
+func dangerActionChip[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label L, disabled D) ui.Element {
+	btn := ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		Style(styleDangerChip)
+	return btn.Children(func() {
+		ui.Row().Style(styleChipContentRow).Children(func() {
+			if iconSVG != nil {
+				ui.Icon(iconSVG).Style(s.Width(13), s.Height(13))
+			}
+			ui.Text(label).Style(styleChipLabel)
+		})
+	})
+}
+
+func primaryPillButton[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label L, bg s.Color, disabled D) ui.Element {
+	st := stylePrimaryPillAccent
+	if bg != pal.accent {
+		st = s.Of(
+			stylePrimaryPillBase,
+			s.Background(bg),
+			s.Hover(s.Background(bg.Alpha(0.88))),
+			s.Pressed(s.Background(bg.Alpha(0.76))),
+			s.Disabled(s.Background(bg.Alpha(0.5))),
+		)
+	}
+	btn := ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		Style(st)
+	return btn.Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+			if iconSVG != nil {
+				ui.Icon(iconSVG).Style(s.Width(14), s.Height(14))
+			}
+			ui.Text(label).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold))
+		})
+	})
+}
+
+func amberOutlineButton[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label L, disabled D) ui.Element {
+	btn := ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		Style(styleAmberOutlineBtn)
+	return btn.Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+			if iconSVG != nil {
+				ui.Icon(iconSVG).Style(s.Width(14), s.Height(14))
+			}
+			ui.Text(label).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.NoWrap(true))
 		})
 	})
 }
@@ -380,7 +705,7 @@ func amberOutlineButton(c *ui.Context, p palette, iconSVG *ui.SVG, label string,
 type segmentedOption struct {
 	Label       string
 	A11yLabel   string
-	ActiveColor ui.Color
+	ActiveColor s.Color
 }
 
 func segmentedOptionsFromStrings(labels []string) []segmentedOption {
@@ -399,123 +724,83 @@ const (
 	segmentedFullWidth
 )
 
-func renderSegmentedTrack(c *ui.Context, p palette, selected *int, opts []segmentedOption, style segmentedStyle) bool {
+func renderSegmentedTrack(selected *ui.Signal[int], opts []segmentedOption, st segmentedStyle, onChange ...func()) ui.Element {
 	if selected == nil || len(opts) == 0 {
-		return false
+		return ui.Element{}
 	}
 
-	parts := ui.SegmentedBase(c, selected, len(opts))
-	track := parts.Track
+	parts := ui.SegmentedBase(selected)
+	track := parts.Group
 
-	trackPad, trackGap, trackRadius := float32(3), float32(3), dsRadiusMD
-	segPadV, segPadH, segRadius := float32(5), float32(10), dsRadiusSM
+	trackAttr := styleSegTrackStandard
+	itemAttr := styleSegItemStandard
 	fontSize := dsFontBody
-	shBlur, shAlpha := float32(2), float32(0.08)
-	if style == segmentedCompact {
-		trackPad, trackGap, trackRadius = 2, 2, dsRadiusSM
-		segPadV, segPadH, segRadius = 3.5, dsSpaceMD, dsRadiusXS
+	if st == segmentedCompact {
+		trackAttr = styleSegTrackCompact
+		itemAttr = styleSegItemCompact
 		fontSize = dsFontCaption
-		shBlur, shAlpha = 1, 0.06
+	}
+	if st == segmentedFullWidth {
+		trackAttr = s.Of(trackAttr, s.Width(s.Fill))
+	}
+	track.Style(trackAttr)
+	if len(onChange) > 0 && onChange[0] != nil {
+		track.OnChange(onChange[0])
 	}
 
-	track.AlignItems(ui.Stretch).Padding(trackPad).Gap(trackGap).Radius(trackRadius)
-	if style == segmentedFullWidth {
-		track.FillWidth()
-	}
-	if p.dark {
-		track.Background(p.codeBg)
-	} else {
-		track.Background(p.elevated)
-	}
-
-	cur := *selected
 	track.Children(func() {
-		for i, opt := range opts {
+		for _, opt := range opts {
 			opt := opt
-			active := cur == i
 			a11y := opt.A11yLabel
 			if a11y == "" {
 				a11y = opt.Label
 			}
-			seg := parts.Segment(i).
-				Label(a11y).
-				Padding(segPadV, segPadH, segPadV, segPadH).
-				Radius(segRadius)
-			if style == segmentedFullWidth {
-				seg.Grow(1).Basis(0).MinWidth(0)
+			segStyle := itemAttr
+			if st == segmentedFullWidth {
+				segStyle = s.Of(segStyle, s.Grow(1), s.Basis(0), s.MinWidth(0))
 			}
-
-			fg := p.textMuted
-			const weight = 500
-			if active {
-				if opt.ActiveColor.A > 0 {
-					fg = opt.ActiveColor
-				} else {
-					fg = p.text
-				}
-				if p.dark {
-					seg.Background(p.elevated).
-						Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.28))
-				} else {
-					seg.Background(p.card).
-						Shadow(0, 1, shBlur, 0, ui.RGBA(0, 0, 0, shAlpha))
-				}
-			} else if seg.Pressed() {
-				fg = p.text
-				seg.Background(p.borderSubtle)
-			} else if seg.Hovered() {
-				fg = p.text
-				if p.dark {
-					seg.Background(p.card)
-				} else {
-					seg.Background(ui.RGBA(255, 255, 255, 0.55))
-				}
+			if opt.ActiveColor.IsSet() {
+				segStyle = s.Of(segStyle, s.Checked(s.TextColor(opt.ActiveColor)))
 			}
-
+			seg := parts.Segment().Label(a11y).Style(segStyle)
 			seg.Children(func() {
-				txt := ui.Text(c, opt.Label).FontSize(fontSize).FontWeight(weight).TextColor(fg).SingleLine()
-				if style == segmentedFullWidth {
-					txt.Ellipsis("…")
+				txtAttr := s.Of(s.FontSize(fontSize), s.FontWeight(s.Medium), s.SingleLine(true))
+				if st == segmentedFullWidth {
+					txtAttr = s.Of(txtAttr, s.Ellipsis("…"))
 				}
+				ui.Text(opt.Label).Style(txtAttr)
 			})
 		}
 	})
-	return track.Changed()
+	return track
 }
 
-// segmentedControl renders a standard (~30px) palette-driven segmented control for page headers,
-// drawer top tabs, Settings general rows, and Logs filter bars.
-func segmentedControl(c *ui.Context, p palette, selected *int, labels []string) bool {
-	return renderSegmentedTrack(c, p, selected, segmentedOptionsFromStrings(labels), segmentedStandard)
+func segmentedControl(selected *ui.Signal[int], labels []string, onChange ...func()) ui.Element {
+	return renderSegmentedTrack(selected, segmentedOptionsFromStrings(labels), segmentedStandard, onChange...)
 }
 
-// segmentedOptions renders a standard (~30px) palette-driven segmented control with custom a11y labels and active colors.
-func segmentedOptions(c *ui.Context, p palette, selected *int, opts []segmentedOption) bool {
-	return renderSegmentedTrack(c, p, selected, opts, segmentedStandard)
+func segmentedOptions(selected *ui.Signal[int], opts []segmentedOption, onChange ...func()) ui.Element {
+	return renderSegmentedTrack(selected, opts, segmentedStandard, onChange...)
 }
 
-// compactSegmentedControl renders a compact (~24px) palette-driven segmented control for embedded card tiles and form enums.
-func compactSegmentedControl(c *ui.Context, p palette, selected *int, labels []string) bool {
-	return renderSegmentedTrack(c, p, selected, segmentedOptionsFromStrings(labels), segmentedCompact)
+func compactSegmentedControl(selected *ui.Signal[int], labels []string, onChange ...func()) ui.Element {
+	return renderSegmentedTrack(selected, segmentedOptionsFromStrings(labels), segmentedCompact, onChange...)
 }
 
-// compactSegmentedOptions renders a compact (~24px) palette-driven segmented control supporting custom a11y labels and active colors.
-func compactSegmentedOptions(c *ui.Context, p palette, selected *int, opts []segmentedOption) bool {
-	return renderSegmentedTrack(c, p, selected, opts, segmentedCompact)
+func compactSegmentedOptions(selected *ui.Signal[int], opts []segmentedOption, onChange ...func()) ui.Element {
+	return renderSegmentedTrack(selected, opts, segmentedCompact, onChange...)
 }
 
-// fullWidthSegmentedOptions renders an equal-width standard (~30px) segmented control for prominent form choices.
-func fullWidthSegmentedOptions(c *ui.Context, p palette, selected *int, opts []segmentedOption) bool {
-	return renderSegmentedTrack(c, p, selected, opts, segmentedFullWidth)
+func fullWidthSegmentedOptions(selected *ui.Signal[int], opts []segmentedOption, onChange ...func()) ui.Element {
+	return renderSegmentedTrack(selected, opts, segmentedFullWidth, onChange...)
 }
 
-func labeledInput(c *ui.Context, p palette, key, label string, value *string, placeholder string) ui.Element {
-	var inp ui.Element
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.text)
-		inp = ui.TextInput(c.Key(key), value).
-			Label(label).
-			Placeholder(placeholder)
+func labeledInput(key, label string, value *ui.Signal[string], placeholder string) *ui.TextInputElement {
+	var inp *ui.TextInputElement
+	ui.Column().Style(s.Gap(5)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		inp = ui.TextInput(value).Placeholder(placeholder)
+		inp.Key(key).Label(label)
 	})
 	return inp
 }
@@ -526,315 +811,219 @@ type comboboxOption struct {
 }
 
 // comboboxField renders an editable text input with a dropdown list of preset candidates.
-// It returns the outer container element, the underlying input element, and whether a
-// preset option was chosen in the current frame.
-func comboboxField(c *ui.Context, p palette, key, label, toggleLabel string, value *string, handle *ui.Handle, placeholder string, options []comboboxOption) (container ui.Element, inp ui.Element, chosen bool) {
-	container = ui.Column(c).Children(func() {
-		t := c.Theme()
-		cb := ui.ComboboxBase(c.Key(key), value)
+func comboboxField(key, label, toggleLabel string, value *ui.Signal[string], inputRef *ui.Element, placeholder string, options []comboboxOption, onChoose func(string)) (container ui.Element, inp *ui.TextInputElement) {
+	container = ui.Column().Children(func() {
+		cb := ui.ComboboxBase(value)
 		inp = cb.Input
-
-		borderCol := t.Border
-		if handle != nil && handle.Focused(c) {
-			borderCol = t.Accent
-		} else if inp.Hovered() {
-			borderCol = p.textDim
-		}
-		inp.Label(label).
-			Placeholder(placeholder).
-			Padding(t.Space(1.5), t.Space(2.5)).
-			PaddingEnd(t.Space(7)).
-			Radius(t.Radius).
-			Background(t.Surface).
-			Border(1, borderCol)
-		if handle != nil {
-			inp.Bind(handle)
+		inp.Placeholder(placeholder)
+		inp.Key(key).Label(label).Style(styleComboboxInput)
+		if inputRef != nil {
+			inp.Ref(inputRef)
 		}
 
-		shown := options
-		if cb.Filtering() {
-			q := strings.ToLower(strings.TrimSpace(*value))
-			if q != "" {
-				var starts, contains []comboboxOption
-				for _, opt := range options {
-					if opt.Value == "" {
-						continue
-					}
-					lv := strings.ToLower(opt.Value)
-					ll := strings.ToLower(opt.Label)
-					switch {
-					case strings.HasPrefix(lv, q) || strings.HasPrefix(ll, q):
-						starts = append(starts, opt)
-					case strings.Contains(lv, q) || strings.Contains(ll, q):
-						contains = append(contains, opt)
-					}
-				}
-				shown = append(starts, contains...)
+		filtered := ui.NewMemoFunc(func() []comboboxOption {
+			if !cb.Filtering() {
+				return options
 			}
-		}
+			q := strings.ToLower(strings.TrimSpace(cb.Filter()))
+			if q == "" {
+				return options
+			}
+			var starts, contains []comboboxOption
+			for _, opt := range options {
+				if opt.Value == "" {
+					continue
+				}
+				lv := strings.ToLower(opt.Value)
+				ll := strings.ToLower(opt.Label)
+				switch {
+				case strings.HasPrefix(lv, q) || strings.HasPrefix(ll, q):
+					starts = append(starts, opt)
+				case strings.Contains(lv, q) || strings.Contains(ll, q):
+					contains = append(contains, opt)
+				}
+			}
+			return append(starts, contains...)
+		}, nil)
 
 		cb.Popup(func(panel ui.Element) {
-			panel.Margin(4, 0, 0, 0).
-				Padding(4).
-				Radius(t.Radius+2).
-				Background(p.card).
-				Border(1, p.border).
-				Shadow(p.dropdownShadow()).
-				Children(func() {
-					cur := strings.TrimSpace(*value)
-					for _, opt := range shown {
-						item := cb.Item(opt.Value).
-							PaddingX(10).PaddingY(6).
-							Radius(t.Radius)
-						isCurrent := opt.Value == cur
-						switch {
-						case item.Highlighted():
-							item.Background(p.accent).TextColor(t.AccentText)
-						case isCurrent:
-							item.Background(p.elevated)
-						}
-						item.Children(func() {
-							fg := p.text
-							if item.Highlighted() {
-								fg = t.AccentText
-							} else if opt.Value == "" {
-								fg = p.textMuted
+			panel.Style(styleComboboxPanel).Children(func() {
+				ui.For(filtered, func(opt comboboxOption) string { return opt.Value + "\x00" + opt.Label }, func(opt comboboxOption) {
+					item := cb.Item(opt.Value).Style(
+						styleComboboxItem,
+						s.Dynamic(func() s.Attr {
+							if strings.TrimSpace(value.Get()) == opt.Value {
+								return s.Background(pal.elevated)
 							}
-							ui.Text(c, opt.Label).FontSize(12).TextColor(fg).NoWrap()
-						})
+							return s.Attr{}
+						}),
+					)
+					if onChoose != nil {
+						item.OnClick(func() { onChoose(opt.Value) })
 					}
+					item.Children(func() {
+						txtAttr := s.Of(s.FontSize(12), s.NoWrap(true))
+						if opt.Value == "" {
+							txtAttr = s.Of(txtAttr, s.TextColor(pal.textMuted))
+						}
+						ui.Text(opt.Label).Style(txtAttr)
+					})
 				})
+			})
 		})
 
-		chevIcon := iconChevronDown
-		if cb.Open() {
-			chevIcon = iconChevronUp
-		}
-		toggleBtn := ui.ButtonBase(c.Key(key+"-toggle")).
+		toggleBtn := ui.ButtonBase().
+			Key(key + "-toggle").
 			KeepFocus().
-			Absolute().Top(0).Bottom(0).Right(2).Width(26).
-			AlignItems(ui.Center).Justify(ui.Center).
 			Label(toggleLabel).
-			Children(func() {
-				ui.Icon(c, chevIcon).Size(12, 12).TextColor(p.textMuted)
+			Style(
+				s.Position(s.Absolute),
+				s.Top(0), s.Bottom(0), s.Right(2), s.Width(26),
+				s.Align(s.Center), s.Justify(s.Center),
+			).
+			OnClick(func() {
+				if cb.Open() {
+					cb.SetOpen(false)
+				} else {
+					inp.Focus()
+					cb.SetOpen(true)
+				}
 			})
-		if toggleBtn.Clicked() {
-			if cb.Open() {
-				cb.SetOpen(false)
-			} else {
-				inp.Focus()
-				cb.SetOpen(true)
-			}
-		}
-
-		if cVal, ok := cb.Chosen(); ok {
-			*value = cVal
-			chosen = true
-		}
+		toggleBtn.Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if cb.Open() {
+					return iconChevronUp
+				}
+				return iconChevronDown
+			}).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
+		})
 	})
-	return container, inp, chosen
+	return container, inp
 }
 
-// labeledCombobox builds an editable text input with a dropdown list of preset
-// candidates. Clicking the field or trailing chevron opens all options; typing
-// filters options while still preserving custom input on blur.
-func labeledCombobox(c *ui.Context, p palette, key, label, toggleLabel string, value *string, handle *ui.Handle, placeholder string, options []comboboxOption) ui.Element {
-	var inp ui.Element
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.text)
-		_, inp, _ = comboboxField(c, p, key, label, toggleLabel, value, handle, placeholder, options)
+func labeledCombobox(key, label, toggleLabel string, value *ui.Signal[string], inputRef *ui.Element, placeholder string, options []comboboxOption, onChoose func(string)) *ui.TextInputElement {
+	var inp *ui.TextInputElement
+	ui.Column().Style(s.Gap(5)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		_, inp = comboboxField(key, label, toggleLabel, value, inputRef, placeholder, options, onChoose)
 	})
 	return inp
 }
 
-// labeledComboboxChanged renders labeledCombobox and reports true when the user edits the text
-// or chooses a preset from the dropdown list.
-func labeledComboboxChanged(c *ui.Context, p palette, key, label, toggleLabel string, value *string, handle *ui.Handle, placeholder string, options []comboboxOption) bool {
-	var inp ui.Element
-	var chosen bool
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.text)
-		_, inp, chosen = comboboxField(c, p, key, label, toggleLabel, value, handle, placeholder, options)
-	})
-	return chosen || inp.Changed()
-}
-
-func labeledTextArea(c *ui.Context, p palette, key, label string, value *string, placeholder string, minLines, maxLines int) ui.Element {
-	var area ui.Element
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.text)
-		area = ui.TextArea(c.Key(key), value).
-			Lines(minLines, maxLines).
-			Label(label).
-			Placeholder(placeholder)
+func labeledTextArea(key, label string, value *ui.Signal[string], placeholder string, minLines, maxLines int) *ui.TextAreaElement {
+	var area *ui.TextAreaElement
+	ui.Column().Style(s.Gap(5)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		area = ui.TextArea(value).Lines(minLines, maxLines).Placeholder(placeholder)
+		area.Key(key).Label(label)
 	})
 	return area
 }
 
-func switchRow(c *ui.Context, p palette, key, label string, value *bool) bool {
-	changed := false
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-		if ui.Text(c, label).FontSize(12).TextColor(p.text).Clicked() {
-			*value = !*value
-			changed = true
-		}
-		if ui.Switch(c.Key(key), value).Label(label).Changed() {
-			changed = true
+func switchRow[L ui.StringValue](key string, label L, value *ui.Signal[bool], onChange func()) {
+	ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(pal.text)).OnClick(func() {
+			value.Set(!value.Peek())
+			if onChange != nil {
+				onChange()
+			}
+		})
+		sw := ui.Switch(value, "").Key(key).Label(label)
+		if onChange != nil {
+			sw.OnChange(onChange)
 		}
 	})
-	return changed
 }
 
-func statusDot(c *ui.Context, col ui.Color) {
-	ui.Box(c).Size(7, 7).Radius(999).Background(col).Shrink(0)
+func statusDot[C s.ColorValue](col C) {
+	ui.Box().Style(styleStatusDot, s.Background(col))
 }
 
-func hollowStatusDot(c *ui.Context, borderCol ui.Color) {
-	ui.Box(c).Size(7, 7).Radius(999).Border(1.5, borderCol).Shrink(0)
+func hollowStatusDot[C s.ColorValue](borderCol C) {
+	ui.Box().Style(styleHollowStatusDot, s.BorderColor(borderCol))
 }
 
-func editorSectionCard(c *ui.Context, p palette, children func()) {
-	dsCard(c, p, children)
+func editorSectionCard(children func()) {
+	dsCard(children)
 }
 
-func quietToolbarButton(c *ui.Context, p palette, iconSVG *ui.SVG, label string, dimmed bool) ui.Element {
-	fg := p.text
+func quietToolbarButton[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed bool) ui.Element {
+	st := styleQuietToolbarBtn
+	iconCol := pal.textMuted
 	if dimmed {
-		fg = p.textDim
+		st = styleQuietToolbarBtnDimmed
+		iconCol = pal.textDim
 	}
-	btn := ui.ButtonBase(c).
-		Height(dsHeightControl).PaddingX(10).Radius(dsRadiusMD).
-		Background(p.card).Border(1, p.border).
-		AccessDisabled(dimmed)
-	if !dimmed {
-		if btn.Pressed() {
-			btn.Background(p.elevated)
-		} else if btn.Hovered() {
-			btn.Background(p.cardHover)
-		}
-	}
+	btn := ui.ButtonBase().AccessDisabled(dimmed).Style(st)
 	return btn.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(5).TextColor(fg).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 			if iconSVG != nil {
-				iconCol := p.textMuted
-				if dimmed {
-					iconCol = p.textDim
-				}
-				ui.Icon(c, iconSVG).Size(13, 13).TextColor(iconCol)
+				ui.Icon(iconSVG).Style(s.Width(13), s.Height(13), s.TextColor(iconCol))
 			}
-			ui.Text(c, label).FontSize(dsFontBody).FontWeight(500).NoWrap()
+			ui.Text(label).Style(s.FontSize(dsFontBody), s.FontWeight(s.Medium), s.NoWrap(true))
 		})
 	})
 }
 
-func quietToolbarIconButton(c *ui.Context, p palette, iconSVG *ui.SVG, label string, active bool) ui.Element {
-	bg := p.card
-	fg := p.textMuted
+func quietToolbarIconButton[L ui.StringValue](iconSVG *ui.SVG, label L, active bool) ui.Element {
+	st := styleQuietToolbarIconBtn
 	if active {
-		bg = p.cardHover
-		fg = p.text
+		st = s.Of(st, s.Background(pal.cardHover), s.TextColor(pal.text))
 	}
-	btn := ui.ButtonBase(c).
-		Label(label).
-		Size(dsHeightControl, dsHeightControl).Radius(dsRadiusMD).
-		Background(bg).Border(1, p.border)
-	if btn.Pressed() {
-		btn.Background(p.elevated)
-		fg = p.text
-	} else if btn.Hovered() {
-		btn.Background(p.cardHover)
-		fg = p.text
-	}
-	return btn.Children(func() {
-		ui.Icon(c, iconSVG).Size(15, 15).TextColor(fg)
+	return ui.ButtonBase().Label(label).Style(st).Children(func() {
+		ui.Icon(iconSVG).Style(s.Width(15), s.Height(15))
 	})
 }
 
-func quietRowIconButton(c *ui.Context, p palette, iconSVG *ui.SVG, label string, dimmed, active bool) ui.Element {
-	fg := p.textMuted
-	bg := ui.Transparent
+func quietRowIconButton[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed, active bool) ui.Element {
+	st := styleQuietRowIconBtn
 	if active {
-		fg = p.text
-		bg = p.elevated
+		st = styleQuietRowIconBtnActive
 	} else if dimmed {
-		fg = p.textDim.Alpha(0.45)
+		st = styleQuietRowIconBtnDimmed
 	}
-	btn := ui.ButtonBase(c).
-		Label(label).
-		Size(dsHeightRowAction, dsHeightRowAction).Radius(dsRadiusSM).
-		Background(bg).
-		AccessDisabled(dimmed)
-	if !dimmed {
-		if btn.Pressed() {
-			fg = p.text
-			btn.Background(p.borderSubtle)
-		} else if btn.Hovered() {
-			fg = p.text
-			btn.Background(p.elevated)
-		}
-	}
-	return btn.Children(func() {
-		ui.Icon(c, iconSVG).Size(14, 14).TextColor(fg)
+	return ui.ButtonBase().Label(label).AccessDisabled(dimmed).Style(st).Children(func() {
+		ui.Icon(iconSVG).Style(s.Width(14), s.Height(14))
 	})
 }
 
-func compactStripButton(c *ui.Context, p palette, a11yLabel, text string, fg ui.Color) ui.Element {
-	btn := ui.ButtonBase(c).
-		Padding(4, 8, 4, 8).Radius(dsRadiusSM).
-		Background(p.elevated)
-	if a11yLabel != "" {
-		btn.Label(a11yLabel)
-	}
-	if btn.Pressed() {
-		btn.Background(p.borderSubtle)
-	} else if btn.Hovered() {
-		btn.Background(p.cardHover)
-	}
+func compactStripButton[L, T ui.StringValue](a11yLabel L, text T, fg s.Color) ui.Element {
+	btn := ui.ButtonBase().Label(a11yLabel).Style(styleCompactStripBtn)
 	return btn.Children(func() {
-		ui.Text(c, text).FontSize(dsFontCaption).FontWeight(500).TextColor(fg).NoWrap()
+		ui.Text(text).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(fg), s.NoWrap(true))
 	})
 }
 
-func styleMenuPopoverPanel(panel, anchor ui.Element, p palette, width float32) {
-	panel.Column().
-		AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-		Margin(dsSpaceXS, 0, 0, 0).
-		Width(width).Padding(dsSpaceXS).Radius(dsRadiusLG).
-		Background(p.card).Border(1, p.border).
-		Shadow(p.popoverShadow())
+func styleMenuPopoverPanel(panel ui.Element, width float32) {
+	panel.Style(
+		s.Direction(s.Vertical),
+		s.Margin(dsSpaceXS, 0, 0, 0),
+		s.Width(width),
+		s.Padding(dsSpaceXS),
+		s.Radius(dsRadiusLG),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.Shadow(pal.popoverShadow()),
+	)
 }
 
-func popoverMenuItem(c *ui.Context, p palette, label string, fg ui.Color, dimmed, danger bool) ui.Element {
+func popoverMenuItem[L ui.StringValue](label L, fg s.Color, dimmed, danger bool) ui.Element {
 	textCol := fg
+	st := stylePopoverMenuItem
 	if dimmed {
-		textCol = p.textDim.Alpha(0.5)
+		textCol = pal.textDim.Alpha(0.5)
+		st = stylePopoverMenuItemDimmed
+	} else if danger {
+		st = stylePopoverMenuItemDanger
 	}
-	btn := ui.ButtonBase(c).
-		FillWidth().Height(30).PaddingX(10).Radius(dsRadiusSM).
-		Justify(ui.Start).AlignItems(ui.Center).
-		Background(ui.Transparent)
+	btn := ui.ButtonBase().Style(st)
 	if danger && dimmed {
 		btn.Disabled(true).DimDisabled(false)
 	} else if dimmed {
 		btn.AccessDisabled(true)
 	}
-	if !dimmed {
-		if btn.Pressed() {
-			if danger {
-				btn.Background(p.red.Alpha(0.24))
-			} else {
-				btn.Background(p.borderSubtle)
-			}
-		} else if btn.Hovered() {
-			if danger {
-				btn.Background(p.redBg)
-			} else {
-				btn.Background(p.elevated)
-			}
-		}
-	}
 	return btn.Children(func() {
-		ui.Text(c, label).FontSize(dsFontBody).FontWeight(500).TextColor(textCol).NoWrap()
+		ui.Text(label).Style(s.FontSize(dsFontBody), s.FontWeight(s.Medium), s.TextColor(textCol), s.NoWrap(true))
 	})
 }
-

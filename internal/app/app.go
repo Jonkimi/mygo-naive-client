@@ -90,7 +90,7 @@ type ruleEditorForm struct {
 	geositeQuery     string
 	geoipQuery       string
 	tab              int // 0: GeoData, 1: Domains/IPs
-	scroll           ui.ScrollState
+	scroll           *ui.ScrollState
 	errText          string
 }
 
@@ -147,8 +147,8 @@ type app struct {
 	uiQueueMu          sync.Mutex
 	uiQueue            []func()
 	uiQueueEnabled     bool
-	uiServices         ui.Services
-	hasUIServices      bool
+	uiCtx              *ui.Context
+	sig                uiSignals
 
 	localVersion    string
 	latestRelease   *updater.Release
@@ -191,8 +191,8 @@ type app struct {
 	clientAvailableVersion    string
 	gatewayPortInput       string
 	autoProbeIntervalInput string
-	probeURLHandle         ui.Handle
-	warpProbeURLHandle     ui.Handle
+	probeURLInput          ui.Element
+	warpProbeURLInput      ui.Element
 	expandedLogs           map[string]bool
 	telemetryUIMu          sync.Mutex
 	lastTelemetryUI        time.Time
@@ -218,28 +218,28 @@ type app struct {
 	dashboardSelectedMapNodeID string
 	dashboardHoveredMapKey     string
 	dashboardHoveredMapNodeID  string
-	dashboardMapExitsScroll    ui.ScrollState
-	dashboardMapHandle         ui.Handle
-	dashboardExpandedMapHandle ui.Handle
-	dashboardAppsCardHandle    ui.Handle
-	dashboardEwmaCardHandle    ui.Handle
+	dashboardMapExitsScroll    *ui.ScrollState
+	dashboardMapEl             ui.Element
+	dashboardExpandedMapEl     ui.Element
+	dashboardAppsCardEl        ui.Element
+	dashboardEwmaCardEl        ui.Element
 	dashboardMapCanvas         dashboardMapCanvasCache
 	dashboardExpandedMapCanvas dashboardMapCanvasCache
 	dashboardMapCam            dashboardMapCamera
 	dashboardExpandedMapCam    dashboardMapCamera
 	dashboardFailureDrawerOpen bool
 	dashboardEwmaHelpOpen      bool
-	dashboardExpandedScroll    ui.ScrollState
-	dashboardAppsScroll        ui.ScrollState
-	dashboardEwmaScroll        ui.ScrollState
-	dashboardFailureScroll     ui.ScrollState
+	dashboardExpandedScroll    *ui.ScrollState
+	dashboardAppsScroll        *ui.ScrollState
+	dashboardEwmaScroll        *ui.ScrollState
+	dashboardFailureScroll     *ui.ScrollState
 	activeLogDrawerID      string
 	logDrawerLastID        string
 	logDrawerSearch        string
 	logDrawerLevel         string
 	logDrawerPaused        bool
 	logDrawerFrozenEntries []runner.LogEntry
-	logDrawerScroll        ui.ScrollState
+	logDrawerScroll        *ui.ScrollState
 	logDrawerFollow        bool
 	logDrawerLastMaxSeq    uint64
 	activeRuleDrawerID     string
@@ -253,8 +253,8 @@ type app struct {
 	openNodeMenuID     string
 	openBatchMenu      bool
 	selectedNodeID     string
-	nodeSearchHandle   ui.Handle
-	serviceListState   ui.ListState
+	nodeSearchInput    ui.Element
+	serviceList        *ui.ListElement[config.Service, string]
 	latencySortOrder   []string
 	latencySortReady   bool
 	lastRenderedTab    TabID
@@ -269,7 +269,7 @@ type app struct {
 	insightsTrafficSearch    string
 	insightsTrafficSortCol   int // 0: total, 1: download, 2: upload, 3: name
 	insightsTrafficSortAsc   bool
-	insightsTrafficScroll    ui.ScrollState
+	insightsTrafficScroll    *ui.ScrollState
 	insightsConnsNetFilter   int // 0: all, 1: tcp, 2: udp
 	insightsConnsSearch      string
 	insightsConnsSortCol     int // 0: rate, 1: traffic, 2: duration, 3: app, 4: target
@@ -277,11 +277,11 @@ type app struct {
 	insightsConnsPaused      bool
 	insightsConnsFrozen      []telemetry.ActiveConnSnapshot
 	insightsConnsFrozenAt    time.Time
-	insightsConnsScroll      ui.ScrollState
+	insightsConnsScroll      *ui.ScrollState
 	insightsFilter           string
 	insightsSearch           string
 	insightsShowManageRules  bool
-	insightsRulesScroll      ui.ScrollState
+	insightsRulesScroll      *ui.ScrollState
 	blockerAllowlistInput    string
 	blockerDenylistInput     string
 	blockerSubscriptionInput string
@@ -314,7 +314,7 @@ type app struct {
 
 	// Cloudflare workbench state
 	cloudflareSubTab       int
-	cloudflareScroll       ui.ScrollState
+	cloudflareScroll       *ui.ScrollState
 	warpRegistering        bool
 	warpBindingLicense     bool
 	warpScanning           bool
@@ -592,6 +592,7 @@ func newApp(dataDir string) *app {
 	}
 	a.refreshGeoDataStatus()
 	a.refreshGatewaySnapshot()
+	a.initSignals()
 	return a
 }
 
@@ -630,6 +631,7 @@ func (a *app) initSubsystems() {
 			gw.UpdateNodes(a.snapshotServices(), a.mgr.AllocatedPorts(), a.mgr.RunningServiceIDs())
 		}
 		a.dispatchUI(func() {
+			a.syncRuntimeSignals()
 			a.rebuildTrayMenu()
 		})
 	})
@@ -1618,11 +1620,27 @@ func (a *app) setUIQueueEnabled(enabled bool) {
 	a.uiQueueMu.Unlock()
 }
 
-func (a *app) setUIServices(svc ui.Services) {
+func (a *app) attachUIContext(c *ui.Context) {
 	a.uiQueueMu.Lock()
-	if a.uiQueueEnabled {
-		a.uiServices = svc
-		a.hasUIServices = true
+	a.uiCtx = c
+	pending := a.uiQueue
+	a.uiQueue = nil
+	a.uiQueueMu.Unlock()
+	if len(pending) > 0 && c != nil {
+		c.Post(func() {
+			for _, fn := range pending {
+				if fn != nil {
+					fn()
+				}
+			}
+		})
+	}
+}
+
+func (a *app) detachUIContext(c *ui.Context) {
+	a.uiQueueMu.Lock()
+	if a.uiCtx == c {
+		a.uiCtx = nil
 	}
 	a.uiQueueMu.Unlock()
 }
@@ -1649,33 +1667,29 @@ func (a *app) drainUI() {
 }
 
 func (a *app) dispatchUI(fn func()) {
+	a.uiQueueMu.Lock()
+	ctx := a.uiCtx
+	queued := a.uiQueueEnabled
+	if ctx == nil && queued && fn != nil {
+		a.uiQueue = append(a.uiQueue, fn)
+	}
+	a.uiQueueMu.Unlock()
+
+	if ctx != nil {
+		if fn != nil {
+			ctx.Post(fn)
+		}
+		return
+	}
 	if a.win != nil {
 		a.win.Update(func() {
 			if fn != nil {
 				fn()
 			}
-			a.win.Invalidate()
 		})
 		return
 	}
-	a.uiQueueMu.Lock()
-	queued := a.uiQueueEnabled
-	var svc ui.Services
-	hasSvc := false
 	if queued {
-		if fn != nil {
-			a.uiQueue = append(a.uiQueue, fn)
-		}
-		if a.hasUIServices {
-			svc = a.uiServices
-			hasSvc = true
-		}
-	}
-	a.uiQueueMu.Unlock()
-	if queued {
-		if hasSvc {
-			svc.Invalidate()
-		}
 		return
 	}
 	if fn != nil {
@@ -1687,6 +1701,15 @@ func (a *app) toast(msg string) {
 	a.toastMu.Lock()
 	a.pendingToast = msg
 	a.toastMu.Unlock()
+
+	a.uiQueueMu.Lock()
+	ctx := a.uiCtx
+	a.uiQueueMu.Unlock()
+	if ctx != nil && msg != "" {
+		ctx.Post(func() {
+			ctx.Toast(msg)
+		})
+	}
 }
 
 func (a *app) consumePendingToast() string {
@@ -4566,6 +4589,9 @@ func (a *app) refreshGeoDataStatus() {
 	}
 	if a.latestGeodataRelease != nil {
 		a.hasGeodataUpdate = a.geoDataReady && updater.NeedsUpdateWithTag(a.state.InstalledGeodataTag, a.localGeodataVersion, a.latestGeodataRelease.TagName)
+	}
+	if a.sig.geoDataReady != nil {
+		a.sig.geoDataReady.Set(a.geoDataReady)
 	}
 }
 
