@@ -413,3 +413,81 @@ func TestTrafficConnectionTracker_RecordsDomainWithPrecedenceAndIPFallback(t *te
 	}
 }
 
+type stubFlowHandle struct {
+	closed int
+}
+
+func (h *stubFlowHandle) CloseFlow() { h.closed++ }
+
+// TestTrafficConnectionTracker_ForceCloseActiveConns verifies closing TCP, UDP, and TUN flows through TrafficStats.CloseActiveConn and CloseAllActiveConns.
+func TestTrafficConnectionTracker_ForceCloseActiveConns(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	tracker := newTrafficConnectionTracker(stats, nil)
+	tracker.nodeNameResolver = func(id string) string {
+		if id == "node-jp" {
+			return "JP-Tokyo-01"
+		}
+		return id
+	}
+	tracker.chainedWarpChecker = func(id string) bool { return id == "node-jp" }
+
+	// 1. TCP connection with resolved node + WARP suffix.
+	c1, s1 := net.Pipe()
+	defer s1.Close()
+	wTCP := tracker.RoutedConnection(context.Background(), c1, adapter.InboundContext{
+		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54010),
+		Domain:      "api.openai.com",
+		Destination: M.Socksaddr{Fqdn: "api.openai.com", Port: 443},
+	}, nil, &stubDirectOutbound{tag: "node-jp"})
+
+	// 2. UDP packet connection.
+	pkt := &stubPacketConn{}
+	_ = tracker.RoutedPacketConnection(context.Background(), pkt, adapter.InboundContext{
+		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54011),
+		Destination: M.Socksaddr{Fqdn: "quic.example.com", Port: 443},
+	}, nil, &stubDirectOutbound{tag: "direct"})
+
+	// 3. TUN flow with FlowHandle attached.
+	fh := &stubFlowHandle{}
+	ft := tracker.RoutedFlow(context.Background(), adapter.InboundContext{
+		Network:     "tcp",
+		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54012),
+		Destination: M.SocksaddrFrom(netip.MustParseAddr("1.1.1.1"), 443),
+	}, nil, &stubDirectOutbound{tag: "direct"})
+	ft.AttachFlow(fh)
+	ft.FlowEstablished()
+
+	snaps := stats.ActiveConnsSnapshot()
+	if len(snaps) != 3 {
+		t.Fatalf("expected 3 active conns, got %d", len(snaps))
+	}
+
+	// Verify node name + WARP resolution on TCP conn, then close it individually.
+	var tcpID uint64
+	for _, s := range snaps {
+		if s.Target == "api.openai.com" {
+			tcpID = s.ID
+			if s.OutboundLabel != "JP-Tokyo-01 → WARP" || s.Port != 443 || !s.CanClose {
+				t.Fatalf("unexpected TCP active conn metadata: %+v", s)
+			}
+		}
+	}
+	if tcpID == 0 || !stats.CloseActiveConn(tcpID) {
+		t.Fatalf("expected CloseActiveConn on TCP conn to succeed")
+	}
+	if _, err := wTCP.Write([]byte("x")); err == nil {
+		t.Fatalf("expected underlying TCP conn to be closed after CloseActiveConn")
+	}
+
+	// Close remaining UDP + TUN flow via CloseAllActiveConns.
+	if n := stats.CloseAllActiveConns(); n != 2 {
+		t.Fatalf("expected CloseAllActiveConns to close 2 remaining conns, got %d", n)
+	}
+	if !pkt.closed || fh.closed != 1 {
+		t.Fatalf("expected UDP pkt closed (%v) and TUN FlowHandle closed once (%d)", pkt.closed, fh.closed)
+	}
+	if got := len(stats.ActiveConnsSnapshot()); got != 0 {
+		t.Fatalf("expected 0 active conns after CloseAllActiveConns, got %d", got)
+	}
+}
+

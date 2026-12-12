@@ -365,3 +365,78 @@ func TestTrafficStats_DomainTop200PruningAndPersistence(t *testing.T) {
 	}
 }
 
+// TestTrafficStats_ActiveConnsTrackingRatesAndClose verifies per-connection live byte/rate sampling, snapshot ordering, and deadlock-free single/all close callbacks.
+func TestTrafficStats_ActiveConnsTrackingRatesAndClose(t *testing.T) {
+	ts := NewTrafficStats()
+	base := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local)
+	cur := base
+	ts.SetNowFuncForTest(func() time.Time { return cur })
+
+	ts.Sample(cur)
+
+	var id1, id2 uint64
+	closed1, closed2 := 0, 0
+	id1 = ts.OpenTrackedConn(ActiveConnMeta{
+		Network:       "tcp",
+		AppName:       "Cursor",
+		Target:        "api.openai.com",
+		Port:          443,
+		LaneID:        "preset-ai-services",
+		OutboundLabel: "JP-Tokyo-01",
+		CloseFn: func() {
+			closed1++
+			ts.CloseTrackedConn(id1)
+		},
+	})
+	id2 = ts.OpenTrackedConn(ActiveConnMeta{
+		Network:       "udp",
+		AppName:       "Google Chrome",
+		Target:        "youtube.com",
+		Port:          443,
+		LaneID:        "preset-gfw",
+		OutboundLabel: "SG-Edge-02 → WARP",
+		CloseFn: func() {
+			closed2++
+			ts.CloseTrackedConn(id2)
+		},
+	})
+
+	cur = base.Add(1 * time.Second)
+	ts.AddConnBytes(id1, "Cursor", "preset-ai-services", "api.openai.com", 1024*1024, 128*1024)
+	ts.AddConnBytes(id2, "Google Chrome", "preset-gfw", "youtube.com", 4*1024*1024, 64*1024)
+	ts.Sample(cur)
+
+	snaps := ts.ActiveConnsSnapshot()
+	if len(snaps) != 2 {
+		t.Fatalf("expected 2 active conns, got %d", len(snaps))
+	}
+	// Highest live rate (id2) must rank #1.
+	if snaps[0].ID != id2 || snaps[0].DownloadBps != float64(4*1024*1024) || snaps[0].OutboundLabel != "SG-Edge-02 → WARP" {
+		t.Fatalf("unexpected #1 active conn: %+v", snaps[0])
+	}
+	if snaps[1].ID != id1 || snaps[1].Download != 1024*1024 || snaps[1].Upload != 128*1024 {
+		t.Fatalf("unexpected #2 active conn: %+v", snaps[1])
+	}
+
+	// Closing a single connection invokes its CloseFn without deadlocking and decrements counters once.
+	if !ts.CloseActiveConn(id1) {
+		t.Fatalf("expected CloseActiveConn(id1) to succeed")
+	}
+	if closed1 != 1 || ts.SpeedSnapshot().ActiveConns != 1 {
+		t.Fatalf("expected id1 closed once with 1 active remaining, closed1=%d active=%d", closed1, ts.SpeedSnapshot().ActiveConns)
+	}
+	// Duplicate CloseTrackedConn is idempotent.
+	ts.CloseTrackedConn(id1)
+	if ts.SpeedSnapshot().ActiveConns != 1 {
+		t.Fatalf("expected idempotent duplicate close to keep active=1, got %d", ts.SpeedSnapshot().ActiveConns)
+	}
+
+	// CloseAllActiveConns closes remaining connections.
+	if n := ts.CloseAllActiveConns(); n != 1 {
+		t.Fatalf("expected CloseAllActiveConns to close 1 remaining conn, got %d", n)
+	}
+	if closed2 != 1 || len(ts.ActiveConnsSnapshot()) != 0 || ts.SpeedSnapshot().ActiveConns != 0 {
+		t.Fatalf("expected all active conns closed cleanly, closed2=%d active=%d", closed2, ts.SpeedSnapshot().ActiveConns)
+	}
+}
+

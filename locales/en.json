@@ -1335,5 +1335,58 @@
   "insightsTrafficEmptyApps": "No application traffic recorded in this time window",
   "insightsTrafficEmptyDomains": "No domain traffic recorded in this time window",
   "insightsTrafficSearchEmpty": "No matching traffic records",
-  "insightsTrafficClearSearch": "Clear Search"
+  "insightsTrafficClearSearch": "Clear Search",
+  "dashboardHeaderActiveConns": "{conns} active conns",
+  "@dashboardHeaderActiveConns": {
+    "placeholders": {
+      "conns": { "type": "int" }
+    }
+  },
+  "dashboardHeaderActiveConnsTooltip": "View live active connections in Insights",
+  "dashboardHeaderTodayTotal": "Today {total}",
+  "@dashboardHeaderTodayTotal": {
+    "placeholders": {
+      "total": { "type": "String" }
+    }
+  },
+  "insightsTabConnections": "Active Connections",
+  "insightsConnsHeaderSummary": "{count} live · ↓ {dl} · ↑ {ul}",
+  "@insightsConnsHeaderSummary": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "dl": { "type": "String" },
+      "ul": { "type": "String" }
+    }
+  },
+  "insightsConnsHeaderPaused": "Paused · {count} snapshot",
+  "@insightsConnsHeaderPaused": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "insightsConnsCloseAll": "Close All",
+  "insightsConnsCloseAllTooltip": "Force-close all active connections so apps reconnect with current routing rules",
+  "insightsConnsKpiActive": "Active Connections",
+  "insightsConnsKpiDownloadRate": "Live Download",
+  "insightsConnsKpiUploadRate": "Live Upload",
+  "insightsConnsKpiVolume": "Live Session Volume",
+  "insightsConnsNetAll": "All",
+  "insightsConnsSearchPlaceholder": "Filter apps, domains, rules, or nodes...",
+  "insightsConnsColApp": "App",
+  "insightsConnsColTarget": "Target",
+  "insightsConnsColRoute": "Route / Outbound",
+  "insightsConnsColRate": "Rate",
+  "insightsConnsColTraffic": "Traffic",
+  "insightsConnsColDuration": "Age",
+  "insightsConnsColAction": "Action",
+  "insightsConnsActionClose": "Disconnect",
+  "insightsConnsEmpty": "No active connections right now",
+  "insightsConnsSearchEmpty": "No matching active connections",
+  "insightsConnsOverflowHint": "Showing top {shown} of {total} active connections",
+  "@insightsConnsOverflowHint": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  }
 }

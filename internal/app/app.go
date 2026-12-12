@@ -244,13 +244,21 @@ type app struct {
 	openRoutingMoreMenu     bool
 	showRoutingStrategyHelp bool
 
-	insightsSubTab           int // 0: Security & Blocking, 1: Traffic Statistics
+	insightsSubTab           int // 0: Security & Blocking, 1: Traffic Statistics, 2: Active Connections
 	insightsTrafficRange     int // 0: today, 1: 7d, 2: 30d
 	insightsTrafficDim       int // 0: apps, 1: domains
 	insightsTrafficSearch    string
 	insightsTrafficSortCol   int // 0: total, 1: download, 2: upload, 3: name
 	insightsTrafficSortAsc   bool
 	insightsTrafficScroll    ui.ScrollState
+	insightsConnsNetFilter   int // 0: all, 1: tcp, 2: udp
+	insightsConnsSearch      string
+	insightsConnsSortCol     int // 0: rate, 1: traffic, 2: duration, 3: app, 4: target
+	insightsConnsSortAsc     bool
+	insightsConnsPaused      bool
+	insightsConnsFrozen      []telemetry.ActiveConnSnapshot
+	insightsConnsFrozenAt    time.Time
+	insightsConnsScroll      ui.ScrollState
 	insightsFilter           string
 	insightsSearch           string
 	insightsShowManageRules  bool
@@ -844,7 +852,21 @@ func (a *app) boot() {
 }
 
 func (a *app) shouldRefreshTrafficUI() bool {
-	return (a.activeTab == TabDashboard || (a.activeTab == TabInsights && a.insightsSubTab == 1)) && !a.headless
+	if a.headless {
+		return false
+	}
+	if a.activeTab == TabDashboard {
+		return true
+	}
+	if a.activeTab == TabInsights {
+		if a.insightsSubTab == 1 {
+			return true
+		}
+		if a.insightsSubTab == 2 && !a.insightsConnsPaused {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *app) startTrafficSampler() {

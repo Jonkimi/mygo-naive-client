@@ -143,12 +143,14 @@ type laneRateState struct {
 // per-routing-lane traffic, and 30-day persisted per-app historical traffic.
 type TrafficStats struct {
 	// Hot-path cumulative byte counters updated atomically.
-	cumDL atomic.Uint64
-	cumUL atomic.Uint64
+	cumDL      atomic.Uint64
+	cumUL      atomic.Uint64
+	nextConnID atomic.Uint64
 
 	mu             sync.RWMutex
 	activeTotal    int64
 	activeByApp    map[string]int64
+	activeConns    map[uint64]*activeConnState
 	lanes          map[string]*laneRateState
 	laneNames      map[string]string
 	days           map[string]*dayBucket
@@ -171,6 +173,7 @@ type TrafficStats struct {
 func NewTrafficStats() *TrafficStats {
 	return &TrafficStats{
 		activeByApp: make(map[string]int64),
+		activeConns: make(map[uint64]*activeConnState),
 		lanes:       make(map[string]*laneRateState),
 		laneNames:   make(map[string]string),
 		days:        make(map[string]*dayBucket),
@@ -438,6 +441,7 @@ func (t *TrafficStats) Sample(now time.Time) {
 		}
 		t.curDLBps = 0
 		t.curULBps = 0
+		t.sampleActiveConnsLocked(1.0, true)
 		t.pushRingLocked(SpeedSample{Timestamp: now})
 		t.pruneOldDaysLocked(now)
 		return
@@ -483,6 +487,7 @@ func (t *TrafficStats) Sample(now time.Time) {
 		ls.dlBps = float64(ldl) / elapsed
 		ls.ulBps = float64(lul) / elapsed
 	}
+	t.sampleActiveConnsLocked(elapsed, false)
 
 	t.pruneOldDaysLocked(now)
 }

@@ -5,7 +5,9 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 
+	"naive-client/internal/routing"
 	"naive-client/internal/telemetry"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -23,10 +25,12 @@ type RouteRuleMeta struct {
 }
 
 // TrafficConnectionTracker implements adapter.ConnectionTracker to collect live throughput,
-// active connection counts, per-rule volume, and per-app historical traffic across TCP, UDP, and TUN flows.
+// active connection snapshots with disconnect support, per-rule volume, and per-app/per-domain historical traffic across TCP, UDP, and TUN flows.
 type TrafficConnectionTracker struct {
-	stats     *telemetry.TrafficStats
-	ruleIndex map[adapter.Rule]RouteRuleMeta
+	stats              *telemetry.TrafficStats
+	ruleIndex          map[adapter.Rule]RouteRuleMeta
+	nodeNameResolver   func(nodeID string) string
+	chainedWarpChecker func(nodeID string) bool
 }
 
 func newTrafficConnectionTracker(stats *telemetry.TrafficStats, ruleIndex map[adapter.Rule]RouteRuleMeta) *TrafficConnectionTracker {
@@ -54,6 +58,55 @@ func (t *TrafficConnectionTracker) resolveMeta(matchedRule adapter.Rule, matchOu
 		RuleName: "Final",
 		Kind:     "final",
 	}
+}
+
+func (t *TrafficConnectionTracker) resolveOutboundLabel(target string, matchOutbound adapter.Outbound) string {
+	if matchOutbound == nil {
+		return ""
+	}
+	tag := strings.TrimSpace(matchOutbound.Tag())
+	current := matchOutbound
+	for {
+		if bo, ok := current.(*blockerOutbound); ok {
+			current = bo.Outbound
+			continue
+		}
+		break
+	}
+	if pool, ok := current.(*PoolOutbound); ok {
+		candID := pool.SelectCandidate(target)
+		if candID == "" {
+			targets := pool.Targets()
+			if len(targets) == 1 && targets[0].Kind == routing.TargetNode {
+				candID = targets[0].Value
+			}
+		}
+		if candID != "" {
+			label := candID
+			if t.nodeNameResolver != nil {
+				if resolved := strings.TrimSpace(t.nodeNameResolver(candID)); resolved != "" {
+					label = resolved
+				}
+			}
+			if t.chainedWarpChecker != nil && t.chainedWarpChecker(candID) {
+				label += " → WARP"
+			}
+			return label
+		}
+	}
+	if strings.HasPrefix(tag, "node-") {
+		label := tag
+		if t.nodeNameResolver != nil {
+			if resolved := strings.TrimSpace(t.nodeNameResolver(tag)); resolved != "" {
+				label = resolved
+			}
+		}
+		if t.chainedWarpChecker != nil && t.chainedWarpChecker(tag) {
+			label += " → WARP"
+		}
+		return label
+	}
+	return tag
 }
 
 func resolveAppNameFromMetadata(metadata adapter.InboundContext) string {
@@ -134,36 +187,83 @@ func (c *trackedPacketConn) Close() error {
 }
 
 type trafficFlowTracker struct {
-	stats      *telemetry.TrafficStats
-	appName    string
-	laneID     string
-	target     string
-	openOnce   sync.Once
-	closeOnce  sync.Once
-	opened     bool
-	mu         sync.Mutex
+	stats         *telemetry.TrafficStats
+	network       string
+	appName       string
+	laneID        string
+	target        string
+	port          uint16
+	outboundLabel string
+
+	connID      atomic.Uint64
+	openOnce    sync.Once
+	closeOnce   sync.Once
+	opened      bool
+	forceClosed bool
+	handle      tun.FlowHandle
+	mu          sync.Mutex
 }
 
-func (f *trafficFlowTracker) AttachFlow(handle tun.FlowHandle) {}
+func (f *trafficFlowTracker) AttachFlow(handle tun.FlowHandle) {
+	f.mu.Lock()
+	f.handle = handle
+	alreadyForceClosed := f.forceClosed
+	f.mu.Unlock()
+	if alreadyForceClosed && handle != nil {
+		handle.CloseFlow()
+	}
+}
+
+func (f *trafficFlowTracker) forceClose() {
+	f.mu.Lock()
+	f.forceClosed = true
+	handle := f.handle
+	wasOpened := f.opened
+	id := f.connID.Load()
+	f.mu.Unlock()
+	if handle != nil {
+		handle.CloseFlow()
+	}
+	if wasOpened && id != 0 {
+		f.closeOnce.Do(func() {
+			f.stats.CloseTrackedConn(id)
+		})
+	}
+}
 
 func (f *trafficFlowTracker) FlowEstablished() {
 	f.openOnce.Do(func() {
+		id := f.stats.OpenTrackedConn(telemetry.ActiveConnMeta{
+			Network:       f.network,
+			AppName:       f.appName,
+			Target:        f.target,
+			Port:          f.port,
+			LaneID:        f.laneID,
+			OutboundLabel: f.outboundLabel,
+			CloseFn:       f.forceClose,
+		})
 		f.mu.Lock()
+		f.connID.Store(id)
 		f.opened = true
+		alreadyForceClosed := f.forceClosed
 		f.mu.Unlock()
-		f.stats.OpenConn(f.appName, f.laneID)
+		if alreadyForceClosed {
+			f.closeOnce.Do(func() {
+				f.stats.CloseTrackedConn(id)
+			})
+		}
 	})
 }
 
 func (f *trafficFlowTracker) CountForward(n int) {
 	if n > 0 {
-		f.stats.AddBytesWithTarget(f.appName, f.laneID, f.target, 0, uint64(n))
+		f.stats.AddConnBytes(f.connID.Load(), f.appName, f.laneID, f.target, 0, uint64(n))
 	}
 }
 
 func (f *trafficFlowTracker) CountReverse(n int) {
 	if n > 0 {
-		f.stats.AddBytesWithTarget(f.appName, f.laneID, f.target, uint64(n), 0)
+		f.stats.AddConnBytes(f.connID.Load(), f.appName, f.laneID, f.target, uint64(n), 0)
 	}
 }
 
@@ -171,9 +271,10 @@ func (f *trafficFlowTracker) CloseFlow(reason tun.FlowCloseReason) {
 	f.closeOnce.Do(func() {
 		f.mu.Lock()
 		wasOpened := f.opened
+		id := f.connID.Load()
 		f.mu.Unlock()
-		if wasOpened {
-			f.stats.CloseConn(f.appName, f.laneID)
+		if wasOpened && id != 0 {
+			f.stats.CloseTrackedConn(id)
 		}
 	})
 }
@@ -189,31 +290,59 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
 	target := resolveTargetFromMetadata(ctx, metadata)
+	outboundLabel := t.resolveOutboundLabel(target, matchOutbound)
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(laneID, meta.RuleName)
 	}
-	t.stats.OpenConn(appName, laneID)
 
+	var connID atomic.Uint64
 	// conn is the inbound client socket:
 	// Read = bytes sent by client (Upload), Write = bytes sent to client (Download).
 	readCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytesWithTarget(appName, laneID, target, 0, uint64(n))
+			t.stats.AddConnBytes(connID.Load(), appName, laneID, target, 0, uint64(n))
 		}
 	}}
 	writeCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytesWithTarget(appName, laneID, target, uint64(n), 0)
+			t.stats.AddConnBytes(connID.Load(), appName, laneID, target, uint64(n), 0)
 		}
 	}}
 
-	cc := bufio.NewCounterConn(conn, readCounter, writeCounter)
-	return &trackedConn{
-		CounterConn: cc,
-		onClose: func() {
-			t.stats.CloseConn(appName, laneID)
-		},
+	tc := &trackedConn{
+		CounterConn: bufio.NewCounterConn(conn, readCounter, writeCounter),
 	}
+	var closeMu sync.Mutex
+	var closedEarly bool
+	tc.onClose = func() {
+		closeMu.Lock()
+		id := connID.Load()
+		if id == 0 {
+			closedEarly = true
+			closeMu.Unlock()
+			return
+		}
+		closeMu.Unlock()
+		t.stats.CloseTrackedConn(id)
+	}
+
+	id := t.stats.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:       "tcp",
+		AppName:       appName,
+		Target:        target,
+		Port:          metadata.Destination.Port,
+		LaneID:        laneID,
+		OutboundLabel: outboundLabel,
+		CloseFn:       func() { _ = tc.Close() },
+	})
+	closeMu.Lock()
+	connID.Store(id)
+	needClose := closedEarly
+	closeMu.Unlock()
+	if needClose {
+		t.stats.CloseTrackedConn(id)
+	}
+	return tc
 }
 
 func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
@@ -227,29 +356,57 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
 	target := resolveTargetFromMetadata(ctx, metadata)
+	outboundLabel := t.resolveOutboundLabel(target, matchOutbound)
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(laneID, meta.RuleName)
 	}
-	t.stats.OpenConn(appName, laneID)
 
+	var connID atomic.Uint64
 	readCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytesWithTarget(appName, laneID, target, 0, uint64(n))
+			t.stats.AddConnBytes(connID.Load(), appName, laneID, target, 0, uint64(n))
 		}
 	}}
 	writeCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytesWithTarget(appName, laneID, target, uint64(n), 0)
+			t.stats.AddConnBytes(connID.Load(), appName, laneID, target, uint64(n), 0)
 		}
 	}}
 
-	cc := bufio.NewCounterPacketConn(conn, readCounter, writeCounter)
-	return &trackedPacketConn{
-		CounterPacketConn: cc,
-		onClose: func() {
-			t.stats.CloseConn(appName, laneID)
-		},
+	tc := &trackedPacketConn{
+		CounterPacketConn: bufio.NewCounterPacketConn(conn, readCounter, writeCounter),
 	}
+	var closeMu sync.Mutex
+	var closedEarly bool
+	tc.onClose = func() {
+		closeMu.Lock()
+		id := connID.Load()
+		if id == 0 {
+			closedEarly = true
+			closeMu.Unlock()
+			return
+		}
+		closeMu.Unlock()
+		t.stats.CloseTrackedConn(id)
+	}
+
+	id := t.stats.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:       "udp",
+		AppName:       appName,
+		Target:        target,
+		Port:          metadata.Destination.Port,
+		LaneID:        laneID,
+		OutboundLabel: outboundLabel,
+		CloseFn:       func() { _ = tc.Close() },
+	})
+	closeMu.Lock()
+	connID.Store(id)
+	needClose := closedEarly
+	closeMu.Unlock()
+	if needClose {
+		t.stats.CloseTrackedConn(id)
+	}
+	return tc
 }
 
 func (t *TrafficConnectionTracker) RoutedFlow(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) tun.FlowTracker {
@@ -263,10 +420,18 @@ func (t *TrafficConnectionTracker) RoutedFlow(ctx context.Context, metadata adap
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(meta.LaneID, meta.RuleName)
 	}
+	target := resolveTargetFromMetadata(ctx, metadata)
+	netName := metadata.Network
+	if netName == "" {
+		netName = "tcp"
+	}
 	return &trafficFlowTracker{
-		stats:   t.stats,
-		appName: resolveAppNameFromMetadata(metadata),
-		laneID:  meta.LaneID,
-		target:  resolveTargetFromMetadata(ctx, metadata),
+		stats:         t.stats,
+		network:       netName,
+		appName:       resolveAppNameFromMetadata(metadata),
+		laneID:        meta.LaneID,
+		target:        target,
+		port:          metadata.Destination.Port,
+		outboundLabel: t.resolveOutboundLabel(target, matchOutbound),
 	}
 }

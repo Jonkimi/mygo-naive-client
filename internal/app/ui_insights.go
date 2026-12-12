@@ -11,16 +11,21 @@ import (
 
 	"naive-client/internal/blocker"
 	"naive-client/internal/routing"
+	"naive-client/internal/telemetry"
 	"naive-client/locales"
 )
 
 func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 	cat := a.catalog()
-	if a.insightsSubTab < 0 || a.insightsSubTab > 1 {
+	if a.insightsSubTab < 0 || a.insightsSubTab > 2 {
 		a.insightsSubTab = 0
 	}
 	if a.insightsSubTab != 0 {
 		a.insightsShowManageRules = false
+	}
+	if a.insightsSubTab != 2 && a.insightsConnsPaused {
+		a.insightsConnsPaused = false
+		a.insightsConnsFrozen = nil
 	}
 
 	activeRules := 0
@@ -29,6 +34,11 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 	}
 
 	rangeDays, rangeLabel := a.insightsTrafficRangeSpec()
+	var activeConnsSnap []telemetry.ActiveConnSnapshot
+	var activeConnsNow time.Time
+	if a.insightsSubTab == 2 {
+		activeConnsSnap, activeConnsNow = a.currentActiveConnsSnapshot()
+	}
 
 	ui.Column(c.Key("insights-page")).Grow(1).Fill().MinHeight(0).Children(func() {
 		// Header row: Title + Sub-Tab Segmented Switch + quiet contextual status | Sub-tab actions
@@ -39,14 +49,22 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 				subTabOpts := []segmentedOption{
 					{Label: cat.InsightsTabSecurity(), A11yLabel: "insights-tab-security"},
 					{Label: cat.InsightsTabTraffic(), A11yLabel: "insights-tab-traffic"},
+					{Label: cat.InsightsTabConnections(), A11yLabel: "insights-tab-connections"},
 				}
 				if segmentedOptions(c.Key("insights-subtab-ctrl"), p, &a.insightsSubTab, subTabOpts) {
 					if a.insightsSubTab != 0 {
 						a.insightsShowManageRules = false
 					}
+					if a.insightsSubTab != 2 {
+						a.insightsConnsPaused = false
+						a.insightsConnsFrozen = nil
+					} else {
+						a.insightsConnsScroll.Y = 0
+					}
 				}
 
-				if a.insightsSubTab == 0 {
+				switch a.insightsSubTab {
+				case 0:
 					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
 						statusLabel := cat.InsightsProtectionPaused()
 						if a.state.BlockerEnabled {
@@ -60,7 +78,7 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 						ui.Text(c, cat.InsightsRulesCountShort(activeRules)).
 							FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
 					})
-				} else {
+				case 1:
 					var totalBytes uint64
 					if a.traffic != nil {
 						s := a.traffic.AppHistory(rangeDays)
@@ -68,10 +86,32 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 					}
 					ui.Text(c, cat.InsightsTrafficHeaderSummary(rangeLabel, formatBytesCompact(totalBytes))).
 						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
+				case 2:
+					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
+						if a.insightsConnsPaused {
+							statusDot(c, p.amber)
+							ui.Text(c, cat.InsightsConnsHeaderPaused(len(activeConnsSnap))).
+								FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.amberText).NoWrap()
+						} else {
+							if len(activeConnsSnap) > 0 {
+								statusDot(c, p.green)
+							} else {
+								hollowStatusDot(c, p.textDim.Alpha(0.5))
+							}
+							var dlBps, ulBps float64
+							for _, s := range activeConnsSnap {
+								dlBps += s.DownloadBps
+								ulBps += s.UploadBps
+							}
+							ui.Text(c, cat.InsightsConnsHeaderSummary(len(activeConnsSnap), formatRateCompact(dlBps), formatRateCompact(ulBps))).
+								FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
+						}
+					})
 				}
 			})
 		}, func() {
-			if a.insightsSubTab == 0 {
+			switch a.insightsSubTab {
+			case 0:
 				// Security & Blocking Action Controls
 				ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
@@ -105,7 +145,7 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 						a.insightsShowManageRules = !a.insightsShowManageRules
 					}
 				})
-			} else {
+			case 1:
 				// Traffic Statistics Range Selector
 				rangeOpts := []segmentedOption{
 					{Label: cat.DashboardAppsRangeToday(), A11yLabel: "insights-traffic-range-today"},
@@ -115,10 +155,41 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 				ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
 					segmentedOptions(c.Key("insights-traffic-range-ctrl"), p, &a.insightsTrafficRange, rangeOpts)
 				})
+			case 2:
+				// Active Connections Actions: Pause/Resume + Close All
+				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Shrink(0).Children(func() {
+					pauseIcon := iconStop
+					pauseLabel := cat.LogsActionPause()
+					if a.insightsConnsPaused {
+						pauseIcon = iconPlay
+						pauseLabel = cat.LogsActionResume()
+					}
+					btnPause := quietToolbarButton(c.Key("btn-conns-pause"), p, pauseIcon, pauseLabel, false).
+						Label("btn-conns-pause")
+					if btnPause.Clicked() {
+						a.toggleInsightsConnsPause()
+					}
+
+					closableCount := 0
+					for _, s := range activeConnsSnap {
+						if s.CanClose {
+							closableCount++
+						}
+					}
+					closeDisabled := closableCount == 0
+					btnCloseAll := quietToolbarButton(c.Key("btn-conns-close-all"), p, iconClose, cat.InsightsConnsCloseAll(), closeDisabled).
+						Label("btn-conns-close-all").
+						Tooltip(cat.InsightsConnsCloseAllTooltip()).
+						Disabled(closeDisabled).DimDisabled(false)
+					if !closeDisabled && btnCloseAll.Clicked() {
+						a.closeAllActiveConnections()
+					}
+				})
 			}
 		})
 
-		if a.insightsSubTab == 0 {
+		switch a.insightsSubTab {
+		case 0:
 			// Scrollable Security & Blocking content
 			ui.Scroll(c.Key("insights-scroll")).Grow(1).Fill().MinHeight(0).Children(func() {
 				ui.Column(c).Padding(16, 18, 22, 18).Gap(14).Children(func() {
@@ -138,8 +209,10 @@ func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 					a.renderInsightsQueryLogs(c, p)
 				})
 			})
-		} else {
+		case 1:
 			a.renderInsightsTrafficView(c, p, rangeDays)
+		case 2:
+			a.renderInsightsConnectionsView(c, p, activeConnsSnap, activeConnsNow)
 		}
 	})
 }

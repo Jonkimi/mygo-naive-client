@@ -552,11 +552,37 @@ func (a *app) renderDashboardPage(c *ui.Context, p palette) {
 			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
 				dsPageTitle(c, p, cat.NavDashboard())
 				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
-					summaryParts := []string{
-						cat.DashboardHeaderSummary(int(speedSnap.ActiveConns), formatBytesCompact(todayDL+todayUL)),
+					btnConns := ui.ButtonBase(c.Key("btn-dash-open-active-conns")).
+						Label("btn-dash-open-active-conns").
+						Padding(2, 6, 2, 6).Radius(dsRadiusXS).
+						Background(ui.Transparent).
+						Tooltip(cat.DashboardHeaderActiveConnsTooltip())
+					connFg := p.textMuted
+					if btnConns.Pressed() {
+						btnConns.Background(p.borderSubtle)
+						connFg = p.accentText
+					} else if btnConns.Hovered() {
+						btnConns.Background(p.elevated)
+						connFg = p.accentText
+					}
+					btnConns.Children(func() {
+						ui.Text(c, cat.DashboardHeaderActiveConns(int(speedSnap.ActiveConns))).
+							FontSize(dsFontBody).FontFeatures("tnum").TextColor(connFg).NoWrap()
+					})
+					if btnConns.Clicked() {
+						a.insightsSubTab = 2
+						a.insightsConnsPaused = false
+						a.insightsConnsFrozen = nil
+						a.insightsConnsScroll.Y = 0
+						a.activeTab = TabInsights
+					}
+
+					ui.Text(c, "·").FontSize(dsFontBody).TextColor(p.textDim).NoWrap()
+					restParts := []string{
+						cat.DashboardHeaderTodayTotal(formatBytesCompact(todayDL + todayUL)),
 						cat.DashboardHeaderPool(poolOnline, poolTotal),
 					}
-					ui.Text(c, strings.Join(summaryParts, " · ")).
+					ui.Text(c, strings.Join(restParts, " · ")).
 						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
 				})
 			})

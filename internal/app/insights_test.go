@@ -647,5 +647,148 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	}
 }
 
+// Tests clicking Overview's active connections header jumps into Insights Active Connections, supports network filtering, pause/resume snapshots, one-click Create Rule, single/all disconnect, and idle frame budget.
+func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
+	a, tt, _ := newTestApp(t, []config.Service{})
+	base := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
+	cur := base
+	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+	a.traffic.Sample(cur)
+
+	var idTCP, idUDP, idLate uint64
+	closedTCP, closedUDP, closedLate := 0, 0, 0
+
+	idTCP = a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:       "tcp",
+		AppName:       "Cursor",
+		Target:        "api.openai.com",
+		Port:          443,
+		LaneID:        "preset-ai-services",
+		OutboundLabel: "JP-Tokyo-01 → WARP",
+		CloseFn: func() {
+			closedTCP++
+			a.traffic.CloseTrackedConn(idTCP)
+		},
+	})
+	idUDP = a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:       "udp",
+		AppName:       "Google Chrome",
+		Target:        "quic.youtube.com",
+		Port:          443,
+		LaneID:        "preset-gfw",
+		OutboundLabel: "SG-Edge-02",
+		CloseFn: func() {
+			closedUDP++
+			a.traffic.CloseTrackedConn(idUDP)
+		},
+	})
+
+	cur = base.Add(1 * time.Second)
+	a.traffic.AddConnBytes(idTCP, "Cursor", "preset-ai-services", "api.openai.com", 2*1024*1024, 128*1024)
+	a.traffic.AddConnBytes(idUDP, "Google Chrome", "preset-gfw", "quic.youtube.com", 512*1024, 64*1024)
+	a.traffic.Sample(cur)
+
+	// 1. Clicking Overview header active connections jumps directly to Insights -> Active Connections.
+	a.activeTab = TabDashboard
+	tt.Frame()
+	if err := tt.Click("btn-dash-open-active-conns"); err != nil {
+		t.Fatalf("click btn-dash-open-active-conns: %v", err)
+	}
+	tt.Frame()
+	if a.activeTab != TabInsights || a.insightsSubTab != 2 {
+		t.Fatalf("expected jump to TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insightsSubTab)
+	}
+	if !tt.HasText("api.openai.com:443") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
+		t.Fatalf("expected active connections list to display TCP/UDP targets and resolved outbound, texts: %v", tt.Texts())
+	}
+
+	// 2. Network filter UDP hides TCP conn, All restores both.
+	if err := tt.Click("insights-conns-net-udp"); err != nil {
+		t.Fatalf("click insights-conns-net-udp: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("api.openai.com:443") || !tt.HasText("quic.youtube.com:443") {
+		t.Fatalf("expected UDP filter to keep only quic.youtube.com:443")
+	}
+	if err := tt.Click("insights-conns-net-all"); err != nil {
+		t.Fatalf("click insights-conns-net-all: %v", err)
+	}
+	tt.Frame()
+
+	// 3. Pause freezes snapshot so newly opened connections wait until Resume.
+	if err := tt.Click("btn-conns-pause"); err != nil {
+		t.Fatalf("click btn-conns-pause: %v", err)
+	}
+	tt.Frame()
+	if !a.insightsConnsPaused {
+		t.Fatalf("expected insightsConnsPaused = true")
+	}
+	idLate = a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:       "tcp",
+		AppName:       "curl",
+		Target:        "example.org",
+		Port:          443,
+		LaneID:        "preset-cn-direct",
+		OutboundLabel: "direct",
+		CloseFn: func() {
+			closedLate++
+			a.traffic.CloseTrackedConn(idLate)
+		},
+	})
+	tt.Frame()
+	if tt.HasText("example.org:443") {
+		t.Fatalf("expected paused snapshot not to include late-opened example.org:443")
+	}
+	if err := tt.Click("btn-conns-pause"); err != nil {
+		t.Fatalf("click btn-conns-pause to resume: %v", err)
+	}
+	tt.Frame()
+	if a.insightsConnsPaused || !tt.HasText("example.org:443") {
+		t.Fatalf("expected resumed view to show example.org:443")
+	}
+
+	// 4. One-click Create Rule opens Routing rule editor for the target domain.
+	if err := tt.Click(fmt.Sprintf("btn-conn-rule-%d", idTCP)); err != nil {
+		t.Fatalf("click btn-conn-rule-%d: %v", idTCP, err)
+	}
+	tt.Frame()
+	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "api.openai.com" {
+		t.Fatalf("expected Create Rule from active conn to open Routing editor for api.openai.com, got tab=%v open=%v domains=%q",
+			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput)
+	}
+
+	// 5. Disconnect single connection, then Close All remaining connections.
+	a.ruleEditor.open = false
+	a.activeTab = TabInsights
+	a.insightsSubTab = 2
+	tt.Frame()
+	if err := tt.Click(fmt.Sprintf("btn-conn-close-%d", idTCP)); err != nil {
+		t.Fatalf("click btn-conn-close-%d: %v", idTCP, err)
+	}
+	tt.Frame()
+	if closedTCP != 1 || tt.HasText("api.openai.com:443") || !tt.HasText("quic.youtube.com:443") {
+		t.Fatalf("expected only TCP conn closed, closedTCP=%d", closedTCP)
+	}
+
+	if err := tt.Click("btn-conns-close-all"); err != nil {
+		t.Fatalf("click btn-conns-close-all: %v", err)
+	}
+	tt.Frame()
+	if closedUDP != 1 || closedLate != 1 || len(a.traffic.ActiveConnsSnapshot()) != 0 {
+		t.Fatalf("expected Close All to close remaining conns, closedUDP=%d closedLate=%d rem=%d",
+			closedUDP, closedLate, len(a.traffic.ActiveConnsSnapshot()))
+	}
+
+	// 6. Idle frame budget in Light and Dark modes on Active Connections sub-tab.
+	for _, appearance := range []string{appearanceLight, appearanceDark} {
+		a.state.Appearance = appearance
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		if tt.FramePending() {
+			t.Fatalf("expected idle Insights Active Connections (%s) not to request extra frames", appearance)
+		}
+	}
+}
+
 
 

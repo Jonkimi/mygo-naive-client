@@ -9725,3 +9725,267 @@ func InsightsTrafficClearSearch() string { return In(i18n.Locale()).InsightsTraf
 func (msgs Messages) InsightsTrafficClearSearch() string {
 	return Catalog.Format(msgs.locale, "insightsTrafficClearSearch", nil)
 }
+
+// DashboardHeaderActiveConns says "{conns} active conns"
+// in the language the app shows.
+func DashboardHeaderActiveConns(conns int) string {
+	return In(i18n.Locale()).DashboardHeaderActiveConns(conns)
+}
+
+// DashboardHeaderActiveConns says "{conns} active conns"
+// in the language of msgs.
+func (msgs Messages) DashboardHeaderActiveConns(conns int) string {
+	return Catalog.Format(msgs.locale, "dashboardHeaderActiveConns", map[string]any{"conns": conns})
+}
+
+// DashboardHeaderActiveConnsTooltip says "View live active connections in Insights"
+// in the language the app shows.
+func DashboardHeaderActiveConnsTooltip() string {
+	return In(i18n.Locale()).DashboardHeaderActiveConnsTooltip()
+}
+
+// DashboardHeaderActiveConnsTooltip says "View live active connections in Insights"
+// in the language of msgs.
+func (msgs Messages) DashboardHeaderActiveConnsTooltip() string {
+	return Catalog.Format(msgs.locale, "dashboardHeaderActiveConnsTooltip", nil)
+}
+
+// DashboardHeaderTodayTotal says "Today {total}"
+// in the language the app shows.
+func DashboardHeaderTodayTotal(total string) string {
+	return In(i18n.Locale()).DashboardHeaderTodayTotal(total)
+}
+
+// DashboardHeaderTodayTotal says "Today {total}"
+// in the language of msgs.
+func (msgs Messages) DashboardHeaderTodayTotal(total string) string {
+	return Catalog.Format(msgs.locale, "dashboardHeaderTodayTotal", map[string]any{"total": total})
+}
+
+// InsightsTabConnections says "Active Connections"
+// in the language the app shows.
+func InsightsTabConnections() string { return In(i18n.Locale()).InsightsTabConnections() }
+
+// InsightsTabConnections says "Active Connections"
+// in the language of msgs.
+func (msgs Messages) InsightsTabConnections() string {
+	return Catalog.Format(msgs.locale, "insightsTabConnections", nil)
+}
+
+// InsightsConnsHeaderSummary says "{count} live · ↓ {dl} · ↑ {ul}"
+// in the language the app shows.
+func InsightsConnsHeaderSummary(count int, dl string, ul string) string {
+	return In(i18n.Locale()).InsightsConnsHeaderSummary(count, dl, ul)
+}
+
+// InsightsConnsHeaderSummary says "{count} live · ↓ {dl} · ↑ {ul}"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsHeaderSummary(count int, dl string, ul string) string {
+	return Catalog.Format(msgs.locale, "insightsConnsHeaderSummary", map[string]any{"count": count, "dl": dl, "ul": ul})
+}
+
+// InsightsConnsHeaderPaused says "Paused · {count} snapshot"
+// in the language the app shows.
+func InsightsConnsHeaderPaused(count int) string {
+	return In(i18n.Locale()).InsightsConnsHeaderPaused(count)
+}
+
+// InsightsConnsHeaderPaused says "Paused · {count} snapshot"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsHeaderPaused(count int) string {
+	return Catalog.Format(msgs.locale, "insightsConnsHeaderPaused", map[string]any{"count": count})
+}
+
+// InsightsConnsCloseAll says "Close All"
+// in the language the app shows.
+func InsightsConnsCloseAll() string { return In(i18n.Locale()).InsightsConnsCloseAll() }
+
+// InsightsConnsCloseAll says "Close All"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsCloseAll() string {
+	return Catalog.Format(msgs.locale, "insightsConnsCloseAll", nil)
+}
+
+// InsightsConnsCloseAllTooltip says "Force-close all active connections so apps reconnect with current routing rules"
+// in the language the app shows.
+func InsightsConnsCloseAllTooltip() string { return In(i18n.Locale()).InsightsConnsCloseAllTooltip() }
+
+// InsightsConnsCloseAllTooltip says "Force-close all active connections so apps reconnect with current routing rules"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsCloseAllTooltip() string {
+	return Catalog.Format(msgs.locale, "insightsConnsCloseAllTooltip", nil)
+}
+
+// InsightsConnsKpiActive says "Active Connections"
+// in the language the app shows.
+func InsightsConnsKpiActive() string { return In(i18n.Locale()).InsightsConnsKpiActive() }
+
+// InsightsConnsKpiActive says "Active Connections"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsKpiActive() string {
+	return Catalog.Format(msgs.locale, "insightsConnsKpiActive", nil)
+}
+
+// InsightsConnsKpiDownloadRate says "Live Download"
+// in the language the app shows.
+func InsightsConnsKpiDownloadRate() string { return In(i18n.Locale()).InsightsConnsKpiDownloadRate() }
+
+// InsightsConnsKpiDownloadRate says "Live Download"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsKpiDownloadRate() string {
+	return Catalog.Format(msgs.locale, "insightsConnsKpiDownloadRate", nil)
+}
+
+// InsightsConnsKpiUploadRate says "Live Upload"
+// in the language the app shows.
+func InsightsConnsKpiUploadRate() string { return In(i18n.Locale()).InsightsConnsKpiUploadRate() }
+
+// InsightsConnsKpiUploadRate says "Live Upload"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsKpiUploadRate() string {
+	return Catalog.Format(msgs.locale, "insightsConnsKpiUploadRate", nil)
+}
+
+// InsightsConnsKpiVolume says "Live Session Volume"
+// in the language the app shows.
+func InsightsConnsKpiVolume() string { return In(i18n.Locale()).InsightsConnsKpiVolume() }
+
+// InsightsConnsKpiVolume says "Live Session Volume"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsKpiVolume() string {
+	return Catalog.Format(msgs.locale, "insightsConnsKpiVolume", nil)
+}
+
+// InsightsConnsNetAll says "All"
+// in the language the app shows.
+func InsightsConnsNetAll() string { return In(i18n.Locale()).InsightsConnsNetAll() }
+
+// InsightsConnsNetAll says "All"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsNetAll() string {
+	return Catalog.Format(msgs.locale, "insightsConnsNetAll", nil)
+}
+
+// InsightsConnsSearchPlaceholder says "Filter apps, domains, rules, or nodes..."
+// in the language the app shows.
+func InsightsConnsSearchPlaceholder() string {
+	return In(i18n.Locale()).InsightsConnsSearchPlaceholder()
+}
+
+// InsightsConnsSearchPlaceholder says "Filter apps, domains, rules, or nodes..."
+// in the language of msgs.
+func (msgs Messages) InsightsConnsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "insightsConnsSearchPlaceholder", nil)
+}
+
+// InsightsConnsColApp says "App"
+// in the language the app shows.
+func InsightsConnsColApp() string { return In(i18n.Locale()).InsightsConnsColApp() }
+
+// InsightsConnsColApp says "App"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColApp() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColApp", nil)
+}
+
+// InsightsConnsColTarget says "Target"
+// in the language the app shows.
+func InsightsConnsColTarget() string { return In(i18n.Locale()).InsightsConnsColTarget() }
+
+// InsightsConnsColTarget says "Target"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColTarget() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColTarget", nil)
+}
+
+// InsightsConnsColRoute says "Route / Outbound"
+// in the language the app shows.
+func InsightsConnsColRoute() string { return In(i18n.Locale()).InsightsConnsColRoute() }
+
+// InsightsConnsColRoute says "Route / Outbound"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColRoute() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColRoute", nil)
+}
+
+// InsightsConnsColRate says "Rate"
+// in the language the app shows.
+func InsightsConnsColRate() string { return In(i18n.Locale()).InsightsConnsColRate() }
+
+// InsightsConnsColRate says "Rate"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColRate() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColRate", nil)
+}
+
+// InsightsConnsColTraffic says "Traffic"
+// in the language the app shows.
+func InsightsConnsColTraffic() string { return In(i18n.Locale()).InsightsConnsColTraffic() }
+
+// InsightsConnsColTraffic says "Traffic"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColTraffic() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColTraffic", nil)
+}
+
+// InsightsConnsColDuration says "Age"
+// in the language the app shows.
+func InsightsConnsColDuration() string { return In(i18n.Locale()).InsightsConnsColDuration() }
+
+// InsightsConnsColDuration says "Age"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColDuration() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColDuration", nil)
+}
+
+// InsightsConnsColAction says "Action"
+// in the language the app shows.
+func InsightsConnsColAction() string { return In(i18n.Locale()).InsightsConnsColAction() }
+
+// InsightsConnsColAction says "Action"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsColAction() string {
+	return Catalog.Format(msgs.locale, "insightsConnsColAction", nil)
+}
+
+// InsightsConnsActionClose says "Disconnect"
+// in the language the app shows.
+func InsightsConnsActionClose() string { return In(i18n.Locale()).InsightsConnsActionClose() }
+
+// InsightsConnsActionClose says "Disconnect"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsActionClose() string {
+	return Catalog.Format(msgs.locale, "insightsConnsActionClose", nil)
+}
+
+// InsightsConnsEmpty says "No active connections right now"
+// in the language the app shows.
+func InsightsConnsEmpty() string { return In(i18n.Locale()).InsightsConnsEmpty() }
+
+// InsightsConnsEmpty says "No active connections right now"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsEmpty() string {
+	return Catalog.Format(msgs.locale, "insightsConnsEmpty", nil)
+}
+
+// InsightsConnsSearchEmpty says "No matching active connections"
+// in the language the app shows.
+func InsightsConnsSearchEmpty() string { return In(i18n.Locale()).InsightsConnsSearchEmpty() }
+
+// InsightsConnsSearchEmpty says "No matching active connections"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "insightsConnsSearchEmpty", nil)
+}
+
+// InsightsConnsOverflowHint says "Showing top {shown} of {total} active connections"
+// in the language the app shows.
+func InsightsConnsOverflowHint(shown int, total int) string {
+	return In(i18n.Locale()).InsightsConnsOverflowHint(shown, total)
+}
+
+// InsightsConnsOverflowHint says "Showing top {shown} of {total} active connections"
+// in the language of msgs.
+func (msgs Messages) InsightsConnsOverflowHint(shown int, total int) string {
+	return Catalog.Format(msgs.locale, "insightsConnsOverflowHint", map[string]any{"shown": shown, "total": total})
+}

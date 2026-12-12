@@ -357,6 +357,8 @@ func New(opts EngineOptions) (*Engine, error) {
 	}
 	if eng.trafficStats != nil {
 		eng.trafficTracker = newTrafficConnectionTracker(eng.trafficStats, eng.ruleIndex)
+		eng.trafficTracker.nodeNameResolver = eng.GetNodeName
+		eng.trafficTracker.chainedWarpChecker = eng.IsChainedWarp
 		b.Router().AppendTracker(eng.trafficTracker)
 	}
 
