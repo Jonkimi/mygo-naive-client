@@ -704,7 +704,9 @@ func amberOutlineButton[L ui.StringValue, D ui.BoolValue](iconSVG *ui.SVG, label
 
 type segmentedOption struct {
 	Label       string
+	LabelFn     func() string
 	A11yLabel   string
+	A11yLabelFn func() string
 	ActiveColor s.Color
 }
 
@@ -751,10 +753,6 @@ func renderSegmentedTrack(selected *ui.Signal[int], opts []segmentedOption, st s
 	track.Children(func() {
 		for _, opt := range opts {
 			opt := opt
-			a11y := opt.A11yLabel
-			if a11y == "" {
-				a11y = opt.Label
-			}
 			segStyle := itemAttr
 			if st == segmentedFullWidth {
 				segStyle = s.Of(segStyle, s.Grow(1), s.Basis(0), s.MinWidth(0))
@@ -762,13 +760,27 @@ func renderSegmentedTrack(selected *ui.Signal[int], opts []segmentedOption, st s
 			if opt.ActiveColor.IsSet() {
 				segStyle = s.Of(segStyle, s.Checked(s.TextColor(opt.ActiveColor)))
 			}
-			seg := parts.Segment().Label(a11y).Style(segStyle)
+			seg := parts.Segment().Style(segStyle)
+			switch {
+			case opt.A11yLabelFn != nil:
+				seg.Label(opt.A11yLabelFn)
+			case opt.A11yLabel != "":
+				seg.Label(opt.A11yLabel)
+			case opt.LabelFn != nil:
+				seg.Label(opt.LabelFn)
+			default:
+				seg.Label(opt.Label)
+			}
 			seg.Children(func() {
 				txtAttr := s.Of(s.FontSize(fontSize), s.FontWeight(s.Medium), s.SingleLine(true))
 				if st == segmentedFullWidth {
 					txtAttr = s.Of(txtAttr, s.Ellipsis("…"))
 				}
-				ui.Text(opt.Label).Style(txtAttr)
+				if opt.LabelFn != nil {
+					ui.Text(opt.LabelFn).Style(txtAttr)
+				} else {
+					ui.Text(opt.Label).Style(txtAttr)
+				}
 			})
 		}
 	})
@@ -795,7 +807,7 @@ func fullWidthSegmentedOptions(selected *ui.Signal[int], opts []segmentedOption,
 	return renderSegmentedTrack(selected, opts, segmentedFullWidth, onChange...)
 }
 
-func labeledInput(key, label string, value *ui.Signal[string], placeholder string) *ui.TextInputElement {
+func labeledInput[L ui.StringValue, P ui.StringValue](key string, label L, value *ui.Signal[string], placeholder P) *ui.TextInputElement {
 	var inp *ui.TextInputElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
@@ -811,7 +823,7 @@ type comboboxOption struct {
 }
 
 // comboboxField renders an editable text input with a dropdown list of preset candidates.
-func comboboxField(key, label, toggleLabel string, value *ui.Signal[string], inputRef *ui.Element, placeholder string, options []comboboxOption, onChoose func(string)) (container ui.Element, inp *ui.TextInputElement) {
+func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], inputRef *ui.Element, placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) (container ui.Element, inp *ui.TextInputElement) {
 	container = ui.Column().Children(func() {
 		cb := ui.ComboboxBase(value)
 		inp = cb.Input
@@ -822,6 +834,7 @@ func comboboxField(key, label, toggleLabel string, value *ui.Signal[string], inp
 		}
 
 		filtered := ui.NewMemoFunc(func() []comboboxOption {
+			options := optionsFn()
 			if !cb.Filtering() {
 				return options
 			}
@@ -901,11 +914,11 @@ func comboboxField(key, label, toggleLabel string, value *ui.Signal[string], inp
 	return container, inp
 }
 
-func labeledCombobox(key, label, toggleLabel string, value *ui.Signal[string], inputRef *ui.Element, placeholder string, options []comboboxOption, onChoose func(string)) *ui.TextInputElement {
+func labeledCombobox[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], inputRef *ui.Element, placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) *ui.TextInputElement {
 	var inp *ui.TextInputElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-		_, inp = comboboxField(key, label, toggleLabel, value, inputRef, placeholder, options, onChoose)
+		_, inp = comboboxField(key, label, toggleLabel, value, inputRef, placeholder, optionsFn, onChoose)
 	})
 	return inp
 }
@@ -965,25 +978,30 @@ func quietToolbarButton[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed bool)
 	})
 }
 
-func quietToolbarButtonReactive[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed func() bool) ui.Element {
-	btn := ui.ButtonBase().AccessDisabled(dimmed).Style(
-		styleQuietToolbarBtn,
-		s.TextColor(func() s.Color {
+func quietToolbarButtonReactive[V ui.SVGValue, L ui.StringValue](iconSVG V, label L, dimmed func() bool) ui.Element {
+	btn := ui.ButtonBase()
+	styles := []s.Attr{styleQuietToolbarBtn}
+	if dimmed != nil {
+		btn = btn.AccessDisabled(dimmed)
+		styles = append(styles, s.TextColor(func() s.Color {
 			if dimmed() {
 				return pal.textDim
 			}
 			return pal.text
-		}),
-	)
-	return btn.Children(func() {
+		}))
+	}
+	return btn.Style(styles...).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
-			if iconSVG != nil {
-				ui.Icon(iconSVG).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color {
+			iconEl := ui.Icon(iconSVG)
+			if dimmed != nil {
+				iconEl.Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color {
 					if dimmed() {
 						return pal.textDim
 					}
 					return pal.textMuted
 				}))
+			} else {
+				iconEl.Style(s.Width(13), s.Height(13), s.TextColor(pal.textMuted))
 			}
 			ui.Text(label).Style(s.FontSize(dsFontBody), s.FontWeight(s.Medium), s.NoWrap(true))
 		})

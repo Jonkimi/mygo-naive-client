@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -80,7 +78,7 @@ func TestSettingsGeneral_SoftwareUpdateControls(t *testing.T) {
 	}
 
 	clickCenter := func(info ui.AccessInfo) {
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	}
 
 	// Toggle automatic download & install on via its Switch accessibility label.
@@ -136,9 +134,10 @@ func TestSettingsGeneral_SoftwareUpdateControls(t *testing.T) {
 
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle General settings view to have no pending frames")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Verifies external updater state changes synced via dispatchUI refresh the General tab version badge and last-checked timestamp cleanly.
@@ -191,7 +190,8 @@ func TestSettingsGeneral_SoftwareUpdateExternalSync(t *testing.T) {
 	}
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle view to have no pending frames after external sync")
 	}
+	assertGraphHealthy(t, tt)
 }

@@ -322,8 +322,8 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState]) {
 				Key("btn-drawer-open-full-logs").
 				Tooltip(func() string { return a.catalogTracked().LogsOpenFullPage() }).
 				OnClick(func() {
-					a.logsSelectedNodeID = stateMemo.Peek().id
-					a.logsSubTab = 1
+					a.setLogsSelectedNodeID(stateMemo.Peek().id)
+					a.setLogsSubTab(1)
 					a.dismissLogDrawer()
 					a.setActiveTab(TabLogs)
 				})

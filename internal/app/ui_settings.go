@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -11,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sagernet/sing-box/constant"
 
@@ -124,27 +123,40 @@ func ensureSelectOption(opts []string, cur string) []string {
 	return res
 }
 
-func dnsSelectRow(c *ui.Context, p palette, key, label string, value *string, defaultValue string, presets []string, hint string) bool {
-	cur := *value
-	if cur == "" {
-		cur = defaultValue
+func dnsSelectRow[L ui.StringValue, H ui.StringValue](key string, label L, value *ui.Signal[string], defaultValue string, presets []string, hint H, onChange func(string)) {
+	curInit := value.Peek()
+	if curInit == "" {
+		curInit = defaultValue
 	}
-	options := ensureSelectOption(presets, cur)
-	changed := false
-
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-		ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-			ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.text)
-			if hint != "" {
-				ui.Text(c, hint).FontSize(11).TextColor(p.textDim)
-			}
-		})
-		if ui.Select(c.Key(key), &cur, options).Label(label).Width(250).MaxWidthPercent(100).Shrink(0).Changed() {
-			*value = cur
-			changed = true
+	localSig := ui.NewSignal(curInit)
+	ui.Watch(value.Get, func(v, _ string) {
+		if v == "" {
+			v = defaultValue
+		}
+		if localSig.Peek() != v {
+			localSig.Set(v)
 		}
 	})
-	return changed
+
+	ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+			ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+			ui.Text(hint).Style(s.FontSize(11), s.TextColor(pal.textDim))
+		})
+		ui.Select(localSig, func() []string {
+			return ensureSelectOption(presets, localSig.Get())
+		}).
+			Key(key).
+			Label(label).
+			Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
+			OnChange(func() {
+				v := localSig.Peek()
+				value.Set(v)
+				if onChange != nil {
+					onChange(v)
+				}
+			})
+	})
 }
 
 func indexOfCode(codes []string, v string) int {
@@ -194,242 +206,406 @@ func (a *app) dnsSubStrategyLabels() []string {
 	}
 }
 
-func renderSettingsHelpButtonWithPopover(c *ui.Context, p palette, btnKey, btnLabel, popTitle, popDesc string, open *bool, onToggle func()) {
-	helpBtn := ui.ButtonBase(c.Key(btnKey)).
+func dnsStrategyNameWith(cat locales.Messages, code string) string {
+	switch code {
+	case "ipv4_only":
+		return cat.DnsStrategyIPv4Only()
+	case "prefer_ipv4":
+		return cat.DnsStrategyPreferIPv4()
+	case "as_is":
+		return cat.DnsStrategyAsIs()
+	case "prefer_ipv6":
+		return cat.DnsStrategyPreferIPv6()
+	case "ipv6_only":
+		return cat.DnsStrategyIPv6Only()
+	default:
+		return cat.DnsStrategyInherit()
+	}
+}
+
+func renderSettingsHelpButtonWithPopover[L ui.StringValue, T ui.StringValue, D ui.StringValue](btnKey string, btnLabel L, popTitle T, popDesc D, open *ui.Signal[bool], onOpen func()) {
+	helpBtn := ui.ButtonBase().
+		Key(btnKey).
 		Label(btnLabel).
-		Size(18, 18).Radius(999).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Background(p.elevated).
-		Tooltip(btnLabel)
-	if helpBtn.Hovered() {
-		helpBtn.Background(p.cardHover)
-	}
-	helpBtn.Children(func() {
-		ui.Text(c, "?").FontSize(10).FontWeight(700).TextColor(p.textMuted)
-	})
-	if helpBtn.Clicked() {
-		*open = !*open
-		if *open && onToggle != nil {
-			onToggle()
-		}
-	}
-	dsHelpPopover(c, p, helpBtn, open, 320, ui.AnchorBottomStart, ui.AnchorTopStart, func() {
-		ui.Text(c, popTitle).FontSize(dsFontBody).FontWeight(700).TextColor(p.text)
-		ui.Text(c, popDesc).FontSize(dsFontCaption).TextColor(p.textMuted).LineHeight(1.4)
+		Tooltip(btnLabel).
+		Style(
+			s.Size(18, 18), s.Radius(999),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Background(pal.elevated),
+			s.Hover(s.Background(pal.cardHover)),
+		).
+		OnClick(func() {
+			next := !open.Peek()
+			open.Set(next)
+			if next && onOpen != nil {
+				onOpen()
+			}
+		}).
+		Children(func() {
+			ui.Text("?").Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textMuted))
+		})
+
+	dsHelpPopover(helpBtn, open, 320, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6}, func() {
+		ui.Text(popTitle).Style(s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.TextColor(pal.text))
+		ui.Text(popDesc).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
 	})
 }
 
-func (a *app) renderSettingsPage(c *ui.Context, p palette) {
-	cat := a.catalog()
-
-	if a.settingsSubTab < 0 || a.settingsSubTab > 3 {
-		a.settingsSubTab = 0
-	}
-	if a.settingsSubTab != 1 {
-		a.dnsStrategyHelpOpen = false
-		a.dnsOptimisticHelpOpen = false
-	}
-
-	ui.Column(c.Key("settings-page")).Grow(1).Fill().MinHeight(0).Children(func() {
-		// 1. Fixed Top Header with 4-Tab Segmented Navigation
-		dsPageHeader(c, p, "settings-header", true, func() {
-			dsPageTitle(c, p, cat.SettingsTitle())
-		}, func() {
-			tabLabels := []string{
-				cat.SettingsTabGeneral(),
-				cat.SettingsTabGateway(),
-				cat.SettingsTabCore(),
-				cat.SettingsTabTelemetry(),
+func (a *app) renderSettingsPage() {
+	ui.Watch(a.sig.settingsSubTab.Get, func(sub, _ int) {
+		a.settingsSubTab = sub
+		if sub != 1 {
+			a.dnsStrategyHelpOpen = false
+			a.dnsOptimisticHelpOpen = false
+			if a.sig.dnsStrategyHelpOpen.Peek() {
+				a.sig.dnsStrategyHelpOpen.Set(false)
 			}
-			ui.Row(c).Shrink(0).MaxWidthPercent(100).Children(func() {
-				segmentedControl(c.Key("settings-subtab-ctrl"), p, &a.settingsSubTab, tabLabels)
+			if a.sig.dnsOptimisticHelpOpen.Peek() {
+				a.sig.dnsOptimisticHelpOpen.Set(false)
+			}
+		}
+	})
+
+	ui.Column().Key("settings-page").Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).Children(func() {
+		// 1. Fixed Top Header with 4-Tab Segmented Navigation
+		dsPageHeader("settings-header", true, func() {
+			dsPageTitle(func() string { return a.catalogTracked().SettingsTitle() })
+		}, func() {
+			tabOpts := []segmentedOption{
+				{LabelFn: func() string { return a.catalogTracked().SettingsTabGeneral() }},
+				{LabelFn: func() string { return a.catalogTracked().SettingsTabGateway() }},
+				{LabelFn: func() string { return a.catalogTracked().SettingsTabCore() }},
+				{LabelFn: func() string { return a.catalogTracked().SettingsTabTelemetry() }},
+			}
+			ui.Row().Style(s.NoShrink(true), s.MaxWidth(s.Percent(100))).Children(func() {
+				segmentedOptions(a.sig.settingsSubTab, tabOpts, func() {
+					a.setSettingsSubTab(a.sig.settingsSubTab.Peek())
+				}).Key("settings-subtab-ctrl")
 			})
 		})
 
 		// 2. Scrollable Centered Content Column (MaxWidth 700)
-		ui.Scroll(c.Key("settings-page-scroll")).
-			Grow(1).Fill().MinHeight(0).
-			Padding(18, 20, 28, 20).
-			Children(func() {
-				ui.Column(c.Key("settings-content-col")).
-					FillWidth().MaxWidth(700).AlignSelf(ui.Center).
-					Gap(14).
-					Children(func() {
-						switch a.settingsSubTab {
-						case 0:
-							a.renderSettingsGeneralTab(c, p)
-						case 1:
-							a.renderSettingsGatewayTab(c, p)
-						case 2:
-							a.renderSettingsCoreTab(c, p)
-						case 3:
-							a.renderSettingsTelemetryTab(c, p)
-						}
-					})
+		ui.ScrollView().Key("settings-page-scroll").Style(
+			s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
+			s.Padding(18, 20, 28, 20),
+		).Children(func() {
+			ui.Column().Key("settings-content-col").Style(
+				s.Width(s.Fill), s.MaxWidth(700), s.AlignSelf(s.Center),
+				s.Gap(14),
+			).Children(func() {
+				ui.DynamicOn(a.sig.settingsSubTab.Get, func(sub int) {
+					switch sub {
+					case 0:
+						a.renderSettingsGeneralTab()
+					case 1:
+						a.renderSettingsGatewayTab()
+					case 2:
+						a.renderSettingsCoreTab()
+					case 3:
+						a.renderSettingsTelemetryTab()
+					default:
+						a.renderSettingsGeneralTab()
+					}
+				})
 			})
+		})
 	})
 }
 
-func (a *app) renderSettingsGeneralTab(c *ui.Context, p palette) {
-	cat := a.catalog()
-
-	curLangIdx := 0
-	for i, lc := range langCodes {
-		if lc == a.state.Language {
-			curLangIdx = i
-			break
+func (a *app) renderSettingsGeneralTab() {
+	langIdxSig := ui.NewSignal(indexOfCode(langCodes, a.sig.language.Peek()))
+	ui.Watch(a.sig.language.Get, func(lang, _ string) {
+		idx := indexOfCode(langCodes, lang)
+		if langIdxSig.Peek() != idx {
+			langIdxSig.Set(idx)
 		}
-	}
-	curAppIdx := indexOfCode(appearanceCodes, a.state.Appearance)
-	curIconIdx := indexOfCode(appIconCodes, a.state.AppIcon)
+	})
 
-	ui.Column(c).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
-		ui.Text(c, cat.AppearanceLabel()).FontSize(14).FontWeight(600).TextColor(p.text)
+	appIdxSig := ui.NewSignal(indexOfCode(appearanceCodes, a.sig.appearance.Peek()))
+	ui.Watch(a.sig.appearance.Get, func(mode, _ string) {
+		idx := indexOfCode(appearanceCodes, mode)
+		if appIdxSig.Peek() != idx {
+			appIdxSig.Set(idx)
+		}
+	})
 
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Text(c, cat.LanguageLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
-				ui.Text(c, cat.LanguageDesc()).FontSize(11).TextColor(p.textMuted)
+	iconIdxSig := ui.NewSignal(indexOfCode(appIconCodes, a.state.AppIcon))
+	ui.Watch(a.sig.settingsRev.Get, func(_, _ uint64) {
+		idx := indexOfCode(appIconCodes, a.state.AppIcon)
+		if iconIdxSig.Peek() != idx {
+			iconIdxSig.Set(idx)
+		}
+	})
+
+	// Appearance & System Card
+	ui.Column().Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Text(func() string { return a.catalogTracked().AppearanceLabel() }).
+			Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().LanguageLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+				ui.Text(func() string { return a.catalogTracked().LanguageDesc() }).
+					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 			})
-			if segmentedControl(c.Key("page-set-language"), p, &curLangIdx, a.langLabels()) {
-				a.state.Language = langCodes[curLangIdx]
-				a.saveState()
-				a.applyLanguagePolicy()
-			}
+			segmentedOptions(langIdxSig, []segmentedOption{
+				{LabelFn: func() string { return a.catalogTracked().LanguageSystem() }},
+				{LabelFn: func() string { return a.catalogTracked().LanguageZhHans() }},
+				{LabelFn: func() string { return a.catalogTracked().LanguageEn() }},
+			}, func() {
+				idx := langIdxSig.Peek()
+				if idx >= 0 && idx < len(langCodes) {
+					a.setLanguage(langCodes[idx])
+				}
+			}).Key("page-set-language")
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Text(c, cat.ThemeLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
-				ui.Text(c, cat.AppearanceDesc()).FontSize(11).TextColor(p.textMuted)
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().ThemeLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+				ui.Text(func() string { return a.catalogTracked().AppearanceDesc() }).
+					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 			})
-			if segmentedControl(c.Key("page-set-appearance"), p, &curAppIdx, a.appearanceLabels()) {
-				a.state.Appearance = appearanceCodes[curAppIdx]
-				a.saveState()
-			}
+			segmentedOptions(appIdxSig, []segmentedOption{
+				{LabelFn: func() string { return a.catalogTracked().AppearanceSystem() }},
+				{LabelFn: func() string { return a.catalogTracked().AppearanceLight() }},
+				{LabelFn: func() string { return a.catalogTracked().AppearanceDark() }},
+			}, func() {
+				idx := appIdxSig.Peek()
+				if idx >= 0 && idx < len(appearanceCodes) {
+					a.setAppearance(appearanceCodes[idx])
+				}
+			}).Key("page-set-appearance")
 		})
 
 		if runtime.GOOS == "darwin" {
-			ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-				ui.Text(c, cat.AppIconLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
-				if segmentedControl(c.Key("page-set-app-icon"), p, &curIconIdx, a.appIconLabels()) {
-					a.state.AppIcon = appIconCodes[curIconIdx]
-					a.saveState()
-					a.applyAppIconPolicy()
-				}
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().AppIconLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+				segmentedOptions(iconIdxSig, []segmentedOption{
+					{LabelFn: func() string { return a.catalogTracked().AppIconBoth() }},
+					{LabelFn: func() string { return a.catalogTracked().AppIconDock() }},
+					{LabelFn: func() string { return a.catalogTracked().AppIconMenubar() }},
+				}, func() {
+					idx := iconIdxSig.Peek()
+					if idx >= 0 && idx < len(appIconCodes) {
+						a.state.AppIcon = appIconCodes[idx]
+						a.saveState()
+						a.applyAppIconPolicy()
+					}
+				}).Key("page-set-app-icon")
 			})
 		}
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if switchRow(c, p, "page-set-open-login", cat.AutoStartLabel(), &a.openAtLogin) && !a.headless {
-			_ = mygo.App.SetOpenAtLogin(a.openAtLogin)
-		}
+		switchRow("page-set-open-login", func() string { return a.catalogTracked().AutoStartLabel() }, a.sig.openAtLogin, func() {
+			a.openAtLogin = a.sig.openAtLogin.Peek()
+			if !a.headless {
+				_ = mygo.App.SetOpenAtLogin(a.openAtLogin)
+			}
+		})
 	})
 
 	// Software Update Card
-	ui.Column(c.Key("settings-software-update-card")).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Text(c, cat.SoftwareUpdateTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-				if !a.clientLastUpdateCheck.IsZero() {
-					ui.Text(c, cat.SoftwareUpdateLastChecked(a.clientLastUpdateCheck.Local().Format("2006-01-02 15:04"))).
-						FontSize(11).FontFeatures("tnum").TextColor(p.textMuted)
-				} else {
-					ui.Text(c, cat.SoftwareUpdateDesc()).FontSize(11).TextColor(p.textMuted)
-				}
+	ui.Column().Key("settings-software-update-card").Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().SoftwareUpdateTitle() }).
+					Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+				ui.Text(func() string {
+					_ = a.sig.clientUpdateRev.Get()
+					cat := a.catalogTracked()
+					if !a.clientLastUpdateCheck.IsZero() {
+						return cat.SoftwareUpdateLastChecked(a.clientLastUpdateCheck.Local().Format("2006-01-02 15:04"))
+					}
+					return cat.SoftwareUpdateDesc()
+				}).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted))
 			})
-			btnCheck := quietToolbarButton(c.Key("page-btn-check-client-update"), p, iconRefresh, cat.SoftwareUpdateCheckButton(), false).
-				Label(cat.SoftwareUpdateCheckButton()).Height(28)
-			if btnCheck.Clicked() {
-				a.triggerCheckClientUpdates()
-			}
+			quietToolbarButton(iconRefresh, func() string { return a.catalogTracked().SoftwareUpdateCheckButton() }, false).
+				Key("page-btn-check-client-update").
+				Label(func() string { return a.catalogTracked().SoftwareUpdateCheckButton() }).
+				Style(s.Height(28)).
+				OnClick(func() {
+					a.triggerCheckClientUpdates()
+				})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Text(c, cat.SoftwareUpdateCurrentVersionLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-				ui.Text(c, formatClientVersion(a.clientVersion, cat.SoftwareUpdateVersionDev())).
-					Font("monospace").FontSize(12).FontWeight(500).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
-				if avail := strings.TrimSpace(a.clientAvailableVersion); avail != "" {
-					tagPill(c, cat.CoreNewVersion(formatClientVersion(avail, "")), p.amberText, p.amberBg)
-				}
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().SoftwareUpdateCurrentVersionLabel() }).
+				Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				ui.Text(func() string {
+					_ = a.sig.clientUpdateRev.Get()
+					return formatClientVersion(a.clientVersion, a.catalogTracked().SoftwareUpdateVersionDev())
+				}).Style(s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
+
+				ui.Show(func() bool {
+					_ = a.sig.clientUpdateRev.Get()
+					return strings.TrimSpace(a.clientAvailableVersion) != ""
+				}, func() {
+					tagPill(func() string {
+						_ = a.sig.clientUpdateRev.Get()
+						return a.catalogTracked().CoreNewVersion(formatClientVersion(strings.TrimSpace(a.clientAvailableVersion), ""))
+					}, pal.amberText, pal.amberBg)
+				})
 			})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				if ui.Text(c, cat.SoftwareUpdateAutoCheckLabel()).FontSize(13).FontWeight(500).TextColor(p.text).Clicked() {
-					a.applyClientAutoCheckUpdates(!a.clientAutoCheckUpdates)
-				}
-				ui.Text(c, cat.SoftwareUpdateAutoCheckDesc()).FontSize(11).TextColor(p.textMuted)
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().SoftwareUpdateAutoCheckLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text)).
+					OnClick(func() {
+						a.applyClientAutoCheckUpdates(!a.sig.clientAutoCheckUpdates.Peek())
+					})
+				ui.Text(func() string { return a.catalogTracked().SoftwareUpdateAutoCheckDesc() }).
+					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 			})
-			if ui.Switch(c.Key("page-set-client-auto-check"), &a.clientAutoCheckUpdates).Label(cat.SoftwareUpdateAutoCheckLabel()).Changed() {
-				a.applyClientAutoCheckUpdates(a.clientAutoCheckUpdates)
-			}
+			ui.Switch(a.sig.clientAutoCheckUpdates, "").
+				Key("page-set-client-auto-check").
+				Label(func() string { return a.catalogTracked().SoftwareUpdateAutoCheckLabel() }).
+				OnChange(func() {
+					a.applyClientAutoCheckUpdates(a.sig.clientAutoCheckUpdates.Peek())
+				})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		autoDownloadDisabled := !a.clientAutoCheckUpdates
-		autoDownloadFg := p.text
-		if autoDownloadDisabled {
-			autoDownloadFg = p.textDim
-		}
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				lbl := ui.Text(c, cat.SoftwareUpdateAutoDownloadLabel()).FontSize(13).FontWeight(500).TextColor(autoDownloadFg)
-				if !autoDownloadDisabled && lbl.Clicked() {
-					a.applyClientAutoDownloadUpdates(!a.clientAutoDownloadUpdates)
-				}
-				ui.Text(c, cat.SoftwareUpdateAutoDownloadDesc()).FontSize(11).TextColor(p.textMuted)
+		autoDownloadDisabled := func() bool { return !a.sig.clientAutoCheckUpdates.Get() }
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().SoftwareUpdateAutoDownloadLabel() }).
+					Style(
+						s.FontSize(13), s.FontWeight(s.Medium),
+						s.TextColor(func() s.Color {
+							if autoDownloadDisabled() {
+								return pal.textDim
+							}
+							return pal.text
+						}),
+					).
+					OnClick(func() {
+						if !a.sig.clientAutoCheckUpdates.Peek() {
+							return
+						}
+						a.applyClientAutoDownloadUpdates(!a.sig.clientAutoDownloadUpd.Peek())
+					})
+				ui.Text(func() string { return a.catalogTracked().SoftwareUpdateAutoDownloadDesc() }).
+					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 			})
-			sw := ui.Switch(c.Key("page-set-client-auto-download"), &a.clientAutoDownloadUpdates).
-				Label(cat.SoftwareUpdateAutoDownloadLabel()).
-				Disabled(autoDownloadDisabled)
-			if !autoDownloadDisabled && sw.Changed() {
-				a.applyClientAutoDownloadUpdates(a.clientAutoDownloadUpdates)
-			}
+			ui.Switch(a.sig.clientAutoDownloadUpd, "").
+				Key("page-set-client-auto-download").
+				Label(func() string { return a.catalogTracked().SoftwareUpdateAutoDownloadLabel() }).
+				Disabled(autoDownloadDisabled).
+				OnChange(func() {
+					if !a.sig.clientAutoCheckUpdates.Peek() {
+						return
+					}
+					a.applyClientAutoDownloadUpdates(a.sig.clientAutoDownloadUpd.Peek())
+				})
 		})
 	})
 }
 
-func (a *app) renderSettingsGatewayTab(c *ui.Context, p palette) {
-	cat := a.catalog()
+type settingsGatewayViewState struct {
+	running    bool
+	enabled    bool
+	port       int
+	allowLAN   bool
+	gwErr      error
+	localAddrs []string
+	lanIPs     []string
+}
 
-	// Gateway Card
-	ui.Column(c).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
+func (a *app) renderSettingsGatewayTab() {
+	gwMemo := ui.NewMemoFunc(func() settingsGatewayViewState {
+		_ = a.sig.gatewayStatusRev.Get()
+		_ = a.sig.settingsRev.Get()
+		enabled := a.sig.gatewayEnabled.Get()
+		allowLAN := a.sig.gatewayAllowLAN.Get()
 		gw := a.getGateway()
 		gwErr := a.getLastGatewayErr()
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-			ui.Text(c, cat.GatewaySectionTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				if gw != nil && a.state.GatewayEnabled {
-					statusDot(c, p.green)
-					ui.Text(c, "Running :"+fmt.Sprint(a.state.GatewayPort)).
-						FontSize(12).FontWeight(500).FontFeatures("tnum").TextColor(p.greenText).NoWrap()
-					if a.state.GatewayAllowLAN {
-						tagPill(c, cat.GatewayLANBadge(), p.accentText, p.accentBg)
-					}
-				} else if a.state.GatewayEnabled && gwErr != nil {
-					statusDot(c, p.red)
-					ui.Text(c, cat.StatusError()).FontSize(12).FontWeight(500).TextColor(p.redText).NoWrap()
-				} else {
-					hollowStatusDot(c, p.textDim.Alpha(0.5))
-					ui.Text(c, cat.StatusStopped()).FontSize(12).TextColor(p.textDim).NoWrap()
-				}
+		var localAddrs []string
+		if gw != nil && enabled {
+			localAddrs = gw.LocalProxyAddrs()
+		}
+		var lanIPs []string
+		if allowLAN {
+			lanIPs = a.cachedLANIPs()
+		}
+		port := a.state.GatewayPort
+		if port <= 0 {
+			port = 10809
+		}
+		return settingsGatewayViewState{
+			running:    gw != nil && enabled,
+			enabled:    enabled,
+			port:       port,
+			allowLAN:   allowLAN,
+			gwErr:      gwErr,
+			localAddrs: localAddrs,
+			lanIPs:     lanIPs,
+		}
+	}, nil)
+
+	localAddrsMemo := ui.NewMemoFunc(func() []string { return gwMemo.Get().localAddrs }, nil)
+	lanIPsMemo := ui.NewMemoFunc(func() []string { return gwMemo.Get().lanIPs }, nil)
+
+	// Gateway Card
+	ui.Column().Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().GatewaySectionTitle() }).
+				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Show(func() bool { return gwMemo.Get().running }, func() {
+					statusDot(pal.green)
+					ui.Text(func() string { return "Running :" + fmt.Sprint(gwMemo.Get().port) }).
+						Style(s.FontSize(12), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(pal.greenText), s.NoWrap(true))
+					ui.Show(func() bool { return gwMemo.Get().allowLAN }, func() {
+						tagPill(func() string { return a.catalogTracked().GatewayLANBadge() }, pal.accentText, pal.accentBg)
+					})
+				})
+				ui.Show(func() bool {
+					st := gwMemo.Get()
+					return !st.running && st.enabled && st.gwErr != nil
+				}, func() {
+					statusDot(pal.red)
+					ui.Text(func() string { return a.catalogTracked().StatusError() }).
+						Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.redText), s.NoWrap(true))
+				})
+				ui.Show(func() bool {
+					st := gwMemo.Get()
+					return !st.running && (!st.enabled || st.gwErr == nil)
+				}, func() {
+					hollowStatusDot(pal.textDim.Alpha(0.5))
+					ui.Text(func() string { return a.catalogTracked().StatusStopped() }).
+						Style(s.FontSize(12), s.TextColor(pal.textDim), s.NoWrap(true))
+				})
 			})
 		})
 
-		if switchRow(c, p, "page-set-gateway-enable", cat.GatewayAutoStart(), &a.state.GatewayEnabled) {
+		switchRow("page-set-gateway-enable", func() string { return a.catalogTracked().GatewayAutoStart() }, a.sig.gatewayEnabled, func() {
+			a.state.GatewayEnabled = a.sig.gatewayEnabled.Peek()
 			a.saveState()
 			if a.state.GatewayEnabled {
 				if err := a.startGatewayWithFallback(); err != nil {
@@ -438,542 +614,865 @@ func (a *app) renderSettingsGatewayTab(c *ui.Context, p palette) {
 			} else {
 				a.stopGateway()
 			}
-		}
+		})
 
-		if a.state.GatewayEnabled && gw == nil && gwErr != nil {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Wrap().
-				Padding(8, 10, 8, 10).Radius(6).
-				Background(p.redBg).Border(1, p.red.Alpha(0.25)).Children(func() {
-				ui.Text(c, cat.ErrorPrefix()+gwErr.Error()).FontSize(11).TextColor(p.redText).Grow(1).Shrink(1).MinWidth(0)
-				btnRetry := quietToolbarButton(c.Key("page-btn-retry-gw"), p, iconRefresh, cat.ActionRetry(), false).
-					Label(cat.ActionRetry()).Height(28)
-				if btnRetry.Clicked() {
-					if err := a.startGatewayWithFallback(); err != nil {
-						a.toast(cat.ActionRetry() + ": " + err.Error())
+		ui.Show(func() bool {
+			st := gwMemo.Get()
+			return st.enabled && !st.running && st.gwErr != nil
+		}, func() {
+			ui.Row().Style(
+				s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true),
+				s.Padding(8, 10, 8, 10), s.Radius(6),
+				s.Background(pal.redBg), s.BorderWidth(1), s.BorderColor(pal.red.Alpha(0.25)),
+			).Children(func() {
+				ui.Text(func() string {
+					st := gwMemo.Get()
+					if st.gwErr == nil {
+						return ""
 					}
-				}
+					return a.catalogTracked().ErrorPrefix() + st.gwErr.Error()
+				}).Style(s.FontSize(11), s.TextColor(pal.redText), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+
+				quietToolbarButton(iconRefresh, func() string { return a.catalogTracked().ActionRetry() }, false).
+					Key("page-btn-retry-gw").
+					Label(func() string { return a.catalogTracked().ActionRetry() }).
+					Style(s.Height(28)).
+					OnClick(func() {
+						if err := a.startGatewayWithFallback(); err != nil {
+							a.toast(a.catalog().ActionRetry() + ": " + err.Error())
+						}
+					})
 			})
-		}
+		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if a.gatewayPortInput == "" && a.state.GatewayPort > 0 {
-			a.gatewayPortInput = strconv.Itoa(a.state.GatewayPort)
-		}
-		if labeledInput(c, p, "page-set-gateway-port", cat.GatewayPortLabel(), &a.gatewayPortInput, cat.GatewayPortHint()).Changed() {
-			if parsed, err := strconv.Atoi(a.gatewayPortInput); err == nil && parsed > 0 && parsed <= 65535 {
+		labeledInput(
+			"page-set-gateway-port",
+			func() string { return a.catalogTracked().GatewayPortLabel() },
+			a.sig.gatewayPortInput,
+			func() string { return a.catalogTracked().GatewayPortHint() },
+		).OnChange(func() {
+			raw := a.sig.gatewayPortInput.Peek()
+			a.gatewayPortInput = raw
+			if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 65535 {
 				a.state.GatewayPort = parsed
 				a.saveState()
 				if a.state.GatewayEnabled {
 					_ = a.startGatewayWithFallback()
 				}
 			}
-		}
-
-		if gw != nil && a.state.GatewayEnabled {
-			if localAddrs := gw.LocalProxyAddrs(); len(localAddrs) > 0 {
-				ui.Column(c.Key("page-set-gateway-local-addrs")).Gap(6).
-					Padding(8, 10, 8, 10).Radius(6).
-					Background(p.elevated).Border(1, p.borderSubtle).
-					Children(func() {
-						ui.Text(c, cat.GatewayLocalAddressesLabel()).FontSize(11).FontWeight(500).TextColor(p.textDim)
-						ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-							for _, addr := range localAddrs {
-								btn := ui.ButtonBase(c.Key("page-set-gateway-local-addr-"+addr)).
-									Label(addr).
-									Padding(4, 8, 4, 8).Radius(5).
-									Background(p.card).Border(1, p.border).
-									Children(func() {
-										ui.Text(c, addr).FontSize(11).FontFeatures("tnum").TextColor(p.text).NoWrap()
-									})
-								if btn.Pressed() {
-									btn.Background(p.borderSubtle)
-								} else if btn.Hovered() {
-									btn.Background(p.cardHover)
-								}
-								if btn.Clicked() {
-									a.writeClipboard(addr, cat.GatewayLocalAddressCopied())
-								}
-							}
-						})
-					})
-			}
-		}
-
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
-
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				if ui.Text(c, cat.GatewayAllowLANLabel()).FontSize(13).FontWeight(500).TextColor(p.text).Clicked() {
-					a.state.GatewayAllowLAN = !a.state.GatewayAllowLAN
-					a.applyGatewayAllowLANChange()
-				}
-				ui.Text(c, cat.GatewayAllowLANHint()).FontSize(11).TextColor(p.textDim)
-			})
-			if ui.Switch(c.Key("page-set-gateway-allow-lan"), &a.state.GatewayAllowLAN).Label(cat.GatewayAllowLANLabel()).Changed() {
-				a.applyGatewayAllowLANChange()
-			}
 		})
 
-		if a.state.GatewayAllowLAN {
-			port := a.state.GatewayPort
-			if port <= 0 {
-				port = 10809
-			}
-			lanIPs := a.cachedLANIPs()
-			ui.Column(c.Key("page-set-gateway-lan-addrs")).Gap(6).
-				Padding(8, 10, 8, 10).Radius(6).
-				Background(p.elevated).Border(1, p.borderSubtle).
-				Children(func() {
-					ui.Text(c, cat.GatewayLANAddressesLabel()).FontSize(11).FontWeight(500).TextColor(p.textDim)
-					if len(lanIPs) == 0 {
-						ui.Text(c, cat.GatewayLANNoAddress()).FontSize(11).TextColor(p.textMuted)
-						return
-					}
-					ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-						for _, ip := range lanIPs {
-							addr := net.JoinHostPort(ip, strconv.Itoa(port))
-							btn := ui.ButtonBase(c.Key("page-set-gateway-lan-addr-"+ip)).
-								Label(addr).
-								Padding(4, 8, 4, 8).Radius(5).
-								Background(p.card).Border(1, p.border).
-								Children(func() {
-									ui.Text(c, addr).FontSize(11).FontFeatures("tnum").TextColor(p.text).NoWrap()
-								})
-							if btn.Pressed() {
-								btn.Background(p.borderSubtle)
-							} else if btn.Hovered() {
-								btn.Background(p.cardHover)
-							}
-							if btn.Clicked() {
-								a.writeClipboard(addr, cat.GatewayLANAddressCopied())
-							}
-						}
+		ui.Show(func() bool { return len(gwMemo.Get().localAddrs) > 0 }, func() {
+			ui.Column().Key("page-set-gateway-local-addrs").Style(
+				s.Gap(6), s.Padding(8, 10, 8, 10), s.Radius(6),
+				s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+			).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().GatewayLocalAddressesLabel() }).
+					Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
+				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+					ui.For(localAddrsMemo, func(addr string) string { return addr }, func(addr string) {
+						ui.ButtonBase().
+							Key("page-set-gateway-local-addr-" + addr).
+							Label(addr).
+							Style(
+								s.Padding(4, 8, 4, 8), s.Radius(5),
+								s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+								s.Hover(s.Background(pal.cardHover)),
+								s.Pressed(s.Background(pal.borderSubtle)),
+							).
+							OnClick(func() {
+								a.writeClipboard(addr, a.catalog().GatewayLocalAddressCopied())
+							}).
+							Children(func() {
+								ui.Text(addr).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.text), s.NoWrap(true))
+							})
 					})
 				})
-		}
+			})
+		})
+
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().GatewayAllowLANLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text)).
+					OnClick(func() {
+						next := !a.sig.gatewayAllowLAN.Peek()
+						a.state.GatewayAllowLAN = next
+						a.sig.gatewayAllowLAN.Set(next)
+						a.applyGatewayAllowLANChange()
+					})
+				ui.Text(func() string { return a.catalogTracked().GatewayAllowLANHint() }).
+					Style(s.FontSize(11), s.TextColor(pal.textDim))
+			})
+			ui.Switch(a.sig.gatewayAllowLAN, "").
+				Key("page-set-gateway-allow-lan").
+				Label(func() string { return a.catalogTracked().GatewayAllowLANLabel() }).
+				OnChange(func() {
+					a.state.GatewayAllowLAN = a.sig.gatewayAllowLAN.Peek()
+					a.applyGatewayAllowLANChange()
+				})
+		})
+
+		ui.Show(func() bool { return gwMemo.Get().allowLAN }, func() {
+			ui.Column().Key("page-set-gateway-lan-addrs").Style(
+				s.Gap(6), s.Padding(8, 10, 8, 10), s.Radius(6),
+				s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+			).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().GatewayLANAddressesLabel() }).
+					Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
+				ui.Show(func() bool { return len(gwMemo.Get().lanIPs) == 0 }, func() {
+					ui.Text(func() string { return a.catalogTracked().GatewayLANNoAddress() }).
+						Style(s.FontSize(11), s.TextColor(pal.textMuted))
+				})
+				ui.Show(func() bool { return len(gwMemo.Get().lanIPs) > 0 }, func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+						ui.For(lanIPsMemo, func(ip string) string { return ip }, func(ip string) {
+							addrFn := func() string {
+								return net.JoinHostPort(ip, strconv.Itoa(gwMemo.Get().port))
+							}
+							ui.ButtonBase().
+								Key("page-set-gateway-lan-addr-" + ip).
+								Label(addrFn).
+								Style(
+									s.Padding(4, 8, 4, 8), s.Radius(5),
+									s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+									s.Hover(s.Background(pal.cardHover)),
+									s.Pressed(s.Background(pal.borderSubtle)),
+								).
+								OnClick(func() {
+									addr := net.JoinHostPort(ip, strconv.Itoa(gwMemo.Peek().port))
+									a.writeClipboard(addr, a.catalog().GatewayLANAddressCopied())
+								}).
+								Children(func() {
+									ui.Text(addrFn).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.text), s.NoWrap(true))
+								})
+						})
+					})
+				})
+			})
+		})
 	})
 
 	// Split-DoH Upstreams Card
-	ui.Column(c).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, cat.DohSectionTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-			ui.Text(c, cat.DohSectionDesc()).FontSize(11).TextColor(p.textDim)
+	ui.Column().Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().DohSectionTitle() }).
+				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+			ui.Text(func() string { return a.catalogTracked().DohSectionDesc() }).
+				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
-		if dnsSelectRow(c, p, "page-set-dns-domestic", cat.DnsDomesticLabel(), &a.state.DomesticDNS, boxengine.DefaultDomesticDoH[0], domesticDNSPresets, cat.DnsDomesticHint()) {
-			a.saveState()
-			a.initDNS()
-		}
+		dnsSelectRow(
+			"page-set-dns-domestic",
+			func() string { return a.catalogTracked().DnsDomesticLabel() },
+			a.sig.domesticDNS,
+			boxengine.DefaultDomesticDoH[0],
+			domesticDNSPresets,
+			func() string { return a.catalogTracked().DnsDomesticHint() },
+			func(v string) {
+				a.state.DomesticDNS = v
+				a.saveState()
+				a.initDNS()
+			},
+		)
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if dnsSelectRow(c, p, "page-set-dns-remote", cat.DnsRemoteLabel(), &a.state.RemoteDNS, boxengine.DefaultRemoteDoH[0], remoteDNSPresets, cat.DnsRemoteHint()) {
-			a.saveState()
-			a.initDNS()
-		}
+		dnsSelectRow(
+			"page-set-dns-remote",
+			func() string { return a.catalogTracked().DnsRemoteLabel() },
+			a.sig.remoteDNS,
+			boxengine.DefaultRemoteDoH[0],
+			remoteDNSPresets,
+			func() string { return a.catalogTracked().DnsRemoteHint() },
+			func(v string) {
+				a.state.RemoteDNS = v
+				a.saveState()
+				a.initDNS()
+			},
+		)
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if dnsSelectRow(c, p, "page-set-dns-bootstrap", cat.DnsBootstrapLabel(), &a.state.BootstrapDNS, bootstrapDNSPresets[0], bootstrapDNSPresets, cat.DnsBootstrapHint()) {
-			a.saveState()
-			a.initDNS()
-		}
+		dnsSelectRow(
+			"page-set-dns-bootstrap",
+			func() string { return a.catalogTracked().DnsBootstrapLabel() },
+			a.sig.bootstrapDNS,
+			bootstrapDNSPresets[0],
+			bootstrapDNSPresets,
+			func() string { return a.catalogTracked().DnsBootstrapHint() },
+			func(v string) {
+				a.state.BootstrapDNS = v
+				a.saveState()
+				a.initDNS()
+			},
+		)
 	})
 
 	// DNS Strategy & Cache Card
-	ui.Column(c).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, cat.DnsPolicySectionTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-			ui.Text(c, cat.DnsPolicySectionDesc()).FontSize(11).TextColor(p.textDim)
+	ui.Column().Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().DnsPolicySectionTitle() }).
+				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+			ui.Text(func() string { return a.catalogTracked().DnsPolicySectionDesc() }).
+				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
-		strategyCode := normalizeDNSStrategy(a.state.DNSStrategy, a.state.PreferIPv4)
-		strategyLabels := a.dnsStrategyLabels()
-		curStrategyLabel := strategyLabels[indexOfCode(dnsStrategyCodes, strategyCode)]
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, cat.DnsPreferIPv4Label()).FontSize(13).FontWeight(500).TextColor(p.text)
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(func() string { return a.catalogTracked().DnsPreferIPv4Label() }).
+						Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					renderSettingsHelpButtonWithPopover(
-						c, p,
 						"btn-dns-strategy-help",
-						cat.DnsStrategyHelpButton(),
-						cat.DnsStrategyHelpTitle(),
-						cat.DnsStrategyHelpDesc(),
-						&a.dnsStrategyHelpOpen,
-						func() { a.dnsOptimisticHelpOpen = false },
+						func() string { return a.catalogTracked().DnsStrategyHelpButton() },
+						func() string { return a.catalogTracked().DnsStrategyHelpTitle() },
+						func() string { return a.catalogTracked().DnsStrategyHelpDesc() },
+						a.sig.dnsStrategyHelpOpen,
+						func() {
+							a.dnsStrategyHelpOpen = true
+							a.dnsOptimisticHelpOpen = false
+							a.sig.dnsOptimisticHelpOpen.Set(false)
+						},
 					)
 				})
-				ui.Text(c, cat.DnsStrategyHint()).FontSize(11).TextColor(p.textDim)
+				ui.Text(func() string { return a.catalogTracked().DnsStrategyHint() }).
+					Style(s.FontSize(11), s.TextColor(pal.textDim))
 			})
-			if ui.Select(c.Key("page-set-dns-strategy"), &curStrategyLabel, strategyLabels).Label(cat.DnsPreferIPv4Label()).Width(250).MaxWidthPercent(100).Shrink(0).Changed() {
-				nextCode := dnsStrategyCodes[indexOfCode(strategyLabels, curStrategyLabel)]
-				a.state.DNSStrategy = nextCode
-				a.state.PreferIPv4 = nextCode == "ipv4_only" || nextCode == "prefer_ipv4"
-				if a.mgr != nil {
-					a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
-				}
-				a.saveState()
-				a.initDNS()
-			}
-		})
-
-		subStrategyLabels := a.dnsSubStrategyLabels()
-
-		directStrategyCode := normalizeOptionalDNSStrategy(a.state.DirectDNSStrategy)
-		curDirectLabel := subStrategyLabels[indexOfCode(dnsSubStrategyCodes, directStrategyCode)]
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Text(c, cat.DnsDirectStrategyLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
-				ui.Text(c, cat.DnsDirectStrategyHint()).FontSize(11).TextColor(p.textDim)
-			})
-			if ui.Select(c.Key("page-set-dns-direct-strategy"), &curDirectLabel, subStrategyLabels).Label(cat.DnsDirectStrategyLabel()).Width(250).MaxWidthPercent(100).Shrink(0).Changed() {
-				a.state.DirectDNSStrategy = dnsSubStrategyCodes[indexOfCode(subStrategyLabels, curDirectLabel)]
-				a.saveState()
-				a.initDNS()
-			}
-		})
-
-		proxyStrategyCode := normalizeOptionalDNSStrategy(a.state.ProxyDNSStrategy)
-		curProxyLabel := subStrategyLabels[indexOfCode(dnsSubStrategyCodes, proxyStrategyCode)]
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Text(c, cat.DnsProxyStrategyLabel()).FontSize(13).FontWeight(500).TextColor(p.text)
-				ui.Text(c, cat.DnsProxyStrategyHint()).FontSize(11).TextColor(p.textDim)
-			})
-			if ui.Select(c.Key("page-set-dns-proxy-strategy"), &curProxyLabel, subStrategyLabels).Label(cat.DnsProxyStrategyLabel()).Width(250).MaxWidthPercent(100).Shrink(0).Changed() {
-				a.state.ProxyDNSStrategy = dnsSubStrategyCodes[indexOfCode(subStrategyLabels, curProxyLabel)]
-				if a.mgr != nil {
-					a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
-				}
-				a.saveState()
-				a.initDNS()
-			}
-		})
-
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
-
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(140).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					if ui.Text(c, cat.DnsOptimisticLabel()).FontSize(13).FontWeight(500).TextColor(p.text).Clicked() {
-						a.state.DNSOptimisticCache = !a.state.DNSOptimisticCache
-						a.saveState()
-						a.initDNS()
+			ui.SelectNamed(a.sig.dnsStrategy, dnsStrategyCodes, func(code string) string {
+				return dnsStrategyNameWith(a.catalogTracked(), code)
+			}).
+				Key("page-set-dns-strategy").
+				Label(func() string { return a.catalogTracked().DnsPreferIPv4Label() }).
+				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
+				OnChange(func() {
+					nextCode := a.sig.dnsStrategy.Peek()
+					a.state.DNSStrategy = nextCode
+					a.state.PreferIPv4 = nextCode == "ipv4_only" || nextCode == "prefer_ipv4"
+					if a.mgr != nil {
+						a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
 					}
+					a.saveState()
+					a.initDNS()
+				})
+		})
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().DnsDirectStrategyLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+				ui.Text(func() string { return a.catalogTracked().DnsDirectStrategyHint() }).
+					Style(s.FontSize(11), s.TextColor(pal.textDim))
+			})
+			ui.SelectNamed(a.sig.directDNSStrategy, dnsSubStrategyCodes, func(code string) string {
+				return dnsStrategyNameWith(a.catalogTracked(), code)
+			}).
+				Key("page-set-dns-direct-strategy").
+				Label(func() string { return a.catalogTracked().DnsDirectStrategyLabel() }).
+				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
+				OnChange(func() {
+					a.state.DirectDNSStrategy = a.sig.directDNSStrategy.Peek()
+					a.saveState()
+					a.initDNS()
+				})
+		})
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().DnsProxyStrategyLabel() }).
+					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text))
+				ui.Text(func() string { return a.catalogTracked().DnsProxyStrategyHint() }).
+					Style(s.FontSize(11), s.TextColor(pal.textDim))
+			})
+			ui.SelectNamed(a.sig.proxyDNSStrategy, dnsSubStrategyCodes, func(code string) string {
+				return dnsStrategyNameWith(a.catalogTracked(), code)
+			}).
+				Key("page-set-dns-proxy-strategy").
+				Label(func() string { return a.catalogTracked().DnsProxyStrategyLabel() }).
+				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
+				OnChange(func() {
+					a.state.ProxyDNSStrategy = a.sig.proxyDNSStrategy.Peek()
+					if a.mgr != nil {
+						a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
+					}
+					a.saveState()
+					a.initDNS()
+				})
+		})
+
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(func() string { return a.catalogTracked().DnsOptimisticLabel() }).
+						Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text)).
+						OnClick(func() {
+							next := !a.sig.dnsOptimisticCache.Peek()
+							a.state.DNSOptimisticCache = next
+							a.sig.dnsOptimisticCache.Set(next)
+							a.saveState()
+							a.initDNS()
+						})
 					renderSettingsHelpButtonWithPopover(
-						c, p,
 						"btn-dns-optimistic-help",
-						cat.DnsOptimisticHelpButton(),
-						cat.DnsOptimisticHelpTitle(),
-						cat.DnsOptimisticHelpDesc(),
-						&a.dnsOptimisticHelpOpen,
-						func() { a.dnsStrategyHelpOpen = false },
+						func() string { return a.catalogTracked().DnsOptimisticHelpButton() },
+						func() string { return a.catalogTracked().DnsOptimisticHelpTitle() },
+						func() string { return a.catalogTracked().DnsOptimisticHelpDesc() },
+						a.sig.dnsOptimisticHelpOpen,
+						func() {
+							a.dnsOptimisticHelpOpen = true
+							a.dnsStrategyHelpOpen = false
+							a.sig.dnsStrategyHelpOpen.Set(false)
+						},
 					)
 				})
-				ui.Text(c, cat.DnsOptimisticHint()).FontSize(11).TextColor(p.textDim)
+				ui.Text(func() string { return a.catalogTracked().DnsOptimisticHint() }).
+					Style(s.FontSize(11), s.TextColor(pal.textDim))
 			})
-			if ui.Switch(c.Key("page-set-dns-optimistic"), &a.state.DNSOptimisticCache).Label(cat.DnsOptimisticLabel()).Changed() {
-				a.saveState()
-				a.initDNS()
-			}
+			ui.Switch(a.sig.dnsOptimisticCache, "").
+				Key("page-set-dns-optimistic").
+				Label(func() string { return a.catalogTracked().DnsOptimisticLabel() }).
+				OnChange(func() {
+					a.state.DNSOptimisticCache = a.sig.dnsOptimisticCache.Peek()
+					a.saveState()
+					a.initDNS()
+				})
 		})
 	})
 }
 
-func (a *app) renderSettingsCoreTab(c *ui.Context, p palette) {
-	cat := a.catalog()
+type settingsCoreViewState struct {
+	busy                 bool
+	localVersion         string
+	hasUpdate            bool
+	latestNaiveTag       string
+	updatingCore         bool
+	localXrayVersion     string
+	hasXrayUpdate        bool
+	latestXrayTag        string
+	updatingXrayCore     bool
+	hasGeoData           bool
+	localGeodataVersion  string
+	hasGeodataUpdate     bool
+	latestGeodataTag     string
+	updatingGeoData      bool
+}
 
+func (a *app) renderSettingsCoreTab() {
 	sbVer := "v1.14.4"
 	if constant.Version != "" && constant.Version != "unknown" {
 		sbVer = constant.Version
 	}
 
-	busy := a.checkingUpdate || a.checkingXrayUpdate || a.checkingGeodataUpdate ||
-		a.updatingCore || a.updatingXrayCore || a.updatingGeoData
+	coreMemo := ui.NewMemo(func() settingsCoreViewState {
+		_ = a.sig.coreVersionsRev.Get()
+		_ = a.sig.geoDataReady.Get()
+		var latestNaive, latestXray, latestGeo string
+		if a.latestRelease != nil {
+			latestNaive = a.latestRelease.TagName
+		}
+		if a.latestXrayRelease != nil {
+			latestXray = a.latestXrayRelease.TagName
+		}
+		if a.latestGeodataRelease != nil {
+			latestGeo = a.latestGeodataRelease.TagName
+		}
+		return settingsCoreViewState{
+			busy: a.checkingUpdate || a.checkingXrayUpdate || a.checkingGeodataUpdate ||
+				a.updatingCore || a.updatingXrayCore || a.updatingGeoData,
+			localVersion:        a.localVersion,
+			hasUpdate:           a.hasUpdate,
+			latestNaiveTag:      latestNaive,
+			updatingCore:        a.updatingCore,
+			localXrayVersion:    a.localXrayVersion,
+			hasXrayUpdate:       a.hasXrayUpdate,
+			latestXrayTag:       latestXray,
+			updatingXrayCore:    a.updatingXrayCore,
+			hasGeoData:          a.hasGeoData(),
+			localGeodataVersion: a.localGeodataVersion,
+			hasGeodataUpdate:    a.hasGeodataUpdate,
+			latestGeodataTag:    latestGeo,
+			updatingGeoData:     a.updatingGeoData,
+		}
+	})
 
-	ui.Column(c).Gap(0).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
+	ui.Column().Style(
+		s.Gap(0), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
 		// Unified Matrix Header
-		ui.Row(c).Padding(0, 0, 12, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-			ui.Text(c, cat.TriCoreSectionTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-			btnCheck := quietToolbarButton(c.Key("page-btn-check-core"), p, iconRefresh, cat.CheckUpdates(), busy).
-				Label(cat.CheckUpdates()).Height(28).Disabled(busy).DimDisabled(false)
-			if !busy && btnCheck.Clicked() {
-				a.triggerCheckUpdate(true)
-			}
+		ui.Row().Style(s.Padding(0, 0, 12, 0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().TriCoreSectionTitle() }).
+				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+			busyFn := func() bool { return coreMemo.Get().busy }
+			quietToolbarButtonReactive(iconRefresh, func() string { return a.catalogTracked().CheckUpdates() }, busyFn).
+				Key("page-btn-check-core").
+				Label(func() string { return a.catalogTracked().CheckUpdates() }).
+				Style(s.Height(28)).
+				Disabled(busyFn).
+				DimDisabled(false).
+				OnClick(func() {
+					if coreMemo.Peek().busy {
+						return
+					}
+					a.triggerCheckUpdate(true)
+				})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		// 1. In-process sing-box core
-		ui.Row(c).Padding(12, 0, 12, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				statusDot(c, p.green)
-				ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-						ui.Text(c, "sing-box "+sbVer).Font("monospace").FontSize(13).FontWeight(600).FontFeatures("tnum").TextColor(p.text)
-						ui.Text(c, cat.CoreSingBoxStatus()).FontSize(11).FontWeight(500).TextColor(p.greenText).NoWrap()
+		ui.Row().Style(s.Padding(12, 0, 12, 0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				statusDot(pal.green)
+				ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text("sing-box "+sbVer).Style(s.Font("monospace"), s.FontSize(13), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.text))
+						ui.Text(func() string { return a.catalogTracked().CoreSingBoxStatus() }).
+							Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.greenText), s.NoWrap(true))
 					})
-					ui.Text(c, cat.CoreSingBoxDesc()).FontSize(11).TextColor(p.textDim)
+					ui.Text(func() string { return a.catalogTracked().CoreSingBoxDesc() }).
+						Style(s.FontSize(11), s.TextColor(pal.textDim))
 				})
 			})
-			ui.Text(c, cat.SettingsCoreBuiltInLabel()).FontSize(11).TextColor(p.textDim).NoWrap()
+			ui.Text(func() string { return a.catalogTracked().SettingsCoreBuiltInLabel() }).
+				Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		// 2. Official NaiveProxy Sidecar
-		ui.Column(c).Padding(12, 0, 12, 0).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					if a.localVersion == "" {
-						statusDot(c, p.amber)
-					} else {
-						statusDot(c, p.green)
-					}
-					ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-							ui.Text(c, cat.CoreNaiveTitle()).FontSize(13).FontWeight(600).TextColor(p.text)
-							if a.localVersion == "" {
-								ui.Text(c, cat.CoreNotInstalled()).FontSize(11).FontWeight(500).TextColor(p.amberText).NoWrap()
-							} else {
-								ui.Text(c, cat.CoreLocal()+a.localVersion).Font("monospace").FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(p.greenText).NoWrap()
-							}
-							if a.hasUpdate && a.latestRelease != nil {
-								ui.Text(c, cat.CoreNewVersion(a.latestRelease.TagName)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.amberText).NoWrap()
-							}
+		ui.Column().Style(s.Padding(12, 0, 12, 0), s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+					statusDot(func() s.Color {
+						if coreMemo.Get().localVersion == "" {
+							return pal.amber
+						}
+						return pal.green
+					})
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().CoreNaiveTitle() }).
+								Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+							ui.Text(func() string {
+								st := coreMemo.Get()
+								cat := a.catalogTracked()
+								if st.localVersion == "" {
+									return cat.CoreNotInstalled()
+								}
+								return cat.CoreLocal() + st.localVersion
+							}).Style(
+								s.FontSize(11), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.NoWrap(true),
+								s.Dynamic(func() s.Attr {
+									if coreMemo.Get().localVersion == "" {
+										return s.TextColor(pal.amberText)
+									}
+									return s.Of(s.Font("monospace"), s.TextColor(pal.greenText))
+								}),
+							)
+							ui.Show(func() bool {
+								st := coreMemo.Get()
+								return st.hasUpdate && st.latestNaiveTag != ""
+							}, func() {
+								ui.Text(func() string {
+									return a.catalogTracked().CoreNewVersion(coreMemo.Get().latestNaiveTag)
+								}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.amberText), s.NoWrap(true))
+							})
 						})
-						ui.Text(c, cat.CoreNaiveDesc()).FontSize(11).TextColor(p.textDim)
+						ui.Text(func() string { return a.catalogTracked().CoreNaiveDesc() }).
+							Style(s.FontSize(11), s.TextColor(pal.textDim))
 					})
 				})
 
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-					if a.localVersion == "" || a.hasUpdate || a.updatingCore {
-						updLabel := cat.InstallCore()
-						if a.updatingCore {
-							updLabel = cat.Updating()
-						} else if a.latestRelease != nil && a.hasUpdate {
-							updLabel = cat.CoreSeamlessUpdateTo(a.latestRelease.TagName)
-						}
-						if primaryPillButton(c.Key("btn-seamless-update"), p, iconDownload, updLabel, p.accent, a.updatingCore).Height(28).Clicked() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+					needsNaiveAction := func() bool {
+						st := coreMemo.Get()
+						return st.localVersion == "" || st.hasUpdate || st.updatingCore
+					}
+					ui.Show(needsNaiveAction, func() {
+						primaryPillButton(
+							iconDownload,
+							func() string {
+								st := coreMemo.Get()
+								cat := a.catalogTracked()
+								if st.updatingCore {
+									return cat.Updating()
+								}
+								if st.hasUpdate && st.latestNaiveTag != "" {
+									return cat.CoreSeamlessUpdateTo(st.latestNaiveTag)
+								}
+								return cat.InstallCore()
+							},
+							pal.accent,
+							func() bool { return coreMemo.Get().updatingCore },
+						).Key("btn-seamless-update").Style(s.Height(28)).OnClick(func() {
 							a.triggerSeamlessUpdate()
-						}
-					} else {
-						ui.Text(c, cat.SettingsCoreUpToDate()).FontSize(11).TextColor(p.textDim).NoWrap()
-					}
+						})
+					})
+					ui.Show(func() bool { return !needsNaiveAction() }, func() {
+						ui.Text(func() string { return a.catalogTracked().SettingsCoreUpToDate() }).
+							Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
+					})
 
-					advIcon := iconChevronDown
-					if a.settingsExpandNaiveAdv {
-						advIcon = iconChevronUp
-					}
-					btnAdv := quietToolbarButton(c.Key("btn-toggle-naive-adv"), p, advIcon, cat.SettingsCoreAdvancedToggle(), false).
-						Label("btn-toggle-naive-adv").Height(28)
-					if btnAdv.Clicked() {
-						a.settingsExpandNaiveAdv = !a.settingsExpandNaiveAdv
-					}
+					quietToolbarButtonReactive(
+						func() *ui.SVG {
+							if a.sig.settingsExpandNaiveAdv.Get() {
+								return iconChevronUp
+							}
+							return iconChevronDown
+						},
+						func() string { return a.catalogTracked().SettingsCoreAdvancedToggle() },
+						nil,
+					).Key("btn-toggle-naive-adv").Label("btn-toggle-naive-adv").Style(s.Height(28)).OnClick(func() {
+						next := !a.sig.settingsExpandNaiveAdv.Peek()
+						a.settingsExpandNaiveAdv = next
+						a.sig.settingsExpandNaiveAdv.Set(next)
+					})
 				})
 			})
 
-			if a.settingsExpandNaiveAdv {
-				ui.Column(c.Key("settings-naive-adv-panel")).
-					Padding(12).Radius(8).Background(p.surface).Border(1, p.borderSubtle).Gap(10).
-					Children(func() {
-						if labeledInput(c, p, "page-set-custom-bin", cat.CustomCorePathLabel(), &a.state.CustomNaiveBinaryPath, cat.CustomCorePathHint()).
-							Background(p.card).Border(1, p.borderSubtle).Changed() {
-							a.saveState()
-							a.syncBinaryPathAndVersion()
-						}
-						if switchRow(c, p, "page-set-auto-check", cat.CoreAutoCheckLabel(), &a.state.AutoCheckUpdate) {
-							a.saveState()
-						}
-						if switchRow(c, p, "page-set-auto-update-core", cat.CoreAutoUpdateLabel(), &a.state.AutoUpdateCore) {
-							a.saveState()
-						}
+			ui.Show(a.sig.settingsExpandNaiveAdv.Get, func() {
+				ui.Column().Key("settings-naive-adv-panel").Style(
+					s.Padding(12), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(10),
+				).Children(func() {
+					labeledInput(
+						"page-set-custom-bin",
+						func() string { return a.catalogTracked().CustomCorePathLabel() },
+						a.sig.customNaiveBinaryPath,
+						func() string { return a.catalogTracked().CustomCorePathHint() },
+					).Style(s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).OnChange(func() {
+						a.state.CustomNaiveBinaryPath = a.sig.customNaiveBinaryPath.Peek()
+						a.saveState()
+						a.syncBinaryPathAndVersion()
 					})
-			}
+					switchRow("page-set-auto-check", func() string { return a.catalogTracked().CoreAutoCheckLabel() }, a.sig.autoCheckUpdate, func() {
+						a.state.AutoCheckUpdate = a.sig.autoCheckUpdate.Peek()
+						a.saveState()
+					})
+					switchRow("page-set-auto-update-core", func() string { return a.catalogTracked().CoreAutoUpdateLabel() }, a.sig.autoUpdateCore, func() {
+						a.state.AutoUpdateCore = a.sig.autoUpdateCore.Peek()
+						a.saveState()
+					})
+				})
+			})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		// 3. Official Xray-core Sidecar
-		ui.Column(c).Padding(12, 0, 12, 0).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					if a.localXrayVersion == "" {
-						statusDot(c, p.amber)
-					} else {
-						statusDot(c, p.green)
-					}
-					ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-							ui.Text(c, cat.CoreXrayTitle()).FontSize(13).FontWeight(600).TextColor(p.text)
-							if a.localXrayVersion == "" {
-								ui.Text(c, cat.XrayNotInstalled()).FontSize(11).FontWeight(500).TextColor(p.amberText).NoWrap()
-							} else {
-								ui.Text(c, cat.XrayLocal()+a.localXrayVersion).Font("monospace").FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(p.greenText).NoWrap()
-							}
-							if a.hasXrayUpdate && a.latestXrayRelease != nil {
-								ui.Text(c, cat.CoreNewVersion(a.latestXrayRelease.TagName)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.amberText).NoWrap()
-							}
+		ui.Column().Style(s.Padding(12, 0, 12, 0), s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+					statusDot(func() s.Color {
+						if coreMemo.Get().localXrayVersion == "" {
+							return pal.amber
+						}
+						return pal.green
+					})
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().CoreXrayTitle() }).
+								Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+							ui.Text(func() string {
+								st := coreMemo.Get()
+								cat := a.catalogTracked()
+								if st.localXrayVersion == "" {
+									return cat.XrayNotInstalled()
+								}
+								return cat.XrayLocal() + st.localXrayVersion
+							}).Style(
+								s.FontSize(11), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.NoWrap(true),
+								s.Dynamic(func() s.Attr {
+									if coreMemo.Get().localXrayVersion == "" {
+										return s.TextColor(pal.amberText)
+									}
+									return s.Of(s.Font("monospace"), s.TextColor(pal.greenText))
+								}),
+							)
+							ui.Show(func() bool {
+								st := coreMemo.Get()
+								return st.hasXrayUpdate && st.latestXrayTag != ""
+							}, func() {
+								ui.Text(func() string {
+									return a.catalogTracked().CoreNewVersion(coreMemo.Get().latestXrayTag)
+								}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.amberText), s.NoWrap(true))
+							})
 						})
-						ui.Text(c, cat.CoreXrayDesc()).FontSize(11).TextColor(p.textDim)
+						ui.Text(func() string { return a.catalogTracked().CoreXrayDesc() }).
+							Style(s.FontSize(11), s.TextColor(pal.textDim))
 					})
 				})
 
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-					if a.localXrayVersion == "" || a.hasXrayUpdate || a.updatingXrayCore {
-						updLabel := cat.InstallXray()
-						if a.updatingXrayCore {
-							updLabel = cat.Updating()
-						} else if a.latestXrayRelease != nil && a.hasXrayUpdate {
-							updLabel = cat.CoreUpdateTo(a.latestXrayRelease.TagName)
-						}
-						if primaryPillButton(c.Key("btn-update-xray"), p, iconDownload, updLabel, p.accent, a.updatingXrayCore).Height(28).Clicked() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+					needsXrayAction := func() bool {
+						st := coreMemo.Get()
+						return st.localXrayVersion == "" || st.hasXrayUpdate || st.updatingXrayCore
+					}
+					ui.Show(needsXrayAction, func() {
+						primaryPillButton(
+							iconDownload,
+							func() string {
+								st := coreMemo.Get()
+								cat := a.catalogTracked()
+								if st.updatingXrayCore {
+									return cat.Updating()
+								}
+								if st.hasXrayUpdate && st.latestXrayTag != "" {
+									return cat.CoreUpdateTo(st.latestXrayTag)
+								}
+								return cat.InstallXray()
+							},
+							pal.accent,
+							func() bool { return coreMemo.Get().updatingXrayCore },
+						).Key("btn-update-xray").Style(s.Height(28)).OnClick(func() {
 							a.triggerSeamlessXrayUpdate()
-						}
-					} else {
-						ui.Text(c, cat.SettingsCoreUpToDate()).FontSize(11).TextColor(p.textDim).NoWrap()
-					}
+						})
+					})
+					ui.Show(func() bool { return !needsXrayAction() }, func() {
+						ui.Text(func() string { return a.catalogTracked().SettingsCoreUpToDate() }).
+							Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
+					})
 
-					advIcon := iconChevronDown
-					if a.settingsExpandXrayAdv {
-						advIcon = iconChevronUp
-					}
-					btnAdv := quietToolbarButton(c.Key("btn-toggle-xray-adv"), p, advIcon, cat.SettingsCoreAdvancedToggle(), false).
-						Label("btn-toggle-xray-adv").Height(28)
-					if btnAdv.Clicked() {
-						a.settingsExpandXrayAdv = !a.settingsExpandXrayAdv
-					}
+					quietToolbarButtonReactive(
+						func() *ui.SVG {
+							if a.sig.settingsExpandXrayAdv.Get() {
+								return iconChevronUp
+							}
+							return iconChevronDown
+						},
+						func() string { return a.catalogTracked().SettingsCoreAdvancedToggle() },
+						nil,
+					).Key("btn-toggle-xray-adv").Label("btn-toggle-xray-adv").Style(s.Height(28)).OnClick(func() {
+						next := !a.sig.settingsExpandXrayAdv.Peek()
+						a.settingsExpandXrayAdv = next
+						a.sig.settingsExpandXrayAdv.Set(next)
+					})
 				})
 			})
 
-			if a.settingsExpandXrayAdv {
-				ui.Column(c.Key("settings-xray-adv-panel")).
-					Padding(12).Radius(8).Background(p.surface).Border(1, p.borderSubtle).Gap(10).
-					Children(func() {
-						if labeledInput(c, p, "page-set-custom-xray-bin", cat.CustomXrayPathLabel(), &a.state.CustomXrayBinaryPath, cat.CustomCorePathHint()).
-							Background(p.card).Border(1, p.borderSubtle).Changed() {
-							a.saveState()
-							a.syncXrayBinaryPathAndVersion()
-						}
-						if switchRow(c, p, "page-set-auto-check-xray", cat.XrayAutoCheckLabel(), &a.state.AutoCheckXray) {
-							a.saveState()
-						}
-						if switchRow(c, p, "page-set-auto-update-xray", cat.XrayAutoUpdateLabel(), &a.state.AutoUpdateXray) {
-							a.saveState()
-						}
+			ui.Show(a.sig.settingsExpandXrayAdv.Get, func() {
+				ui.Column().Key("settings-xray-adv-panel").Style(
+					s.Padding(12), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(10),
+				).Children(func() {
+					labeledInput(
+						"page-set-custom-xray-bin",
+						func() string { return a.catalogTracked().CustomXrayPathLabel() },
+						a.sig.customXrayBinaryPath,
+						func() string { return a.catalogTracked().CustomCorePathHint() },
+					).Style(s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).OnChange(func() {
+						a.state.CustomXrayBinaryPath = a.sig.customXrayBinaryPath.Peek()
+						a.saveState()
+						a.syncXrayBinaryPathAndVersion()
 					})
-			}
+					switchRow("page-set-auto-check-xray", func() string { return a.catalogTracked().XrayAutoCheckLabel() }, a.sig.autoCheckXray, func() {
+						a.state.AutoCheckXray = a.sig.autoCheckXray.Peek()
+						a.saveState()
+					})
+					switchRow("page-set-auto-update-xray", func() string { return a.catalogTracked().XrayAutoUpdateLabel() }, a.sig.autoUpdateXray, func() {
+						a.state.AutoUpdateXray = a.sig.autoUpdateXray.Peek()
+						a.saveState()
+					})
+				})
+			})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		// 4. Routing GeoData Database (Loyalsoldier)
-		ui.Row(c).Padding(12, 0, 0, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				if !a.hasGeoData() {
-					statusDot(c, p.amber)
-				} else {
-					statusDot(c, p.green)
-				}
-				ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-						ui.Text(c, cat.GeodataSectionTitle()).FontSize(13).FontWeight(600).TextColor(p.text)
-						if !a.hasGeoData() {
-							ui.Text(c, cat.GeodataStatusMissing()).FontSize(11).FontWeight(500).TextColor(p.amberText).NoWrap()
-						} else if a.localGeodataVersion != "" {
-							ui.Text(c, cat.GeodataLocal()+a.localGeodataVersion).Font("monospace").FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(p.greenText).NoWrap()
-						} else {
-							ui.Text(c, cat.GeodataStatusReady()).FontSize(11).FontWeight(500).TextColor(p.greenText).NoWrap()
-						}
-						if a.hasGeodataUpdate && a.latestGeodataRelease != nil {
-							ui.Text(c, cat.CoreNewVersion(a.latestGeodataRelease.TagName)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.amberText).NoWrap()
-						}
+		ui.Row().Style(s.Padding(12, 0, 0, 0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				statusDot(func() s.Color {
+					if !coreMemo.Get().hasGeoData {
+						return pal.amber
+					}
+					return pal.green
+				})
+				ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().GeodataSectionTitle() }).
+							Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+						ui.Text(func() string {
+							st := coreMemo.Get()
+							cat := a.catalogTracked()
+							if !st.hasGeoData {
+								return cat.GeodataStatusMissing()
+							}
+							if st.localGeodataVersion != "" {
+								return cat.GeodataLocal() + st.localGeodataVersion
+							}
+							return cat.GeodataStatusReady()
+						}).Style(
+							s.FontSize(11), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.NoWrap(true),
+							s.Dynamic(func() s.Attr {
+								st := coreMemo.Get()
+								if !st.hasGeoData {
+									return s.TextColor(pal.amberText)
+								}
+								if st.localGeodataVersion != "" {
+									return s.Of(s.Font("monospace"), s.TextColor(pal.greenText))
+								}
+								return s.TextColor(pal.greenText)
+							}),
+						)
+						ui.Show(func() bool {
+							st := coreMemo.Get()
+							return st.hasGeodataUpdate && st.latestGeodataTag != ""
+						}, func() {
+							ui.Text(func() string {
+								return a.catalogTracked().CoreNewVersion(coreMemo.Get().latestGeodataTag)
+							}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.amberText), s.NoWrap(true))
+						})
 					})
-					ui.Text(c, cat.GeodataDesc()).FontSize(11).TextColor(p.textDim)
+					ui.Text(func() string { return a.catalogTracked().GeodataDesc() }).
+						Style(s.FontSize(11), s.TextColor(pal.textDim))
 				})
 			})
 
-			updLabel := cat.UpdateGeoData()
-			if a.updatingGeoData {
-				updLabel = cat.Updating()
-			} else if a.latestGeodataRelease != nil && a.hasGeodataUpdate {
-				updLabel = cat.CoreUpdateTo(a.latestGeodataRelease.TagName)
-			}
-			if primaryPillButton(c.Key("page-btn-update-geodata"), p, iconDownload, updLabel, p.accent, a.updatingGeoData).Height(28).Shrink(0).Clicked() {
+			primaryPillButton(
+				iconDownload,
+				func() string {
+					st := coreMemo.Get()
+					cat := a.catalogTracked()
+					if st.updatingGeoData {
+						return cat.Updating()
+					}
+					if st.hasGeodataUpdate && st.latestGeodataTag != "" {
+						return cat.CoreUpdateTo(st.latestGeodataTag)
+					}
+					return cat.UpdateGeoData()
+				},
+				pal.accent,
+				func() bool { return coreMemo.Get().updatingGeoData },
+			).Key("page-btn-update-geodata").Style(s.Height(28), s.NoShrink(true)).OnClick(func() {
 				a.triggerUpdateGeoData()
-			}
+			})
 		})
 	})
 }
 
-func (a *app) renderSettingsTelemetryTab(c *ui.Context, p palette) {
-	cat := a.catalog()
-
+func (a *app) renderSettingsTelemetryTab() {
 	// Download & Update Channels Card
-	ui.Column(c).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, cat.DownloadChannelTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-			ui.Text(c, cat.DownloadChannelDesc()).FontSize(11).TextColor(p.textDim)
+	ui.Column().Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().DownloadChannelTitle() }).
+				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+			ui.Text(func() string { return a.catalogTracked().DownloadChannelDesc() }).
+				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
-		if switchRow(c, p, "page-set-use-running", cat.CoreUseRunningProxy(), &a.state.UseRunningServiceForUpd) {
+		switchRow("page-set-use-running", func() string { return a.catalogTracked().CoreUseRunningProxy() }, a.sig.useRunningServiceForUpd, func() {
+			a.state.UseRunningServiceForUpd = a.sig.useRunningServiceForUpd.Peek()
 			a.saveState()
-		}
+		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if labeledInput(c, p, "page-set-gh-mirror", cat.GitHubMirrorLabel(), &a.state.GitHubMirror, cat.GitHubMirrorHint()).Changed() {
+		labeledInput(
+			"page-set-gh-mirror",
+			func() string { return a.catalogTracked().GitHubMirrorLabel() },
+			a.sig.githubMirror,
+			func() string { return a.catalogTracked().GitHubMirrorHint() },
+		).OnChange(func() {
+			a.state.GitHubMirror = a.sig.githubMirror.Peek()
 			a.saveState()
-		}
-		if labeledInput(c, p, "page-set-upd-proxy", cat.UpdateProxyLabel(), &a.state.UpdateProxy, "socks://127.0.0.1:1080").Changed() {
+		})
+		labeledInput(
+			"page-set-upd-proxy",
+			func() string { return a.catalogTracked().UpdateProxyLabel() },
+			a.sig.updateProxy,
+			"socks://127.0.0.1:1080",
+		).OnChange(func() {
+			a.state.UpdateProxy = a.sig.updateProxy.Peek()
 			a.saveState()
-		}
+		})
 	})
 
 	// Telemetry & Network Testing Card
-	ui.Column(c).Gap(12).Padding(16).Radius(10).Background(p.card).Border(1, p.borderSubtle).Children(func() {
-		ui.Text(c, cat.TelemetrySectionTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-		if switchRow(c, p, "page-set-auto-probe", cat.AutoProbeOnStart(), &a.state.AutoProbeOnStart) {
+	ui.Column().Style(
+		s.Gap(12), s.Padding(16), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Text(func() string { return a.catalogTracked().TelemetrySectionTitle() }).
+			Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+
+		switchRow("page-set-auto-probe", func() string { return a.catalogTracked().AutoProbeOnStart() }, a.sig.autoProbeOnStart, func() {
+			a.state.AutoProbeOnStart = a.sig.autoProbeOnStart.Peek()
 			a.saveState()
-		}
+		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if switchRow(c, p, "page-set-auto-probe-periodic", cat.AutoProbePeriodic(), &a.state.AutoProbePeriodic) {
+		switchRow("page-set-auto-probe-periodic", func() string { return a.catalogTracked().AutoProbePeriodic() }, a.sig.autoProbePeriodic, func() {
+			on := a.sig.autoProbePeriodic.Peek()
+			a.state.AutoProbePeriodic = on
 			if a.tracker != nil {
-				a.tracker.SetActiveRecoveryProbe(!a.headless && a.state.AutoProbePeriodic)
+				a.tracker.SetActiveRecoveryProbe(!a.headless && on)
 			}
 			a.saveState()
-		}
-		if a.state.AutoProbePeriodic {
-			if a.autoProbeIntervalInput == "" && a.state.AutoProbeInterval > 0 {
-				a.autoProbeIntervalInput = strconv.Itoa(a.state.AutoProbeInterval)
-			}
-			if labeledInput(c, p, "page-set-probe-interval", cat.AutoProbeIntervalLabel(), &a.autoProbeIntervalInput, "5").Changed() {
-				if parsed, err := strconv.Atoi(strings.TrimSpace(a.autoProbeIntervalInput)); err == nil && parsed >= 1 && parsed <= 1440 {
+		})
+
+		ui.Show(a.sig.autoProbePeriodic.Get, func() {
+			labeledInput(
+				"page-set-probe-interval",
+				func() string { return a.catalogTracked().AutoProbeIntervalLabel() },
+				a.sig.autoProbeIntervalInput,
+				"5",
+			).OnChange(func() {
+				raw := a.sig.autoProbeIntervalInput.Peek()
+				a.autoProbeIntervalInput = raw
+				if parsed, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && parsed >= 1 && parsed <= 1440 {
 					a.state.AutoProbeInterval = parsed
 					if a.tracker != nil {
 						a.tracker.SetProbeInterval(time.Duration(parsed) * time.Minute)
 					}
 					a.saveState()
 				}
-			}
-		}
+			})
+		})
 
-		ui.Box(c).FillWidth().Height(1).Background(p.borderSubtle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		if labeledComboboxChanged(
-			c, p, "page-set-probe-url",
-			cat.ProbeURLLabel(), cat.ProbeURLDropdownLabel(),
-			&a.state.ProbeURL, &a.probeURLHandle,
-			defaultProbeURL, probeURLPresetOptions(cat),
-		) {
+		probeInp := labeledCombobox(
+			"page-set-probe-url",
+			func() string { return a.catalogTracked().ProbeURLLabel() },
+			func() string { return a.catalogTracked().ProbeURLDropdownLabel() },
+			a.sig.probeURL,
+			&a.probeURLInput,
+			defaultProbeURL,
+			func() []comboboxOption { return probeURLPresetOptions(a.catalogTracked()) },
+			func(val string) {
+				a.state.ProbeURL = val
+				a.saveState()
+			},
+		)
+		probeInp.OnChange(func() {
+			a.state.ProbeURL = a.sig.probeURL.Peek()
 			a.saveState()
-		}
-		if labeledInput(c, p, "page-set-download-url", cat.DownloadURLLabel(), &a.state.DownloadTestURL, defaultDownloadURL).Changed() {
+		})
+
+		labeledInput(
+			"page-set-download-url",
+			func() string { return a.catalogTracked().DownloadURLLabel() },
+			a.sig.downloadTestURL,
+			defaultDownloadURL,
+		).OnChange(func() {
+			a.state.DownloadTestURL = a.sig.downloadTestURL.Peek()
 			a.saveState()
-		}
+		})
 	})
 }

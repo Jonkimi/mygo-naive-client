@@ -56,30 +56,6 @@ func (a *app) renderInsightsPage() {
 		"MyGo 1.0 Migration · Pending Batch 5",
 	)
 }
-func (a *app) renderTailnetPage() {
-	a.renderPlaceholderPage(
-		func() string { return a.catalogTracked().NavTailnet() },
-		"MyGo 1.0 Migration · Pending Batch 3",
-	)
-}
-func (a *app) renderCloudflarePage() {
-	a.renderPlaceholderPage(
-		func() string { return a.catalogTracked().NavCloudflare() },
-		"MyGo 1.0 Migration · Pending Batch 3",
-	)
-}
-func (a *app) renderLogsPage() {
-	a.renderPlaceholderPage(
-		func() string { return a.catalogTracked().NavLogs() },
-		"MyGo 1.0 Migration · Pending Batch 3",
-	)
-}
-func (a *app) renderSettingsPage() {
-	a.renderPlaceholderPage(
-		func() string { return a.catalogTracked().NavSettings() },
-		"MyGo 1.0 Migration · Pending Batch 3",
-	)
-}
 
 func (a *app) renderDashboardFailureDrawer()    {}
 func (a *app) renderEditorDrawer()              {}

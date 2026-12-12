@@ -1,390 +1,568 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
 	"fmt"
-	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"naive-client/internal/config"
 	"naive-client/internal/runner"
 )
 
-func (a *app) renderLogsPage(c *ui.Context, p palette) {
-	cat := a.catalog()
+type logsPageViewState struct {
+	subTab          int
+	hasServices     bool
+	selectedNodeID  string
+	rawEntries      []runner.LogEntry
+	filteredEntries []runner.LogEntry
+	paused          bool
+}
 
-	a.ensureSelectedLogNode()
+func (a *app) renderLogsPage() {
+	// Resolve selected node ID without mutating signals during layout/view.
+	effectiveNodeID := ui.NewMemo(func() string {
+		services := a.sig.services.Get()
+		_ = a.sig.serviceStatusRev.Get()
+		cur := a.sig.logsSelectedNodeID.Get()
+		if len(services) == 0 {
+			return ""
+		}
+		if cur != "" {
+			for _, svc := range services {
+				if svc.ID == cur {
+					return cur
+				}
+			}
+		}
+		if a.mgr != nil {
+			for _, svc := range services {
+				st := a.mgr.StatusOf(svc.ID)
+				if st.State == runner.StateRunning || st.State == runner.StateStarting {
+					return svc.ID
+				}
+			}
+		}
+		return services[0].ID
+	})
 
-	rawEntries := a.currentLogEntries()
-	filteredEntries := filterLogEntries(rawEntries, a.logsLevelFilter, a.effectiveSourceFilter(), a.logsSearchQuery)
+	ui.Watch(effectiveNodeID.Get, func(id, _ string) {
+		a.logsSelectedNodeID = id
+		if a.sig.logsSelectedNodeID.Peek() != id {
+			a.sig.logsSelectedNodeID.Set(id)
+		}
+	})
 
-	ui.Column(c.Key("logs-page")).Grow(1).Fill().MinHeight(0).Children(func() {
+	ui.Watch(a.sig.logsSearchQuery.Get, func(q, _ string) {
+		a.logsSearchQuery = q
+	})
+
+	stateMemo := ui.NewMemoFunc(func() logsPageViewState {
+		subTab := a.sig.logsSubTab.Get()
+		services := a.sig.services.Get()
+		selID := effectiveNodeID.Get()
+		paused := a.sig.logsPaused.Get()
+		frozen := a.sig.logsFrozenLines.Get()
+		level := a.sig.logsLevelFilter.Get()
+		source := a.sig.logsSourceFilter.Get()
+		query := a.sig.logsSearchQuery.Get()
+		_ = a.sig.logStreamRev.Get()
+
+		var rawEntries []runner.LogEntry
+		if paused && frozen != nil {
+			rawEntries = make([]runner.LogEntry, len(frozen))
+			for i, line := range frozen {
+				rawEntries[i] = runner.LogEntry{Seq: uint64(i + 1), Text: line}
+			}
+		} else if subTab == 0 {
+			if a.gatewayLogs != nil {
+				rawEntries = a.gatewayLogs.Entries()
+			}
+		} else if a.mgr != nil && selID != "" {
+			rawEntries = a.mgr.LogsOf(selID).Entries()
+		}
+
+		effSource := ""
+		if subTab == 0 {
+			effSource = source
+		}
+		filtered := filterLogEntries(rawEntries, level, effSource, query)
+
+		return logsPageViewState{
+			subTab:          subTab,
+			hasServices:     len(services) > 0,
+			selectedNodeID:  selID,
+			rawEntries:      rawEntries,
+			filteredEntries: filtered,
+			paused:          paused,
+		}
+	}, nil)
+
+	entriesMemo := ui.NewMemoFunc(func() []runner.LogEntry {
+		return stateMemo.Get().filteredEntries
+	}, nil)
+
+	ui.Column().Key("logs-page").Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).Children(func() {
 		// Layer 1: Unified Header (Title + Segmented Sub-Tab + Live Status | Engine Level Select + Actions)
-		dsPageHeader(c, p, "logs-header", true, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().MinWidth(0).Shrink(1).Children(func() {
-				dsPageTitle(c, p, cat.LogsPageTitle())
+		dsPageHeader("logs-header", true, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				dsPageTitle(func() string { return a.catalogTracked().LogsPageTitle() })
 
-				if segmentedControl(c.Key("logs-subtab-ctrl"), p, &a.logsSubTab, []string{cat.LogsTabGateway(), cat.LogsTabNodes()}) {
+				segmentedOptions(a.sig.logsSubTab, []segmentedOption{
+					{LabelFn: func() string { return a.catalogTracked().LogsTabGateway() }},
+					{LabelFn: func() string { return a.catalogTracked().LogsTabNodes() }},
+				}, func() {
+					a.logsSubTab = a.sig.logsSubTab.Peek()
 					a.logsPaused = false
 					a.logsFrozenLines = nil
+					a.sig.logsPaused.Set(false)
+					a.sig.logsFrozenLines.Set(nil)
 					if a.logsSubTab == 1 {
 						a.ensureSelectedLogNode()
 					}
-				}
+				}).Key("logs-subtab-ctrl")
 
-				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-					if a.logsPaused {
-						statusDot(c, p.amber)
-						ui.Text(c, cat.LogsStatusPaused()).FontSize(dsFontBody).TextColor(p.amberText).NoWrap()
-					} else {
-						statusDot(c, p.green)
-						ui.Text(c, cat.LogsStatusLive()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-					}
-					ui.Text(c, "·").FontSize(dsFontBody).TextColor(p.textDim).NoWrap()
-					ui.Text(c, cat.LogsLineCount(len(filteredEntries), len(rawEntries))).
-						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
+				ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+					statusDot(func() s.Color {
+						if stateMemo.Get().paused {
+							return pal.amber
+						}
+						return pal.green
+					})
+					ui.Text(func() string {
+						cat := a.catalogTracked()
+						if stateMemo.Get().paused {
+							return cat.LogsStatusPaused()
+						}
+						return cat.LogsStatusLive()
+					}).Style(
+						s.FontSize(dsFontBody),
+						s.NoWrap(true),
+						s.TextColor(func() s.Color {
+							if stateMemo.Get().paused {
+								return pal.amberText
+							}
+							return pal.textMuted
+						}),
+					)
+					ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(func() string {
+						st := stateMemo.Get()
+						return a.catalogTracked().LogsLineCount(len(st.filteredEntries), len(st.rawEntries))
+					}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 				})
 			})
 		}, func() {
 			// Right header controls: Engine Log Level Select + Pause / Copy / Clear
-			ui.Row(c).AlignItems(ui.Center).Shrink(0).Gap(dsSpaceSM).Wrap().Children(func() {
-				a.renderLogsEngineLevelSelect(c, p)
+			ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Gap(dsSpaceSM), s.Wrap(true)).Children(func() {
+				a.renderLogsEngineLevelSelect()
 
-				pauseIcon := iconStop
-				pauseLabel := cat.LogsActionPause()
-				if a.logsPaused {
-					pauseIcon = iconPlay
-					pauseLabel = cat.LogsActionResume()
+				pauseLabel := func() string {
+					cat := a.catalogTracked()
+					if stateMemo.Get().paused {
+						return cat.LogsActionResume()
+					}
+					return cat.LogsActionPause()
 				}
-				btnPause := quietToolbarButton(c.Key("btn-logs-pause"), p, pauseIcon, pauseLabel, false).
-					Label(pauseLabel)
-				if btnPause.Clicked() {
+				quietToolbarButtonReactive(
+					func() *ui.SVG {
+						if stateMemo.Get().paused {
+							return iconPlay
+						}
+						return iconStop
+					},
+					pauseLabel,
+					nil,
+				).Key("btn-logs-pause").Label(pauseLabel).OnClick(func() {
 					a.toggleLogsPause()
-				}
+				})
 
-				copyDimmed := len(filteredEntries) == 0
-				btnCopy := quietToolbarButton(c.Key("btn-logs-copy"), p, iconCopy, cat.LogCopy(), copyDimmed).
-					Label(cat.LogCopy()).Disabled(copyDimmed).DimDisabled(false)
-				if !copyDimmed && btnCopy.Clicked() {
-					a.writeClipboard(joinLogEntries(filteredEntries), cat.CopiedServiceLogs())
-				}
+				copyDimmed := func() bool { return len(stateMemo.Get().filteredEntries) == 0 }
+				quietToolbarButtonReactive(
+					iconCopy,
+					func() string { return a.catalogTracked().LogCopy() },
+					copyDimmed,
+				).Key("btn-logs-copy").
+					Label(func() string { return a.catalogTracked().LogCopy() }).
+					Disabled(copyDimmed).
+					DimDisabled(false).
+					OnClick(func() {
+						st := stateMemo.Peek()
+						if len(st.filteredEntries) == 0 {
+							return
+						}
+						a.writeClipboard(joinLogEntries(st.filteredEntries), a.catalog().CopiedServiceLogs())
+					})
 
-				clearDimmed := len(rawEntries) == 0
-				btnClear := quietToolbarButton(c.Key("btn-logs-clear"), p, iconTrash, cat.LogClear(), clearDimmed).
-					Label(cat.LogClear()).Disabled(clearDimmed).DimDisabled(false)
-				if !clearDimmed && btnClear.Clicked() {
-					a.clearCurrentLogs()
-				}
+				clearDimmed := func() bool { return len(stateMemo.Get().rawEntries) == 0 }
+				quietToolbarButtonReactive(
+					iconTrash,
+					func() string { return a.catalogTracked().LogClear() },
+					clearDimmed,
+				).Key("btn-logs-clear").
+					Label(func() string { return a.catalogTracked().LogClear() }).
+					Disabled(clearDimmed).
+					DimDisabled(false).
+					OnClick(func() {
+						if len(stateMemo.Peek().rawEntries) == 0 {
+							return
+						}
+						a.clearCurrentLogs()
+					})
 			})
 		})
 
 		// 2. Main Body Container
-		ui.Column(c.Key("logs-body")).
-			Grow(1).Fill().MinHeight(0).
-			Padding(12, 18, 16, 18).Gap(10).
-			Children(func() {
-				// Layer 2: Unified Filter Toolbar (Source or Node Select + Search | Level Filter Track)
-				a.renderLogsFilterToolbar(c, p)
+		ui.Column().Key("logs-body").Style(
+			s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
+			s.Padding(12, 18, 16, 18), s.Gap(10),
+		).Children(func() {
+			// Layer 2: Unified Filter Toolbar (Source or Node Select + Search | Level Filter Track)
+			a.renderLogsFilterToolbar(effectiveNodeID)
 
-				// Terminal Log Stream Viewport (mouse-selectable across lines)
-				scroll := ui.Scroll(c.Key("logs-scroll")).
-					Grow(1).Fill().MinHeight(0).
-					Padding(12).Radius(8).
-					Background(p.codeBg).
-					Border(1, p.borderSubtle).
-					Gap(3)
-				if len(filteredEntries) > 0 {
-					scroll.Selectable()
-				}
-				scroll.Children(func() {
-					if a.logsSubTab == 1 && len(a.state.Services) == 0 {
-						ui.Text(c, cat.LogsNoNodes()).FontSize(12).TextColor(p.textDim)
-						return
-					}
-					if len(rawEntries) == 0 {
-						ui.Text(c, cat.LogsEmpty()).FontSize(12).TextColor(p.textDim)
-						return
-					}
-					if len(filteredEntries) == 0 {
-						ui.Text(c, cat.LogsNoMatch()).FontSize(12).TextColor(p.textDim)
-						return
-					}
+			// Terminal Log Stream Viewport (mouse-selectable across lines)
+			ui.ScrollView().Key("logs-scroll").Selectable().Style(
+				s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
+				s.Padding(12), s.Radius(8),
+				s.Background(pal.codeBg),
+				s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+				s.Gap(3),
+			).Children(func() {
+				ui.Show(func() bool {
+					st := stateMemo.Get()
+					return st.subTab == 1 && !st.hasServices
+				}, func() {
+					ui.Text(func() string { return a.catalogTracked().LogsNoNodes() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+				})
 
-					for _, entry := range filteredEntries {
-						fg := logLineColor(entry.Text, p)
-						ui.Text(c.Key(fmt.Sprintf("log-entry-%d", entry.Seq)), entry.Text).
-							Font("monospace").
-							FontSize(11).
-							LineHeight(1.45).
-							TextColor(fg).
-							Shrink(0)
-					}
+				ui.Show(func() bool {
+					st := stateMemo.Get()
+					return !(st.subTab == 1 && !st.hasServices) && len(st.rawEntries) == 0
+				}, func() {
+					ui.Text(func() string { return a.catalogTracked().LogsEmpty() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+				})
+
+				ui.Show(func() bool {
+					st := stateMemo.Get()
+					return !(st.subTab == 1 && !st.hasServices) && len(st.rawEntries) > 0 && len(st.filteredEntries) == 0
+				}, func() {
+					ui.Text(func() string { return a.catalogTracked().LogsNoMatch() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+				})
+
+				ui.For(entriesMemo, func(entry runner.LogEntry) uint64 { return entry.Seq }, func(entry runner.LogEntry) {
+					ui.Text(entry.Text).
+						Key(fmt.Sprintf("log-entry-%d", entry.Seq)).
+						Style(
+							s.Font("monospace"),
+							s.FontSize(11),
+							s.LineHeight(1.45),
+							s.TextColor(logLineColor(entry.Text)),
+							s.NoShrink(true),
+						)
 				})
 			})
+		})
 	})
 }
 
-func (a *app) renderLogsEngineLevelSelect(c *ui.Context, p palette) {
-	cat := a.catalog()
-	if a.logsEngineLevel == "" {
-		a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
-	}
+func (a *app) renderLogsEngineLevelSelect() {
 	levels := []struct {
 		key   string
-		label string
+		label func() string
 	}{
-		{"debug", cat.LogsLevelDebug()},
-		{"info", cat.LogsLevelInfo()},
-		{"warn", cat.LogsLevelWarn()},
-		{"error", cat.LogsLevelError()},
+		{"debug", func() string { return a.catalogTracked().LogsLevelDebug() }},
+		{"info", func() string { return a.catalogTracked().LogsLevelInfo() }},
+		{"warn", func() string { return a.catalogTracked().LogsLevelWarn() }},
+		{"error", func() string { return a.catalogTracked().LogsLevelError() }},
 	}
 
-	activeKey := normalizeLogLevel(a.logsEngineLevel)
-	activeLabel := cat.LogsLevelInfo()
-	for _, item := range levels {
-		if item.key == activeKey {
-			activeLabel = item.label
-			break
+	activeLabel := func() string {
+		activeKey := normalizeLogLevel(a.sig.logsEngineLevel.Get())
+		for _, item := range levels {
+			if item.key == activeKey {
+				return item.label()
+			}
 		}
+		return a.catalogTracked().LogsLevelInfo()
 	}
 
-	sel := ui.SelectBase(c.Key("select-engine-level"), &a.logsEngineLevel)
+	sel := ui.SelectBase(a.sig.logsEngineLevel)
 	sel.Trigger.
+		Key("select-engine-level").
 		Label("select-engine-level").
-		Tooltip(cat.LogsEngineLevelLabel()).
-		Height(32).Padding(0, 10, 0, 10).Radius(8).
-		Background(p.card).Border(1, p.border).
+		Tooltip(func() string { return a.catalogTracked().LogsEngineLevelLabel() }).
+		Style(
+			s.Height(32), s.Padding(0, 10, 0, 10), s.Radius(8),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+			s.Hover(s.Background(pal.cardHover)),
+		).
+		OnChange(func() {
+			a.setLogLevel(a.sig.logsEngineLevel.Peek())
+		}).
 		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, cat.LogsEngineLevelLabel()).FontSize(11).TextColor(p.textDim).NoWrap()
-				ui.Text(c, activeLabel).FontSize(12).FontWeight(500).TextColor(p.text).NoWrap()
-				ui.Icon(c, iconChevronDown).Size(12, 12).TextColor(p.textMuted)
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().LogsEngineLevelLabel() }).Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
+				ui.Text(activeLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.NoWrap(true))
+				ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
 			})
 		})
-	if sel.Trigger.Hovered() {
-		sel.Trigger.Background(p.cardHover)
-	}
 
 	sel.Popup(func(panel ui.Element) {
-		panel.Column().Gap(2).MinWidth(136).
-			AttachTo(sel.Trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Margin(4, 0, 0, 0).
-			Padding(4).Radius(dsRadiusLG).
-			Background(p.card).Border(1, p.border).
-			Shadow(p.popoverShadow())
+		panel.Style(
+			s.Direction(s.Vertical), s.Gap(2), s.MinWidth(136),
+			s.Padding(4), s.Radius(dsRadiusLG),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+			s.Shadow(pal.popoverShadow()),
+		)
+		activeKey := normalizeLogLevel(a.sig.logsEngineLevel.Peek())
 		for _, item := range levels {
+			item := item
 			selected := item.key == activeKey
 			opt := sel.Item(item.key).
 				Label("btn-engine-level-" + item.key).
-				FillWidth().Height(28).PaddingX(10).Radius(6).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8)
-			if opt.Highlighted() {
-				opt.Background(p.elevated)
-			}
+				Style(
+					s.Width(s.Fill), s.Height(28), s.Padding(0, 10, 0, 10), s.Radius(6),
+					s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
+					s.TextColor(pal.textMuted),
+					s.Hover(s.Background(pal.elevated), s.TextColor(pal.text)),
+					s.Focused(s.Background(pal.elevated), s.TextColor(pal.text)),
+					s.Checked(s.TextColor(pal.text)),
+				)
 			opt.Children(func() {
-				fg := p.textMuted
-				if selected || opt.Highlighted() {
-					fg = p.text
-				}
-				ui.Text(c, item.label).FontSize(12).FontWeight(500).TextColor(fg).NoWrap()
+				ui.Text(item.label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true))
 				if selected {
-					statusDot(c, p.accent)
+					statusDot(pal.accent)
 				}
 			})
 		}
-	})
-
-	if sel.Trigger.Changed() {
-		a.setLogLevel(a.logsEngineLevel)
-	} else if norm := normalizeLogLevel(a.state.LogLevel); a.logsEngineLevel != norm {
-		a.logsEngineLevel = norm
-	}
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 }
 
-func (a *app) renderLogsFilterToolbar(c *ui.Context, p palette) {
-	cat := a.catalog()
+func (a *app) renderLogsFilterToolbar(effectiveNodeID *ui.Memo[string]) {
+	levelKeys := []string{"", "info", "warn", "error", "debug"}
+	levelToIdx := func(k string) int {
+		for i, key := range levelKeys {
+			if key == k {
+				return i
+			}
+		}
+		return 0
+	}
+	lvlIdxSig := ui.NewSignal(levelToIdx(a.sig.logsLevelFilter.Peek()))
+	ui.Watch(a.sig.logsLevelFilter.Get, func(k, _ string) {
+		idx := levelToIdx(k)
+		if lvlIdxSig.Peek() != idx {
+			lvlIdxSig.Set(idx)
+		}
+	})
 
-	ui.Row(c.Key("logs-filter-toolbar")).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Wrap().
-		Children(func() {
-			// Left: Gateway/System Source segmented track OR Node Select + SearchField
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).MinWidth(0).Wrap().Children(func() {
-				if a.logsSubTab == 0 {
-					a.renderGatewaySourceTrack(c, p)
-				} else {
-					a.renderNodeLogSelect(c, p)
-				}
+	lvlOpts := []segmentedOption{
+		{LabelFn: func() string { return a.catalogTracked().LogsLevelAll() }, A11yLabel: "btn-logs-filter-all", ActiveColor: pal.text},
+		{LabelFn: func() string { return a.catalogTracked().LogsLevelInfo() }, A11yLabel: "btn-logs-filter-info", ActiveColor: pal.accentText},
+		{LabelFn: func() string { return a.catalogTracked().LogsLevelWarn() }, A11yLabel: "btn-logs-filter-warn", ActiveColor: pal.amberText},
+		{LabelFn: func() string { return a.catalogTracked().LogsLevelError() }, A11yLabel: "btn-logs-filter-error", ActiveColor: pal.redText},
+		{LabelFn: func() string { return a.catalogTracked().LogsLevelDebug() }, A11yLabel: "btn-logs-filter-debug", ActiveColor: pal.textMuted},
+	}
 
-				ui.SearchField(c.Key("input-logs-search"), &a.logsSearchQuery).
-					Placeholder(cat.LogsSearchPlaceholder()).
-					Label(cat.LogsSearchPlaceholder()).
-					Height(28).Radius(7).FontSize(11).
-					MinWidth(100).Grow(1).MaxWidth(260).
-					Background(p.card)
+	ui.Row().Key("logs-filter-toolbar").Style(
+		s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true),
+	).Children(func() {
+		// Left: Gateway/System Source segmented track OR Node Select + SearchField
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0), s.Wrap(true)).Children(func() {
+			ui.Show(func() bool { return a.sig.logsSubTab.Get() == 0 }, func() {
+				a.renderGatewaySourceTrack()
+			})
+			ui.Show(func() bool { return a.sig.logsSubTab.Get() != 0 }, func() {
+				a.renderNodeLogSelect(effectiveNodeID)
 			})
 
-			// Right: Level Filter Segmented Track
-			levels := []struct {
-				key      string
-				a11y     string
-				label    string
-				activeFg ui.Color
-			}{
-				{"", "btn-logs-filter-all", cat.LogsLevelAll(), p.text},
-				{"info", "btn-logs-filter-info", cat.LogsLevelInfo(), p.accentText},
-				{"warn", "btn-logs-filter-warn", cat.LogsLevelWarn(), p.amberText},
-				{"error", "btn-logs-filter-error", cat.LogsLevelError(), p.redText},
-				{"debug", "btn-logs-filter-debug", cat.LogsLevelDebug(), p.textMuted},
-			}
-
-			lvlIdx := 0
-			lvlOpts := make([]segmentedOption, len(levels))
-			for i, item := range levels {
-				if a.logsLevelFilter == item.key {
-					lvlIdx = i
-				}
-				lvlOpts[i] = segmentedOption{
-					Label:       item.label,
-					A11yLabel:   item.a11y,
-					ActiveColor: item.activeFg,
-				}
-			}
-			ui.Row(c).Shrink(0).Children(func() {
-				if segmentedOptions(c.Key("logs-level-filter-pills"), p, &lvlIdx, lvlOpts) {
-					a.logsLevelFilter = levels[lvlIdx].key
-				}
-			})
+			ui.SearchField(a.sig.logsSearchQuery).
+				Placeholder(func() string { return a.catalogTracked().LogsSearchPlaceholder() }).
+				Key("input-logs-search").
+				Label(func() string { return a.catalogTracked().LogsSearchPlaceholder() }).
+				Style(
+					s.Height(28), s.Radius(7), s.FontSize(11),
+					s.MinWidth(100), s.Grow(1), s.MaxWidth(260),
+					s.Background(pal.card),
+				)
 		})
-}
 
-func (a *app) renderGatewaySourceTrack(c *ui.Context, p palette) {
-	cat := a.catalog()
-	sources := []struct {
-		key   string
-		label string
-	}{
-		{"", cat.LogsSourceAll()},
-		{"gateway", cat.LogsSourceGateway()},
-		{"system", cat.LogsSourceSystem()},
-	}
-
-	srcIdx := 0
-	srcOpts := make([]segmentedOption, len(sources))
-	for i, item := range sources {
-		if a.logsSourceFilter == item.key {
-			srcIdx = i
-		}
-		srcOpts[i] = segmentedOption{Label: item.label}
-	}
-	ui.Row(c).Shrink(0).Children(func() {
-		if segmentedOptions(c.Key("logs-source-bar"), p, &srcIdx, srcOpts) {
-			a.logsSourceFilter = sources[srcIdx].key
-		}
+		// Right: Level Filter Segmented Track
+		ui.Row().Style(s.NoShrink(true)).Children(func() {
+			segmentedOptions(lvlIdxSig, lvlOpts, func() {
+				idx := lvlIdxSig.Peek()
+				if idx >= 0 && idx < len(levelKeys) {
+					a.logsLevelFilter = levelKeys[idx]
+					a.sig.logsLevelFilter.Set(levelKeys[idx])
+				}
+			}).Key("logs-level-filter-pills")
+		})
 	})
 }
 
-func (a *app) nodeLogStatusDotColor(svcID string, p palette) ui.Color {
+func (a *app) renderGatewaySourceTrack() {
+	sourceKeys := []string{"", "gateway", "system"}
+	srcToIdx := func(k string) int {
+		for i, key := range sourceKeys {
+			if key == k {
+				return i
+			}
+		}
+		return 0
+	}
+	srcIdxSig := ui.NewSignal(srcToIdx(a.sig.logsSourceFilter.Peek()))
+	ui.Watch(a.sig.logsSourceFilter.Get, func(k, _ string) {
+		idx := srcToIdx(k)
+		if srcIdxSig.Peek() != idx {
+			srcIdxSig.Set(idx)
+		}
+	})
+
+	srcOpts := []segmentedOption{
+		{LabelFn: func() string { return a.catalogTracked().LogsSourceAll() }},
+		{LabelFn: func() string { return a.catalogTracked().LogsSourceGateway() }},
+		{LabelFn: func() string { return a.catalogTracked().LogsSourceSystem() }},
+	}
+
+	ui.Row().Style(s.NoShrink(true)).Children(func() {
+		segmentedOptions(srcIdxSig, srcOpts, func() {
+			idx := srcIdxSig.Peek()
+			if idx >= 0 && idx < len(sourceKeys) {
+				a.logsSourceFilter = sourceKeys[idx]
+				a.sig.logsSourceFilter.Set(sourceKeys[idx])
+			}
+		}).Key("logs-source-bar")
+	})
+}
+
+func (a *app) nodeLogStatusDotColor(svcID string) s.Color {
 	if a.mgr == nil {
-		return p.textDim
+		return pal.textDim
 	}
 	switch a.mgr.StatusOf(svcID).State {
 	case runner.StateRunning:
-		return p.green
+		return pal.green
 	case runner.StateStarting:
-		return p.amber
+		return pal.amber
 	case runner.StateError:
-		return p.red
+		return pal.red
 	default:
-		return p.textDim
+		return pal.textDim
 	}
 }
 
-func (a *app) renderNodeLogSelect(c *ui.Context, p palette) {
-	cat := a.catalog()
-	if len(a.state.Services) == 0 {
-		ui.Row(c.Key("logs-node-bar-empty")).
-			Padding(4, 10, 4, 10).Radius(7).
-			Background(p.card).Border(1, p.borderSubtle).
-			Children(func() {
-				ui.Text(c, cat.LogsNoNodes()).FontSize(11).TextColor(p.textDim)
-			})
-		return
-	}
+func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
+	hasServices := ui.NewMemo(func() bool { return len(a.sig.services.Get()) > 0 })
 
-	selSvc, ok := a.findService(a.logsSelectedNodeID)
-	if !ok {
-		selSvc = a.state.Services[0]
-		a.logsSelectedNodeID = selSvc.ID
-	}
-	selName := selSvc.Name
-	if selName == "" {
-		selName = selSvc.ID
-	}
-	selDotCol := a.nodeLogStatusDotColor(selSvc.ID, p)
-
-	sel := ui.SelectBase(c.Key("select-logs-node"), &a.logsSelectedNodeID)
-	sel.Trigger.
-		Label("select-logs-node").
-		Tooltip(cat.LogsNodeSelectorLabel()).
-		Height(28).Padding(0, 10, 0, 10).Radius(7).
-		Background(p.card).Border(1, p.border).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				statusDot(c, selDotCol)
-				ui.Text(c, selName).FontSize(11).FontWeight(600).TextColor(p.text).SingleLine().Ellipsis("…").MaxWidth(150)
-				ui.Text(c, nodeCompactMeta(a.resolveDisplayService(selSvc))).FontSize(11).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
-				ui.Icon(c, iconChevronDown).Size(12, 12).TextColor(p.textMuted)
-			})
+	ui.Show(func() bool { return !hasServices.Get() }, func() {
+		ui.Row().Key("logs-node-bar-empty").Style(
+			s.Padding(4, 10, 4, 10), s.Radius(7),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+		).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().LogsNoNodes() }).Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
-	if sel.Trigger.Hovered() {
-		sel.Trigger.Background(p.cardHover)
-	}
-
-	sel.Popup(func(panel ui.Element) {
-		panel.Column().Gap(2).MinWidth(230).
-			AttachTo(sel.Trigger, ui.AnchorBottomStart, ui.AnchorTopStart).
-			Margin(4, 0, 0, 0).
-			Padding(4).Radius(dsRadiusLG).
-			Background(p.card).Border(1, p.border).
-			Shadow(p.popoverShadow())
-		for _, svc := range a.state.Services {
-			svcName := svc.Name
-			if svcName == "" {
-				svcName = svc.ID
-			}
-			dotCol := a.nodeLogStatusDotColor(svc.ID, p)
-			selected := a.logsSelectedNodeID == svc.ID
-			opt := sel.Item(svc.ID).
-				Label("btn-logs-node-" + svc.ID).
-				FillWidth().Padding(6, 10, 6, 10).Radius(6).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10)
-			if opt.Highlighted() {
-				opt.Background(p.elevated)
-			}
-			opt.Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
-					statusDot(c, dotCol)
-					fg := p.textMuted
-					if selected || opt.Highlighted() {
-						fg = p.text
-					}
-					ui.Text(c, svcName).FontSize(12).FontWeight(500).TextColor(fg).SingleLine().Ellipsis("…")
-				})
-				ui.Text(c, nodeCompactMeta(a.resolveDisplayService(svc))).FontSize(11).FontFeatures("tnum").TextColor(p.textDim).NoWrap().Shrink(0)
-			})
-		}
 	})
 
-	if sel.Trigger.Changed() {
-		a.logsPaused = false
-		a.logsFrozenLines = nil
-	}
+	ui.Show(hasServices.Get, func() {
+		type selectedNodeSummary struct {
+			name string
+			meta string
+			col  s.Color
+		}
+		selectedSvcMemo := ui.NewMemo(func() selectedNodeSummary {
+			services := a.sig.services.Get()
+			_ = a.sig.serviceStatusRev.Get()
+			id := effectiveNodeID.Get()
+			var selSvc config.Service
+			found := false
+			for _, svc := range services {
+				if svc.ID == id {
+					selSvc = svc
+					found = true
+					break
+				}
+			}
+			if !found && len(services) > 0 {
+				selSvc = services[0]
+			}
+			name := selSvc.Name
+			if name == "" {
+				name = selSvc.ID
+			}
+			return selectedNodeSummary{
+				name: name,
+				meta: nodeCompactMeta(a.resolveDisplayService(selSvc)),
+				col:  a.nodeLogStatusDotColor(selSvc.ID),
+			}
+		})
+
+		sel := ui.SelectBase(a.sig.logsSelectedNodeID)
+		sel.Trigger.
+			Key("select-logs-node").
+			Label("select-logs-node").
+			Tooltip(func() string { return a.catalogTracked().LogsNodeSelectorLabel() }).
+			Style(
+				s.Height(28), s.Padding(0, 10, 0, 10), s.Radius(7),
+				s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+				s.Hover(s.Background(pal.cardHover)),
+			).
+			OnChange(func() {
+				a.logsSelectedNodeID = a.sig.logsSelectedNodeID.Peek()
+				a.logsPaused = false
+				a.logsFrozenLines = nil
+				a.sig.logsPaused.Set(false)
+				a.sig.logsFrozenLines.Set(nil)
+			}).
+			Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					statusDot(func() s.Color { return selectedSvcMemo.Get().col })
+					ui.Text(func() string { return selectedSvcMemo.Get().name }).
+						Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(150))
+					ui.Text(func() string { return selectedSvcMemo.Get().meta }).
+						Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
+				})
+			})
+
+		sel.Popup(func(panel ui.Element) {
+			panel.Style(
+				s.Direction(s.Vertical), s.Gap(2), s.MinWidth(230),
+				s.Padding(4), s.Radius(dsRadiusLG),
+				s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+				s.Shadow(pal.popoverShadow()),
+			)
+			for _, svc := range a.sig.services.Peek() {
+				svc := svc
+				svcName := svc.Name
+				if svcName == "" {
+					svcName = svc.ID
+				}
+				dotCol := a.nodeLogStatusDotColor(svc.ID)
+				opt := sel.Item(svc.ID).
+					Label("btn-logs-node-" + svc.ID).
+					Style(
+						s.Width(s.Fill), s.Padding(6, 10, 6, 10), s.Radius(6),
+						s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10),
+						s.TextColor(pal.textMuted),
+						s.Hover(s.Background(pal.elevated), s.TextColor(pal.text)),
+						s.Focused(s.Background(pal.elevated), s.TextColor(pal.text)),
+						s.Checked(s.TextColor(pal.text)),
+					)
+				opt.Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						statusDot(dotCol)
+						ui.Text(svcName).Style(s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true), s.Ellipsis("…"))
+					})
+					ui.Text(nodeCompactMeta(a.resolveDisplayService(svc))).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true), s.NoShrink(true))
+				})
+			}
+		}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
+	})
 }
 
 func (a *app) ensureSelectedLogNode() {
 	if len(a.state.Services) == 0 {
-		a.logsSelectedNodeID = ""
+		a.setLogsSelectedNodeID("")
 		return
 	}
 	if a.logsSelectedNodeID != "" {
@@ -396,12 +574,12 @@ func (a *app) ensureSelectedLogNode() {
 		for _, svc := range a.state.Services {
 			st := a.mgr.StatusOf(svc.ID)
 			if st.State == runner.StateRunning || st.State == runner.StateStarting {
-				a.logsSelectedNodeID = svc.ID
+				a.setLogsSelectedNodeID(svc.ID)
 				return
 			}
 		}
 	}
-	a.logsSelectedNodeID = a.state.Services[0].ID
+	a.setLogsSelectedNodeID(a.state.Services[0].ID)
 }
 
 func (a *app) currentLogBuffer() *runner.LogBuffer {
@@ -444,6 +622,12 @@ func (a *app) toggleLogsPause() {
 	if a.logsPaused {
 		a.logsPaused = false
 		a.logsFrozenLines = nil
+		if a.sig.logsPaused != nil {
+			a.sig.logsPaused.Set(false)
+		}
+		if a.sig.logsFrozenLines != nil {
+			a.sig.logsFrozenLines.Set(nil)
+		}
 		return
 	}
 	buf := a.currentLogBuffer()
@@ -453,6 +637,12 @@ func (a *app) toggleLogsPause() {
 		a.logsFrozenLines = []string{}
 	}
 	a.logsPaused = true
+	if a.sig.logsFrozenLines != nil {
+		a.sig.logsFrozenLines.Set(a.logsFrozenLines)
+	}
+	if a.sig.logsPaused != nil {
+		a.sig.logsPaused.Set(true)
+	}
 }
 
 func (a *app) clearCurrentLogs() {
@@ -462,7 +652,11 @@ func (a *app) clearCurrentLogs() {
 	}
 	if a.logsPaused {
 		a.logsFrozenLines = []string{}
+		if a.sig.logsFrozenLines != nil {
+			a.sig.logsFrozenLines.Set(a.logsFrozenLines)
+		}
 	}
+	bumpRev(a.sig.logStreamRev)
 }
 
 func (a *app) effectiveSourceFilter() string {

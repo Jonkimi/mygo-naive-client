@@ -832,6 +832,7 @@ func (a *app) syncBinaryPathAndVersion() {
 	if a.latestRelease != nil {
 		a.hasUpdate = updater.NeedsUpdateWithTag(a.state.InstalledNaiveTag, detected, a.latestRelease.TagName)
 	}
+	bumpRev(a.sig.coreVersionsRev)
 }
 
 func (a *app) syncXrayBinaryPathAndVersion() {
@@ -849,6 +850,7 @@ func (a *app) syncXrayBinaryPathAndVersion() {
 	if a.latestXrayRelease != nil {
 		a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, a.latestXrayRelease.TagName)
 	}
+	bumpRev(a.sig.coreVersionsRev)
 }
 
 func (a *app) boot() {
@@ -2145,6 +2147,7 @@ func (a *app) triggerCheckUpdate(manual bool) {
 		defer cancel()
 		rel, err := updater.CheckLatest(ctx, opts)
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingUpdate = false
 			binPath := a.resolveBinaryPath()
 			var detected string
@@ -2193,6 +2196,7 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 	a.updateError = ""
 	a.updateStageText = "正在获取版本信息..."
 	a.updatePercent = 2
+	bumpRev(a.sig.coreVersionsRev)
 
 	binPath := a.resolveBinaryPath()
 	mirror := a.state.GitHubMirror
@@ -2210,6 +2214,7 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 					a.updatingCore = false
 					a.updateStageText = ""
 					a.updateError = err.Error()
+					bumpRev(a.sig.coreVersionsRev)
 					if isAuto {
 						a.toast("自动更新内核失败: " + err.Error())
 					} else {
@@ -2237,6 +2242,7 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 		)
 
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.updatingCore = false
 			a.latestRelease = rel
 			if err != nil {
@@ -2289,6 +2295,7 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 		defer cancel()
 		rel, err := updater.CheckLatestXray(ctx, opts)
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingXrayUpdate = false
 			binPath := a.resolveXrayBinaryPath()
 			var detected string
@@ -2333,6 +2340,7 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 	}
 	a.updatingXrayCore = true
 	a.updateXrayError = ""
+	bumpRev(a.sig.coreVersionsRev)
 
 	binPath := a.resolveXrayBinaryPath()
 	mirror := a.state.GitHubMirror
@@ -2349,6 +2357,7 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 				a.dispatchUI(func() {
 					a.updatingXrayCore = false
 					a.updateXrayError = err.Error()
+					bumpRev(a.sig.coreVersionsRev)
 					if isAuto {
 						a.toast("自动更新 Xray 失败: " + err.Error())
 					} else {
@@ -2371,6 +2380,7 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 		)
 
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.updatingXrayCore = false
 			a.latestXrayRelease = rel
 			if err != nil {
@@ -2440,6 +2450,7 @@ func (a *app) triggerWarpRegister() {
 		return
 	}
 	a.warpRegistering = true
+	bumpRev(a.sig.cloudflareRev)
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -2449,6 +2460,7 @@ func (a *app) triggerWarpRegister() {
 		defer func() {
 			a.dispatchUI(func() {
 				a.warpRegistering = false
+				bumpRev(a.sig.cloudflareRev)
 				if a.win != nil {
 					a.win.Invalidate()
 				}
@@ -2490,6 +2502,7 @@ func (a *app) triggerWarpBindLicense() {
 		return
 	}
 	a.warpBindingLicense = true
+	bumpRev(a.sig.cloudflareRev)
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -2498,6 +2511,7 @@ func (a *app) triggerWarpBindLicense() {
 		defer func() {
 			a.dispatchUI(func() {
 				a.warpBindingLicense = false
+				bumpRev(a.sig.cloudflareRev)
 				if a.win != nil {
 					a.win.Invalidate()
 				}
@@ -2579,6 +2593,7 @@ func (a *app) triggerWarpEndpointScan() {
 		return
 	}
 	a.warpScanning = true
+	bumpRev(a.sig.cloudflareRev)
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -2607,6 +2622,7 @@ func (a *app) triggerWarpEndpointScan() {
 			PerProbeTimout: 2500 * time.Millisecond,
 		})
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.cloudflareRev) }()
 			a.warpScanning = false
 			cat := a.catalog()
 			if err != nil {
@@ -4323,6 +4339,9 @@ func (a *app) appendSystemLog(level, format string, args ...any) {
 func (a *app) setLogLevel(level string) {
 	norm := normalizeLogLevel(level)
 	a.logsEngineLevel = norm
+	if a.sig.logsEngineLevel != nil {
+		a.sig.logsEngineLevel.Set(norm)
+	}
 	if a.state.LogLevel == norm {
 		return
 	}
@@ -4614,6 +4633,7 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 		return
 	}
 	a.checkingGeodataUpdate = true
+	bumpRev(a.sig.coreVersionsRev)
 	opts := a.buildUpdaterHTTPOptions(20 * time.Second)
 
 	go func() {
@@ -4621,6 +4641,7 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 		defer cancel()
 		rel, err := updater.CheckLatestGeodata(ctx, opts)
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingGeodataUpdate = false
 			a.refreshGeoDataStatus()
 			if err != nil {
@@ -4653,6 +4674,7 @@ func (a *app) triggerUpdateGeoData() {
 		return
 	}
 	a.updatingGeoData = true
+	bumpRev(a.sig.coreVersionsRev)
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -4673,6 +4695,7 @@ func (a *app) triggerUpdateGeoData() {
 		}
 		ver, err := geodata.Update(context.Background(), opts, nil)
 		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.updatingGeoData = false
 			if err != nil {
 				a.toast("规则库更新失败: " + err.Error())

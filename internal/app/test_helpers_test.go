@@ -19,6 +19,17 @@ import (
 	"naive-client/locales"
 )
 
+type mockCloser struct {
+	onClose func() error
+}
+
+func (m mockCloser) Close() error {
+	if m.onClose != nil {
+		return m.onClose()
+	}
+	return nil
+}
+
 type mockTunDev struct {
 	name string
 	done chan struct{}

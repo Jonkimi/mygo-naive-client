@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -11,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"naive-client/internal/config"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/tunhelper"
@@ -100,10 +99,13 @@ func TestTailnetUI_NavigationAndExitNode(t *testing.T) {
 		Mode:    tailnet.ModeHost,
 	}
 	a.tailnetMgr = tailnet.NewManager(cfg, det)
+	a.tailnetUnsub = a.tailnetMgr.Subscribe(func(st tailnet.Status) {
+		a.dispatchUI(func() { bumpRev(a.sig.tailnetRev) })
+	})
 	a.tailnetMgr.Refresh(context.Background())
 
 	// 1. Switch to Tailnet tab
-	a.activeTab = TabTailnet
+	a.setActiveTab(TabTailnet)
 	tt.Frame()
 
 	// 2. Verify node details and peer use configured Tailnet node names (not raw OS hostnames)
@@ -132,6 +134,7 @@ func TestTailnetUI_NavigationAndExitNode(t *testing.T) {
 
 	// 4. Refresh status so that peer.ExitNode == true
 	a.tailnetMgr.Refresh(context.Background())
+	a.drainUI()
 	tt.Frame()
 
 	// 5. Button should now be the active exit node button
@@ -143,6 +146,7 @@ func TestTailnetUI_NavigationAndExitNode(t *testing.T) {
 	if selectedExitNode != "" {
 		t.Errorf("expected exit node cleared, got %s", selectedExitNode)
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Tests inbound sharing switches persist to state and trigger gateway update.
@@ -156,15 +160,15 @@ func TestTailnetUI_SharingToggles(t *testing.T) {
 		},
 	})
 
-	a.activeTab = TabTailnet
+	a.setActiveTab(TabTailnet)
 	tt.Frame()
 
 	// 1. Toggle Expose Mixed Port
-	lblExpose, ok := tt.Find(a.catalog().TailnetExposeMixed())
+	swExpose, ok := tt.AccessByRole(ui.RoleSwitch, a.catalog().TailnetExposeMixed())
 	if !ok {
-		t.Fatal("expected TailnetExposeMixed row")
+		t.Fatal("expected TailnetExposeMixed switch")
 	}
-	tt.ClickAt(850, lblExpose.Y+lblExpose.H/2)
+	tt.ClickAt(ui.Point{X: swExpose.Bounds.X + swExpose.Bounds.W/2, Y: swExpose.Bounds.Y + swExpose.Bounds.H/2})
 	tt.Frame()
 
 	if !a.state.TailnetExposeMixedPort {
@@ -172,22 +176,23 @@ func TestTailnetUI_SharingToggles(t *testing.T) {
 	}
 
 	// 2. Toggle Advertise Exit Node
-	lblExit, ok := tt.Find(a.catalog().TailnetAdvertiseExit())
+	swExit, ok := tt.AccessByRole(ui.RoleSwitch, a.catalog().TailnetAdvertiseExit())
 	if !ok {
-		t.Fatal("expected TailnetAdvertiseExit row")
+		t.Fatal("expected TailnetAdvertiseExit switch")
 	}
-	tt.ClickAt(850, lblExit.Y+lblExit.H/2)
+	tt.ClickAt(ui.Point{X: swExit.Bounds.X + swExit.Bounds.W/2, Y: swExit.Bounds.Y + swExit.Bounds.H/2})
 	tt.Frame()
 
 	if !a.state.TailnetAdvertiseExit {
 		t.Error("expected TailnetAdvertiseExit to be true")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Tests rendering Tailnet auth banner when login is required and error banner when errors occur.
 func TestTailnetUI_EmbeddedAuthAndError(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabTailnet
+	a.setActiveTab(TabTailnet)
 	tt.Frame()
 
 	// 1. Simulate NeedsLogin with AuthURL
@@ -195,15 +200,20 @@ func TestTailnetUI_EmbeddedAuthAndError(t *testing.T) {
 	mockEp := &mockAppHostClient{}
 	det := tailnet.NewDetectorWithClient(mockEp)
 	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeEmbedded}, det)
+	a.tailnetUnsub = a.tailnetMgr.Subscribe(func(st tailnet.Status) {
+		a.dispatchUI(func() { bumpRev(a.sig.tailnetRev) })
+	})
 	a.tailnetMgr.Refresh(context.Background())
 
 	// Simulate error
 	a.tailnetMgr.SetError("内嵌 Tailscale 节点需要添加编译标签 (-tags with_tailscale,with_gvisor)")
+	a.drainUI()
 	tt.Frame()
 
 	if !tt.HasText("内嵌 Tailscale 节点需要添加编译标签") {
 		t.Error("expected error banner text on screen")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Tests Tailnet AuthKey secure persistence without plaintext leak into state.json.
@@ -252,9 +262,10 @@ func TestTailnet_AuthKeySecureStorage(t *testing.T) {
 // Tests advanced embedded settings card is visible only when embedded mode is selected or active.
 func TestTailnetUI_AdvancedCardVisibility(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabTailnet
+	a.setActiveTab(TabTailnet)
 	a.state.TailnetEnabled = true
 	a.state.TailnetMode = string(tailnet.ModeHost)
+	a.syncRoutingSignals()
 	tt.Frame()
 
 	// 1. Host mode: advanced card should be hidden
@@ -264,11 +275,13 @@ func TestTailnetUI_AdvancedCardVisibility(t *testing.T) {
 
 	// 2. Switch to Embedded mode: advanced card should be visible
 	a.state.TailnetMode = string(tailnet.ModeEmbedded)
+	a.syncRoutingSignals()
 	tt.Frame()
 
 	if !tt.HasText(a.catalog().TailnetAdvancedTitle()) {
 		t.Error("expected TailnetAdvancedTitle to be visible in Embedded mode")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Regression: toggling Tailnet mode or sharing switches while in TUN mode must
@@ -303,7 +316,7 @@ func TestTailnetUI_TunModeDoesNotReRequestTunDevice(t *testing.T) {
 		t.Fatalf("expected 1 initial TUN device request, got %d", tunRequestCount)
 	}
 
-	a.activeTab = TabTailnet
+	a.setActiveTab(TabTailnet)
 	tt.Frame()
 
 	// 1. Switch Tailnet mode (e.g., to Host mode)
@@ -317,11 +330,11 @@ func TestTailnetUI_TunModeDoesNotReRequestTunDevice(t *testing.T) {
 	}
 
 	// 2. Toggle Expose Mixed Port switch
-	lblExpose, ok := tt.Find(a.catalog().TailnetExposeMixed())
+	swExpose, ok := tt.AccessByRole(ui.RoleSwitch, a.catalog().TailnetExposeMixed())
 	if !ok {
-		t.Fatal("expected TailnetExposeMixed row")
+		t.Fatal("expected TailnetExposeMixed switch")
 	}
-	tt.ClickAt(850, lblExpose.Y+lblExpose.H/2)
+	tt.ClickAt(ui.Point{X: swExpose.Bounds.X + swExpose.Bounds.W/2, Y: swExpose.Bounds.Y + swExpose.Bounds.H/2})
 	tt.Frame()
 
 	if !a.state.TailnetExposeMixedPort {
@@ -499,12 +512,13 @@ func TestTailnetHostStateSig_ChangesOnHostInterfaceChange(t *testing.T) {
 func TestTailnetErrorBanner_CopyError(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 
-	a.activeTab = TabTailnet
+	a.setActiveTab(TabTailnet)
 	tt.Frame()
 
 	// Set an error on tailnet manager
 	testErr := "tailscale auth failed: key expired"
 	a.tailnetMgr.SetError(testErr)
+	a.drainUI()
 	tt.Frame()
 
 	if !tt.HasText(testErr) {
@@ -523,5 +537,6 @@ func TestTailnetErrorBanner_CopyError(t *testing.T) {
 	if !tt.HasText(a.catalog().ToastErrorCopied()) {
 		t.Fatalf("expected toast %q, got texts: %v", a.catalog().ToastErrorCopied(), tt.Texts())
 	}
+	assertGraphHealthy(t, tt)
 }
 

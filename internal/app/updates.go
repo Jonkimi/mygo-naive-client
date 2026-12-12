@@ -76,6 +76,7 @@ func (a *app) syncClientUpdaterState() {
 	if ops.availableVersion != nil {
 		a.clientAvailableVersion = ops.availableVersion()
 	}
+	a.syncClientUpdaterSignals()
 }
 
 func (a *app) triggerCheckClientUpdates() {
@@ -93,6 +94,7 @@ func (a *app) applyClientAutoCheckUpdates(on bool) {
 	if a.clientUpdater != nil && a.clientUpdater.setAutomaticChecks != nil {
 		a.clientUpdater.setAutomaticChecks(on)
 	}
+	a.syncClientUpdaterSignals()
 }
 
 func (a *app) applyClientAutoDownloadUpdates(on bool) {
@@ -100,6 +102,7 @@ func (a *app) applyClientAutoDownloadUpdates(on bool) {
 	if a.clientUpdater != nil && a.clientUpdater.setAutomaticDownloads != nil {
 		a.clientUpdater.setAutomaticDownloads(on)
 	}
+	a.syncClientUpdaterSignals()
 }
 
 func formatClientVersion(raw, devLabel string) string {
