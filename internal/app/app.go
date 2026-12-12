@@ -204,10 +204,29 @@ type app struct {
 	ipv6ProbeMu            sync.Mutex
 	ipv6Probing            map[string]bool
 	ipv6ProbeURLs          []string
+	geoProbeMu             sync.Mutex
+	geoProbing             map[string]bool
+	geoProbeURLs           []string
+	entryGeoByIP           map[string]telemetry.GeoPoint
+	entryGeoProbeURLFn     func(ip string) []string
 
 	activeTab                  TabID
 	dashboardSelectedLane      string
 	dashboardLanesExpanded     bool
+	dashboardMapExpanded       bool
+	dashboardSelectedMapKey    string
+	dashboardSelectedMapNodeID string
+	dashboardHoveredMapKey     string
+	dashboardHoveredMapNodeID  string
+	dashboardMapExitsScroll    ui.ScrollState
+	dashboardMapHandle         ui.Handle
+	dashboardExpandedMapHandle ui.Handle
+	dashboardAppsCardHandle    ui.Handle
+	dashboardEwmaCardHandle    ui.Handle
+	dashboardMapCanvas         dashboardMapCanvasCache
+	dashboardExpandedMapCanvas dashboardMapCanvasCache
+	dashboardMapCam            dashboardMapCamera
+	dashboardExpandedMapCam    dashboardMapCamera
 	dashboardFailureDrawerOpen bool
 	dashboardEwmaHelpOpen      bool
 	dashboardExpandedScroll    ui.ScrollState
@@ -676,12 +695,14 @@ func (a *app) initSubsystems() {
 			a.tracker.RecordProbe(id, rtt)
 		}
 		a.maybeProbeServiceIPv6(id, true)
+		a.maybeProbeServiceGeo(id, true)
 	}
 	a.mgr.OnAutoProbeSuccess = func(id string, rtt time.Duration) {
 		if a.tracker != nil {
 			a.tracker.RecordAutoProbe(id, rtt)
 		}
 		a.maybeProbeServiceIPv6(id, false)
+		a.maybeProbeServiceGeo(id, false)
 	}
 	a.mgr.OnProbeFailure = func(id string, err error) {
 		if a.tracker != nil {
@@ -697,12 +718,32 @@ func (a *app) initSubsystems() {
 		if a.tracker != nil {
 			a.tracker.ResetNode(svc.ID)
 		}
+		if a.regions != nil {
+			a.regions.ClearRuntimeGeo(svc.ID)
+		}
 		if svc.EffectiveEngine() != config.EngineSingBox && a.isGatewayEnabled() && a.isGatewayActiveOrStarting() {
 			go func() {
 				_ = a.ensureGatewaySynced()
 			}()
 		}
-		if a.headless || !a.state.AutoProbeOnStart {
+		if a.headless {
+			return
+		}
+		if !a.state.AutoProbeOnStart {
+			// Even without startup latency auto-probe, resolve the node's real egress city once in the background.
+			go func() {
+				if svc.EffectiveEngine() != config.EngineSingBox {
+					st := a.mgr.StatusOf(svc.ID)
+					if st.AllocatedPort > 0 {
+						a.waitLocalPortReady(svc.ID, st.AllocatedPort, 2*time.Second)
+					}
+				} else {
+					time.Sleep(200 * time.Millisecond)
+				}
+				if a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
+					a.maybeProbeServiceGeo(svc.ID, false)
+				}
+			}()
 			return
 		}
 		// Cold Start (Path A): Asynchronously probe the newly running service
@@ -849,6 +890,40 @@ func (a *app) boot() {
 	go a.startPeriodicProbe()
 	go a.startTrafficSampler()
 	go a.refreshNodeGeoIPRegions()
+	go a.refreshOriginTraceRegion()
+}
+
+func (a *app) refreshOriginTraceRegion() {
+	if a.headless || a.regions == nil {
+		return
+	}
+	// 1. Prefer city-level direct IP geolocation (ipwho.is -> ipinfo.io) so Origin lands on the user's real city.
+	for _, endpoint := range runner.DefaultOriginGeoURLs {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		body, err := runner.FetchCloudflareTrace(ctx, nil, endpoint)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if pt, ok := telemetry.ParseOriginGeoJSON(body); ok {
+			a.regions.SetOriginGeo(pt)
+			a.dispatchUI(nil)
+			return
+		}
+	}
+
+	// 2. Fallback to lightweight Cloudflare trace (country/colo) if JSON endpoints are unavailable.
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	body, err := runner.FetchCloudflareTrace(ctx, nil, "")
+	if err != nil {
+		return
+	}
+	loc, colo := telemetry.ParseCloudflareTrace(body)
+	if loc != "" || colo != "" {
+		a.regions.SetOriginTrace(loc, colo)
+		a.dispatchUI(nil)
+	}
 }
 
 func (a *app) shouldRefreshTrafficUI() bool {
@@ -908,6 +983,111 @@ func (a *app) resolveNodeCountry(svc config.Service) string {
 	return a.regions.ResolveNodeCountry(svc.ID, svc.Name, svc.Tags)
 }
 
+func extractServiceEntryHost(svc config.Service) string {
+	if svc.Server != "" {
+		return strings.Trim(strings.TrimSpace(svc.Server), "[]")
+	}
+	if raw := svc.PrimaryProxy(); raw != "" {
+		if u, err := url.Parse(strings.TrimSpace(strings.Split(raw, ",")[0])); err == nil && u.Hostname() != "" {
+			return u.Hostname()
+		}
+	}
+	if svc.ExternalURI != "" {
+		if u, err := url.Parse(strings.TrimSpace(svc.ExternalURI)); err == nil && u.Hostname() != "" {
+			return u.Hostname()
+		}
+	}
+	return ""
+}
+
+func (a *app) resolveServiceEntryIP(svc config.Service) net.IP {
+	h := extractServiceEntryHost(svc)
+	if h == "" {
+		return nil
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip
+	}
+	a.resolvedNodeMu.RLock()
+	ips := append([]net.IP(nil), a.resolvedNodeIPs[strings.ToLower(h)]...)
+	a.resolvedNodeMu.RUnlock()
+	for _, ip := range ips {
+		if ip != nil && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsUnspecified() {
+			return ip
+		}
+	}
+	if a.headless {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	lookedUp, err := net.DefaultResolver.LookupIP(ctx, "ip", h)
+	if err != nil {
+		return nil
+	}
+	for _, ip := range lookedUp {
+		if ip != nil && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsUnspecified() {
+			return ip
+		}
+	}
+	return nil
+}
+
+func (a *app) probeServiceEntryGeo(svc config.Service) {
+	if a.regions == nil || svc.ID == "" || svc.IsBuiltinWarp() {
+		return
+	}
+	a.geoProbeMu.Lock()
+	urlFn := a.entryGeoProbeURLFn
+	a.geoProbeMu.Unlock()
+	if a.headless && urlFn == nil {
+		return
+	}
+
+	ip := a.resolveServiceEntryIP(svc)
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() {
+		return
+	}
+	ipStr := ip.String()
+
+	a.geoProbeMu.Lock()
+	if cached, ok := a.entryGeoByIP[ipStr]; ok && cached.Valid {
+		a.geoProbeMu.Unlock()
+		a.regions.SetEntryGeo(svc.ID, cached)
+		return
+	}
+	a.geoProbeMu.Unlock()
+
+	endpoints := []string{
+		"https://ipwho.is/" + ipStr,
+		"https://ipinfo.io/" + ipStr + "/json",
+	}
+	if urlFn != nil {
+		endpoints = urlFn(ipStr)
+	}
+	for _, ep := range endpoints {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		body, err := runner.FetchCloudflareTrace(ctx, nil, ep)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if pt, ok := telemetry.ParseOriginGeoJSON(body); ok {
+			if pt.IP == "" {
+				pt.IP = ipStr
+			}
+			a.geoProbeMu.Lock()
+			if a.entryGeoByIP == nil {
+				a.entryGeoByIP = make(map[string]telemetry.GeoPoint)
+			}
+			a.entryGeoByIP[ipStr] = pt
+			a.geoProbeMu.Unlock()
+			a.regions.SetEntryGeo(svc.ID, pt)
+			return
+		}
+	}
+}
+
 func (a *app) refreshNodeGeoIPRegions() {
 	if a.regions == nil {
 		return
@@ -923,29 +1103,12 @@ func (a *app) refreshNodeGeoIPRegions() {
 	var allIPs []net.IP
 	ipBySvc := make(map[string][]net.IP, len(services))
 
-	extractHost := func(svc config.Service) string {
-		if svc.Server != "" {
-			return strings.Trim(strings.TrimSpace(svc.Server), "[]")
-		}
-		if raw := svc.PrimaryProxy(); raw != "" {
-			if u, err := url.Parse(strings.TrimSpace(strings.Split(raw, ",")[0])); err == nil && u.Hostname() != "" {
-				return u.Hostname()
-			}
-		}
-		if svc.ExternalURI != "" {
-			if u, err := url.Parse(strings.TrimSpace(svc.ExternalURI)); err == nil && u.Hostname() != "" {
-				return u.Hostname()
-			}
-		}
-		return ""
-	}
-
 	a.resolvedNodeMu.RLock()
 	for _, svc := range services {
 		if svc.IsBuiltinWarp() {
 			continue
 		}
-		h := extractHost(svc)
+		h := extractServiceEntryHost(svc)
 		if h == "" {
 			continue
 		}
@@ -1307,6 +1470,119 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 			a.tracker.SetIPv6Capability(svcID, telemetry.IPv6Unsupported)
 		}
 		a.notifyTelemetryUI()
+	}()
+}
+
+const geoProbeTTL = 30 * time.Minute
+
+// maybeProbeServiceGeo detects a running proxy node's real egress city & coordinates through its
+// own proxy transport (ipwho.is -> ipinfo.io -> Cloudflare trace) so nodes without city keywords in
+// their name still plot accurately at their true city on the global map.
+func (a *app) maybeProbeServiceGeo(svcID string, force bool) {
+	if a.mgr == nil || a.regions == nil || svcID == "" {
+		return
+	}
+	if a.mgr.StatusOf(svcID).State != runner.StateRunning {
+		return
+	}
+	var target config.Service
+	found := false
+	for _, svc := range a.snapshotServices() {
+		if svc.ID == svcID {
+			target = svc
+			found = true
+			break
+		}
+	}
+	if !found && svcID == config.BuiltinWarpServiceID {
+		target = config.Service{
+			ID:       config.BuiltinWarpServiceID,
+			Name:     "Cloudflare WARP",
+			Protocol: config.ProtoWARP,
+			Engine:   config.EngineSingBox,
+		}
+		found = true
+	}
+	if !found {
+		return
+	}
+	if !force && !a.regions.NeedsGeoProbe(svcID, geoProbeTTL) {
+		return
+	}
+	a.geoProbeMu.Lock()
+	if a.headless && len(a.geoProbeURLs) == 0 {
+		a.geoProbeMu.Unlock()
+		return
+	}
+	if a.geoProbing == nil {
+		a.geoProbing = make(map[string]bool)
+	}
+	if a.geoProbing[svcID] {
+		a.geoProbeMu.Unlock()
+		return
+	}
+	a.geoProbing[svcID] = true
+	customURLs := append([]string(nil), a.geoProbeURLs...)
+	a.geoProbeMu.Unlock()
+
+	go func() {
+		defer func() {
+			a.geoProbeMu.Lock()
+			delete(a.geoProbing, svcID)
+			a.geoProbeMu.Unlock()
+		}()
+
+		urls := customURLs
+		useTraceFallback := false
+		if len(urls) == 0 {
+			urls = runner.DefaultOriginGeoURLs
+			useTraceFallback = true
+		}
+
+		// Resolve configured entry/relay server IP city in parallel (deduplicated by IP) so
+		// relay/IPLC/WARP nodes can render authentic Origin -> Entry -> Exit multi-hop paths.
+		if target.EffectiveProtocol() != config.ProtoWARP {
+			a.probeServiceEntryGeo(target)
+		}
+
+		for _, endpoint := range urls {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			body, err := a.mgr.FetchServiceURLCtx(ctx, target, endpoint)
+			cancel()
+			if err != nil {
+				continue
+			}
+			if pt, ok := telemetry.ParseOriginGeoJSON(body); ok {
+				a.regions.SetRuntimeGeo(svcID, pt)
+				a.notifyTelemetryUI()
+				return
+			}
+			if loc, colo, ip := telemetry.ParseCloudflareTraceFull(body); loc != "" || colo != "" {
+				pt := telemetry.ResolveGeoLocation(loc, colo, target.Name, target.Tags)
+				if pt.Valid {
+					pt.IP = ip
+					a.regions.SetRuntimeGeo(svcID, pt)
+					a.notifyTelemetryUI()
+					return
+				}
+			}
+		}
+
+		if useTraceFallback {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			body, err := a.mgr.FetchServiceURLCtx(ctx, target, runner.DefaultTraceURL)
+			cancel()
+			if err == nil {
+				if loc, colo, ip := telemetry.ParseCloudflareTraceFull(body); loc != "" || colo != "" {
+					pt := telemetry.ResolveGeoLocation(loc, colo, target.Name, target.Tags)
+					if pt.Valid {
+						pt.IP = ip
+						a.regions.SetRuntimeGeo(svcID, pt)
+						a.notifyTelemetryUI()
+					}
+				}
+			}
+		}
 	}()
 }
 

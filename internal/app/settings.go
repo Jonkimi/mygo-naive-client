@@ -48,6 +48,7 @@ type PersistedState struct {
 	Appearance              string              `json:"appearance,omitempty"`
 	AppIcon                 string              `json:"appIcon,omitempty"`
 	SidebarCollapsed        bool                `json:"sidebarCollapsed,omitempty"`
+	DashboardTopologyView   string              `json:"dashboardTopologyView,omitempty"`
 	GatewayEnabled          bool                `json:"gatewayEnabled"`
 	GatewayPort             int                 `json:"gatewayPort,omitempty"`
 	GatewayAllowLAN         bool                `json:"gatewayAllowLan,omitempty"`

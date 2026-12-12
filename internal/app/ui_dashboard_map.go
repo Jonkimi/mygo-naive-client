@@ -1,0 +1,2773 @@
+package app
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/ui"
+	"golang.org/x/image/vector"
+
+	"naive-client/internal/config"
+	"naive-client/internal/runner"
+	"naive-client/internal/telemetry"
+)
+
+const (
+	dashboardTopologyViewLanes  = "lanes"
+	dashboardTopologyViewMap    = "map"
+	dashboardMapOriginDirectKey = "ORIGIN_DIRECT"
+	mapBasemapSettleDelay       = 130 * time.Millisecond
+)
+
+// dashboardMapCanvasCache caches the static vector world basemap rasterized to an immutable RGBA Bitmap.
+// Using an offscreen RGBA Bitmap avoids contending with MyGo's transient path MaskAtlas during atlas growth.
+type dashboardMapCanvasCache struct {
+	bitmap *ui.Bitmap
+	w      int
+	h      int
+	dark   bool
+	win    mapGeoWindow
+	vp     ui.Rect // viewport rect relative to container bounds origin
+}
+
+// dashboardMapCamera tracks interactive zoom/pan state independently for compact and expanded maps.
+type dashboardMapCamera struct {
+	Manual       bool
+	Window       mapGeoWindow
+	LastEditAt   time.Time
+	Dragging     bool
+	DragMoved    bool
+	DragStartX   float32
+	DragStartY   float32
+	DragStartWin mapGeoWindow
+}
+
+func (cam *dashboardMapCamera) reset() {
+	cam.Manual = false
+	cam.Window = mapGeoWindow{}
+	cam.LastEditAt = time.Time{}
+	cam.Dragging = false
+	cam.DragMoved = false
+}
+
+// dashboardMapExitNode represents a single unfolded exit node for tooltips and the panoramic Active Exits panel.
+type dashboardMapExitNode struct {
+	NodeID      string
+	Name        string
+	ClusterKey  string
+	CountryCode string
+	City        string
+	Colo        string
+	Lat         float32
+	Lon         float32
+	EntryGeo    telemetry.GeoPoint
+	HasRelay    bool // Distinct entry -> exit relay (for Tooltip & Active Exits text)
+	PlotRelay   bool // Visually separate enough to plot an intermediate diamond hop on the map
+	DownloadBps float64
+	UploadBps   float64
+	ActiveConns int64
+	EWMAMs      int64
+	HasEWMA     bool
+	Running     bool
+	IsBroken    bool
+	ChainedWarp bool
+	IsWarp      bool
+	LaneIDs     []string
+}
+
+func (n dashboardMapExitNode) totalRate() float64 {
+	return n.DownloadBps + n.UploadBps
+}
+
+func formatGeoShort(g telemetry.GeoPoint) string {
+	if g.City != "" {
+		return g.City
+	}
+	return g.CountryCode
+}
+
+// locationParts splits the Active Exits route subtitle into a neutral base segment and an optional amber WARP next-hop.
+// Chained WARP nodes display as "Entry → City (WARP)" (or "→ City (WARP)" when entry city is unknown) instead of a badge.
+func (n dashboardMapExitNode) locationParts() (base string, warpHop string) {
+	cityShort := n.City
+	if cityShort == "" {
+		cityShort = n.CountryCode
+	}
+	if n.IsWarp {
+		if cityShort != "" && !strings.EqualFold(cityShort, "WARP Edge") {
+			return "", fmt.Sprintf("%s (WARP)", cityShort)
+		}
+		if n.CountryCode != "" {
+			return "", fmt.Sprintf("%s (WARP)", n.CountryCode)
+		}
+		return "", "WARP"
+	}
+	if n.ChainedWarp {
+		hop := "→ WARP"
+		if cityShort != "" {
+			hop = fmt.Sprintf("→ %s (WARP)", cityShort)
+		}
+		if n.EntryGeo.Valid {
+			if entryLbl := formatGeoShort(n.EntryGeo); entryLbl != "" {
+				return entryLbl, hop
+			}
+		}
+		return "", hop
+	}
+	exitLbl := n.ClusterKey
+	switch {
+	case n.City != "" && n.CountryCode != "":
+		exitLbl = fmt.Sprintf("%s · %s", n.City, n.CountryCode)
+	case n.CountryCode != "":
+		exitLbl = n.CountryCode
+	}
+	if n.HasRelay && n.EntryGeo.Valid {
+		if entryLbl := formatGeoShort(n.EntryGeo); entryLbl != "" {
+			return fmt.Sprintf("%s → %s", entryLbl, exitLbl), ""
+		}
+	}
+	return exitLbl, ""
+}
+
+func (n dashboardMapExitNode) locationLabel() string {
+	base, warpHop := n.locationParts()
+	if base != "" && warpHop != "" {
+		return base + " " + warpHop
+	}
+	if warpHop != "" {
+		return warpHop
+	}
+	return base
+}
+
+// dashboardMapCluster represents a geographic hub (country/city) aggregating one or more co-located exit nodes on the map.
+type dashboardMapCluster struct {
+	Key              string // Stable ASCII key, e.g. "JP-Tokyo", "US-San-Jose", "WARP"
+	CountryCode      string // ISO-2 country code (e.g. "JP") or "MESH" / "LAN"
+	City             string
+	Colo             string
+	Lat              float32
+	Lon              float32
+	HasDirectHop     bool               // True when at least one node in this cluster connects directly (1-hop)
+	DirectHopDL      float64            // Sum of download Bps across 1-hop nodes in this cluster
+	DirectHopUL      float64            // Sum of upload Bps across 1-hop nodes in this cluster
+	RelayGeo         telemetry.GeoPoint // Intermediate entry/relay location for 2-hop nodes in this cluster
+	HasRelay         bool               // True when at least one node in this cluster plots a 2-hop Origin -> Entry -> Exit path
+	RelayHopDL       float64            // Sum of download Bps across 2-hop relay nodes in this cluster
+	RelayHopUL       float64            // Sum of upload Bps across 2-hop relay nodes in this cluster
+	RelayChainedWarp bool               // True when the 2-hop relay path represents a chained Proxy -> WARP hop
+	NodeIDs          []string
+	NodeNames        []string
+	Nodes            []dashboardMapExitNode
+	LaneIDs          []string
+	DownloadBps      float64
+	UploadBps        float64
+	ActiveConns      int64
+	BestEWMAMs       int64
+	HasEWMA          bool
+	HasRunning       bool
+	AnyBroken        bool
+	AnyChainedWarp   bool
+	IsWarp           bool
+	IsDirect         bool
+	IsTailnet        bool
+}
+
+// dashboardMapScene holds immutable view data for one frame of the global trajectory map.
+type dashboardMapScene struct {
+	Origin             telemetry.GeoPoint
+	Clusters           []dashboardMapCluster
+	Exits              []dashboardMapExitNode // Unfolded per-node list sorted by live throughput desc
+	DirectDownloadBps  float64
+	DirectUploadBps    float64
+	DirectRateBps      float64
+	DirectConns        int64
+	DirectLaneIDs      []string
+	TailnetDownloadBps float64
+	TailnetUploadBps   float64
+	TailnetRateBps     float64
+	TailnetConns       int64
+	TailnetLaneIDs     []string
+	MaxClusterRate     float64
+	TotalActiveBps     float64
+	ActiveClusters     int
+}
+
+func (c dashboardMapCluster) totalRate() float64 {
+	return c.DownloadBps + c.UploadBps
+}
+
+func (c dashboardMapCluster) displayName() string {
+	switch {
+	case c.City != "" && c.CountryCode != "":
+		return fmt.Sprintf("%s · %s", c.City, c.CountryCode)
+	case c.CountryCode != "":
+		return c.CountryCode
+	case len(c.NodeNames) > 0:
+		return c.NodeNames[0]
+	default:
+		return c.Key
+	}
+}
+
+func (c dashboardMapCluster) mapLabel(directLabel string, showCity bool) string {
+	if c.IsDirect {
+		if directLabel != "" {
+			return directLabel
+		}
+		return "DIR"
+	}
+	if c.IsTailnet {
+		return "MESH"
+	}
+	if showCity && c.City != "" {
+		return c.City
+	}
+	if c.CountryCode != "" {
+		return c.CountryCode
+	}
+	if c.City != "" {
+		return c.City
+	}
+	if c.IsWarp {
+		return "WARP"
+	}
+	return c.Key
+}
+
+func sanitizeMapKeyToken(s string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.TrimSpace(s) {
+		isAlnum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if isAlnum {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func clusterKeyForGeo(geo telemetry.GeoPoint, fallbackID string) string {
+	cc := strings.ToUpper(strings.TrimSpace(geo.CountryCode))
+	city := sanitizeMapKeyToken(geo.City)
+	if cc != "" && city != "" {
+		return cc + "-" + city
+	}
+	if cc != "" {
+		return cc
+	}
+	if tok := sanitizeMapKeyToken(fallbackID); tok != "" {
+		return tok
+	}
+	return "UNKNOWN"
+}
+
+func (a *app) dashboardTopologyView() string {
+	if a.state.DashboardTopologyView == dashboardTopologyViewMap {
+		return dashboardTopologyViewMap
+	}
+	return dashboardTopologyViewLanes
+}
+
+func (a *app) setDashboardTopologyView(view string) {
+	if view != dashboardTopologyViewMap {
+		view = dashboardTopologyViewLanes
+	}
+	if a.state.DashboardTopologyView == view {
+		return
+	}
+	a.state.DashboardTopologyView = view
+	if view == dashboardTopologyViewLanes {
+		a.dashboardSelectedMapKey = ""
+		a.dashboardSelectedMapNodeID = ""
+		a.dashboardMapExpanded = false
+		a.dashboardExpandedMapCam.reset()
+		a.dashboardMapCam.reset()
+	} else {
+		a.dashboardSelectedLane = ""
+		a.dashboardLanesExpanded = false
+	}
+	a.saveState()
+}
+
+// isWarpRoutedLane reports whether a dashboard routing lane exits via standalone built-in WARP
+// (including domestic "Local Direct" rules when WARP is enabled on them).
+func isWarpRoutedLane(lane dashboardLaneItem) bool {
+	if lane.PrimaryWarpBadge != "" && !strings.HasPrefix(lane.PrimaryWarpBadge, "+") {
+		return true
+	}
+	return len(lane.CandidateNodeID) == 1 && lane.CandidateNodeID[0] == config.BuiltinWarpServiceID
+}
+
+// buildDashboardMapScene aggregates running proxy nodes, chained WARP hops, direct/tailnet flows,
+// and live outbound throughput into geographic clusters for Plan A rendering.
+func (a *app) buildDashboardMapScene(
+	poolNodes []dashboardPoolNodeItem,
+	lanes []dashboardLaneItem,
+	outboundStats map[string]telemetry.OutboundTrafficStats,
+) dashboardMapScene {
+	origin := telemetry.DefaultOriginGeo(a.state.Language)
+	if a.regions != nil {
+		origin = a.regions.OriginGeo(a.state.Language)
+	}
+
+	scene := dashboardMapScene{
+		Origin: origin,
+	}
+
+	// Build candidate lane lookup by node ID so clicking a map cluster can cross-filter App Traffic
+	// even when no live connection is open at the exact instant of click.
+	lanesByNode := make(map[string][]string)
+	for _, lane := range lanes {
+		for _, nid := range lane.CandidateNodeID {
+			lanesByNode[nid] = append(lanesByNode[nid], lane.ID)
+		}
+	}
+
+	clusterMap := make(map[string]*dashboardMapCluster)
+	clusterLaneSets := make(map[string]map[string]struct{})
+	ensureCluster := func(key string, geo telemetry.GeoPoint) *dashboardMapCluster {
+		cl, ok := clusterMap[key]
+		if !ok {
+			cl = &dashboardMapCluster{
+				Key:         key,
+				CountryCode: geo.CountryCode,
+				City:        geo.City,
+				Colo:        geo.Colo,
+				Lat:         geo.Lat,
+				Lon:         geo.Lon,
+			}
+			clusterMap[key] = cl
+			clusterLaneSets[key] = make(map[string]struct{})
+		} else if cl.Colo == "" && geo.Colo != "" {
+			cl.Colo = geo.Colo
+		}
+		return cl
+	}
+
+	addClusterLanes := func(key string, ids []string) {
+		set := clusterLaneSets[key]
+		if set == nil {
+			set = make(map[string]struct{})
+			clusterLaneSets[key] = set
+		}
+		for _, id := range ids {
+			if id != "" {
+				set[id] = struct{}{}
+			}
+		}
+	}
+
+	seenNodes := make(map[string]bool)
+	for _, n := range poolNodes {
+		svc := n.Service
+		seenNodes[svc.ID] = true
+		st, hasStats := outboundStats[svc.ID]
+		if !n.Running && (!hasStats || (st.DownloadBps+st.UploadBps <= 0 && st.ActiveConns == 0)) {
+			continue
+		}
+
+		warpChained := n.WarpChained || st.ChainedWarp
+		var geo, entryGeo telemetry.GeoPoint
+		var hasVerifiedExit bool
+		if a.regions != nil {
+			geo = a.regions.ResolveNodeGeo(svc.ID, svc.Name, svc.Tags)
+			hasVerifiedExit = a.regions.HasRuntimeGeo(svc.ID)
+			if hasVerifiedExit || warpChained {
+				entryGeo = a.regions.ResolveNodeEntryGeo(svc.ID)
+			}
+		} else {
+			geo = telemetry.ResolveGeoLocation("", "", svc.Name, svc.Tags)
+		}
+		if !geo.Valid {
+			continue
+		}
+		hasRelay := hasVerifiedExit && telemetry.HasDistinctRelay(entryGeo, geo)
+		plotRelay := hasVerifiedExit && telemetry.ShouldPlotRelayHop(origin, entryGeo, geo)
+
+		key := clusterKeyForGeo(geo, svc.ID)
+		cl := ensureCluster(key, geo)
+		cl.NodeIDs = append(cl.NodeIDs, svc.ID)
+		cl.NodeNames = append(cl.NodeNames, svc.Name)
+		if n.Running {
+			cl.HasRunning = true
+		}
+		if n.HasEWMA && n.EWMAMs > 0 && (!cl.HasEWMA || n.EWMAMs < cl.BestEWMAMs) {
+			cl.BestEWMAMs = n.EWMAMs
+			cl.HasEWMA = true
+		}
+		if n.IsBroken {
+			cl.AnyBroken = true
+		}
+		if n.WarpChained || st.ChainedWarp {
+			cl.AnyChainedWarp = true
+		}
+		var nodeLanes []string
+		if hasStats {
+			cl.DownloadBps += st.DownloadBps
+			cl.UploadBps += st.UploadBps
+			cl.ActiveConns += st.ActiveConns
+			addClusterLanes(key, st.LaneIDs)
+			nodeLanes = append(nodeLanes, st.LaneIDs...)
+		}
+		addClusterLanes(key, lanesByNode[svc.ID])
+		nodeLanes = append(nodeLanes, lanesByNode[svc.ID]...)
+		exitNode := dashboardMapExitNode{
+			NodeID:      svc.ID,
+			Name:        svc.Name,
+			ClusterKey:  key,
+			CountryCode: geo.CountryCode,
+			City:        geo.City,
+			Colo:        geo.Colo,
+			Lat:         geo.Lat,
+			Lon:         geo.Lon,
+			EntryGeo:    entryGeo,
+			HasRelay:    hasRelay,
+			PlotRelay:   plotRelay,
+			DownloadBps: st.DownloadBps,
+			UploadBps:   st.UploadBps,
+			ActiveConns: st.ActiveConns,
+			EWMAMs:      n.EWMAMs,
+			HasEWMA:     n.HasEWMA,
+			Running:     n.Running,
+			IsBroken:    n.IsBroken,
+			ChainedWarp: n.WarpChained || st.ChainedWarp,
+			LaneIDs:     dedupeSortedStrings(nodeLanes),
+		}
+		cl.Nodes = append(cl.Nodes, exitNode)
+		scene.Exits = append(scene.Exits, exitNode)
+	}
+
+	// Include standalone WARP, Direct, and Tailnet outbound stats.
+	var directDL, directUL float64
+	var directConns int64
+	var directLanes []string
+	var tailnetDL, tailnetUL float64
+	var tailnetConns int64
+	var tailnetLanes []string
+	var warpDL, warpUL float64
+	var warpConns int64
+	var warpLanes []string
+	hasWarpOutbound := false
+
+	for outID, st := range outboundStats {
+		if seenNodes[outID] {
+			continue
+		}
+		rate := st.DownloadBps + st.UploadBps
+		if rate <= 0 && st.ActiveConns == 0 {
+			continue
+		}
+		lower := strings.ToLower(strings.TrimSpace(outID))
+		switch {
+		case lower == "direct":
+			directDL += st.DownloadBps
+			directUL += st.UploadBps
+			directConns += st.ActiveConns
+			directLanes = append(directLanes, st.LaneIDs...)
+		case lower == "tailscale" || lower == "tailscale-host":
+			tailnetDL += st.DownloadBps
+			tailnetUL += st.UploadBps
+			tailnetConns += st.ActiveConns
+			tailnetLanes = append(tailnetLanes, st.LaneIDs...)
+		case lower == "warp" || outID == config.BuiltinWarpServiceID:
+			warpDL += st.DownloadBps
+			warpUL += st.UploadBps
+			warpConns += st.ActiveConns
+			warpLanes = append(warpLanes, st.LaneIDs...)
+			hasWarpOutbound = true
+		}
+	}
+
+	// Fold lane-level direct/tailnet/WARP speed and collect lane IDs for cross-filtering.
+	// Domestic rules routed through built-in WARP (e.g. Local Direct with WARP enabled) must NEVER
+	// be folded into Local Direct, otherwise Active Exits double-counts the same traffic under both
+	// "Local Direct" and "Cloudflare WARP".
+	hasDirectOutbound := directDL+directUL > 0 || directConns > 0
+	hasTailnetOutbound := tailnetDL+tailnetUL > 0 || tailnetConns > 0
+	for _, lane := range lanes {
+		if lane.RegionCode == "MESH" {
+			tailnetLanes = append(tailnetLanes, lane.ID)
+			if !hasTailnetOutbound && (lane.DownloadBps+lane.UploadBps) > 0 {
+				tailnetDL += lane.DownloadBps
+				tailnetUL += lane.UploadBps
+			}
+		} else if isWarpRoutedLane(lane) {
+			warpLanes = append(warpLanes, lane.ID)
+			if !hasWarpOutbound && (lane.DownloadBps+lane.UploadBps) > 0 {
+				warpDL += lane.DownloadBps
+				warpUL += lane.UploadBps
+			}
+		} else if lane.IsDirect {
+			directLanes = append(directLanes, lane.ID)
+			if !hasDirectOutbound && (lane.DownloadBps+lane.UploadBps) > 0 {
+				directDL += lane.DownloadBps
+				directUL += lane.UploadBps
+			}
+		}
+	}
+	warpLanes = append(warpLanes, lanesByNode[config.BuiltinWarpServiceID]...)
+
+	warpRunning := a.mgr != nil && a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning
+	if hasWarpOutbound || warpDL+warpUL > 0 || warpConns > 0 || (warpRunning && len(warpLanes) > 0) {
+		var geo telemetry.GeoPoint
+		if a.regions != nil {
+			geo = a.regions.ResolveNodeGeo(config.BuiltinWarpServiceID, "WARP", nil)
+			if warpRunning && a.regions.NeedsGeoProbe(config.BuiltinWarpServiceID, geoProbeTTL) {
+				a.maybeProbeServiceGeo(config.BuiltinWarpServiceID, false)
+			}
+		}
+		var warpEWMAMs int64
+		var warpHasEWMA bool
+		var warpBroken bool
+		if a.tracker != nil {
+			sc := a.tracker.GetScore(config.BuiltinWarpServiceID)
+			if sc.EWMA > 0 {
+				warpEWMAMs = max(1, sc.EWMA.Milliseconds())
+				warpHasEWMA = true
+			}
+			warpBroken = sc.IsBroken
+		}
+		if !warpHasEWMA && a.mgr != nil {
+			if rt := a.mgr.StatusOf(config.BuiltinWarpServiceID); rt.Latency > 0 {
+				warpEWMAMs = max(1, rt.Latency.Milliseconds())
+				warpHasEWMA = true
+			}
+		}
+		key := "WARP"
+		warpExit := dashboardMapExitNode{
+			NodeID:      config.BuiltinWarpServiceID,
+			Name:        "Cloudflare WARP",
+			ClusterKey:  key,
+			CountryCode: geo.CountryCode,
+			City:        geo.City,
+			Colo:        geo.Colo,
+			Lat:         geo.Lat,
+			Lon:         geo.Lon,
+			DownloadBps: warpDL,
+			UploadBps:   warpUL,
+			ActiveConns: warpConns,
+			EWMAMs:      warpEWMAMs,
+			HasEWMA:     warpHasEWMA,
+			Running:     true,
+			IsBroken:    warpBroken,
+			IsWarp:      true,
+			LaneIDs:     dedupeSortedStrings(warpLanes),
+		}
+		// Only plot standalone WARP on the geographic map once its real egress coordinates are known;
+		// never fabricate a synthetic offset pin (e.g. origin+12°E) in the wrong city/ocean.
+		if geo.Valid {
+			cl := ensureCluster(key, geo)
+			cl.IsWarp = true
+			cl.HasRunning = true
+			cl.AnyBroken = cl.AnyBroken || warpBroken
+			if warpHasEWMA && (!cl.HasEWMA || warpEWMAMs < cl.BestEWMAMs) {
+				cl.BestEWMAMs = warpEWMAMs
+				cl.HasEWMA = true
+			}
+			cl.NodeIDs = append(cl.NodeIDs, config.BuiltinWarpServiceID)
+			cl.NodeNames = append(cl.NodeNames, "Cloudflare WARP")
+			cl.DownloadBps += warpDL
+			cl.UploadBps += warpUL
+			cl.ActiveConns += warpConns
+			addClusterLanes(key, warpLanes)
+			cl.Nodes = append(cl.Nodes, warpExit)
+		}
+		scene.Exits = append(scene.Exits, warpExit)
+	}
+
+	scene.DirectDownloadBps = directDL
+	scene.DirectUploadBps = directUL
+	scene.DirectRateBps = directDL + directUL
+	scene.DirectConns = directConns
+	scene.DirectLaneIDs = dedupeSortedStrings(directLanes)
+	scene.TailnetDownloadBps = tailnetDL
+	scene.TailnetUploadBps = tailnetUL
+	scene.TailnetRateBps = tailnetDL + tailnetUL
+	scene.TailnetConns = tailnetConns
+	scene.TailnetLaneIDs = dedupeSortedStrings(tailnetLanes)
+	scene.TotalActiveBps += scene.DirectRateBps + scene.TailnetRateBps
+
+	sortExitNodes := func(list []dashboardMapExitNode) {
+		sort.Slice(list, func(i, j int) bool {
+			ri, rj := list[i].totalRate(), list[j].totalRate()
+			if ri != rj {
+				return ri > rj
+			}
+			if list[i].ActiveConns != list[j].ActiveConns {
+				return list[i].ActiveConns > list[j].ActiveConns
+			}
+			if list[i].IsBroken != list[j].IsBroken {
+				return !list[i].IsBroken
+			}
+			if list[i].HasEWMA && list[j].HasEWMA && list[i].EWMAMs != list[j].EWMAMs {
+				return list[i].EWMAMs < list[j].EWMAMs
+			}
+			return list[i].Name < list[j].Name
+		})
+	}
+
+	clusters := make([]dashboardMapCluster, 0, len(clusterMap))
+	for key, cl := range clusterMap {
+		sortExitNodes(cl.Nodes)
+		// Preserve both direct 1-hop paths and 2-hop relay paths independently so a relay node
+		// in the same city never erases single-hop direct trajectories.
+		for _, nd := range cl.Nodes {
+			if nd.PlotRelay && nd.EntryGeo.Valid {
+				if !cl.HasRelay {
+					cl.RelayGeo = nd.EntryGeo
+					cl.HasRelay = true
+				}
+				cl.RelayHopDL += nd.DownloadBps
+				cl.RelayHopUL += nd.UploadBps
+				if nd.ChainedWarp {
+					cl.RelayChainedWarp = true
+				}
+			} else {
+				cl.HasDirectHop = true
+				cl.DirectHopDL += nd.DownloadBps
+				cl.DirectHopUL += nd.UploadBps
+			}
+		}
+		if !cl.HasDirectHop && !cl.HasRelay {
+			cl.HasDirectHop = true
+			cl.DirectHopDL = cl.DownloadBps
+			cl.DirectHopUL = cl.UploadBps
+		}
+		if set := clusterLaneSets[key]; len(set) > 0 {
+			cl.LaneIDs = make([]string, 0, len(set))
+			for lid := range set {
+				cl.LaneIDs = append(cl.LaneIDs, lid)
+			}
+			sort.Strings(cl.LaneIDs)
+		}
+		// Only mark cluster broken if every node in it is broken and none are healthy running.
+		if cl.AnyBroken && len(cl.NodeIDs) > 1 {
+			allBroken := true
+			for _, nid := range cl.NodeIDs {
+				for _, pn := range poolNodes {
+					if pn.Service.ID == nid && pn.Running && !pn.IsBroken {
+						allBroken = false
+						break
+					}
+				}
+				if !allBroken {
+					break
+				}
+			}
+			cl.AnyBroken = allBroken
+		}
+		rate := cl.totalRate()
+		if rate > scene.MaxClusterRate {
+			scene.MaxClusterRate = rate
+		}
+		if rate > 0 {
+			scene.TotalActiveBps += rate
+			scene.ActiveClusters++
+		}
+		clusters = append(clusters, *cl)
+	}
+
+	sort.Slice(clusters, func(i, j int) bool {
+		ri, rj := clusters[i].totalRate(), clusters[j].totalRate()
+		if ri != rj {
+			return ri > rj
+		}
+		if clusters[i].ActiveConns != clusters[j].ActiveConns {
+			return clusters[i].ActiveConns > clusters[j].ActiveConns
+		}
+		if clusters[i].HasRunning != clusters[j].HasRunning {
+			return clusters[i].HasRunning
+		}
+		return clusters[i].Key < clusters[j].Key
+	})
+
+	sortExitNodes(scene.Exits)
+	scene.Clusters = clusters
+	return scene
+}
+
+func uiColorToNRGBA(c ui.Color) color.NRGBA {
+	return color.NRGBA{R: c.R, G: c.G, B: c.B, A: c.A}
+}
+
+func blendPixelOver(img *image.RGBA, x, y int, c color.NRGBA) {
+	if x < 0 || y < 0 || x >= img.Rect.Dx() || y >= img.Rect.Dy() || c.A == 0 {
+		return
+	}
+	off := img.PixOffset(x, y)
+	sa := uint32(c.A)
+	inv := 255 - sa
+	// img.Pix stores premultiplied RGBA; c is non-premultiplied NRGBA.
+	sr := (uint32(c.R)*sa + 127) / 255
+	sg := (uint32(c.G)*sa + 127) / 255
+	sb := (uint32(c.B)*sa + 127) / 255
+
+	dr := uint32(img.Pix[off+0])
+	dg := uint32(img.Pix[off+1])
+	db := uint32(img.Pix[off+2])
+	da := uint32(img.Pix[off+3])
+
+	img.Pix[off+0] = uint8(min(255, sr+(dr*inv+127)/255))
+	img.Pix[off+1] = uint8(min(255, sg+(dg*inv+127)/255))
+	img.Pix[off+2] = uint8(min(255, sb+(db*inv+127)/255))
+	img.Pix[off+3] = uint8(min(255, sa+(da*inv+127)/255))
+}
+
+// drawAALine draws an anti-aliased Xiaolin Wu line segment into img, clipping out-of-bounds spans first.
+func drawAALine(img *image.RGBA, x0, y0, x1, y1 float32, c color.NRGBA) {
+	if c.A == 0 {
+		return
+	}
+	maxX := float32(img.Rect.Dx())
+	maxY := float32(img.Rect.Dy())
+	// Quick reject when segment bbox does not intersect image bounds.
+	if (x0 < -2 && x1 < -2) || (x0 > maxX+2 && x1 > maxX+2) ||
+		(y0 < -2 && y1 < -2) || (y0 > maxY+2 && y1 > maxY+2) {
+		return
+	}
+	steep := math.Abs(float64(y1-y0)) > math.Abs(float64(x1-x0))
+	if steep {
+		x0, y0 = y0, x0
+		x1, y1 = y1, x1
+	}
+	if x0 > x1 {
+		x0, x1 = x1, x0
+		y0, y1 = y1, y0
+	}
+	dx := x1 - x0
+	dy := y1 - y0
+	grad := float32(0)
+	if dx > 1e-4 {
+		grad = dy / dx
+	}
+
+	limit := img.Rect.Dx()
+	if steep {
+		limit = img.Rect.Dy()
+	}
+
+	plot := func(px, py int, cov float32) {
+		if cov <= 0 {
+			return
+		}
+		if cov > 1 {
+			cov = 1
+		}
+		col := c
+		col.A = uint8(float32(c.A)*cov + 0.5)
+		if steep {
+			blendPixelOver(img, py, px, col)
+		} else {
+			blendPixelOver(img, px, py, col)
+		}
+	}
+
+	xStart := int(math.Round(float64(x0)))
+	xEnd := int(math.Round(float64(x1)))
+	if xStart < -1 {
+		xStart = -1
+	}
+	if xEnd > limit {
+		xEnd = limit
+	}
+	y := y0 + grad*(float32(xStart)-x0)
+	for x := xStart; x <= xEnd; x++ {
+		iy := int(math.Floor(float64(y)))
+		frac := y - float32(iy)
+		plot(x, iy, 1-frac)
+		plot(x, iy+1, frac)
+		y += grad
+	}
+}
+
+func resolveMapViewportAndWindow(bounds ui.Rect, scene dashboardMapScene, expanded bool, cam *dashboardMapCamera) (ui.Rect, mapGeoWindow) {
+	availW := max(1, bounds.W-8)
+	availH := max(1, bounds.H-8)
+	if cam != nil && cam.Manual && cam.Window.spanLon() > 0 && cam.Window.spanLat() > 0 {
+		return mapViewportForWindow(bounds, cam.Window), cam.Window
+	}
+	var win mapGeoWindow
+	if expanded {
+		win = computeExpandedMapWindow(scene, availW/availH)
+	} else {
+		win = computeCompactMapWindow(scene, availW/availH)
+	}
+	return mapViewportForWindow(bounds, win), win
+}
+
+func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.Rect, vp ui.Rect, win mapGeoWindow, p palette) *ui.Bitmap {
+	if bounds.W <= 1 || bounds.H <= 1 {
+		return nil
+	}
+	const texScale float32 = 2.0
+	cw := max(2, int(math.Ceil(float64(bounds.W*texScale))))
+	ch := max(2, int(math.Ceil(float64(bounds.H*texScale))))
+	if cw > 2400 {
+		cw = 2400
+	}
+	if ch > 1600 {
+		ch = 1600
+	}
+	relVP := ui.Rect{
+		X: vp.X - bounds.X,
+		Y: vp.Y - bounds.Y,
+		W: vp.W,
+		H: vp.H,
+	}
+
+	if cache.bitmap != nil && cache.w == cw && cache.h == ch && cache.dark == p.dark && cache.win == win && cache.vp == relVP {
+		return cache.bitmap
+	}
+
+	rgba := image.NewRGBA(image.Rect(0, 0, cw, ch))
+	sx := float32(cw) / bounds.W
+	sy := float32(ch) / bounds.H
+	texVP := ui.Rect{
+		X: relVP.X * sx,
+		Y: relVP.Y * sy,
+		W: relVP.W * sx,
+		H: relVP.H * sy,
+	}
+
+	gridCol := uiColorToNRGBA(p.borderSubtle.Alpha(0.55))
+	landFill := uiColorToNRGBA(p.textDim.Alpha(0.16))
+	landStroke := uiColorToNRGBA(p.border.Alpha(0.75))
+	if p.dark {
+		gridCol = uiColorToNRGBA(p.borderSubtle.Alpha(0.45))
+		landFill = uiColorToNRGBA(p.textDim.Alpha(0.20))
+		landStroke = uiColorToNRGBA(p.border.Alpha(0.60))
+	}
+
+	// 1. Adaptive precision-instrument graticule lines (10°/15° when zoomed in, 30°/60° at wider spans)
+	latStep := float32(30)
+	lonStep := float32(60)
+	if win.spanLon() <= 105 {
+		latStep = 10
+		lonStep = 15
+	} else if win.spanLon() <= 160 {
+		latStep = 15
+		lonStep = 30
+	} else if win.spanLon() <= 240 {
+		latStep = 20
+		lonStep = 40
+	}
+	for lat := float32(-60); lat <= 75; lat += latStep {
+		if lat < win.minLat-1 || lat > win.maxLat+1 {
+			continue
+		}
+		_, gy := projectInWindow(0, lat, win, texVP)
+		iy := int(math.Round(float64(gy)))
+		for x := 0; x < cw; x++ {
+			blendPixelOver(rgba, x, iy, gridCol)
+		}
+	}
+	for slon := float32(-20); slon <= 330; slon += lonStep {
+		if slon < win.minLon-1 || slon > win.maxLon+1 {
+			continue
+		}
+		rawLon := slon
+		if rawLon > 180 {
+			rawLon -= 360
+		}
+		gx, _ := projectInWindow(rawLon, 0, win, texVP)
+		ix := int(math.Round(float64(gx)))
+		for y := 0; y < ch; y++ {
+			blendPixelOver(rgba, ix, y, gridCol)
+		}
+	}
+
+	// 2. Anti-aliased Natural Earth landmass fills via vector.Rasterizer
+	ras := vector.NewRasterizer(cw, ch)
+	for _, poly := range worldMapPolygons {
+		if len(poly) < 3 {
+			continue
+		}
+		for i, ptCoord := range poly {
+			px, py := projectInWindow(ptCoord[0], ptCoord[1], win, texVP)
+			if i == 0 {
+				ras.MoveTo(px, py)
+			} else {
+				ras.LineTo(px, py)
+			}
+		}
+		ras.ClosePath()
+	}
+	ras.Draw(rgba, rgba.Bounds(), image.NewUniform(landFill), image.Point{})
+
+	// 3. Crisp anti-aliased coastline outlines
+	for _, poly := range worldMapPolygons {
+		if len(poly) < 3 {
+			continue
+		}
+		for i := 0; i < len(poly)-1; i++ {
+			x0, y0 := projectInWindow(poly[i][0], poly[i][1], win, texVP)
+			x1, y1 := projectInWindow(poly[i+1][0], poly[i+1][1], win, texVP)
+			drawAALine(rgba, x0, y0, x1, y1, landStroke)
+		}
+	}
+
+	_ = draw.Over
+
+	bm := ui.NewBitmap(rgba)
+	cache.bitmap = bm
+	cache.w = cw
+	cache.h = ch
+	cache.dark = p.dark
+	cache.win = win
+	cache.vp = relVP
+	return bm
+}
+
+// mapArcFlowMode determines directional pulse flow along a trajectory arc.
+type mapArcFlowMode struct {
+	PrimaryUpload bool // false: Download (Node -> Origin); true: Upload (Origin -> Node)
+	ShowSecondary bool // true: substantial full-duplex (>= 25% of primary and > 16 KB/s)
+}
+
+func computeMapArcFlowMode(downloadBps, uploadBps float64) mapArcFlowMode {
+	if downloadBps <= 0 && uploadBps <= 0 {
+		return mapArcFlowMode{}
+	}
+	primaryUpload := uploadBps > downloadBps*1.25
+	primary, secondary := downloadBps, uploadBps
+	if primaryUpload {
+		primary, secondary = uploadBps, downloadBps
+	}
+	const minDuplexSecondaryBps = 16 * 1024
+	showSecondary := primary > 0 && secondary >= primary*0.25 && secondary > minDuplexSecondaryBps
+	return mapArcFlowMode{
+		PrimaryUpload: primaryUpload,
+		ShowSecondary: showSecondary,
+	}
+}
+
+// drawDirectionalLightDot draws a crisp moving light dot (soft halo + bright core)
+// gliding along quadratic Bézier (p0=Origin, cp, p1=Node) in the requested direction.
+func drawDirectionalLightDot(
+	pt *ui.Painter,
+	p0, cp, p1 [2]float32,
+	phase float32,
+	outward bool,
+	dotR float32,
+	col ui.Color,
+	alpha float32,
+) {
+	tHead := 1 - phase
+	if outward {
+		tHead = phase
+	}
+	headPt := evalQuadBezier(p0, cp, p1, tHead)
+	pt.FillPath(new(ui.Path).Circle(headPt[0], headPt[1], dotR*1.85), col.Alpha(0.22*alpha))
+	pt.FillPath(new(ui.Path).Circle(headPt[0], headPt[1], dotR), col.Alpha(alpha))
+}
+
+// drawDirectionalTwoHopLightDot glides a single continuous light dot smoothly across a 2-hop relay path:
+// Leg 1 (Origin -> Relay) + Leg 2 (Relay -> Exit), proportional to each leg's visual distance.
+func drawDirectionalTwoHopLightDot(
+	pt *ui.Painter,
+	p0, cp1, relay, cp2, p1 [2]float32,
+	phase float32,
+	outward bool,
+	dotR float32,
+	col ui.Color,
+	alpha float32,
+) {
+	d1 := float32(math.Hypot(float64(relay[0]-p0[0]), float64(relay[1]-p0[1])))
+	d2 := float32(math.Hypot(float64(p1[0]-relay[0]), float64(p1[1]-relay[1])))
+	total := d1 + d2
+	if total < 1e-3 {
+		return
+	}
+	split := d1 / total
+	if split < 0.15 {
+		split = 0.15
+	} else if split > 0.85 {
+		split = 0.85
+	}
+
+	var pos [2]float32
+	if outward {
+		// Upload: Origin -> Relay (0..split) -> Exit (split..1)
+		if phase <= split {
+			pos = evalQuadBezier(p0, cp1, relay, phase/split)
+		} else {
+			pos = evalQuadBezier(relay, cp2, p1, (phase-split)/(1-split))
+		}
+	} else {
+		// Download: Exit -> Relay (0..1-split) -> Origin (1-split..1)
+		leg2Frac := 1 - split
+		if phase <= leg2Frac {
+			pos = evalQuadBezier(relay, cp2, p1, 1-(phase/leg2Frac))
+		} else {
+			pos = evalQuadBezier(p0, cp1, relay, 1-((phase-leg2Frac)/split))
+		}
+	}
+	pt.FillPath(new(ui.Path).Circle(pos[0], pos[1], dotR*1.85), col.Alpha(0.22*alpha))
+	pt.FillPath(new(ui.Path).Circle(pos[0], pos[1], dotR), col.Alpha(alpha))
+}
+
+// drawRelayDiamond draws a crisp hollow diamond marker (◇) for intermediate entry/relay hops.
+func drawRelayDiamond(pt *ui.Painter, x, y, r float32, knockout, fill, stroke ui.Color) {
+	ko := new(ui.Path)
+	ko.MoveTo(x, y-(r+1.5)).LineTo(x+(r+1.5), y).LineTo(x, y+(r+1.5)).LineTo(x-(r+1.5), y).Close()
+	pt.FillPath(ko, knockout)
+
+	dm := new(ui.Path)
+	dm.MoveTo(x, y-r).LineTo(x+r, y).LineTo(x, y+r).LineTo(x-r, y).Close()
+	pt.FillPath(dm, fill)
+	pt.StrokePath(dm, 1.35, stroke)
+}
+
+func (a *app) renderDashboardTrajectoryMap(
+	c *ui.Context,
+	p palette,
+	scene dashboardMapScene,
+	expanded bool,
+) {
+	cat := a.catalog()
+	keyPrefix := "dash-map"
+	cache := &a.dashboardMapCanvas
+	mapHandle := &a.dashboardMapHandle
+	cam := &a.dashboardMapCam
+	if expanded {
+		keyPrefix = "dash-map-exp"
+		cache = &a.dashboardExpandedMapCanvas
+		mapHandle = &a.dashboardExpandedMapHandle
+		cam = &a.dashboardExpandedMapCam
+	}
+
+	reduceMotion := c.Preferences().ReduceMotion
+	frameNow := c.Now()
+	selectedKey := a.dashboardSelectedMapKey
+	selectedNodeID := a.dashboardSelectedMapNodeID
+	localScene := scene
+
+	var selectedNode *dashboardMapExitNode
+	if selectedNodeID != "" {
+		for i := range localScene.Exits {
+			if localScene.Exits[i].NodeID == selectedNodeID {
+				selectedNode = &localScene.Exits[i]
+				break
+			}
+		}
+	}
+
+	bounds := mapHandle.Bounds(c)
+
+	// Container holds the rasterized basemap bitmap + live arcs, plus declarative interactive node buttons on top.
+	container := ui.Box(c.Key(keyPrefix + "-surface")).
+		Bind(mapHandle).
+		Grow(1).MinWidth(0).FillHeight().MinHeight(0).
+		Radius(dsRadiusMD).
+		Background(p.surface).
+		Border(1, p.borderSubtle).
+		Clip()
+
+	// Handle pinch-zoom and wheel-zoom at container level so zooming works anywhere over the map
+	// without ever intercepting pointer clicks destined for overlaid node or control buttons.
+	container.HandleInput(func(ev ui.InputEvent) bool {
+		if bounds.W <= 4 || bounds.H <= 4 {
+			return false
+		}
+		if ev.Kind != ui.InputZoom && ev.Kind != ui.InputScroll {
+			return false
+		}
+		localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
+		innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
+		vp, win := resolveMapViewportAndWindow(localBounds, localScene, expanded, cam)
+		evTime := ev.Time
+		if evTime.IsZero() {
+			evTime = frameNow
+		}
+
+		switch ev.Kind {
+		case ui.InputZoom:
+			if ev.Scale > 0 && math.Abs(float64(ev.Scale-1)) > 1e-4 {
+				cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, ev.Scale, innerAspect)
+				cam.Manual = true
+				if reduceMotion {
+					cam.LastEditAt = time.Time{}
+				} else {
+					cam.LastEditAt = evTime
+				}
+				return true
+			}
+		case ui.InputScroll:
+			// In compact view, require Cmd/Ctrl so normal vertical scrolling never gets trapped by the map.
+			if !expanded && ev.Mods&(ui.Cmd|ui.Ctrl) == 0 {
+				return false
+			}
+			if ev.DY == 0 {
+				return expanded
+			}
+			sens := 0.008
+			if ev.Precise {
+				sens = 0.0045
+			}
+			scale := float32(math.Exp(float64(-ev.DY) * sens))
+			if scale < 0.75 {
+				scale = 0.75
+			} else if scale > 1.35 {
+				scale = 1.35
+			}
+			cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, scale, innerAspect)
+			cam.Manual = true
+			if reduceMotion {
+				cam.LastEditAt = time.Time{}
+			} else {
+				cam.LastEditAt = evTime
+			}
+			return true
+		}
+		return false
+	})
+
+	container.Draw(func(pt *ui.Painter, bounds ui.Rect) {
+		if bounds.W <= 4 || bounds.H <= 4 {
+			return
+		}
+		hoveredKey := a.dashboardHoveredMapKey
+		hoveredNodeID := a.dashboardHoveredMapNodeID
+		var hoveredNode *dashboardMapExitNode
+		if hoveredNodeID != "" {
+			for i := range localScene.Exits {
+				if localScene.Exits[i].NodeID == hoveredNodeID {
+					hoveredNode = &localScene.Exits[i]
+					break
+				}
+			}
+		}
+
+		now := pt.Now()
+		vp, win := resolveMapViewportAndWindow(bounds, localScene, expanded, cam)
+
+		// Two-stage basemap rendering: reuse cached GPU bitmap via affine transform during active pan/zoom
+		// for 60 fps responsiveness, then re-rasterize crisp 2x Retina coastlines once input settles.
+		elapsed := now.Sub(cam.LastEditAt)
+		interacting := cam.Dragging || (!cam.LastEditAt.IsZero() && elapsed >= 0 && elapsed < mapBasemapSettleDelay)
+		canFastBlit := interacting && cache.bitmap != nil && cache.dark == p.dark &&
+			cache.w > 0 && cache.h > 0 && cache.vp.W > 1 && cache.vp.H > 1
+
+		ox, oy := projectInWindow(localScene.Origin.Lon, localScene.Origin.Lat, win, vp)
+		originPt := [2]float32{ox, oy}
+
+		hasActiveAnimation := localScene.TotalActiveBps > 0 && !reduceMotion && (expanded || !a.dashboardMapExpanded)
+		if hasActiveAnimation {
+			// Gate live telemetry pulse strictly to 30 fps while traffic is flowing; idle views stay at 0 fps.
+			pt.AnimationFrameRate(30)
+		}
+		phaseSec := float64(now.UnixNano()%60_000_000_000) / 1e9
+
+		pt.Clip(bounds, dsRadiusMD, func() {
+			if canFastBlit {
+				cachedScreenVP := ui.Rect{
+					X: bounds.X + cache.vp.X,
+					Y: bounds.Y + cache.vp.Y,
+					W: cache.vp.W,
+					H: cache.vp.H,
+				}
+				dest := mapCachedBasemapDestRect(bounds, cachedScreenVP, cache.win, vp, win)
+				pt.Image(cache.bitmap, dest, ui.FillBox)
+				if !cam.Dragging {
+					remaining := mapBasemapSettleDelay - elapsed + 10*time.Millisecond
+					if remaining < 10*time.Millisecond {
+						remaining = 10 * time.Millisecond
+					}
+					pt.After(remaining)
+				}
+			} else if bm := a.ensureMapBasemapBitmap(cache, bounds, vp, win, p); bm != nil {
+				pt.Image(bm, bounds, ui.FillBox)
+			}
+			// Precompute projected anchor positions and obstacle-avoiding control points for both 1-hop and 2-hop paths.
+			clusterPts := make([][2]float32, len(localScene.Clusters))
+			relayPts := make([][2]float32, len(localScene.Clusters))
+			clusterRelayGeo := make([]telemetry.GeoPoint, len(localScene.Clusters))
+			clusterHasRelay := make([]bool, len(localScene.Clusters))
+			directCPs := make([][2]float32, len(localScene.Clusters))
+			relayCP1s := make([][2]float32, len(localScene.Clusters))
+			relayCP2s := make([][2]float32, len(localScene.Clusters))
+			for i, cl := range localScene.Clusters {
+				tx, ty := projectInWindow(cl.Lon, cl.Lat, win, vp)
+				clusterPts[i] = [2]float32{tx, ty}
+				rGeo := cl.RelayGeo
+				hasR := cl.HasRelay && rGeo.Valid
+				// If a specific node in this cluster is selected (or hovered), route through that node's exact relay city.
+				focusNd := selectedNode
+				if focusNd == nil || focusNd.ClusterKey != cl.Key {
+					focusNd = hoveredNode
+				}
+				if focusNd != nil && focusNd.ClusterKey == cl.Key && focusNd.PlotRelay && focusNd.EntryGeo.Valid {
+					rGeo = focusNd.EntryGeo
+					hasR = true
+				}
+				clusterRelayGeo[i] = rGeo
+				clusterHasRelay[i] = hasR
+				if hasR {
+					rx, ry := projectInWindow(rGeo.Lon, rGeo.Lat, win, vp)
+					relayPts[i] = [2]float32{rx, ry}
+				}
+			}
+			for i, ptCoord := range clusterPts {
+				obstacles := make([][2]float32, 0, len(clusterPts))
+				for j, other := range clusterPts {
+					if i == j {
+						continue
+					}
+					if math.Hypot(float64(other[0]-ox), float64(other[1]-oy)) < 6 ||
+						math.Hypot(float64(other[0]-ptCoord[0]), float64(other[1]-ptCoord[1])) < 6 {
+						continue
+					}
+					obstacles = append(obstacles, other)
+				}
+				curveDir := float32(1.0)
+				if ptCoord[1] > oy+18 {
+					curveDir = -1.0
+				}
+				directCPs[i] = mapArcControlPointAvoiding(originPt, ptCoord, curveDir, obstacles, bounds)
+				if clusterHasRelay[i] {
+					rPt := relayPts[i]
+					dir1 := float32(1.0)
+					if rPt[1] > oy+18 {
+						dir1 = -1.0
+					}
+					dir2 := float32(1.0)
+					if ptCoord[1] > rPt[1]+18 {
+						dir2 = -1.0
+					}
+					relayCP1s[i] = mapArcControlPointAvoiding(originPt, rPt, dir1, obstacles, bounds)
+					relayCP2s[i] = mapArcControlPointAvoiding(rPt, ptCoord, dir2, obstacles, bounds)
+				}
+			}
+
+			// Helper to compute the crisp focus accent color for a selected cluster or specific exit node.
+			focusColorFor := func(cl dashboardMapCluster, nd *dashboardMapExitNode, dl, ul float64) ui.Color {
+				if (nd != nil && nd.IsBroken) || (nd == nil && cl.AnyBroken) {
+					return p.red
+				}
+				if (nd != nil && nd.IsWarp) || (nd == nil && cl.IsWarp) {
+					return p.amber
+				}
+				if dl+ul > 0 && computeMapArcFlowMode(dl, ul).PrimaryUpload {
+					return p.green
+				}
+				return p.accent
+			}
+
+			// Draw idle trajectories first, then active trajectories, and finally the selected node/cluster path on top.
+			drawClusterArc := func(idx int, cl dashboardMapCluster) {
+				targetPt := clusterPts[idx]
+				tx, ty := targetPt[0], targetPt[1]
+				dist := float32(math.Hypot(float64(tx-ox), float64(ty-oy)))
+				if dist < 4 {
+					return
+				}
+
+				isSelCluster := selectedKey != "" && selectedKey == cl.Key
+				isHovCluster := hoveredKey != "" && hoveredKey == cl.Key
+				hasAnySelection := selectedKey != ""
+				isClusterDim := hasAnySelection && !isSelCluster
+
+				// Determine exact per-path focus/hover when a specific exit node is targeted inside a multi-path city.
+				var activeSelNode *dashboardMapExitNode
+				if isSelCluster && selectedNode != nil && selectedNode.ClusterKey == cl.Key {
+					activeSelNode = selectedNode
+				}
+				var activeHovNode *dashboardMapExitNode
+				if isHovCluster && hoveredNode != nil && hoveredNode.ClusterKey == cl.Key {
+					activeHovNode = hoveredNode
+				}
+				directFocused := isSelCluster && (activeSelNode == nil || !activeSelNode.PlotRelay)
+				relayFocused := isSelCluster && (activeSelNode == nil || activeSelNode.PlotRelay)
+				directHov := isHovCluster && (activeHovNode == nil || !activeHovNode.PlotRelay)
+				relayHov := isHovCluster && (activeHovNode == nil || activeHovNode.PlotRelay)
+				directDim := isClusterDim || (isSelCluster && activeSelNode != nil && activeSelNode.PlotRelay)
+				relayDim := isClusterDim || (isSelCluster && activeSelNode != nil && !activeSelNode.PlotRelay)
+
+				// Neutral precision-instrument track color; reserve blue/green strictly for download/upload flow dots.
+				baseTrackCol := p.textMuted
+				if cl.AnyBroken {
+					baseTrackCol = p.red
+				} else if cl.IsWarp {
+					baseTrackCol = p.amber
+				}
+
+				pathStyle := func(pathRate float64, focused, hovered, dimmed bool, fCol ui.Color) (float32, float32, ui.Color, bool) {
+					pathActive := pathRate > 0
+					w := float32(1.2)
+					al := float32(0.42)
+					if p.dark {
+						al = 0.46
+					}
+					col := baseTrackCol
+					if pathActive {
+						norm := 1.0
+						if localScene.MaxClusterRate > 0 {
+							norm = math.Min(1.0, pathRate/localScene.MaxClusterRate)
+						}
+						ratio := float32(math.Sqrt(norm))
+						w = 1.5 + ratio*1.9
+						al = 0.50 + ratio*0.30
+						if cl.AnyBroken || cl.IsWarp {
+							al = 0.58 + ratio*0.32
+						}
+					}
+					if focused {
+						w = max(2.4, w+0.7)
+						col = fCol
+						al = 0.96
+					} else if hovered && !dimmed {
+						w += 0.5
+						if !cl.AnyBroken && !cl.IsWarp {
+							col = p.text
+						}
+						al = float32(math.Min(0.92, float64(al)+0.28))
+					} else if dimmed {
+						al *= 0.22
+					}
+					return w, al, col, pathActive
+				}
+
+				// Blue (p.accent) gliding Node -> Origin = Download; Green (p.green) gliding Origin -> Node = Upload.
+				flowDotColor := func(outward bool) ui.Color {
+					if cl.AnyBroken || (activeSelNode != nil && activeSelNode.IsBroken) {
+						return p.red
+					}
+					if outward {
+						return p.green
+					}
+					return p.accent
+				}
+
+				// 1. Direct 1-hop trajectory (Origin -> Exit) whenever this cluster has any single-hop node.
+				if cl.HasDirectHop || directFocused {
+					dDL, dUL := cl.DirectHopDL, cl.DirectHopUL
+					if directFocused && activeSelNode != nil {
+						dDL, dUL = activeSelNode.DownloadBps, activeSelNode.UploadBps
+					}
+					dRate := dDL + dUL
+					fCol := focusColorFor(cl, activeSelNode, dDL, dUL)
+					w, al, col, pathActive := pathStyle(dRate, directFocused, directHov, directDim, fCol)
+					cp := directCPs[idx]
+
+					if directFocused {
+						// Soft radar-lock focus halo beneath the selected path.
+						haloPath := new(ui.Path)
+						haloPath.MoveTo(ox, oy).QuadTo(cp[0], cp[1], tx, ty).Cap(ui.RoundCap)
+						pt.StrokePath(haloPath, w+5.0, fCol.Alpha(0.18))
+					}
+
+					arcPath := new(ui.Path)
+					arcPath.MoveTo(ox, oy).QuadTo(cp[0], cp[1], tx, ty).Cap(ui.RoundCap)
+					if !pathActive && !directFocused {
+						arcPath.Dash(0, 4, 3)
+					}
+					pt.StrokePath(arcPath, w, col.Alpha(al))
+
+					if pathActive && !reduceMotion && !directDim {
+						flow := computeMapArcFlowMode(dDL, dUL)
+						speed := 0.28 + 0.14*float64(idx%3)/2.0
+						phase := float32(math.Mod(phaseSec*speed+float64(idx)*0.21, 1.0))
+						dotR := float32(2.45)
+						if directFocused || (localScene.MaxClusterRate > 0 && dRate/localScene.MaxClusterRate >= 0.45) {
+							dotR = 2.85
+						}
+						primaryCol := flowDotColor(flow.PrimaryUpload)
+						drawDirectionalLightDot(pt, originPt, cp, targetPt, phase, flow.PrimaryUpload, dotR, primaryCol, 0.98)
+						if localScene.MaxClusterRate > 0 && dRate/localScene.MaxClusterRate >= 0.45 && dist >= 70 {
+							phase2 := float32(math.Mod(float64(phase)+0.5, 1.0))
+							drawDirectionalLightDot(pt, originPt, cp, targetPt, phase2, flow.PrimaryUpload, dotR*0.88, primaryCol, 0.85)
+						}
+						if flow.ShowSecondary {
+							secPhase := float32(math.Mod(float64(phase)+0.25, 1.0))
+							secCol := flowDotColor(!flow.PrimaryUpload)
+							drawDirectionalLightDot(pt, originPt, cp, targetPt, secPhase, !flow.PrimaryUpload, 1.85, secCol, 0.78)
+						}
+					}
+
+					// Same-city chained Proxy -> WARP exits strictly at the real city anchor (indicated via concentric
+					// amber ring on the anchor marker below) rather than plotting a synthetic ocean-offset stub.
+				}
+
+				// 2. Relayed 2-hop trajectory (Origin -> ◇ Relay -> Exit) whenever this cluster has any true relay node.
+				if clusterHasRelay[idx] {
+					rDL, rUL := cl.RelayHopDL, cl.RelayHopUL
+					relayWarp := cl.RelayChainedWarp
+					if relayFocused && activeSelNode != nil {
+						rDL, rUL = activeSelNode.DownloadBps, activeSelNode.UploadBps
+						relayWarp = activeSelNode.ChainedWarp
+					}
+					rRate := rDL + rUL
+					fCol := focusColorFor(cl, activeSelNode, rDL, rUL)
+					w, al, col, pathActive := pathStyle(rRate, relayFocused, relayHov, relayDim, fCol)
+					rPt := relayPts[idx]
+					cp1 := relayCP1s[idx]
+					cp2 := relayCP2s[idx]
+
+					leg2Col := col
+					if relayWarp && !cl.AnyBroken && !(activeSelNode != nil && activeSelNode.IsBroken) {
+						leg2Col = p.amber
+					}
+
+					if relayFocused {
+						halo1 := new(ui.Path)
+						halo1.MoveTo(ox, oy).QuadTo(cp1[0], cp1[1], rPt[0], rPt[1]).Cap(ui.RoundCap)
+						pt.StrokePath(halo1, w+4.6, fCol.Alpha(0.18))
+						halo2 := new(ui.Path)
+						halo2.MoveTo(rPt[0], rPt[1]).QuadTo(cp2[0], cp2[1], tx, ty).Cap(ui.RoundCap)
+						pt.StrokePath(halo2, w+5.0, leg2Col.Alpha(0.20))
+					}
+
+					leg1Path := new(ui.Path)
+					leg1Path.MoveTo(ox, oy).QuadTo(cp1[0], cp1[1], rPt[0], rPt[1]).Cap(ui.RoundCap)
+					if !pathActive && !relayFocused {
+						leg1Path.Dash(0, 4, 3)
+					}
+					pt.StrokePath(leg1Path, max(1.1, w*0.92), col.Alpha(al*0.94))
+
+					leg2Path := new(ui.Path)
+					leg2Path.MoveTo(rPt[0], rPt[1]).QuadTo(cp2[0], cp2[1], tx, ty).Cap(ui.RoundCap)
+					if !pathActive && !relayFocused {
+						leg2Path.Dash(0, 4, 3)
+					}
+					pt.StrokePath(leg2Path, w, leg2Col.Alpha(al))
+
+					if pathActive && !reduceMotion && !relayDim {
+						flow := computeMapArcFlowMode(rDL, rUL)
+						speed := 0.28 + 0.14*float64(idx%3)/2.0
+						phase := float32(math.Mod(phaseSec*speed+float64(idx)*0.21, 1.0))
+						dotR := float32(2.45)
+						if relayFocused || (localScene.MaxClusterRate > 0 && rRate/localScene.MaxClusterRate >= 0.45) {
+							dotR = 2.85
+						}
+						primaryCol := flowDotColor(flow.PrimaryUpload)
+						drawDirectionalTwoHopLightDot(pt, originPt, cp1, rPt, cp2, targetPt, phase, flow.PrimaryUpload, dotR, primaryCol, 0.98)
+						if localScene.MaxClusterRate > 0 && rRate/localScene.MaxClusterRate >= 0.45 && dist >= 70 {
+							phase2 := float32(math.Mod(float64(phase)+0.5, 1.0))
+							drawDirectionalTwoHopLightDot(pt, originPt, cp1, rPt, cp2, targetPt, phase2, flow.PrimaryUpload, dotR*0.88, primaryCol, 0.85)
+						}
+						if flow.ShowSecondary {
+							secPhase := float32(math.Mod(float64(phase)+0.25, 1.0))
+							secCol := flowDotColor(!flow.PrimaryUpload)
+							drawDirectionalTwoHopLightDot(pt, originPt, cp1, rPt, cp2, targetPt, secPhase, !flow.PrimaryUpload, 1.85, secCol, 0.78)
+						}
+					}
+				}
+			}
+
+			// Semantic zoom LOD: show city names automatically when zoomed in enough (>= 3 DIP/deg),
+			// and stay on concise country codes at global overview unless selected or hovered.
+			zoomedForCities := vp.W/max(1, win.spanLon()) >= 3.0
+
+			type mapTextLabel struct {
+				priority int
+				ax, ay   float32
+				lx, ly   float32
+				text     string
+				size     float32
+				col      ui.Color
+				mustShow bool
+			}
+			pendingLabels := make([]mapTextLabel, 0, len(localScene.Clusters)*2+1)
+
+			// Helper to draw an intermediate entry/relay diamond marker (◇) for a 2-hop trajectory.
+			drawRelayMarker := func(idx int, cl dashboardMapCluster) {
+				if !clusterHasRelay[idx] {
+					return
+				}
+				rGeo := clusterRelayGeo[idx]
+				rx, ry := relayPts[idx][0], relayPts[idx][1]
+				rate := cl.RelayHopDL + cl.RelayHopUL
+				var activeSelNode *dashboardMapExitNode
+				if selectedKey != "" && selectedKey == cl.Key && selectedNode != nil && selectedNode.ClusterKey == cl.Key {
+					activeSelNode = selectedNode
+				}
+				var activeHovNode *dashboardMapExitNode
+				if hoveredKey != "" && hoveredKey == cl.Key && hoveredNode != nil && hoveredNode.ClusterKey == cl.Key {
+					activeHovNode = hoveredNode
+				}
+				isSel := selectedKey != "" && selectedKey == cl.Key &&
+					(activeSelNode == nil || activeSelNode.PlotRelay)
+				isHov := hoveredKey != "" && hoveredKey == cl.Key &&
+					(activeHovNode == nil || activeHovNode.PlotRelay)
+				isDim := selectedKey != "" && !isSel && !isHov
+
+				rDL, rUL := cl.RelayHopDL, cl.RelayHopUL
+				if isSel && activeSelNode != nil {
+					rDL, rUL = activeSelNode.DownloadBps, activeSelNode.UploadBps
+				} else if isHov && activeHovNode != nil {
+					rDL, rUL = activeHovNode.DownloadBps, activeHovNode.UploadBps
+				}
+				relayBroken := cl.AnyBroken
+				if !isSel && isHov && activeHovNode != nil {
+					relayBroken = activeHovNode.IsBroken
+				}
+				strokeCol := p.textMuted
+				if isSel {
+					strokeCol = focusColorFor(cl, activeSelNode, rDL, rUL)
+				} else if relayBroken {
+					strokeCol = p.red
+				} else if rate > 0 || isHov {
+					strokeCol = p.text
+				}
+				rAlpha := float32(0.75)
+				diamondR := float32(2.9)
+				if isSel || isHov {
+					rAlpha = 1.0
+					diamondR = 3.6
+					ringAlpha := float32(0.35)
+					if isSel {
+						ringAlpha = 0.45
+					}
+					pt.StrokePath(new(ui.Path).Circle(rx, ry, 6.2), 1.35, strokeCol.Alpha(ringAlpha))
+				} else if rate > 0 {
+					rAlpha = 0.96
+				}
+				if isDim {
+					rAlpha *= 0.25
+				}
+				drawRelayDiamond(pt, rx, ry, diamondR, p.surface, p.card, strokeCol.Alpha(rAlpha))
+				if (expanded || rate > 0 || isSel || isHov) && !isDim {
+					showCity := isSel || isHov || zoomedForCities
+					rLbl := rGeo.CountryCode
+					if showCity && rGeo.City != "" {
+						rLbl = rGeo.City
+					} else if rLbl == "" {
+						rLbl = rGeo.City
+					}
+					if rLbl != "" {
+						lblCol := p.textMuted.Alpha(0.85)
+						if isSel {
+							lblCol = strokeCol
+						} else if isHov {
+							lblCol = p.text
+						}
+						prio := 10
+						if isHov {
+							prio = 58
+						} else if isSel {
+							prio = 48
+						} else if rate > 0 {
+							prio = 18
+						}
+						pendingLabels = append(pendingLabels, mapTextLabel{
+							priority: prio,
+							ax:       rx,
+							ay:       ry,
+							lx:       rx + 6,
+							ly:       ry + 4,
+							text:     rLbl,
+							size:     9.0,
+							col:      lblCol,
+							mustShow: isSel || isHov,
+						})
+					}
+				}
+			}
+
+			// Helper to draw a node cluster landing anchor marker (●) and its label.
+			directShort := cat.DashboardMapDirectShort()
+			drawClusterMarker := func(idx int, cl dashboardMapCluster) {
+				tx, ty := clusterPts[idx][0], clusterPts[idx][1]
+				var activeSelNode *dashboardMapExitNode
+				if selectedKey != "" && selectedKey == cl.Key && selectedNode != nil && selectedNode.ClusterKey == cl.Key {
+					activeSelNode = selectedNode
+				}
+				var activeHovNode *dashboardMapExitNode
+				if hoveredKey != "" && hoveredKey == cl.Key && hoveredNode != nil && hoveredNode.ClusterKey == cl.Key {
+					activeHovNode = hoveredNode
+				}
+				rate := cl.totalRate()
+				isSel := selectedKey != "" && selectedKey == cl.Key
+				isHov := hoveredKey != "" && hoveredKey == cl.Key
+				isDim := selectedKey != "" && !isSel && !isHov
+
+				targetNd := activeSelNode
+				if !isSel && isHov {
+					targetNd = activeHovNode
+				}
+				cp := directCPs[idx]
+				if clusterHasRelay[idx] && (!cl.HasDirectHop || (targetNd != nil && targetNd.PlotRelay)) {
+					cp = relayCP2s[idx]
+				}
+
+				selDL, selUL := cl.DownloadBps, cl.UploadBps
+				if targetNd != nil {
+					selDL, selUL = targetNd.DownloadBps, targetNd.UploadBps
+				}
+				nodeBroken := cl.AnyBroken
+				nodeWarp := cl.IsWarp
+				nodeChainedWarp := cl.AnyChainedWarp && !cl.RelayChainedWarp
+				if (isSel || isHov) && targetNd != nil {
+					nodeBroken = targetNd.IsBroken
+					nodeWarp = targetNd.IsWarp
+					nodeChainedWarp = targetNd.ChainedWarp && !targetNd.PlotRelay
+				}
+
+				col := p.textMuted
+				if isSel {
+					col = focusColorFor(cl, targetNd, selDL, selUL)
+				} else if nodeBroken {
+					col = p.red
+				} else if nodeWarp {
+					col = p.amber
+				} else if rate > 0 || isHov {
+					col = p.text
+				}
+
+				r := float32(3.4)
+				dotAlpha := float32(0.86)
+				if rate > 0 || nodeBroken {
+					r = 3.9
+					dotAlpha = 0.96
+				}
+				// Crisp surface knockout ring separates every anchor cleanly from nearby trajectories.
+				pt.FillPath(new(ui.Path).Circle(tx, ty, r+1.6), p.surface)
+				if rate <= 0 && !nodeBroken && !isDim && !nodeChainedWarp {
+					pt.StrokePath(new(ui.Path).Circle(tx, ty, r+1.8), 0.9, col.Alpha(0.32))
+				}
+				if isSel || isHov {
+					r += 0.9
+					dotAlpha = 1.0
+					ringCol := focusColorFor(cl, targetNd, selDL, selUL)
+					if isSel {
+						pt.FillPath(new(ui.Path).Circle(tx, ty, r+4.2), ringCol.Alpha(0.16))
+						pt.StrokePath(new(ui.Path).Circle(tx, ty, r+3.4), 1.5, ringCol.Alpha(0.88))
+					} else {
+						pt.StrokePath(new(ui.Path).Circle(tx, ty, r+3.2), 1.35, ringCol.Alpha(0.75))
+					}
+				} else if isDim {
+					dotAlpha *= 0.32
+				}
+				if nodeChainedWarp && !nodeBroken {
+					// In-place concentric amber collar indicates same-city Proxy -> WARP egress truthfully at the city anchor.
+					warpRingAlpha := float32(0.88)
+					if isDim {
+						warpRingAlpha = 0.28
+					}
+					pt.StrokePath(new(ui.Path).Circle(tx, ty, r+1.6), 1.4, p.amber.Alpha(warpRingAlpha))
+				}
+				pt.FillPath(new(ui.Path).Circle(tx, ty, r), col.Alpha(dotAlpha))
+
+				showStandbyLabel := len(localScene.Clusters) <= 6
+				if expanded || isSel || isHov || rate > 0 || nodeBroken || showStandbyLabel {
+					showCity := isSel || isHov || zoomedForCities
+					lbl := cl.mapLabel(directShort, showCity)
+					if lbl != "" {
+						lblAlpha := float32(0.92)
+						lblBase := p.text
+						if rate <= 0 && !nodeBroken && !isSel && !isHov {
+							lblBase = p.textMuted
+							lblAlpha = 0.82
+						}
+						if isDim {
+							lblAlpha = 0.28
+						}
+						// Offset label away from the chosen arc bend so text never collides with trajectories.
+						lx := tx + 6
+						ly := ty + 4
+						if cp[1] > (oy+ty)*0.5 {
+							ly = ty - 13
+						}
+						lblCol := lblBase.Alpha(lblAlpha)
+						if nodeBroken {
+							lblCol = p.redText.Alpha(lblAlpha)
+						}
+						prio := 12
+						if isHov {
+							prio = 60
+						} else if isSel {
+							prio = 50
+						} else if rate > 0 || nodeBroken {
+							prio = 22
+						}
+						pendingLabels = append(pendingLabels, mapTextLabel{
+							priority: prio,
+							ax:       tx,
+							ay:       ty,
+							lx:       lx,
+							ly:       ly,
+							text:     lbl,
+							size:     9.5,
+							col:      lblCol,
+							mustShow: isSel || isHov,
+						})
+					}
+				}
+			}
+
+			// Strict Z-order so both selected and hovered routes (arc + relay ◇ + landing ●) ALWAYS sit
+			// cleanly on top of co-located/background nodes without altering non-hovered styling.
+			// Layer 1: Background arcs (idle then active).
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() <= 0 {
+					drawClusterArc(i, cl)
+				}
+			}
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() > 0 {
+					drawClusterArc(i, cl)
+				}
+			}
+			// Layer 2: Background markers (relay diamonds, then landing anchors).
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey {
+					drawRelayMarker(i, cl)
+				}
+			}
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey {
+					drawClusterMarker(i, cl)
+				}
+			}
+			// Layer 3: Promoted route arcs (selected, then hovered) on top of all background markers.
+			if selectedKey != "" && selectedKey != hoveredKey {
+				for i, cl := range localScene.Clusters {
+					if cl.Key == selectedKey {
+						drawClusterArc(i, cl)
+					}
+				}
+			}
+			if hoveredKey != "" {
+				for i, cl := range localScene.Clusters {
+					if cl.Key == hoveredKey {
+						drawClusterArc(i, cl)
+					}
+				}
+			}
+
+			// Layer 4: Origin anchor as a precision hollow bullseye at the user's real city.
+			// When Direct/Tailnet traffic exits locally, Origin pulses in the flow color (blue = download, green = upload).
+			localDL := localScene.DirectDownloadBps + localScene.TailnetDownloadBps
+			localUL := localScene.DirectUploadBps + localScene.TailnetUploadBps
+			localActive := localDL+localUL > 0
+			directFlow := computeMapArcFlowMode(localDL, localUL)
+			origSel := selectedKey == dashboardMapOriginDirectKey
+			origHov := hoveredKey == dashboardMapOriginDirectKey
+			origFlowCol := p.accent
+			if directFlow.PrimaryUpload {
+				origFlowCol = p.green
+			}
+			origRingCol := p.text
+			if localActive {
+				origRingCol = origFlowCol
+			}
+			pt.FillPath(new(ui.Path).Circle(ox, oy, 5.4), p.surface)
+			if localActive {
+				pt.StrokePath(new(ui.Path).Circle(ox, oy, 7.6), 1.5, origFlowCol.Alpha(0.65))
+				if hasActiveAnimation {
+					pulsePhase := float32(math.Mod(phaseSec*0.85, 1.0))
+					var pulseR float32
+					if directFlow.PrimaryUpload {
+						// Direct upload expands outward in green.
+						pulseR = 6.0 + pulsePhase*9.0
+					} else {
+						// Direct download contracts inward in blue.
+						pulseR = 15.0 - pulsePhase*9.0
+					}
+					pulseAlpha := (1.0 - pulsePhase) * 0.55
+					pt.StrokePath(new(ui.Path).Circle(ox, oy, pulseR), 1.25, origFlowCol.Alpha(pulseAlpha))
+				}
+			} else {
+				pt.StrokePath(new(ui.Path).Circle(ox, oy, 6.4), 1.0, p.textMuted.Alpha(0.32))
+			}
+			if origSel || origHov {
+				pt.StrokePath(new(ui.Path).Circle(ox, oy, 9.2), 1.4, origRingCol.Alpha(0.75))
+			}
+			pt.FillPath(new(ui.Path).Circle(ox, oy, 3.8), p.card)
+			pt.StrokePath(new(ui.Path).Circle(ox, oy, 3.8), 1.8, origRingCol)
+			pt.FillPath(new(ui.Path).Circle(ox, oy, 1.4), origRingCol)
+
+			// Label Local Origin consistently with remote anchors: show full city name when expanded,
+			// zoomed in (LOD), active, hovered, or selected; show concise country code in compact global idle view.
+			if ox >= bounds.X-6 && ox <= bounds.X+bounds.W+6 && oy >= bounds.Y-6 && oy <= bounds.Y+bounds.H+6 {
+				showOriginCity := expanded || zoomedForCities || localActive || origSel || origHov
+				originLabel := localScene.Origin.CountryCode
+				if showOriginCity && localScene.Origin.City != "" {
+					originLabel = localScene.Origin.City
+				} else if originLabel == "" {
+					originLabel = localScene.Origin.City
+				}
+				if originLabel == "" {
+					originLabel = "LOC"
+				}
+				lblCol := p.textMuted
+				if localActive {
+					if directFlow.PrimaryUpload {
+						lblCol = p.greenText
+					} else {
+						lblCol = p.accentText
+					}
+				}
+				lx := ox - 20
+				if lx < bounds.X+6 {
+					lx = ox + 8
+				}
+				pendingLabels = append(pendingLabels, mapTextLabel{
+					priority: 35,
+					ax:       ox,
+					ay:       oy,
+					lx:       lx,
+					ly:       oy + 9,
+					text:     originLabel,
+					size:     9.5,
+					col:      lblCol,
+					mustShow: showOriginCity,
+				})
+			}
+
+			// Layer 5: Promoted route markers (selected, then hovered) at the very top.
+			if selectedKey != "" && selectedKey != hoveredKey {
+				for i, cl := range localScene.Clusters {
+					if cl.Key == selectedKey {
+						drawRelayMarker(i, cl)
+						drawClusterMarker(i, cl)
+					}
+				}
+			}
+			if hoveredKey != "" {
+				for i, cl := range localScene.Clusters {
+					if cl.Key == hoveredKey {
+						drawRelayMarker(i, cl)
+						drawClusterMarker(i, cl)
+					}
+				}
+			}
+
+			// Layer 6: Priority collision-free label pass so co-located anchors (e.g. same-city Proxy,
+			// WARP, or relay diamond) never overprint overlapping labels like "JP" + "KIX".
+			sort.SliceStable(pendingLabels, func(i, j int) bool {
+				return pendingLabels[i].priority > pendingLabels[j].priority
+			})
+			type placedLabel struct {
+				rect   ui.Rect
+				ax, ay float32
+			}
+			placedLabels := make([]placedLabel, 0, len(pendingLabels))
+			rectsOverlap := func(a, b ui.Rect) bool {
+				return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
+			}
+			collidesAny := func(r ui.Rect) bool {
+				for _, prev := range placedLabels {
+					if rectsOverlap(r, prev.rect) {
+						return true
+					}
+				}
+				return false
+			}
+			sharesAnchorWithPlaced := func(ax, ay float32) bool {
+				for _, prev := range placedLabels {
+					if math.Hypot(float64(ax-prev.ax), float64(ay-prev.ay)) < 10 {
+						return true
+					}
+				}
+				return false
+			}
+			for _, lbl := range pendingLabels {
+				// Skip labels whose geographic anchor is panned outside the visible map canvas.
+				if lbl.ax < bounds.X-6 || lbl.ax > bounds.X+bounds.W+6 || lbl.ay < bounds.Y-6 || lbl.ay > bounds.Y+bounds.H+6 {
+					continue
+				}
+				estW := float32(len([]rune(lbl.text))) * lbl.size * 0.62
+				if estW < 14 {
+					estW = 14
+				}
+				estH := lbl.size + 3.5
+				clampPos := func(x, y float32) (float32, float32) {
+					if x+estW > bounds.X+bounds.W-6 {
+						x = lbl.ax - estW - 6
+					}
+					if x < bounds.X+4 {
+						x = bounds.X + 4
+					}
+					if y < bounds.Y+estH {
+						y = bounds.Y + estH
+					}
+					if y > bounds.Y+bounds.H-4 {
+						y = bounds.Y + bounds.H - 4
+					}
+					return x, y
+				}
+				makeRect := func(x, y float32) ui.Rect {
+					return ui.Rect{X: x - 2, Y: y - lbl.size - 1, W: estW + 4, H: estH}
+				}
+
+				// Deduplicate exact same-spot background labels (e.g. co-located Proxy & WARP in the same city).
+				if !lbl.mustShow && sharesAnchorWithPlaced(lbl.ax, lbl.ay) {
+					continue
+				}
+
+				fx, fy := clampPos(lbl.lx, lbl.ly)
+				r := makeRect(fx, fy)
+				if collidesAny(r) {
+					if !lbl.mustShow && !zoomedForCities {
+						continue
+					}
+					// Try clean alternate anchor offsets so distinct nearby cities (e.g. Osaka & Tokyo) both stay legible.
+					alts := [][2]float32{
+						{lbl.ax - estW - 7, lbl.ay + 4},
+						{lbl.ax + 6, lbl.ay - 12},
+						{lbl.ax - estW - 7, lbl.ay - 12},
+						{lbl.ax + 6, lbl.ay + 14},
+					}
+					placed := false
+					for _, alt := range alts {
+						ax, ay := clampPos(alt[0], alt[1])
+						ar := makeRect(ax, ay)
+						if !collidesAny(ar) {
+							fx, fy, r = ax, ay, ar
+							placed = true
+							break
+						}
+					}
+					if !placed && (!lbl.mustShow || lbl.priority < 45) {
+						continue
+					}
+				}
+				pt.Text(fx, fy, lbl.text, lbl.size, lbl.col)
+				placedLabels = append(placedLabels, placedLabel{rect: r, ax: lbl.ax, ay: lbl.ay})
+			}
+		})
+	})
+
+	// Overlay declarative interactive buttons positioned from committed bounds so hover/click/tooltip/a11y work natively.
+	container.Children(func() {
+		var curVP ui.Rect
+		curWin := globalMapGeoWindow
+		hasBounds := bounds.W > 4 && bounds.H > 4
+		if hasBounds {
+			localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
+			curVP, curWin = resolveMapViewportAndWindow(localBounds, scene, expanded, cam)
+		}
+
+		// Background gesture layer sits strictly underneath node anchors and floating buttons as a sibling,
+		// so drag-to-pan and double-click-to-zoom never intercept button clicks.
+		ui.Box(c.Key(keyPrefix + "-gestures")).
+			Absolute().Left(0).Right(0).Top(0).Bottom(0).
+			Background(ui.Transparent).
+			HandleInput(func(ev ui.InputEvent) bool {
+				if !hasBounds {
+					return false
+				}
+				localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
+				innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
+				vp, win := resolveMapViewportAndWindow(localBounds, localScene, expanded, cam)
+				evTime := ev.Time
+				if evTime.IsZero() {
+					evTime = frameNow
+				}
+				switch ev.Kind {
+				case ui.InputPointerDown:
+					if ev.Button != 0 {
+						return false
+					}
+					if ev.Clicks >= 2 {
+						if mapWindowZoomLevel(win) >= 3.4 {
+							cam.reset()
+						} else {
+							cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, 1.65, innerAspect)
+							cam.Manual = true
+							cam.LastEditAt = time.Time{}
+						}
+						return true
+					}
+					if expanded || (cam.Manual && mapWindowZoomLevel(win) > 1.05) {
+						cam.Dragging = true
+						cam.DragMoved = false
+						cam.DragStartX = ev.X
+						cam.DragStartY = ev.Y
+						cam.DragStartWin = win
+						return true
+					}
+				case ui.InputPointerMove:
+					if cam.Dragging {
+						dx := ev.X - cam.DragStartX
+						dy := ev.Y - cam.DragStartY
+						if !cam.DragMoved && math.Hypot(float64(dx), float64(dy)) >= 4 {
+							cam.DragMoved = true
+						}
+						if cam.DragMoved {
+							cam.Window = panMapWindowBy(cam.DragStartWin, vp, dx, dy)
+							cam.Manual = true
+							if reduceMotion {
+								cam.LastEditAt = time.Time{}
+							} else {
+								cam.LastEditAt = evTime
+							}
+						}
+						return true
+					}
+				case ui.InputPointerUp:
+					if cam.Dragging {
+						moved := cam.DragMoved
+						if ev.Canceled && moved {
+							cam.Window = cam.DragStartWin
+						}
+						cam.Dragging = false
+						cam.DragMoved = false
+						if moved && !ev.Canceled {
+							if reduceMotion {
+								cam.LastEditAt = time.Time{}
+							} else {
+								cam.LastEditAt = evTime
+							}
+						}
+						return true
+					}
+				}
+				return false
+			})
+
+		if hasBounds {
+
+			// Interactive clickable bullseye target on Local Origin (shows real city + live Direct stats & filters Direct apps).
+			ox, oy := projectInWindow(scene.Origin.Lon, scene.Origin.Lat, curWin, curVP)
+			const origHit float32 = 22
+			if ox >= -12 && ox <= bounds.W+12 && oy >= -12 && oy <= bounds.H+12 {
+				oLeft := max(0, min(bounds.W-origHit, ox-origHit*0.5))
+				oTop := max(0, min(bounds.H-origHit, oy-origHit*0.5))
+				origTip := formatOriginMapTooltip(scene, cat)
+				origBtn := ui.ButtonBase(c.Key(keyPrefix + "-origin")).
+					Label(keyPrefix + "-origin").
+					Absolute().Left(oLeft).Top(oTop).Size(origHit, origHit).
+					Radius(dsRadiusPill).Background(ui.Transparent).
+					Tooltip(origTip)
+				if origBtn.Hovered() {
+					a.dashboardHoveredMapKey = dashboardMapOriginDirectKey
+				}
+				if origBtn.Clicked() {
+					if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
+						a.dashboardSelectedMapKey = ""
+						a.dashboardSelectedMapNodeID = ""
+					} else {
+						a.dashboardSelectedMapKey = dashboardMapOriginDirectKey
+						a.dashboardSelectedMapNodeID = ""
+						a.dashboardSelectedLane = ""
+					}
+				}
+			}
+
+			renderClusterHitButton := func(cl dashboardMapCluster) {
+				tx, ty := projectInWindow(cl.Lon, cl.Lat, curWin, curVP)
+				if tx < -12 || tx > bounds.W+12 || ty < -12 || ty > bounds.H+12 {
+					return
+				}
+				const hitSize float32 = 22
+				left := tx - hitSize*0.5
+				top := ty - hitSize*0.5
+				if left < 0 {
+					left = 0
+				} else if left > bounds.W-hitSize {
+					left = bounds.W - hitSize
+				}
+				if top < 0 {
+					top = 0
+				} else if top > bounds.H-hitSize {
+					top = bounds.H - hitSize
+				}
+
+				btnLabel := keyPrefix + "-node-" + cl.Key
+				tip := formatMapClusterTooltip(cl, cat)
+				btn := ui.ButtonBase(c.Key(btnLabel)).
+					Label(btnLabel).
+					Absolute().Left(left).Top(top).Size(hitSize, hitSize).
+					Radius(dsRadiusPill).Background(ui.Transparent).
+					Tooltip(tip)
+				if btn.Hovered() {
+					a.dashboardHoveredMapKey = cl.Key
+				}
+				if btn.Clicked() {
+					if a.dashboardSelectedMapKey == cl.Key && a.dashboardSelectedMapNodeID == "" {
+						a.dashboardSelectedMapKey = ""
+					} else {
+						a.dashboardSelectedMapKey = cl.Key
+						a.dashboardSelectedMapNodeID = ""
+						a.dashboardSelectedLane = ""
+					}
+				}
+			}
+			// Emit non-selected hit buttons first and the selected cluster last so co-located anchors prioritize the selected node.
+			for _, cl := range scene.Clusters {
+				if cl.Key != selectedKey {
+					renderClusterHitButton(cl)
+				}
+			}
+			if selectedKey != "" {
+				for _, cl := range scene.Clusters {
+					if cl.Key == selectedKey {
+						renderClusterHitButton(cl)
+					}
+				}
+			}
+		}
+
+		// Empty state hint when no geolocated proxy nodes are online yet
+		if len(scene.Clusters) == 0 {
+			ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+				AlignItems(ui.Center).Justify(ui.Center).PassThrough().
+				Children(func() {
+					ui.Row(c).Padding(4, 10, 4, 10).Radius(dsRadiusSM).
+						Background(p.card.Alpha(0.88)).Border(1, p.borderSubtle).
+						Children(func() {
+							ui.Text(c, cat.DashboardMapEmptyHint()).
+								FontSize(dsFontCaption).TextColor(p.textMuted).NoWrap()
+						})
+				})
+		}
+
+		// Minimal translucent frosted controls floating in the top-right corner of the map canvas
+		if !expanded {
+			ui.Row(c.Key(keyPrefix + "-controls")).Absolute().Right(8).Top(8).AlignItems(ui.Center).Gap(4).Children(func() {
+				if cam.Manual {
+					fitBtn := mapGlassIconButton(c, "dash-map-compact-fit-btn", "btn-dash-map-compact-fit", cat.DashboardMapFitView(), iconFitView, false, p)
+					if fitBtn.Clicked() {
+						cam.reset()
+					}
+				}
+				expandBtn := mapGlassIconButton(c, "dash-map-expand-btn", "btn-dash-expand-map", cat.DashboardMapExpand(), iconExpand, false, p)
+				if expandBtn.Clicked() {
+					a.dashboardMapExpanded = true
+					a.dashboardMapExitsScroll.Y = 0
+					a.dashboardExpandedMapCam.reset()
+				}
+			})
+		} else {
+			zoomLevel := mapWindowZoomLevel(curWin)
+			innerAspect := float32(worldMapAspect)
+			centerX := float32(0)
+			centerY := float32(0)
+			if hasBounds {
+				innerAspect = max(1, bounds.W-8) / max(1, bounds.H-8)
+				centerX = curVP.X + curVP.W*0.5
+				centerY = curVP.Y + curVP.H*0.5
+			}
+			canZoomIn := zoomLevel < 4.45
+			canZoomOut := curWin != globalMapGeoWindow
+
+			// Smart Fit button: Focus selected path -> Auto-Fit nodes -> Full Global toggle.
+			focusWin, hasFocusTarget := computeFocusPathMapWindow(scene, selectedKey, selectedNodeID, innerAspect)
+			fitTooltip := cat.DashboardMapFitView()
+			fitAction := func() { cam.reset() }
+			if hasFocusTarget && !mapWindowApproxEqual(curWin, focusWin) {
+				fitTooltip = cat.DashboardMapFocusSelected()
+				fitAction = func() {
+					cam.Manual = true
+					cam.Window = focusWin
+					cam.LastEditAt = time.Time{}
+				}
+			} else if cam.Manual {
+				fitTooltip = cat.DashboardMapFitView()
+				fitAction = func() { cam.reset() }
+			} else if curWin != globalMapGeoWindow {
+				fitTooltip = cat.DashboardMapResetGlobal()
+				fitAction = func() {
+					cam.Manual = true
+					cam.Window = globalMapGeoWindow
+					cam.LastEditAt = time.Time{}
+				}
+			}
+
+			ui.Row(c.Key(keyPrefix + "-controls")).Absolute().Right(10).Top(10).AlignItems(ui.Center).Gap(4).Children(func() {
+				if zoomLevel > 1.05 {
+					zoomPill := ui.ButtonBase(c.Key("dash-map-exp-zoom-pill")).
+						Label("btn-dash-map-zoom-reset").
+						Height(26).Padding(0, 8, 0, 8).Radius(dsRadiusSM).
+						Material(glass.Blur{Radius: 8}).
+						AlignItems(ui.Center).Justify(ui.Center).
+						Tooltip(cat.DashboardMapFitView())
+					pillTint := p.card.Alpha(0.68)
+					pillBorder := p.border.Alpha(0.70)
+					if zoomPill.Pressed() {
+						pillTint = p.elevated.Alpha(0.90)
+						pillBorder = p.border
+					} else if zoomPill.Hovered() {
+						pillTint = p.card.Alpha(0.88)
+						pillBorder = p.border
+					}
+					zoomPill.Children(func() {
+						ui.Row(c).FillHeight().Padding(0, 6, 0, 6).Radius(dsRadiusSM).
+							Background(pillTint).Border(1, pillBorder).
+							AlignItems(ui.Center).Justify(ui.Center).
+							Children(func() {
+								ui.Text(c, fmt.Sprintf("%.1f×", zoomLevel)).
+									Font("monospace").FontSize(10.5).FontWeight(600).FontFeatures("tnum").
+									TextColor(p.textMuted).NoWrap()
+							})
+					})
+					if zoomPill.Clicked() {
+						cam.reset()
+					}
+				}
+
+				btnIn := mapGlassIconButton(c, "dash-map-exp-zoom-in", "btn-dash-map-zoom-in", cat.DashboardMapZoomIn(), iconPlus, !canZoomIn, p)
+				if canZoomIn && btnIn.Clicked() && hasBounds {
+					cam.Window = zoomMapWindowAt(curWin, curVP, centerX, centerY, 1.45, innerAspect)
+					cam.Manual = true
+					cam.LastEditAt = time.Time{}
+				}
+
+				btnOut := mapGlassIconButton(c, "dash-map-exp-zoom-out", "btn-dash-map-zoom-out", cat.DashboardMapZoomOut(), iconMinus, !canZoomOut, p)
+				if canZoomOut && btnOut.Clicked() && hasBounds {
+					cam.Window = zoomMapWindowAt(curWin, curVP, centerX, centerY, 1.0/1.45, innerAspect)
+					cam.Manual = true
+					cam.LastEditAt = time.Time{}
+				}
+
+				btnFit := mapGlassIconButton(c, "dash-map-exp-fit", "btn-dash-map-fit", fitTooltip, iconFitView, false, p)
+				if btnFit.Clicked() {
+					fitAction()
+				}
+			})
+		}
+
+		// Minimal bottom-left precision legend strictly aligned with Overview flow colors (Blue=Download, Green=Upload)
+		hasAnyRelay := false
+		for _, cl := range scene.Clusters {
+			if cl.HasRelay && cl.RelayGeo.Valid {
+				hasAnyRelay = true
+				break
+			}
+		}
+		if !hasAnyRelay {
+			for _, nd := range scene.Exits {
+				if nd.PlotRelay && nd.EntryGeo.Valid {
+					hasAnyRelay = true
+					break
+				}
+			}
+		}
+		ui.Row(c).Absolute().Left(8).Bottom(6).
+			Padding(2, 7, 2, 7).Radius(dsRadiusXS).
+			Background(p.card.Alpha(0.88)).Border(1, p.borderSubtle.Alpha(0.75)).
+			AlignItems(ui.Center).Gap(8).PassThrough().
+			Children(func() {
+				mapOriginLegendItem(c, p, cat.DashboardMapLegendOrigin())
+				if hasAnyRelay {
+					mapRelayLegendItem(c, p, cat.DashboardMapLegendRelay())
+				}
+				mapLegendItem(c, p.accent, cat.DashboardSpeedDownload(), p.textDim)
+				mapLegendItem(c, p.green, cat.DashboardSpeedUpload(), p.textDim)
+				mapLegendItem(c, p.amber, cat.DashboardMapLegendWarp(), p.textDim)
+				mapLegendItem(c, p.red, cat.DashboardMapLegendFault(), p.textDim)
+			})
+	})
+}
+
+func mapGlassIconButton(c *ui.Context, key, label, tooltip string, icon *ui.SVG, disabled bool, p palette) ui.Element {
+	btn := ui.ButtonBase(c.Key(key)).
+		Label(label).
+		Size(26, 26).Radius(dsRadiusSM).
+		Material(glass.Blur{Radius: 8}).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Tooltip(tooltip)
+
+	tint := p.card.Alpha(0.68)
+	borderCol := p.border.Alpha(0.70)
+	iconCol := p.textMuted
+	if disabled {
+		tint = p.card.Alpha(0.45)
+		borderCol = p.borderSubtle.Alpha(0.55)
+		iconCol = p.textDim.Alpha(0.45)
+	} else if btn.Pressed() {
+		tint = p.elevated.Alpha(0.90)
+		borderCol = p.border
+		iconCol = p.text
+	} else if btn.Hovered() {
+		tint = p.card.Alpha(0.88)
+		borderCol = p.border
+		iconCol = p.text
+	}
+	btn.Children(func() {
+		ui.Row(c).Fill().Radius(dsRadiusSM).
+			Background(tint).Border(1, borderCol).
+			AlignItems(ui.Center).Justify(ui.Center).
+			Children(func() {
+				ui.Icon(c, icon).Size(13, 13).TextColor(iconCol)
+			})
+	})
+	return btn
+}
+
+func mapOriginLegendItem(c *ui.Context, p palette, label string) {
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Box(c).Size(6, 6).Radius(dsRadiusPill).Background(p.card).Border(1.5, p.text)
+		ui.Text(c, label).FontSize(9.5).TextColor(p.textDim).NoWrap()
+	})
+}
+
+func mapRelayLegendItem(c *ui.Context, p palette, label string) {
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Box(c).Size(8, 8).Draw(func(pt *ui.Painter, b ui.Rect) {
+			cx := b.X + b.W*0.5
+			cy := b.Y + b.H*0.5
+			dm := new(ui.Path)
+			dm.MoveTo(cx, cy-2.8).LineTo(cx+2.8, cy).LineTo(cx, cy+2.8).LineTo(cx-2.8, cy).Close()
+			pt.FillPath(dm, p.card)
+			pt.StrokePath(dm, 1.3, p.textMuted)
+		})
+		ui.Text(c, label).FontSize(9.5).TextColor(p.textDim).NoWrap()
+	})
+}
+
+func mapLegendItem(c *ui.Context, dotCol ui.Color, label string, textCol ui.Color) {
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Box(c).Size(5, 5).Radius(dsRadiusPill).Background(dotCol)
+		ui.Text(c, label).FontSize(9.5).TextColor(textCol).NoWrap()
+	})
+}
+
+func dedupeSortedStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func formatOriginMapTooltip(scene dashboardMapScene, cat interface {
+	DashboardMapOriginTooltip(region string) string
+	DashboardLaneDirect() string
+	DashboardLaneTailnet() string
+	DashboardMapActiveConns(count int) string
+}) string {
+	originRegion := scene.Origin.CountryCode
+	if scene.Origin.City != "" && scene.Origin.CountryCode != "" {
+		originRegion = scene.Origin.City + " · " + scene.Origin.CountryCode
+	} else if scene.Origin.City != "" {
+		originRegion = scene.Origin.City
+	} else if originRegion == "" {
+		originRegion = "LOCAL"
+	}
+	parts := []string{cat.DashboardMapOriginTooltip(originRegion)}
+	if scene.DirectRateBps > 0 {
+		parts = append(parts, fmt.Sprintf("%s ↓ %s  ↑ %s", cat.DashboardLaneDirect(), formatRateCompact(scene.DirectDownloadBps), formatRateCompact(scene.DirectUploadBps)))
+	}
+	if scene.DirectConns > 0 {
+		parts = append(parts, cat.DashboardMapActiveConns(int(scene.DirectConns)))
+	}
+	if scene.TailnetRateBps > 0 {
+		parts = append(parts, fmt.Sprintf("%s %s", cat.DashboardLaneTailnet(), formatRateCompact(scene.TailnetRateBps)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func formatMapClusterTooltip(cl dashboardMapCluster, cat interface {
+	DashboardMapIdleStatus() string
+	DashboardMapFaultStatus() string
+	DashboardMapActiveConns(count int) string
+}) string {
+	title := cl.displayName()
+	warpInTitle := false
+	if len(cl.Nodes) > 0 {
+		primary := cl.Nodes[0]
+		if primary.ChainedWarp || primary.IsWarp {
+			title = primary.locationLabel()
+			warpInTitle = true
+		} else if primary.HasRelay && primary.EntryGeo.Valid {
+			if entryLbl := formatGeoShort(primary.EntryGeo); entryLbl != "" {
+				title = fmt.Sprintf("%s → %s", entryLbl, title)
+			}
+		}
+	}
+	parts := []string{title}
+	if cl.Colo != "" {
+		parts = append(parts, cl.Colo)
+	}
+	if cl.AnyBroken {
+		parts = append(parts, cat.DashboardMapFaultStatus())
+	}
+	if cl.totalRate() > 0 {
+		parts = append(parts, fmt.Sprintf("↓ %s  ↑ %s", formatRateCompact(cl.DownloadBps), formatRateCompact(cl.UploadBps)))
+	} else {
+		parts = append(parts, cat.DashboardMapIdleStatus())
+	}
+	if cl.HasEWMA && cl.BestEWMAMs > 0 {
+		parts = append(parts, fmt.Sprintf("%d ms", cl.BestEWMAMs))
+	}
+	if cl.ActiveConns > 0 {
+		parts = append(parts, cat.DashboardMapActiveConns(int(cl.ActiveConns)))
+	}
+	if cl.AnyChainedWarp && !warpInTitle {
+		cityShort := cl.City
+		if cityShort == "" {
+			cityShort = cl.CountryCode
+		}
+		if cityShort != "" {
+			parts = append(parts, fmt.Sprintf("→ %s (WARP)", cityShort))
+		} else {
+			parts = append(parts, "→ WARP")
+		}
+	}
+	if len(cl.Nodes) > 0 {
+		// Prioritize currently active traffic nodes in the tooltip instead of hiding them behind idle nodes.
+		var activeLabels []string
+		idleCount := 0
+		for _, nd := range cl.Nodes {
+			if nd.totalRate() > 0 || nd.ActiveConns > 0 {
+				if nd.totalRate() > 0 && len(cl.Nodes) > 1 {
+					activeLabels = append(activeLabels, fmt.Sprintf("%s (%s)", nd.Name, formatRateCompact(nd.totalRate())))
+				} else {
+					activeLabels = append(activeLabels, nd.Name)
+				}
+			} else {
+				idleCount++
+			}
+		}
+		if len(activeLabels) > 0 {
+			summary := strings.Join(activeLabels, ", ")
+			if len(activeLabels) > 3 {
+				summary = fmt.Sprintf("%s +%d", strings.Join(activeLabels[:3], ", "), len(activeLabels)-3)
+			}
+			if idleCount > 0 {
+				summary = fmt.Sprintf("%s (+%d %s)", summary, idleCount, cat.DashboardMapIdleStatus())
+			}
+			parts = append(parts, summary)
+		} else {
+			standbyNames := make([]string, 0, min(3, len(cl.Nodes)))
+			for i := 0; i < len(cl.Nodes) && i < 3; i++ {
+				standbyNames = append(standbyNames, cl.Nodes[i].Name)
+			}
+			summary := strings.Join(standbyNames, ", ")
+			if len(cl.Nodes) > 3 {
+				summary = fmt.Sprintf("%s +%d", summary, len(cl.Nodes)-3)
+			}
+			parts = append(parts, summary)
+		}
+	} else if len(cl.NodeNames) > 0 {
+		summary := strings.Join(cl.NodeNames, ", ")
+		if len(cl.NodeNames) > 3 {
+			summary = fmt.Sprintf("%s +%d", strings.Join(cl.NodeNames[:3], ", "), len(cl.NodeNames)-3)
+		}
+		parts = append(parts, summary)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// renderDashboardExpandedMapOverlay renders UX 3: the full-workspace panoramic trajectory map
+// paired with a live scrollable Active Exits panel, dismissible via Escape or backdrop click.
+func (a *app) renderDashboardExpandedMapOverlay(
+	c *ui.Context,
+	p palette,
+	speedSnap telemetry.SpeedSnapshot,
+	scene dashboardMapScene,
+) {
+	cat := a.catalog()
+	ui.Overlay(c, func() {
+		if !a.dashboardMapExpanded {
+			return
+		}
+		backdrop := ui.Box(c.Key("dash-map-expand-backdrop")).
+			Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Background(p.drawerBackdrop(false)).
+			Transition(ui.ElementTransition{
+				Enter: &ui.Motion{Opacity: 0},
+				Exit:  &ui.Motion{Opacity: 0},
+			})
+		if backdrop.Clicked() {
+			a.dashboardMapExpanded = false
+			a.dashboardExpandedMapCam.reset()
+		}
+
+		leftInset := float32(208)
+		if a.state.SidebarCollapsed {
+			leftInset = 74
+		}
+
+		ui.Column(c.Key("dash-map-expand-wrap")).
+			Absolute().Top(52).Left(leftInset).Right(18).Bottom(18).
+			AlignItems(ui.Stretch).
+			PassThrough().
+			Children(func() {
+				panel := ui.Column(c.Key("dash-map-expand-panel")).
+					Grow(1).Fill().MinHeight(0).
+					Padding(14, 16, 14, 16).Gap(10).
+					Radius(dsRadiusLG).Background(p.card).
+					Border(1, p.border).Shadow(p.popoverShadow()).
+					Transition(ui.ElementTransition{
+						Enter: &ui.Motion{Opacity: 0, Y: -8},
+						Exit:  &ui.Motion{Opacity: 0, Y: -8},
+					}).
+					Modal()
+				if panel.OverlayShortcut(0, ui.KeyEscape) {
+					a.dashboardMapExpanded = false
+					a.dashboardMapExitsScroll.Y = 0
+					a.dashboardExpandedMapCam.reset()
+				}
+				panel.Children(func() {
+					// Panoramic Header
+					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
+							ui.Text(c, cat.DashboardMapExpandedTitle()).
+								FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
+							ui.Box(c).Size(1, 12).Background(p.borderSubtle).Shrink(0)
+							ui.Text(c, fmt.Sprintf("↓ %s · ↑ %s · %s",
+								formatRateCompact(speedSnap.CurrentDownloadBps),
+								formatRateCompact(speedSnap.CurrentUploadBps),
+								cat.DashboardHeaderActiveConns(int(speedSnap.ActiveConns)),
+							)).Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
+								TextColor(p.textMuted).SingleLine().Ellipsis("…")
+						})
+
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
+							if a.dashboardSelectedMapKey != "" {
+								btnClear := dashboardLinkButton(c.Key("dash-map-exp-clear"), p, "btn-dash-clear-lane", cat.DashboardClearFilter())
+								if btnClear.Clicked() {
+									a.dashboardSelectedMapKey = ""
+									a.dashboardSelectedMapNodeID = ""
+								}
+							}
+							btnClose := dashboardLinkButton(c.Key("dash-map-exp-close"), p, "btn-dash-close-map-expand", cat.DashboardMapCollapse())
+							if btnClose.Clicked() {
+								a.dashboardMapExpanded = false
+								a.dashboardMapExitsScroll.Y = 0
+								a.dashboardExpandedMapCam.reset()
+							}
+						})
+					})
+
+					// Body: Wide Interactive World Map | 236px Active Exits Panel
+					ui.Row(c).Grow(1).Fill().MinHeight(0).Gap(12).AlignItems(ui.Stretch).Children(func() {
+						a.renderDashboardTrajectoryMap(c, p, scene, true)
+						a.renderDashboardMapExitsPanel(c, p, scene)
+					})
+				})
+			})
+	})
+}
+
+func (a *app) renderDashboardMapExitsPanel(c *ui.Context, p palette, scene dashboardMapScene) {
+	cat := a.catalog()
+	ui.Column(c.Key("dash-map-exits-panel")).
+		Width(236).Shrink(0).FillHeight().MinHeight(0).
+		Padding(10, 12, 10, 12).Radius(dsRadiusMD).
+		Background(p.surface).Border(1, p.borderSubtle).
+		Gap(8).
+		Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Shrink(0).Children(func() {
+				ui.Text(c, cat.DashboardMapExitsTitle()).
+					FontSize(dsFontBody).FontWeight(600).TextColor(p.text).NoWrap()
+				exitCount := len(scene.Exits)
+				if scene.DirectRateBps > 0 || scene.DirectConns > 0 {
+					exitCount++
+				}
+				if scene.TailnetRateBps > 0 || scene.TailnetConns > 0 {
+					exitCount++
+				}
+				ui.Text(c, fmt.Sprintf("%d", exitCount)).
+					Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
+			})
+
+			ui.Scroll(c.Key("dash-map-exits-scroll")).
+				TrackScroll(&a.dashboardMapExitsScroll).
+				Grow(1).Fill().MinHeight(0).
+				Children(func() {
+					ui.Column(c).FillWidth().Gap(5).Children(func() {
+						if len(scene.Exits) == 0 && scene.DirectRateBps <= 0 && scene.TailnetRateBps <= 0 {
+							ui.Text(c, cat.DashboardMapEmptyHint()).
+								FontSize(dsFontCaption).TextColor(p.textDim)
+							return
+						}
+
+						// Render every running/active exit node individually (unfolded) sorted by live throughput desc.
+						for _, nd := range scene.Exits {
+							isSel := a.dashboardSelectedMapNodeID == nd.NodeID ||
+								(a.dashboardSelectedMapNodeID == "" && a.dashboardSelectedMapKey == nd.ClusterKey)
+							bg := p.card
+							border := p.borderSubtle
+							if isSel {
+								bg = p.accentBg
+								border = p.accent
+							}
+							row := ui.ButtonBase(c.Key("dash-map-exit-" + nd.NodeID)).
+								Label("dash-map-exit-" + nd.NodeID).
+								FillWidth().Padding(7, 8, 7, 8).Radius(dsRadiusSM).
+								Background(bg).Border(1, border)
+							if !isSel {
+								if row.Pressed() {
+									row.Background(p.elevated)
+								} else if row.Hovered() {
+									row.Background(p.cardHover).Border(1, p.border)
+								}
+							}
+							if row.Hovered() {
+								a.dashboardHoveredMapKey = nd.ClusterKey
+								a.dashboardHoveredMapNodeID = nd.NodeID
+							}
+							if row.Clicked() {
+								if a.dashboardSelectedMapNodeID == nd.NodeID {
+									a.dashboardSelectedMapKey = ""
+									a.dashboardSelectedMapNodeID = ""
+								} else {
+									a.dashboardSelectedMapKey = nd.ClusterKey
+									a.dashboardSelectedMapNodeID = nd.NodeID
+									a.dashboardSelectedLane = ""
+								}
+							}
+							row.Children(func() {
+								ui.Column(c).FillWidth().Gap(3).Children(func() {
+									ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
+										ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
+											renderDashboardRegionBadge(c, p, nd.CountryCode)
+											ui.Text(c, nd.Name).
+												FontSize(dsFontCaption).FontWeight(600).TextColor(p.text).SingleLine().Ellipsis("…")
+										})
+										rateText := "—"
+										rateCol := p.textDim
+										if nd.totalRate() > 0 {
+											rateText = formatRateCompact(nd.totalRate())
+											flow := computeMapArcFlowMode(nd.DownloadBps, nd.UploadBps)
+											rateCol = p.accentText
+											if nd.IsBroken {
+												rateCol = p.redText
+											} else if flow.PrimaryUpload {
+												rateCol = p.greenText
+											}
+										}
+										ui.Text(c, rateText).
+											Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
+											TextColor(rateCol).NoWrap().Shrink(0)
+									})
+
+									ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
+										locBase, locWarp := nd.locationParts()
+										if locWarp == "" {
+											ui.Text(c, locBase).FontSize(dsFontMicro).TextColor(p.textMuted).SingleLine().Ellipsis("…")
+										} else {
+											ui.Row(c).AlignItems(ui.Center).Gap(3).MinWidth(0).Shrink(1).Children(func() {
+												if locBase != "" {
+													ui.Text(c, locBase).FontSize(dsFontMicro).TextColor(p.textMuted).NoWrap().Shrink(0)
+												}
+												ui.Text(c, locWarp).FontSize(dsFontMicro).TextColor(p.amberText).SingleLine().Ellipsis("…")
+											})
+										}
+
+										ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+											if nd.IsBroken {
+												tagPill(c, cat.DashboardMapFaultStatus(), p.redText, p.redBg)
+											}
+											if nd.HasEWMA && nd.EWMAMs > 0 {
+												ui.Text(c, fmt.Sprintf("%dms", nd.EWMAMs)).
+													Font("monospace").FontSize(dsFontMicro).FontFeatures("tnum").
+													TextColor(dashboardLatencyColor(nd.EWMAMs, p)).NoWrap()
+											}
+										})
+									})
+								})
+							})
+						}
+
+						if scene.DirectRateBps > 0 || scene.DirectConns > 0 {
+							a.renderMapLocalExitRow(c, p, scene, false)
+						}
+						if scene.TailnetRateBps > 0 || scene.TailnetConns > 0 {
+							a.renderMapLocalExitRow(c, p, scene, true)
+						}
+					})
+				})
+		})
+}
+
+func (a *app) renderMapLocalExitRow(c *ui.Context, p palette, scene dashboardMapScene, isTailnet bool) {
+	cat := a.catalog()
+	isSel := a.dashboardSelectedMapKey == dashboardMapOriginDirectKey
+	bg := p.card
+	border := p.borderSubtle
+	localFlow := computeMapArcFlowMode(scene.DirectDownloadBps, scene.DirectUploadBps)
+	if isTailnet {
+		localFlow = computeMapArcFlowMode(scene.TailnetDownloadBps, scene.TailnetUploadBps)
+	}
+	rateCol := p.accentText
+	if localFlow.PrimaryUpload {
+		rateCol = p.greenText
+	}
+	if isSel {
+		bg = p.accentBg
+		border = p.accent
+		if localFlow.PrimaryUpload {
+			border = p.green
+		}
+	}
+	key := "dash-map-exit-ORIGIN_DIRECT"
+	regionCode := scene.Origin.CountryCode
+	if regionCode == "" {
+		regionCode = "LAN"
+	}
+	title := cat.DashboardLaneDirect()
+	sub := cat.DashboardMapLegendOrigin()
+	if scene.Origin.City != "" {
+		sub = sub + " · " + scene.Origin.City
+	}
+	rate := scene.DirectRateBps
+	if isTailnet {
+		key = "dash-map-exit-TAILNET"
+		regionCode = "MESH"
+		title = cat.DashboardLaneTailnet()
+		rate = scene.TailnetRateBps
+	}
+
+	row := ui.ButtonBase(c.Key(key)).
+		Label(key).
+		FillWidth().Padding(7, 8, 7, 8).Radius(dsRadiusSM).
+		Background(bg).Border(1, border)
+	if !isSel {
+		if row.Pressed() {
+			row.Background(p.elevated)
+		} else if row.Hovered() {
+			row.Background(p.cardHover).Border(1, p.border)
+		}
+	}
+	if row.Hovered() {
+		a.dashboardHoveredMapKey = dashboardMapOriginDirectKey
+	}
+	if row.Clicked() {
+		if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
+			a.dashboardSelectedMapKey = ""
+			a.dashboardSelectedMapNodeID = ""
+		} else {
+			a.dashboardSelectedMapKey = dashboardMapOriginDirectKey
+			a.dashboardSelectedMapNodeID = ""
+			a.dashboardSelectedLane = ""
+		}
+	}
+	row.Children(func() {
+		ui.Column(c).FillWidth().Gap(3).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
+					renderDashboardRegionBadge(c, p, regionCode)
+					ui.Text(c, title).FontSize(dsFontCaption).FontWeight(600).TextColor(p.text).SingleLine().Ellipsis("…")
+				})
+				rateText := "—"
+				if rate > 0 {
+					rateText = formatRateCompact(rate)
+				}
+				ui.Text(c, rateText).
+					Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
+					TextColor(rateCol).NoWrap().Shrink(0)
+			})
+			ui.Text(c, sub).FontSize(dsFontMicro).TextColor(p.textMuted).SingleLine().Ellipsis("…")
+		})
+	})
+}

@@ -60,9 +60,9 @@ func (t *TrafficConnectionTracker) resolveMeta(matchedRule adapter.Rule, matchOu
 	}
 }
 
-func (t *TrafficConnectionTracker) resolveOutboundLabel(target string, matchOutbound adapter.Outbound) string {
+func (t *TrafficConnectionTracker) resolveOutboundInfo(target string, matchOutbound adapter.Outbound) (nodeID, label string, chainedWarp bool) {
 	if matchOutbound == nil {
-		return ""
+		return "", "", false
 	}
 	tag := strings.TrimSpace(matchOutbound.Tag())
 	current := matchOutbound
@@ -82,31 +82,33 @@ func (t *TrafficConnectionTracker) resolveOutboundLabel(target string, matchOutb
 			}
 		}
 		if candID != "" {
-			label := candID
+			label = candID
 			if t.nodeNameResolver != nil {
 				if resolved := strings.TrimSpace(t.nodeNameResolver(candID)); resolved != "" {
 					label = resolved
 				}
 			}
 			if t.chainedWarpChecker != nil && t.chainedWarpChecker(candID) {
+				chainedWarp = true
 				label += " → WARP"
 			}
-			return label
+			return candID, label, chainedWarp
 		}
 	}
 	if strings.HasPrefix(tag, "node-") {
-		label := tag
+		label = tag
 		if t.nodeNameResolver != nil {
 			if resolved := strings.TrimSpace(t.nodeNameResolver(tag)); resolved != "" {
 				label = resolved
 			}
 		}
 		if t.chainedWarpChecker != nil && t.chainedWarpChecker(tag) {
+			chainedWarp = true
 			label += " → WARP"
 		}
-		return label
+		return tag, label, chainedWarp
 	}
-	return tag
+	return tag, tag, false
 }
 
 func resolveAppNameFromMetadata(metadata adapter.InboundContext) string {
@@ -187,13 +189,15 @@ func (c *trackedPacketConn) Close() error {
 }
 
 type trafficFlowTracker struct {
-	stats         *telemetry.TrafficStats
-	network       string
-	appName       string
-	laneID        string
-	target        string
-	port          uint16
-	outboundLabel string
+	stats          *telemetry.TrafficStats
+	network        string
+	appName        string
+	laneID         string
+	target         string
+	port           uint16
+	outboundNodeID string
+	outboundLabel  string
+	chainedWarp    bool
 
 	connID      atomic.Uint64
 	openOnce    sync.Once
@@ -234,13 +238,15 @@ func (f *trafficFlowTracker) forceClose() {
 func (f *trafficFlowTracker) FlowEstablished() {
 	f.openOnce.Do(func() {
 		id := f.stats.OpenTrackedConn(telemetry.ActiveConnMeta{
-			Network:       f.network,
-			AppName:       f.appName,
-			Target:        f.target,
-			Port:          f.port,
-			LaneID:        f.laneID,
-			OutboundLabel: f.outboundLabel,
-			CloseFn:       f.forceClose,
+			Network:        f.network,
+			AppName:        f.appName,
+			Target:         f.target,
+			Port:           f.port,
+			LaneID:         f.laneID,
+			OutboundNodeID: f.outboundNodeID,
+			OutboundLabel:  f.outboundLabel,
+			ChainedWarp:    f.chainedWarp,
+			CloseFn:        f.forceClose,
 		})
 		f.mu.Lock()
 		f.connID.Store(id)
@@ -290,7 +296,7 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
 	target := resolveTargetFromMetadata(ctx, metadata)
-	outboundLabel := t.resolveOutboundLabel(target, matchOutbound)
+	outboundNodeID, outboundLabel, chainedWarp := t.resolveOutboundInfo(target, matchOutbound)
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(laneID, meta.RuleName)
 	}
@@ -327,13 +333,15 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 	}
 
 	id := t.stats.OpenTrackedConn(telemetry.ActiveConnMeta{
-		Network:       "tcp",
-		AppName:       appName,
-		Target:        target,
-		Port:          metadata.Destination.Port,
-		LaneID:        laneID,
-		OutboundLabel: outboundLabel,
-		CloseFn:       func() { _ = tc.Close() },
+		Network:        "tcp",
+		AppName:        appName,
+		Target:         target,
+		Port:           metadata.Destination.Port,
+		LaneID:         laneID,
+		OutboundNodeID: outboundNodeID,
+		OutboundLabel:  outboundLabel,
+		ChainedWarp:    chainedWarp,
+		CloseFn:        func() { _ = tc.Close() },
 	})
 	closeMu.Lock()
 	connID.Store(id)
@@ -356,7 +364,7 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
 	target := resolveTargetFromMetadata(ctx, metadata)
-	outboundLabel := t.resolveOutboundLabel(target, matchOutbound)
+	outboundNodeID, outboundLabel, chainedWarp := t.resolveOutboundInfo(target, matchOutbound)
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(laneID, meta.RuleName)
 	}
@@ -391,13 +399,15 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 	}
 
 	id := t.stats.OpenTrackedConn(telemetry.ActiveConnMeta{
-		Network:       "udp",
-		AppName:       appName,
-		Target:        target,
-		Port:          metadata.Destination.Port,
-		LaneID:        laneID,
-		OutboundLabel: outboundLabel,
-		CloseFn:       func() { _ = tc.Close() },
+		Network:        "udp",
+		AppName:        appName,
+		Target:         target,
+		Port:           metadata.Destination.Port,
+		LaneID:         laneID,
+		OutboundNodeID: outboundNodeID,
+		OutboundLabel:  outboundLabel,
+		ChainedWarp:    chainedWarp,
+		CloseFn:        func() { _ = tc.Close() },
 	})
 	closeMu.Lock()
 	connID.Store(id)
@@ -425,13 +435,16 @@ func (t *TrafficConnectionTracker) RoutedFlow(ctx context.Context, metadata adap
 	if netName == "" {
 		netName = "tcp"
 	}
+	outboundNodeID, outboundLabel, chainedWarp := t.resolveOutboundInfo(target, matchOutbound)
 	return &trafficFlowTracker{
-		stats:         t.stats,
-		network:       netName,
-		appName:       resolveAppNameFromMetadata(metadata),
-		laneID:        meta.LaneID,
-		target:        target,
-		port:          metadata.Destination.Port,
-		outboundLabel: t.resolveOutboundLabel(target, matchOutbound),
+		stats:          t.stats,
+		network:        netName,
+		appName:        resolveAppNameFromMetadata(metadata),
+		laneID:         meta.LaneID,
+		target:         target,
+		port:           metadata.Destination.Port,
+		outboundNodeID: outboundNodeID,
+		outboundLabel:  outboundLabel,
+		chainedWarp:    chainedWarp,
 	}
 }

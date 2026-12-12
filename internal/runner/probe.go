@@ -19,6 +19,15 @@ import (
 // DefaultProbeURL is the lightweight HTTP 204 endpoint used to measure end-to-end proxy latency.
 const DefaultProbeURL = "https://cp.cloudflare.com/generate_204"
 
+// DefaultTraceURL is the lightweight Cloudflare trace endpoint returning loc= and colo= lines.
+const DefaultTraceURL = "https://cp.cloudflare.com/cdn-cgi/trace"
+
+// DefaultOriginGeoURLs are lightweight direct HTTPS JSON endpoints returning city-level origin coordinates.
+var DefaultOriginGeoURLs = []string{
+	"https://ipwho.is/",
+	"https://ipinfo.io/json",
+}
+
 // DefaultIPv6ProbeURLs are literal-IPv6 HTTP(S) endpoints used to detect genuine upstream IPv6 egress.
 var DefaultIPv6ProbeURLs = []string{
 	"https://[2606:4700:4700::1111]/cdn-cgi/trace",
@@ -99,6 +108,41 @@ func ProbeIPv6WithTransport(ctx context.Context, transport *http.Transport, targ
 		}
 	}
 	return false, true
+}
+
+// FetchCloudflareTrace fetches a lightweight /cdn-cgi/trace payload (bounded to 4 KiB)
+// using the provided transport (or a direct default transport when nil).
+func FetchCloudflareTrace(ctx context.Context, transport *http.Transport, traceURL string) ([]byte, error) {
+	if traceURL == "" {
+		traceURL = DefaultTraceURL
+	}
+	if transport == nil {
+		transport = &http.Transport{
+			Proxy: nil, // Explicit direct connection to detect local origin country/colo.
+			DialContext: (&net.Dialer{
+				Timeout: 4 * time.Second,
+			}).DialContext,
+			TLSHandshakeTimeout: 4 * time.Second,
+		}
+		defer transport.CloseIdleConnections()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, traceURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   5 * time.Second,
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 4096))
 }
 
 // MeasureDownloadSpeed downloads payload through the local ListenEndpoint (socks or http)

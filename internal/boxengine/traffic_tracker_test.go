@@ -462,14 +462,16 @@ func TestTrafficConnectionTracker_ForceCloseActiveConns(t *testing.T) {
 		t.Fatalf("expected 3 active conns, got %d", len(snaps))
 	}
 
-	// Verify node name + WARP resolution on TCP conn, then close it individually.
+	// Verify node ID, display name, and WARP chaining resolution on tracked conns, then close TCP individually.
 	var tcpID uint64
 	for _, s := range snaps {
 		if s.Target == "api.openai.com" {
 			tcpID = s.ID
-			if s.OutboundLabel != "JP-Tokyo-01 → WARP" || s.Port != 443 || !s.CanClose {
+			if s.OutboundNodeID != "node-jp" || !s.ChainedWarp || s.OutboundLabel != "JP-Tokyo-01 → WARP" || s.Port != 443 || !s.CanClose {
 				t.Fatalf("unexpected TCP active conn metadata: %+v", s)
 			}
+		} else if s.OutboundNodeID != "direct" || s.ChainedWarp {
+			t.Fatalf("expected direct outbound metadata on non-proxy conn, got %+v", s)
 		}
 	}
 	if tcpID == 0 || !stats.CloseActiveConn(tcpID) {

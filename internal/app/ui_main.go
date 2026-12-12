@@ -26,6 +26,8 @@ func (a *app) view(c *ui.Context) {
 
 	if a.activeTab != TabDashboard {
 		a.dashboardLanesExpanded = false
+		a.dashboardMapExpanded = false
+		a.dashboardExpandedMapCam.reset()
 		a.dashboardFailureDrawerOpen = false
 		a.dashboardEwmaHelpOpen = false
 	}
@@ -47,6 +49,8 @@ func (a *app) view(c *ui.Context) {
 
 	c.OnShortcut(0, ui.KeyEscape, func() {
 		a.dashboardLanesExpanded = false
+		a.dashboardMapExpanded = false
+		a.dashboardExpandedMapCam.reset()
 		a.dashboardFailureDrawerOpen = false
 		a.dashboardEwmaHelpOpen = false
 		if a.activeLogDrawerID != "" {

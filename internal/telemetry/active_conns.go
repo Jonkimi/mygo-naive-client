@@ -9,42 +9,59 @@ import (
 
 // ActiveConnMeta describes immutable connection metadata captured when a live connection opens.
 type ActiveConnMeta struct {
-	Network       string // "tcp" or "udp"
-	AppName       string
-	Target        string // sniffed domain, destination FQDN, or IP string
-	Port          uint16
-	LaneID        string
-	OutboundLabel string // resolved node name, "direct", "WARP+", etc.
-	CloseFn       func() // optional callback to forcefully terminate the live connection/flow
+	Network        string // "tcp" or "udp"
+	AppName        string
+	Target         string // sniffed domain, destination FQDN, or IP string
+	Port           uint16
+	LaneID         string
+	OutboundNodeID string // resolved service ID, "direct", "warp", "tailscale", etc.
+	OutboundLabel  string // resolved node name, "direct", "WARP+", etc.
+	ChainedWarp    bool   // true when proxied traffic chains into WARP egress
+	CloseFn        func() // optional callback to forcefully terminate the live connection/flow
 }
 
 // ActiveConnSnapshot is a read-only point-in-time snapshot of a live connection for UI display.
 type ActiveConnSnapshot struct {
-	ID            uint64
-	Network       string
-	AppName       string
-	Target        string
-	Port          uint16
-	LaneID        string
-	OutboundLabel string
-	StartedAt     time.Time
-	Download      uint64
-	Upload        uint64
-	DownloadBps   float64
-	UploadBps     float64
-	CanClose      bool
+	ID             uint64
+	Network        string
+	AppName        string
+	Target         string
+	Port           uint16
+	LaneID         string
+	OutboundNodeID string
+	OutboundLabel  string
+	ChainedWarp    bool
+	StartedAt      time.Time
+	Download       uint64
+	Upload         uint64
+	DownloadBps    float64
+	UploadBps      float64
+	CanClose       bool
+}
+
+// OutboundTrafficStats aggregates live throughput and active connection counts per outbound node ID.
+type OutboundTrafficStats struct {
+	OutboundNodeID string
+	OutboundLabel  string
+	DownloadBps    float64
+	UploadBps      float64
+	ActiveConns    int64
+	ChainedWarp    bool
+	LaneIDs        []string
 }
 
 type activeConnState struct {
-	id            uint64
-	network       string
-	appName       string
-	target        string
-	port          uint16
-	laneID        string
-	outboundLabel string
-	startedAt     time.Time
-	closeFn       func()
+	id             uint64
+	network        string
+	appName        string
+	target         string
+	port           uint16
+	laneID         string
+	outboundNodeID string
+	outboundLabel  string
+	chainedWarp    bool
+	startedAt      time.Time
+	closeFn        func()
 
 	dl atomic.Uint64
 	ul atomic.Uint64
@@ -74,6 +91,7 @@ func (t *TrafficStats) OpenTrackedConn(meta ActiveConnMeta) uint64 {
 	lane := normalizeLaneID(meta.LaneID)
 	target := normalizeTargetHost(meta.Target)
 	netName := normalizeNetwork(meta.Network)
+	outboundNodeID := strings.TrimSpace(meta.OutboundNodeID)
 	outbound := strings.TrimSpace(meta.OutboundLabel)
 	id := t.nextConnID.Add(1)
 
@@ -86,15 +104,17 @@ func (t *TrafficStats) OpenTrackedConn(meta ActiveConnMeta) uint64 {
 	t.activeByApp[app]++
 	t.getOrCreateLaneLocked(lane).active++
 	t.activeConns[id] = &activeConnState{
-		id:            id,
-		network:       netName,
-		appName:       app,
-		target:        target,
-		port:          meta.Port,
-		laneID:        lane,
-		outboundLabel: outbound,
-		startedAt:     now,
-		closeFn:       meta.CloseFn,
+		id:             id,
+		network:        netName,
+		appName:        app,
+		target:         target,
+		port:           meta.Port,
+		laneID:         lane,
+		outboundNodeID: outboundNodeID,
+		outboundLabel:  outbound,
+		chainedWarp:    meta.ChainedWarp,
+		startedAt:      now,
+		closeFn:        meta.CloseFn,
 	}
 	t.mu.Unlock()
 	return id
@@ -157,19 +177,21 @@ func (t *TrafficStats) ActiveConnsSnapshot() []ActiveConnSnapshot {
 	out := make([]ActiveConnSnapshot, 0, len(t.activeConns))
 	for _, ac := range t.activeConns {
 		out = append(out, ActiveConnSnapshot{
-			ID:            ac.id,
-			Network:       ac.network,
-			AppName:       ac.appName,
-			Target:        ac.target,
-			Port:          ac.port,
-			LaneID:        ac.laneID,
-			OutboundLabel: ac.outboundLabel,
-			StartedAt:     ac.startedAt,
-			Download:      ac.dl.Load(),
-			Upload:        ac.ul.Load(),
-			DownloadBps:   ac.dlBps,
-			UploadBps:     ac.ulBps,
-			CanClose:      ac.closeFn != nil,
+			ID:             ac.id,
+			Network:        ac.network,
+			AppName:        ac.appName,
+			Target:         ac.target,
+			Port:           ac.port,
+			LaneID:         ac.laneID,
+			OutboundNodeID: ac.outboundNodeID,
+			OutboundLabel:  ac.outboundLabel,
+			ChainedWarp:    ac.chainedWarp,
+			StartedAt:      ac.startedAt,
+			Download:       ac.dl.Load(),
+			Upload:         ac.ul.Load(),
+			DownloadBps:    ac.dlBps,
+			UploadBps:      ac.ulBps,
+			CanClose:       ac.closeFn != nil,
 		})
 	}
 	t.mu.RUnlock()
@@ -190,6 +212,59 @@ func (t *TrafficStats) ActiveConnsSnapshot() []ActiveConnSnapshot {
 		}
 		return out[i].ID > out[j].ID
 	})
+	return out
+}
+
+// OutboundTrafficSnapshot aggregates live throughput and active connections per outbound node ID.
+func (t *TrafficStats) OutboundTrafficSnapshot() map[string]OutboundTrafficStats {
+	if t == nil {
+		return nil
+	}
+	t.mu.RLock()
+	out := make(map[string]OutboundTrafficStats)
+	laneSets := make(map[string]map[string]struct{})
+	for _, ac := range t.activeConns {
+		if ac == nil {
+			continue
+		}
+		key := ac.outboundNodeID
+		if key == "" {
+			key = ac.outboundLabel
+		}
+		if key == "" {
+			continue
+		}
+		cur := out[key]
+		cur.OutboundNodeID = key
+		if cur.OutboundLabel == "" {
+			cur.OutboundLabel = ac.outboundLabel
+		}
+		cur.DownloadBps += ac.dlBps
+		cur.UploadBps += ac.ulBps
+		cur.ActiveConns++
+		if ac.chainedWarp {
+			cur.ChainedWarp = true
+		}
+		out[key] = cur
+		if ac.laneID != "" {
+			if laneSets[key] == nil {
+				laneSets[key] = make(map[string]struct{})
+			}
+			laneSets[key][ac.laneID] = struct{}{}
+		}
+	}
+	t.mu.RUnlock()
+
+	for key, set := range laneSets {
+		lanes := make([]string, 0, len(set))
+		for lid := range set {
+			lanes = append(lanes, lid)
+		}
+		sort.Strings(lanes)
+		cur := out[key]
+		cur.LaneIDs = lanes
+		out[key] = cur
+	}
 	return out
 }
 

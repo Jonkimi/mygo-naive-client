@@ -8556,6 +8556,250 @@ func (msgs Messages) DashboardTopologyHint() string {
 	return Catalog.Format(msgs.locale, "dashboardTopologyHint", nil)
 }
 
+// DashboardTopologyViewLanes says "Routing"
+// in the language the app shows.
+func DashboardTopologyViewLanes() string { return In(i18n.Locale()).DashboardTopologyViewLanes() }
+
+// DashboardTopologyViewLanes says "Routing"
+// in the language of msgs.
+func (msgs Messages) DashboardTopologyViewLanes() string {
+	return Catalog.Format(msgs.locale, "dashboardTopologyViewLanes", nil)
+}
+
+// DashboardTopologyViewMap says "Global Map"
+// in the language the app shows.
+func DashboardTopologyViewMap() string { return In(i18n.Locale()).DashboardTopologyViewMap() }
+
+// DashboardTopologyViewMap says "Global Map"
+// in the language of msgs.
+func (msgs Messages) DashboardTopologyViewMap() string {
+	return Catalog.Format(msgs.locale, "dashboardTopologyViewMap", nil)
+}
+
+// DashboardMapExpand says "Expand Panoramic View"
+// in the language the app shows.
+func DashboardMapExpand() string { return In(i18n.Locale()).DashboardMapExpand() }
+
+// DashboardMapExpand says "Expand Panoramic View"
+// in the language of msgs.
+func (msgs Messages) DashboardMapExpand() string {
+	return Catalog.Format(msgs.locale, "dashboardMapExpand", nil)
+}
+
+// DashboardMapCollapse says "Collapse ▴"
+// in the language the app shows.
+func DashboardMapCollapse() string { return In(i18n.Locale()).DashboardMapCollapse() }
+
+// DashboardMapCollapse says "Collapse ▴"
+// in the language of msgs.
+func (msgs Messages) DashboardMapCollapse() string {
+	return Catalog.Format(msgs.locale, "dashboardMapCollapse", nil)
+}
+
+// DashboardMapZoomIn says "Zoom in"
+// in the language the app shows.
+func DashboardMapZoomIn() string { return In(i18n.Locale()).DashboardMapZoomIn() }
+
+// DashboardMapZoomIn says "Zoom in"
+// in the language of msgs.
+func (msgs Messages) DashboardMapZoomIn() string {
+	return Catalog.Format(msgs.locale, "dashboardMapZoomIn", nil)
+}
+
+// DashboardMapZoomOut says "Zoom out"
+// in the language the app shows.
+func DashboardMapZoomOut() string { return In(i18n.Locale()).DashboardMapZoomOut() }
+
+// DashboardMapZoomOut says "Zoom out"
+// in the language of msgs.
+func (msgs Messages) DashboardMapZoomOut() string {
+	return Catalog.Format(msgs.locale, "dashboardMapZoomOut", nil)
+}
+
+// DashboardMapFitView says "Fit to nodes"
+// in the language the app shows.
+func DashboardMapFitView() string { return In(i18n.Locale()).DashboardMapFitView() }
+
+// DashboardMapFitView says "Fit to nodes"
+// in the language of msgs.
+func (msgs Messages) DashboardMapFitView() string {
+	return Catalog.Format(msgs.locale, "dashboardMapFitView", nil)
+}
+
+// DashboardMapResetGlobal says "Global view"
+// in the language the app shows.
+func DashboardMapResetGlobal() string { return In(i18n.Locale()).DashboardMapResetGlobal() }
+
+// DashboardMapResetGlobal says "Global view"
+// in the language of msgs.
+func (msgs Messages) DashboardMapResetGlobal() string {
+	return Catalog.Format(msgs.locale, "dashboardMapResetGlobal", nil)
+}
+
+// DashboardMapFocusSelected says "Focus selected path"
+// in the language the app shows.
+func DashboardMapFocusSelected() string { return In(i18n.Locale()).DashboardMapFocusSelected() }
+
+// DashboardMapFocusSelected says "Focus selected path"
+// in the language of msgs.
+func (msgs Messages) DashboardMapFocusSelected() string {
+	return Catalog.Format(msgs.locale, "dashboardMapFocusSelected", nil)
+}
+
+// DashboardMapExpandedTitle says "Global Real-Time Traffic Trajectory"
+// in the language the app shows.
+func DashboardMapExpandedTitle() string { return In(i18n.Locale()).DashboardMapExpandedTitle() }
+
+// DashboardMapExpandedTitle says "Global Real-Time Traffic Trajectory"
+// in the language of msgs.
+func (msgs Messages) DashboardMapExpandedTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardMapExpandedTitle", nil)
+}
+
+// DashboardMapExitsTitle says "Active Exits"
+// in the language the app shows.
+func DashboardMapExitsTitle() string { return In(i18n.Locale()).DashboardMapExitsTitle() }
+
+// DashboardMapExitsTitle says "Active Exits"
+// in the language of msgs.
+func (msgs Messages) DashboardMapExitsTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardMapExitsTitle", nil)
+}
+
+// DashboardMapEmptyHint says "Start a proxy node to visualize global trajectories"
+// in the language the app shows.
+func DashboardMapEmptyHint() string { return In(i18n.Locale()).DashboardMapEmptyHint() }
+
+// DashboardMapEmptyHint says "Start a proxy node to visualize global trajectories"
+// in the language of msgs.
+func (msgs Messages) DashboardMapEmptyHint() string {
+	return Catalog.Format(msgs.locale, "dashboardMapEmptyHint", nil)
+}
+
+// DashboardMapLegendOrigin says "Local"
+// in the language the app shows.
+func DashboardMapLegendOrigin() string { return In(i18n.Locale()).DashboardMapLegendOrigin() }
+
+// DashboardMapLegendOrigin says "Local"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendOrigin() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendOrigin", nil)
+}
+
+// DashboardMapLegendRelay says "Relay"
+// in the language the app shows.
+func DashboardMapLegendRelay() string { return In(i18n.Locale()).DashboardMapLegendRelay() }
+
+// DashboardMapLegendRelay says "Relay"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendRelay() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendRelay", nil)
+}
+
+// DashboardMapLegendProxy says "Proxy"
+// in the language the app shows.
+func DashboardMapLegendProxy() string { return In(i18n.Locale()).DashboardMapLegendProxy() }
+
+// DashboardMapLegendProxy says "Proxy"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendProxy() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendProxy", nil)
+}
+
+// DashboardMapLegendWarp says "WARP"
+// in the language the app shows.
+func DashboardMapLegendWarp() string { return In(i18n.Locale()).DashboardMapLegendWarp() }
+
+// DashboardMapLegendWarp says "WARP"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendWarp() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendWarp", nil)
+}
+
+// DashboardMapLegendDirect says "Direct"
+// in the language the app shows.
+func DashboardMapLegendDirect() string { return In(i18n.Locale()).DashboardMapLegendDirect() }
+
+// DashboardMapLegendDirect says "Direct"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendDirect() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendDirect", nil)
+}
+
+// DashboardMapLegendDirectFull says "Direct / Mesh"
+// in the language the app shows.
+func DashboardMapLegendDirectFull() string { return In(i18n.Locale()).DashboardMapLegendDirectFull() }
+
+// DashboardMapLegendDirectFull says "Direct / Mesh"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendDirectFull() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendDirectFull", nil)
+}
+
+// DashboardMapLegendFault says "Fault"
+// in the language the app shows.
+func DashboardMapLegendFault() string { return In(i18n.Locale()).DashboardMapLegendFault() }
+
+// DashboardMapLegendFault says "Fault"
+// in the language of msgs.
+func (msgs Messages) DashboardMapLegendFault() string {
+	return Catalog.Format(msgs.locale, "dashboardMapLegendFault", nil)
+}
+
+// DashboardMapDirectShort says "DIR"
+// in the language the app shows.
+func DashboardMapDirectShort() string { return In(i18n.Locale()).DashboardMapDirectShort() }
+
+// DashboardMapDirectShort says "DIR"
+// in the language of msgs.
+func (msgs Messages) DashboardMapDirectShort() string {
+	return Catalog.Format(msgs.locale, "dashboardMapDirectShort", nil)
+}
+
+// DashboardMapOriginTooltip says "Local Origin · {region}"
+// in the language the app shows.
+func DashboardMapOriginTooltip(region string) string {
+	return In(i18n.Locale()).DashboardMapOriginTooltip(region)
+}
+
+// DashboardMapOriginTooltip says "Local Origin · {region}"
+// in the language of msgs.
+func (msgs Messages) DashboardMapOriginTooltip(region string) string {
+	return Catalog.Format(msgs.locale, "dashboardMapOriginTooltip", map[string]any{"region": region})
+}
+
+// DashboardMapIdleStatus says "Standby"
+// in the language the app shows.
+func DashboardMapIdleStatus() string { return In(i18n.Locale()).DashboardMapIdleStatus() }
+
+// DashboardMapIdleStatus says "Standby"
+// in the language of msgs.
+func (msgs Messages) DashboardMapIdleStatus() string {
+	return Catalog.Format(msgs.locale, "dashboardMapIdleStatus", nil)
+}
+
+// DashboardMapFaultStatus says "Fault"
+// in the language the app shows.
+func DashboardMapFaultStatus() string { return In(i18n.Locale()).DashboardMapFaultStatus() }
+
+// DashboardMapFaultStatus says "Fault"
+// in the language of msgs.
+func (msgs Messages) DashboardMapFaultStatus() string {
+	return Catalog.Format(msgs.locale, "dashboardMapFaultStatus", nil)
+}
+
+// DashboardMapActiveConns says "{count} active"
+// in the language the app shows.
+func DashboardMapActiveConns(count int) string {
+	return In(i18n.Locale()).DashboardMapActiveConns(count)
+}
+
+// DashboardMapActiveConns says "{count} active"
+// in the language of msgs.
+func (msgs Messages) DashboardMapActiveConns(count int) string {
+	return Catalog.Format(msgs.locale, "dashboardMapActiveConns", map[string]any{"count": count})
+}
+
 // DashboardClearFilter says "Clear Filter"
 // in the language the app shows.
 func DashboardClearFilter() string { return In(i18n.Locale()).DashboardClearFilter() }

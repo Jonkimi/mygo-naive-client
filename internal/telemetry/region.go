@@ -4,24 +4,35 @@ import (
 	"bytes"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 )
 
-// RegionResolver resolves ISO 3166-1 alpha-2 country codes for proxy nodes using a layered priority:
-//  1. Runtime egress detection (e.g. Cloudflare /cdn-cgi/trace loc=)
+// RegionResolver resolves ISO 3166-1 alpha-2 country codes and city coordinates for proxy nodes using a layered priority:
+//  1. Runtime egress detection (direct/proxied city geo JSON or Cloudflare /cdn-cgi/trace loc=/colo=)
 //  2. Local GeoIP lookup against resolved node server IPs
 //  3. Heuristic inference from node name and tags (emoji flags, ISO-2 tokens, city/country names)
 type RegionResolver struct {
-	mu      sync.RWMutex
-	runtime map[string]string
-	geoip   map[string]string
+	mu           sync.RWMutex
+	runtime      map[string]string
+	runtimeColo  map[string]string
+	runtimeGeo   map[string]GeoPoint
+	runtimeGeoAt map[string]time.Time
+	entryGeo     map[string]GeoPoint
+	geoip        map[string]string
+	originGeo    GeoPoint
+	hasOriginGeo bool
 }
 
 // NewRegionResolver creates a new layered country-code resolver cache.
 func NewRegionResolver() *RegionResolver {
 	return &RegionResolver{
-		runtime: make(map[string]string),
-		geoip:   make(map[string]string),
+		runtime:      make(map[string]string),
+		runtimeColo:  make(map[string]string),
+		runtimeGeo:   make(map[string]GeoPoint),
+		runtimeGeoAt: make(map[string]time.Time),
+		entryGeo:     make(map[string]GeoPoint),
+		geoip:        make(map[string]string),
 	}
 }
 
@@ -55,6 +66,57 @@ func (r *RegionResolver) SetRuntimeCountry(nodeID, code string) {
 	r.mu.Unlock()
 }
 
+// SetEntryGeo caches the geographic location of a node's configured entry/relay server IP.
+func (r *RegionResolver) SetEntryGeo(nodeID string, pt GeoPoint) {
+	if r == nil || nodeID == "" || !pt.Valid {
+		return
+	}
+	r.mu.Lock()
+	if r.entryGeo == nil {
+		r.entryGeo = make(map[string]GeoPoint)
+	}
+	r.entryGeo[nodeID] = pt
+	r.mu.Unlock()
+}
+
+// ClearEntryGeo removes a cached entry/relay GeoPoint for a node.
+func (r *RegionResolver) ClearEntryGeo(nodeID string) {
+	if r == nil || nodeID == "" {
+		return
+	}
+	r.mu.Lock()
+	delete(r.entryGeo, nodeID)
+	r.mu.Unlock()
+}
+
+// ResolveNodeEntryGeo returns the verified city-level geographic anchor for a node's configured
+// entry server IP (populated by SetEntryGeo with Anycast and IP checks).
+// It intentionally does NOT fall back to country-only geoip.dat centroids, which lack Anycast
+// detection and city precision and would otherwise trigger false relays on direct nodes.
+func (r *RegionResolver) ResolveNodeEntryGeo(nodeID string) GeoPoint {
+	if r == nil || nodeID == "" {
+		return GeoPoint{}
+	}
+	r.mu.RLock()
+	pt, ok := r.entryGeo[nodeID]
+	r.mu.RUnlock()
+	if ok && pt.Valid {
+		return pt
+	}
+	return GeoPoint{}
+}
+
+// HasRuntimeGeo reports whether nodeID has a verified live egress geolocation from runtime probing.
+func (r *RegionResolver) HasRuntimeGeo(nodeID string) bool {
+	if r == nil || nodeID == "" {
+		return false
+	}
+	r.mu.RLock()
+	pt, ok := r.runtimeGeo[nodeID]
+	r.mu.RUnlock()
+	return ok && pt.Valid
+}
+
 // SetGeoIPCountry caches a country code resolved from geoip.dat for the node's server IP.
 func (r *RegionResolver) SetGeoIPCountry(nodeID, code string) {
 	if r == nil || nodeID == "" {
@@ -67,6 +129,138 @@ func (r *RegionResolver) SetGeoIPCountry(nodeID, code string) {
 	r.mu.Lock()
 	r.geoip[nodeID] = norm
 	r.mu.Unlock()
+}
+
+// SetRuntimeColo caches a 3-letter IATA PoP code detected live through the node.
+func (r *RegionResolver) SetRuntimeColo(nodeID, colo string) {
+	if r == nil || nodeID == "" {
+		return
+	}
+	norm := NormalizeColoCode(colo)
+	if norm == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.runtimeColo == nil {
+		r.runtimeColo = make(map[string]string)
+	}
+	r.runtimeColo[nodeID] = norm
+	r.mu.Unlock()
+}
+
+// SetOriginGeo caches an exact city-level local origin GeoPoint detected directly at startup.
+func (r *RegionResolver) SetOriginGeo(pt GeoPoint) {
+	if r == nil || !pt.Valid {
+		return
+	}
+	r.mu.Lock()
+	r.originGeo = pt
+	r.hasOriginGeo = true
+	r.mu.Unlock()
+}
+
+// SetOriginTrace caches the local origin location detected from a direct Cloudflare trace response.
+func (r *RegionResolver) SetOriginTrace(loc, colo string) {
+	if r == nil {
+		return
+	}
+	pt := ResolveGeoLocation(loc, colo, "", nil)
+	if !pt.Valid {
+		return
+	}
+	r.SetOriginGeo(pt)
+}
+
+// OriginGeo returns the cached direct origin GeoPoint or a conservative timezone/locale fallback.
+func (r *RegionResolver) OriginGeo(fallbackLang string) GeoPoint {
+	if r != nil {
+		r.mu.RLock()
+		if r.hasOriginGeo && r.originGeo.Valid {
+			pt := r.originGeo
+			r.mu.RUnlock()
+			return pt
+		}
+		r.mu.RUnlock()
+	}
+	return DefaultOriginGeo(fallbackLang)
+}
+
+// SetRuntimeGeo caches an exact city-level egress GeoPoint detected live through a proxy node.
+func (r *RegionResolver) SetRuntimeGeo(nodeID string, pt GeoPoint) {
+	if r == nil || nodeID == "" || !pt.Valid {
+		return
+	}
+	r.mu.Lock()
+	if r.runtimeGeo == nil {
+		r.runtimeGeo = make(map[string]GeoPoint)
+	}
+	if r.runtimeGeoAt == nil {
+		r.runtimeGeoAt = make(map[string]time.Time)
+	}
+	r.runtimeGeo[nodeID] = pt
+	r.runtimeGeoAt[nodeID] = time.Now()
+	if cc := NormalizeCountryCode(pt.CountryCode); cc != "" {
+		r.runtime[nodeID] = cc
+	}
+	if colo := NormalizeColoCode(pt.Colo); colo != "" {
+		if r.runtimeColo == nil {
+			r.runtimeColo = make(map[string]string)
+		}
+		r.runtimeColo[nodeID] = colo
+	}
+	r.mu.Unlock()
+}
+
+// ClearRuntimeGeo invalidates cached runtime egress geolocation for a node (e.g. on restart).
+func (r *RegionResolver) ClearRuntimeGeo(nodeID string) {
+	if r == nil || nodeID == "" {
+		return
+	}
+	r.mu.Lock()
+	delete(r.runtimeGeo, nodeID)
+	delete(r.runtimeGeoAt, nodeID)
+	delete(r.runtimeColo, nodeID)
+	r.mu.Unlock()
+}
+
+// NeedsGeoProbe reports whether nodeID lacks a fresh runtime city geolocation within ttl.
+func (r *RegionResolver) NeedsGeoProbe(nodeID string, ttl time.Duration) bool {
+	if r == nil || nodeID == "" {
+		return false
+	}
+	r.mu.RLock()
+	pt, ok := r.runtimeGeo[nodeID]
+	at := r.runtimeGeoAt[nodeID]
+	r.mu.RUnlock()
+	if !ok || !pt.Valid {
+		return true
+	}
+	if ttl > 0 && time.Since(at) >= ttl {
+		return true
+	}
+	return false
+}
+
+// ResolveNodeGeo returns the best known geographic coordinate anchor for a node.
+func (r *RegionResolver) ResolveNodeGeo(nodeID, name string, tags []string) GeoPoint {
+	var cc, colo string
+	if r != nil && nodeID != "" {
+		r.mu.RLock()
+		if pt, ok := r.runtimeGeo[nodeID]; ok && pt.Valid {
+			r.mu.RUnlock()
+			return pt
+		}
+		cc = r.runtime[nodeID]
+		if cc == "" {
+			cc = r.geoip[nodeID]
+		}
+		colo = r.runtimeColo[nodeID]
+		r.mu.RUnlock()
+	}
+	if cc == "" {
+		cc = InferCountryFromName(name, tags)
+	}
+	return ResolveGeoLocation(cc, colo, name, tags)
 }
 
 // ResolveNodeCountry returns the best known ISO-2 country code for a node, or "" if unknown.
@@ -86,15 +280,34 @@ func (r *RegionResolver) ResolveNodeCountry(nodeID, name string, tags []string) 
 	return InferCountryFromName(name, tags)
 }
 
-// ParseCloudflareTraceLoc extracts a valid ISO-2 country code from a /cdn-cgi/trace response body.
-func ParseCloudflareTraceLoc(body []byte) string {
+// ParseCloudflareTraceFull extracts ISO-2 country code (loc=), 3-letter IATA colo (colo=),
+// and observed egress IP (ip=) from a /cdn-cgi/trace response body.
+func ParseCloudflareTraceFull(body []byte) (loc, colo, ip string) {
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		trimmed := bytes.TrimSpace(line)
-		if bytes.HasPrefix(trimmed, []byte("loc=")) {
-			return NormalizeCountryCode(string(trimmed[4:]))
+		switch {
+		case bytes.HasPrefix(trimmed, []byte("loc=")):
+			loc = NormalizeCountryCode(string(trimmed[4:]))
+		case bytes.HasPrefix(trimmed, []byte("colo=")):
+			colo = NormalizeColoCode(string(trimmed[5:]))
+		case bytes.HasPrefix(trimmed, []byte("ip=")):
+			ip = strings.TrimSpace(string(trimmed[3:]))
 		}
 	}
-	return ""
+	return loc, colo, ip
+}
+
+// ParseCloudflareTrace extracts valid ISO-2 country code (loc=) and 3-letter IATA colo (colo=)
+// from a /cdn-cgi/trace response body.
+func ParseCloudflareTrace(body []byte) (loc, colo string) {
+	loc, colo, _ = ParseCloudflareTraceFull(body)
+	return loc, colo
+}
+
+// ParseCloudflareTraceLoc extracts a valid ISO-2 country code from a /cdn-cgi/trace response body.
+func ParseCloudflareTraceLoc(body []byte) string {
+	loc, _ := ParseCloudflareTrace(body)
+	return loc
 }
 
 // knownISOTokens restricts standalone 2-letter token matching so non-country tags like "AI" or "UI" do not false-match.

@@ -1121,6 +1121,40 @@
   "dashboardAppsColTraffic": "Traffic",
   "dashboardTopologyTitle": "Concurrent Routing Topology",
   "dashboardTopologyHint": "Click a lane to highlight apps & nodes · Low-activity rules stack below",
+  "dashboardTopologyViewLanes": "Routing",
+  "dashboardTopologyViewMap": "Global Map",
+  "dashboardMapExpand": "Expand Panoramic View",
+  "dashboardMapCollapse": "Collapse ▴",
+  "dashboardMapZoomIn": "Zoom in",
+  "dashboardMapZoomOut": "Zoom out",
+  "dashboardMapFitView": "Fit to nodes",
+  "dashboardMapResetGlobal": "Global view",
+  "dashboardMapFocusSelected": "Focus selected path",
+  "dashboardMapExpandedTitle": "Global Real-Time Traffic Trajectory",
+  "dashboardMapExitsTitle": "Active Exits",
+  "dashboardMapEmptyHint": "Start a proxy node to visualize global trajectories",
+  "dashboardMapLegendOrigin": "Local",
+  "dashboardMapLegendRelay": "Relay",
+  "dashboardMapLegendProxy": "Proxy",
+  "dashboardMapLegendWarp": "WARP",
+  "dashboardMapLegendDirect": "Direct",
+  "dashboardMapLegendDirectFull": "Direct / Mesh",
+  "dashboardMapLegendFault": "Fault",
+  "dashboardMapDirectShort": "DIR",
+  "dashboardMapOriginTooltip": "Local Origin · {region}",
+  "@dashboardMapOriginTooltip": {
+    "placeholders": {
+      "region": { "type": "String" }
+    }
+  },
+  "dashboardMapIdleStatus": "Standby",
+  "dashboardMapFaultStatus": "Fault",
+  "dashboardMapActiveConns": "{count} active",
+  "@dashboardMapActiveConns": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "dashboardClearFilter": "Clear Filter",
   "dashboardExpandAll": "Expand All ({count}) ▾",
   "@dashboardExpandAll": {

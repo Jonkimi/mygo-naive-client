@@ -1060,6 +1060,49 @@ func (m *Manager) ProbeServiceIPv6Ctx(ctx context.Context, svc config.Service, t
 	return supported, conclusive
 }
 
+// FetchServiceURLCtx fetches a small HTTP(S) payload (bounded to 4 KiB) through a running service's
+// proxy transport without mutating probe UI state (Probing, Latency, ProbeError).
+func (m *Manager) FetchServiceURLCtx(ctx context.Context, svc config.Service, targetURL string) ([]byte, error) {
+	if m == nil {
+		return nil, errors.New("manager is nil")
+	}
+	m.mu.RLock()
+	inst, ok := m.instances[svc.ID]
+	var state State
+	var allocPort int
+	if ok {
+		state = inst.status.State
+		allocPort = inst.status.AllocatedPort
+	}
+	m.mu.RUnlock()
+	if !ok || state != StateRunning {
+		return nil, fmt.Errorf("service %q is not running", svc.Name)
+	}
+
+	var tr *http.Transport
+	if (svc.EffectiveEngine() == config.EngineSingBox || svc.EnableWARP) && m.ServiceDialer != nil {
+		tr = &http.Transport{
+			DisableKeepAlives: true,
+			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
+				return m.ServiceDialer(c, svc, network, addr)
+			},
+		}
+	} else {
+		ep, err := resolveProbeEndpoint(svc, allocPort)
+		if err != nil {
+			return nil, err
+		}
+		tr, err = ProxyTransport(ep)
+		if err != nil {
+			return nil, err
+		}
+		tr.DisableKeepAlives = true
+	}
+	defer tr.CloseIdleConnections()
+
+	return FetchCloudflareTrace(ctx, tr, targetURL)
+}
+
 // DownloadTestServiceCtx synchronously measures download throughput through the service's primary listen endpoint,
 // respecting the provided context for cancellation. The service must be in StateRunning.
 func (m *Manager) DownloadTestServiceCtx(ctx context.Context, svc config.Service, downloadURL string) (float64, error) {

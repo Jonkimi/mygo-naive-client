@@ -165,6 +165,15 @@ func TestDashboard_AppTrafficShowsTodayOnly(t *testing.T) {
 		t.Fatalf("expected App Traffic and Proxy Pool data rows to share identical Y and height, got app=(y=%.2f h=%.2f) ewma=(y=%.2f h=%.2f)",
 			appRow.Y, appRow.H, ewmaRow.Y, ewmaRow.H)
 	}
+
+	// Regression: first columns (App / Node) must keep >= 100px width on default 900x660 viewports instead of collapsing behind fixed columns.
+	tt.Frame()
+	if cursorBox, ok := tt.Find("Cursor"); !ok || cursorBox.W < 30 {
+		t.Fatalf("expected App first-column text 'Cursor' to remain visibly wide, ok=%v box=%+v", ok, cursorBox)
+	}
+	if jpBox, ok := tt.Find("JP-Tokyo-01"); !ok || jpBox.W < 50 {
+		t.Fatalf("expected EWMA first-column text 'JP-Tokyo-01' to remain visibly wide, ok=%v box=%+v", ok, jpBox)
+	}
 }
 
 // FailureMonitor surfaces an on-demand header anomaly pill when failures exist, opens a drawer with quick-fix actions, and hides cleanly when all failures are dismissed.

@@ -1,0 +1,1016 @@
+package app
+
+import (
+	"context"
+	"image"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"naive-client/internal/config"
+	"naive-client/internal/runner"
+	"naive-client/internal/telemetry"
+)
+
+// Regression: compact map basemap must render visible continent fills on both the first and subsequent cached frames without losing paths to MaskAtlas growth.
+func TestDashboardMap_CompactBasemapRendersContinentsAcrossFrames(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+
+	// Render multiple frames so both initial rasterization and cached bitmap blits are exercised.
+	tt.Frame()
+	tt.Frame()
+	tt.Frame()
+
+	img := tt.Image()
+	if a.dashboardMapCanvas.bitmap == nil || a.dashboardMapCanvas.w <= 0 || a.dashboardMapCanvas.h <= 0 {
+		t.Fatalf("expected compact basemap bitmap to be rasterized and cached")
+	}
+
+	// Verify land pixels inside the cached compact map surface differ visibly from the light ocean surface color (248, 250, 252).
+	// Search the upper-right region of the 900x660 dashboard where the compact map card sits (x in [450..850], y in [105..285]).
+	landPixels := 0
+	for y := 115; y < 275; y += 2 {
+		for x := 460; x < 840; x += 2 {
+			px := img.RGBAAt(x, y)
+			// Land fill blends textDim (100,109,124) over surface (248,250,252) -> roughly (224,227,231).
+			if px.R >= 200 && px.R <= 236 && px.G >= 204 && px.G <= 239 && px.B >= 210 && px.B <= 243 {
+				landPixels++
+			}
+		}
+	}
+	if landPixels < 200 {
+		t.Fatalf("expected compact world map to render visible continent landmass pixels across cached frames, found only %d", landPixels)
+	}
+}
+
+// Compact smart auto-fit zooms tightly around regional clusters (e.g. East Asia / Asia-Pacific) while falling back to global view for worldwide spreads.
+func TestCompactMapWindow_SmartAutoFitAndGlobalFallback(t *testing.T) {
+	cnOrigin, _ := telemetry.LookupCountryCoord("CN")
+	jpPt, _ := telemetry.LookupCountryCoord("JP")
+	sgPt, _ := telemetry.LookupCountryCoord("SG")
+	uswPt, _ := telemetry.LookupColoCoord("SJC")
+	dePt, _ := telemetry.LookupCountryCoord("DE")
+	usePt, _ := telemetry.LookupColoCoord("JFK")
+
+	// 1. East Asia only (CN -> JP + SG): should zoom in tightly (< 180° lon span) and contain all anchors with margin.
+	eastAsia := dashboardMapScene{
+		Origin: cnOrigin,
+		Clusters: []dashboardMapCluster{
+			{Key: "JP-Tokyo", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "SG-Singapore", Lat: sgPt.Lat, Lon: sgPt.Lon},
+		},
+	}
+	wAsia := computeCompactMapWindow(eastAsia, 2.2)
+	if wAsia.spanLon() >= 180 || wAsia.spanLat() >= 90 {
+		t.Fatalf("expected East Asia smart window to zoom in (<180x90 deg), got %.0fx%.0f (%+v)", wAsia.spanLon(), wAsia.spanLat(), wAsia)
+	}
+	for _, pt := range []telemetry.GeoPoint{cnOrigin, jpPt, sgPt} {
+		sl := shiftPacificLon(pt.Lon)
+		if sl <= wAsia.minLon || sl >= wAsia.maxLon || pt.Lat <= wAsia.minLat || pt.Lat >= wAsia.maxLat {
+			t.Fatalf("expected point %+v strictly inside smart window %+v", pt, wAsia)
+		}
+	}
+
+	// 2. Asia-Pacific + US West (CN -> JP + SG + SJC): skips Europe/Africa/South America (< 280° lon span).
+	transPac := dashboardMapScene{
+		Origin: cnOrigin,
+		Clusters: []dashboardMapCluster{
+			{Key: "JP-Tokyo", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "SG-Singapore", Lat: sgPt.Lat, Lon: sgPt.Lon},
+			{Key: "US-San-Jose", Lat: uswPt.Lat, Lon: uswPt.Lon},
+		},
+	}
+	wPac := computeCompactMapWindow(transPac, 2.2)
+	if wPac.spanLon() >= 280 || wPac.spanLon() <= wAsia.spanLon() {
+		t.Fatalf("expected Asia-Pacific+USW window (%.0f deg) between East Asia (%.0f) and global", wPac.spanLon(), wAsia.spanLon())
+	}
+
+	// 3. Worldwide spread (DE + JP + JFK): smoothly falls back to full global window.
+	worldwide := dashboardMapScene{
+		Origin: cnOrigin,
+		Clusters: []dashboardMapCluster{
+			{Key: "DE-Frankfurt", Lat: dePt.Lat, Lon: dePt.Lon},
+			{Key: "JP-Tokyo", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "US-New-York", Lat: usePt.Lat, Lon: usePt.Lon},
+		},
+	}
+	wGlobal := computeCompactMapWindow(worldwide, 2.2)
+	if wGlobal != globalMapGeoWindow {
+		t.Fatalf("expected worldwide spread to fall back to global window, got %+v", wGlobal)
+	}
+}
+
+// Arc obstacle avoidance routes CN -> US trajectories cleanly around an intermediate JP node while keeping the curve inside viewport bounds.
+func TestMapArcObstacleAvoidance_ClearsIntermediateNode(t *testing.T) {
+	cnPt, _ := telemetry.LookupCountryCoord("CN")
+	jpPt, _ := telemetry.LookupCountryCoord("JP")
+	uswPt, _ := telemetry.LookupColoCoord("SJC")
+
+	bounds := ui.Rect{X: 0, Y: 0, W: 410, H: 186}
+	scene := dashboardMapScene{
+		Origin: cnPt,
+		Clusters: []dashboardMapCluster{
+			{Key: "JP-Tokyo", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "US-San-Jose", Lat: uswPt.Lat, Lon: uswPt.Lon},
+		},
+	}
+	vp, win := resolveMapViewportAndWindow(bounds, scene, false, nil)
+	ox, oy := projectInWindow(cnPt.Lon, cnPt.Lat, win, vp)
+	jpx, jpy := projectInWindow(jpPt.Lon, jpPt.Lat, win, vp)
+	usx, usy := projectInWindow(uswPt.Lon, uswPt.Lat, win, vp)
+
+	p0 := [2]float32{ox, oy}
+	pJP := [2]float32{jpx, jpy}
+	pUS := [2]float32{usx, usy}
+	obstacles := [][2]float32{pJP}
+
+	naiveCP := mapArcControlPoint(p0, pUS, 1.0)
+	naiveClear := quadMinObstacleClearance(p0, naiveCP, pUS, obstacles)
+
+	avoidCP := mapArcControlPointAvoiding(p0, pUS, 1.0, obstacles, bounds)
+	avoidClear := quadMinObstacleClearance(p0, avoidCP, pUS, obstacles)
+
+	if avoidClear < 14 {
+		t.Fatalf("expected obstacle-avoiding CN->US arc to clear JP by >= 14px, got %.1fpx (naive was %.1fpx)", avoidClear, naiveClear)
+	}
+	if avoidClear <= naiveClear {
+		t.Fatalf("expected obstacle-avoiding clearance (%.1fpx) to improve over naive fixed arc (%.1fpx)", avoidClear, naiveClear)
+	}
+	if !quadInsideBounds(p0, avoidCP, pUS, bounds) {
+		t.Fatalf("expected obstacle-avoiding CN->US arc to stay inside map bounds %+v", bounds)
+	}
+}
+
+// Trajectory flow direction defaults to inbound download, applies 1.25x hysteresis before flipping to upload, and enables a quiet reverse pulse only during substantial full-duplex traffic.
+func TestMapArcFlowMode_DirectionHysteresisAndDuplex(t *testing.T) {
+	// Download-dominant: inbound (PrimaryUpload=false), no reverse clutter when upload is small.
+	dl := computeMapArcFlowMode(500*1024, 30*1024)
+	if dl.PrimaryUpload || dl.ShowSecondary {
+		t.Fatalf("expected inbound-only flow for download-heavy traffic, got %+v", dl)
+	}
+
+	// Slightly higher upload (within 1.25x hysteresis): keeps inbound primary to prevent jittery flips.
+	hyst := computeMapArcFlowMode(100*1024, 115*1024)
+	if hyst.PrimaryUpload || !hyst.ShowSecondary {
+		t.Fatalf("expected hysteresis to keep inbound primary while showing duplex secondary, got %+v", hyst)
+	}
+
+	// Clearly upload-dominant (> 1.25x download): flips outward (PrimaryUpload=true).
+	ul := computeMapArcFlowMode(20*1024, 400*1024)
+	if !ul.PrimaryUpload || ul.ShowSecondary {
+		t.Fatalf("expected outward-only flow for upload-heavy traffic, got %+v", ul)
+	}
+
+	// Full-duplex high throughput (both >= 25% of primary and > 16 KB/s): enables secondary reverse micro-pulse.
+	duplex := computeMapArcFlowMode(120*1024, 300*1024)
+	if !duplex.PrimaryUpload || !duplex.ShowSecondary {
+		t.Fatalf("expected outward primary + reverse duplex pulse, got %+v", duplex)
+	}
+
+	// Tiny balanced traffic (<= 16 KB/s secondary): suppresses secondary micro-pulse to keep idle/trickle calm.
+	trickle := computeMapArcFlowMode(10*1024, 10*1024)
+	if trickle.ShowSecondary {
+		t.Fatalf("expected low-rate trickle traffic not to enable secondary reverse pulse, got %+v", trickle)
+	}
+}
+
+// Runtime egress city probing through each node's proxy transport separates generic same-country nodes (e.g. US-01 vs US-02) into their true cities.
+func TestDashboardMap_RuntimeNodeCityProbeSeparatesSameCountryNodes(t *testing.T) {
+	srvLA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"country_code":"US","city":"Los Angeles","latitude":34.0522,"longitude":-118.2437}`))
+	}))
+	defer srvLA.Close()
+
+	srvNY := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"country":"US","city":"New York","loc":"40.7128,-74.0060"}`))
+	}))
+	defer srvNY.Close()
+
+	svcs := []config.Service{
+		{ID: "svc-us1", Name: "US-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "a.example.com", ServerPort: 443},
+		{ID: "svc-us2", Name: "US-02", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "b.example.com", ServerPort: 443},
+	}
+	a, _, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-us1", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-us2", runner.Status{State: runner.StateRunning, Latency: 215 * time.Millisecond})
+
+	// Route each service's probe dial to its respective local mock geo server.
+	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		targetAddr := srvLA.Listener.Addr().String()
+		if svc.ID == "svc-us2" {
+			targetAddr = srvNY.Listener.Addr().String()
+		}
+		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", targetAddr)
+	}
+	a.geoProbeURLs = []string{"http://geo-probe.local/json"}
+
+	// Before runtime geo probe, both generic US nodes collapse into the US default centroid cluster.
+	before := a.buildDashboardMapScene(a.buildDashboardPoolNodes(a.mgr.RunningServiceIDs()), nil, nil)
+	if len(before.Clusters) != 1 {
+		t.Fatalf("expected 1 merged US cluster before city probe, got %d: %+v", len(before.Clusters), before.Clusters)
+	}
+
+	a.maybeProbeServiceGeo("svc-us1", false)
+	a.maybeProbeServiceGeo("svc-us2", false)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if !a.regions.NeedsGeoProbe("svc-us1", geoProbeTTL) && !a.regions.NeedsGeoProbe("svc-us2", geoProbeTTL) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	after := a.buildDashboardMapScene(a.buildDashboardPoolNodes(a.mgr.RunningServiceIDs()), nil, nil)
+	if len(after.Clusters) != 2 {
+		t.Fatalf("expected 2 distinct city clusters (Los Angeles & New York) after runtime probe, got %d: %+v", len(after.Clusters), after.Clusters)
+	}
+	keys := map[string]bool{after.Clusters[0].Key: true, after.Clusters[1].Key: true}
+	if !keys["US-Los-Angeles"] || !keys["US-New-York"] {
+		t.Fatalf("expected clusters US-Los-Angeles and US-New-York, got %+v", after.Clusters)
+	}
+}
+
+// Entry IP city probing detects distinct transit -> landing relays (HK -> Tokyo) while suppressing Cloudflare Anycast frontends.
+func TestDashboardMap_EntryToExitRelayHopAndAnycastGuard(t *testing.T) {
+	srvEntryHK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"country_code":"HK","city":"Hong Kong","latitude":22.3193,"longitude":114.1694,"connection":{"org":"PCCW Global"}}`))
+	}))
+	defer srvEntryHK.Close()
+
+	srvEntryCF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"country_code":"US","city":"San Jose","latitude":37.3382,"longitude":-121.8863,"connection":{"org":"Cloudflare, Inc."}}`))
+	}))
+	defer srvEntryCF.Close()
+
+	srvExitJP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"country_code":"JP","city":"Tokyo","latitude":35.6762,"longitude":139.6503}`))
+	}))
+	defer srvExitJP.Close()
+
+	svcs := []config.Service{
+		{ID: "svc-relay", Name: "IPLC-JP", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "203.0.113.10", ServerPort: 443},
+		{ID: "svc-cdn", Name: "CF-JP", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.20", ServerPort: 443},
+	}
+	a, _, _ := newTestApp(t, svcs)
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.mgr.SetStatusForTest("svc-relay", runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-cdn", runner.Status{State: runner.StateRunning, Latency: 92 * time.Millisecond})
+
+	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", srvExitJP.Listener.Addr().String())
+	}
+	a.geoProbeURLs = []string{"http://exit-probe.local/json"}
+	a.entryGeoProbeURLFn = func(ip string) []string {
+		if ip == "203.0.113.10" {
+			return []string{srvEntryHK.URL}
+		}
+		return []string{srvEntryCF.URL}
+	}
+
+	a.maybeProbeServiceGeo("svc-relay", false)
+	a.maybeProbeServiceGeo("svc-cdn", false)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if !a.regions.NeedsGeoProbe("svc-relay", geoProbeTTL) && !a.regions.NeedsGeoProbe("svc-cdn", geoProbeTTL) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	scene := a.buildDashboardMapScene(a.buildDashboardPoolNodes(a.mgr.RunningServiceIDs()), nil, nil)
+	var relayExit, cdnExit *dashboardMapExitNode
+	for i := range scene.Exits {
+		switch scene.Exits[i].NodeID {
+		case "svc-relay":
+			relayExit = &scene.Exits[i]
+		case "svc-cdn":
+			cdnExit = &scene.Exits[i]
+		}
+	}
+	if relayExit == nil || !relayExit.HasRelay || !relayExit.PlotRelay || relayExit.locationLabel() != "Hong Kong → Tokyo · JP" {
+		t.Fatalf("expected svc-relay to detect HK->Tokyo relay hop, got %+v", relayExit)
+	}
+	if cdnExit == nil || cdnExit.HasRelay || cdnExit.PlotRelay {
+		t.Fatalf("expected Cloudflare Anycast frontend svc-cdn not to trigger fake relay hop, got %+v", cdnExit)
+	}
+	if len(scene.Clusters) != 1 || !scene.Clusters[0].HasRelay || scene.Clusters[0].RelayGeo.City != "Hong Kong" {
+		t.Fatalf("expected JP-Tokyo cluster to adopt Hong Kong relay hop, got %+v", scene.Clusters)
+	}
+	if !scene.Clusters[0].HasDirectHop {
+		t.Fatalf("expected JP-Tokyo cluster to preserve direct 1-hop trajectory alongside HK relay because svc-cdn is single-hop, got %+v", scene.Clusters[0])
+	}
+}
+
+// Pacific-centered projection keeps Europe -> Asia -> Americas ordered left-to-right without antimeridian wrap and inside viewport bounds.
+func TestWorldMapProjection_PacificContinuityAndBounds(t *testing.T) {
+	vp := mapInnerViewport(ui.Rect{X: 10, Y: 20, W: 640, H: 300}, 10, 14, 14)
+
+	xDE, yDE := projectPacific(8.68, 50.11, vp)
+	xCN, yCN := projectPacific(121.47, 31.23, vp)
+	xJP, _ := projectPacific(139.69, 35.68, vp)
+	xUSW, _ := projectPacific(-121.89, 37.34, vp)
+	xUSE, _ := projectPacific(-74.01, 40.71, vp)
+
+	if !(xDE < xCN && xCN < xJP && xJP < xUSW && xUSW < xUSE) {
+		t.Fatalf("expected strict Pacific left-to-right order DE<CN<JP<USW<USE, got %.1f, %.1f, %.1f, %.1f, %.1f", xDE, xCN, xJP, xUSW, xUSE)
+	}
+	if !(yDE < yCN) {
+		t.Fatalf("expected higher-latitude Frankfurt (%.1f) above Shanghai (%.1f)", yDE, yCN)
+	}
+
+	for idx, poly := range worldMapPolygons {
+		if len(poly) < 4 {
+			t.Fatalf("polygon %d has fewer than 4 vertices", idx)
+		}
+		for _, pt := range poly {
+			px, py := projectPacific(pt[0], pt[1], vp)
+			if px < vp.X-0.5 || px > vp.X+vp.W+0.5 || py < vp.Y-0.5 || py > vp.Y+vp.H+0.5 {
+				t.Fatalf("polygon %d vertex (%.1f, %.1f) projected outside viewport %+v: (%.1f, %.1f)", idx, pt[0], pt[1], vp, px, py)
+			}
+		}
+	}
+}
+
+// buildDashboardMapScene clusters co-located nodes, sums outbound throughput, preserves distinct US cities, and carries chained WARP and direct flows.
+func TestDashboardMap_ClusterAggregationAndChainedWarp(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp1", Name: "JP-Tokyo-01", Protocol: config.ProtoNaive, Engine: config.EngineSidecar, EnableWARP: true},
+		{ID: "svc-jp2", Name: "JP-Tokyo-02", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+		{ID: "svc-usw", Name: "US-San Jose-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+		{ID: "svc-use", Name: "US-New York-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+	}
+	a, _, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp1", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-jp2", runner.Status{State: runner.StateRunning, Latency: 65 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-usw", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-use", runner.Status{State: runner.StateRunning, Latency: 210 * time.Millisecond})
+	a.tracker.RecordProbe("svc-jp1", 42*time.Millisecond)
+	a.tracker.RecordProbe("svc-jp2", 65*time.Millisecond)
+
+	running := a.mgr.RunningServiceIDs()
+	poolNodes := a.buildDashboardPoolNodes(running)
+	outboundStats := map[string]telemetry.OutboundTrafficStats{
+		"svc-jp1": {OutboundNodeID: "svc-jp1", DownloadBps: 3000, UploadBps: 500, ActiveConns: 3, ChainedWarp: true, LaneIDs: []string{"preset-ai-services"}},
+		"svc-jp2": {OutboundNodeID: "svc-jp2", DownloadBps: 1000, UploadBps: 200, ActiveConns: 1, LaneIDs: []string{"final"}},
+		"direct":  {OutboundNodeID: "direct", DownloadBps: 800, UploadBps: 100, ActiveConns: 2},
+	}
+
+	scene := a.buildDashboardMapScene(poolNodes, nil, outboundStats)
+	if len(scene.Clusters) != 3 {
+		t.Fatalf("expected 3 remote clusters (JP-Tokyo merged + US-San-Jose + US-New-York; Direct stays on Origin), got %d: %+v", len(scene.Clusters), scene.Clusters)
+	}
+	top := scene.Clusters[0]
+	if top.Key != "JP-Tokyo" || len(top.NodeIDs) != 2 || top.DownloadBps != 4000 || top.UploadBps != 700 || !top.AnyChainedWarp || top.BestEWMAMs != 42 {
+		t.Fatalf("unexpected merged JP-Tokyo cluster: %+v", top)
+	}
+	if scene.DirectDownloadBps != 800 || scene.DirectUploadBps != 100 || scene.DirectRateBps != 900 || scene.DirectConns != 2 || scene.ActiveClusters != 1 {
+		t.Fatalf("expected Direct stats on Origin (dl=800, ul=100, conns=2) and ActiveClusters=1, got %+v", scene)
+	}
+	if len(scene.Exits) != 4 || scene.Exits[0].NodeID != "svc-jp1" || scene.Exits[1].NodeID != "svc-jp2" {
+		t.Fatalf("expected Active Exits list to remain unfolded with all 4 nodes ranked by rate, got %+v", scene.Exits)
+	}
+	// Chained WARP active exit formats as "-> City (WARP)" (or "Entry -> City (WARP)") instead of a separate +WARP badge.
+	if got := scene.Exits[0].locationLabel(); got != "→ Tokyo (WARP)" {
+		t.Fatalf("expected chained WARP exit without entry geo to format as '→ Tokyo (WARP)', got %q", got)
+	}
+	chainedWithEntry := dashboardMapExitNode{
+		City:        "Los Angeles",
+		CountryCode: "US",
+		ChainedWarp: true,
+		EntryGeo:    telemetry.GeoPoint{CountryCode: "JP", City: "Tokyo", Valid: true},
+	}
+	if base, hop := chainedWithEntry.locationParts(); base != "Tokyo" || hop != "→ Los Angeles (WARP)" || chainedWithEntry.locationLabel() != "Tokyo → Los Angeles (WARP)" {
+		t.Fatalf("unexpected chained WARP parts: base=%q hop=%q full=%q", base, hop, chainedWithEntry.locationLabel())
+	}
+	warpTip := formatMapClusterTooltip(top, a.catalog())
+	if !strings.Contains(warpTip, "→ Tokyo (WARP)") || strings.Contains(warpTip, "+WARP") {
+		t.Fatalf("expected chained WARP cluster tooltip to use next-hop syntax without +WARP badge, got %q", warpTip)
+	}
+	// Map anchor labels show CountryCode when unselected (never clashing IATA colo codes like KIX) and City when selected/hovered.
+	osakaCluster := dashboardMapCluster{Key: "JP-Osaka", CountryCode: "JP", City: "Osaka", Colo: "KIX"}
+	if got := osakaCluster.mapLabel("DIR", false); got != "JP" {
+		t.Fatalf("expected unselected map label to show country code 'JP', got %q", got)
+	}
+	if got := osakaCluster.mapLabel("DIR", true); got != "Osaka" {
+		t.Fatalf("expected selected/hovered map label to show city 'Osaka', got %q", got)
+	}
+
+	// Tooltip prioritizes active traffic nodes over standby nodes even when active node is later in config order.
+	tip := formatMapClusterTooltip(dashboardMapCluster{
+		Key:         "JP-Tokyo",
+		CountryCode: "JP",
+		City:        "Tokyo",
+		DownloadBps: 4096,
+		Nodes: []dashboardMapExitNode{
+			{NodeID: "n4", Name: "JP-Active-04", DownloadBps: 4096},
+			{NodeID: "n1", Name: "JP-Idle-01"},
+			{NodeID: "n2", Name: "JP-Idle-02"},
+		},
+	}, a.catalog())
+	if !strings.Contains(tip, "JP-Active-04") || strings.Contains(tip, "JP-Idle-01") {
+		t.Fatalf("expected tooltip to focus on active node JP-Active-04 rather than listing idle nodes first, got %q", tip)
+	}
+}
+
+// Switching topology view persists to state, clicking a map node cross-filters lower tables, and Clear Filter resets selection.
+func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
+		{ID: "svc-sg", Name: "SG-Singapore-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "sg.example.com", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 44 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-sg", runner.Status{State: runner.StateRunning, Latency: 72 * time.Millisecond})
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	// Switch to Global Map view and confirm state persistence.
+	if err := tt.Click("btn-dash-view-map"); err != nil {
+		t.Fatalf("click map view toggle: %v", err)
+	}
+	tt.Frame()
+	// Run one additional frame so committed mapHandle.Bounds(c) populates declarative map anchor buttons.
+	tt.Frame()
+	if a.state.DashboardTopologyView != dashboardTopologyViewMap {
+		t.Fatalf("expected persisted DashboardTopologyView=%q, got %q", dashboardTopologyViewMap, a.state.DashboardTopologyView)
+	}
+
+	// Click JP-Tokyo map anchor to cross-filter lower tables.
+	if err := tt.Click("dash-map-node-JP-Tokyo"); err != nil {
+		t.Fatalf("click JP-Tokyo map anchor: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapKey != "JP-Tokyo" {
+		t.Fatalf("expected dashboardSelectedMapKey=JP-Tokyo, got %q", a.dashboardSelectedMapKey)
+	}
+
+	// Clear Filter resets map selection.
+	if err := tt.Click("btn-dash-clear-lane"); err != nil {
+		t.Fatalf("click Clear Filter: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapKey != "" {
+		t.Fatalf("expected Clear Filter to reset dashboardSelectedMapKey, got %q", a.dashboardSelectedMapKey)
+	}
+
+	// Clicking Local Origin bullseye selects local Direct filtering, and Clear Filter resets it.
+	if err := tt.Click("dash-map-origin"); err != nil {
+		t.Fatalf("click Local Origin bullseye: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapKey != dashboardMapOriginDirectKey {
+		t.Fatalf("expected Origin click to select %q, got %q", dashboardMapOriginDirectKey, a.dashboardSelectedMapKey)
+	}
+	if err := tt.Click("btn-dash-clear-lane"); err != nil {
+		t.Fatalf("click Clear Filter after Origin selection: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapKey != "" {
+		t.Fatalf("expected Clear Filter to clear Origin selection, got %q", a.dashboardSelectedMapKey)
+	}
+
+	// Switch back to Routing Lanes view.
+	if err := tt.Click("btn-dash-view-lanes"); err != nil {
+		t.Fatalf("click lanes view toggle: %v", err)
+	}
+	tt.Frame()
+	if a.state.DashboardTopologyView != dashboardTopologyViewLanes {
+		t.Fatalf("expected persisted DashboardTopologyView=%q, got %q", dashboardTopologyViewLanes, a.state.DashboardTopologyView)
+	}
+}
+
+// Expanding the map opens the UX 3 panoramic overlay with Active Exits rows and dismisses cleanly on Escape.
+func TestDashboardMap_ExpandedPanoramicOverlayAndEscape(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("click expand map button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !a.dashboardMapExpanded {
+		t.Fatalf("expected dashboardMapExpanded=true after clicking expand map")
+	}
+
+	// Click individual unfolded Active Exits row inside the panoramic overlay.
+	if err := tt.Click("dash-map-exit-svc-jp"); err != nil {
+		t.Fatalf("click active exit row in panoramic overlay: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapKey != "JP-Tokyo" || a.dashboardSelectedMapNodeID != "svc-jp" {
+		t.Fatalf("expected exit row click to select node svc-jp in cluster JP-Tokyo, got key=%q node=%q", a.dashboardSelectedMapKey, a.dashboardSelectedMapNodeID)
+	}
+
+	// Press Escape to dismiss panoramic overlay.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if a.dashboardMapExpanded {
+		t.Fatalf("expected Escape to dismiss expanded map overlay")
+	}
+}
+
+// Selecting a specific Active Exit node highlights its exact path (direct vs 2-hop relay) and toggles cleanly on re-click.
+func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-us-direct", Name: "US-Direct", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.10", ServerPort: 443},
+		{ID: "svc-us-relay", Name: "US-Relay-HK", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "203.0.113.20", ServerPort: 443},
+		{ID: "svc-jp", Name: "JP-Tokyo", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "192.0.2.30", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.regions.SetRuntimeGeo("svc-us-direct", telemetry.GeoPoint{CountryCode: "US", City: "Los Angeles", Colo: "LAX", Lat: 33.94, Lon: -118.41, IP: "198.51.100.10", Valid: true})
+	a.regions.SetEntryGeo("svc-us-direct", telemetry.GeoPoint{CountryCode: "US", City: "Los Angeles", Lat: 33.94, Lon: -118.41, IP: "198.51.100.10", Valid: true})
+	a.regions.SetRuntimeGeo("svc-us-relay", telemetry.GeoPoint{CountryCode: "US", City: "Los Angeles", Colo: "LAX", Lat: 33.94, Lon: -118.41, IP: "198.51.100.99", Valid: true})
+	a.regions.SetEntryGeo("svc-us-relay", telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Lat: 22.32, Lon: 114.17, IP: "203.0.113.20", Valid: true})
+	a.regions.SetRuntimeGeo("svc-jp", telemetry.GeoPoint{CountryCode: "JP", City: "Tokyo", Colo: "NRT", Lat: 35.68, Lon: 139.65, IP: "192.0.2.30", Valid: true})
+
+	a.mgr.SetStatusForTest("svc-us-direct", runner.Status{State: runner.StateRunning, Latency: 140 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-us-relay", runner.Status{State: runner.StateRunning, Latency: 165 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
+
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("click expand map button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	unselectedImg := tt.Image()
+	// Expanded panoramic map occupies the left region of the overlay (~x:[220..620], y:[80..600] in 900x660).
+	mapRegion := image.Rect(230, 90, 610, 580)
+
+	// Select the 2-hop relayed exit node.
+	if err := tt.Click("dash-map-exit-svc-us-relay"); err != nil {
+		t.Fatalf("click relayed exit row: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapNodeID != "svc-us-relay" || a.dashboardSelectedMapKey != "US-Los-Angeles" {
+		t.Fatalf("expected relay node selected, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
+	}
+	relaySelectedImg := tt.Image()
+
+	// Switch selection to the direct 1-hop exit node in the same destination city.
+	if err := tt.Click("dash-map-exit-svc-us-direct"); err != nil {
+		t.Fatalf("click direct exit row: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapNodeID != "svc-us-direct" || a.dashboardSelectedMapKey != "US-Los-Angeles" {
+		t.Fatalf("expected direct node selected, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
+	}
+	directSelectedImg := tt.Image()
+
+	countDiffPixels := func(imgA, imgB *image.RGBA, r image.Rectangle) int {
+		if imgA == nil || imgB == nil {
+			return 0
+		}
+		b := r.Intersect(imgA.Bounds()).Intersect(imgB.Bounds())
+		diff := 0
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				if imgA.RGBAAt(x, y) != imgB.RGBAAt(x, y) {
+					diff++
+				}
+			}
+		}
+		return diff
+	}
+
+	if d := countDiffPixels(unselectedImg, relaySelectedImg, mapRegion); d < 50 {
+		t.Fatalf("expected selecting relayed exit node to visually highlight its path on the map, diff pixels=%d", d)
+	}
+	if d := countDiffPixels(relaySelectedImg, directSelectedImg, mapRegion); d < 50 {
+		t.Fatalf("expected switching from relayed node to direct node in same city to highlight a distinct path, diff pixels=%d", d)
+	}
+
+	// Re-clicking the already selected exit row clears selection cleanly.
+	if err := tt.Click("dash-map-exit-svc-us-direct"); err != nil {
+		t.Fatalf("re-click direct exit row to deselect: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardSelectedMapNodeID != "" || a.dashboardSelectedMapKey != "" {
+		t.Fatalf("expected re-click to clear selection, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle expanded map after deselect not to keep requesting frames")
+	}
+}
+
+// Global map requests zero animation frames when idle or under ReduceMotion, animates when traffic flows, and stops animating when switched back to lanes.
+func TestDashboardMap_IdleAndReduceMotionFrameBudget(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+
+	// 1. Idle map (0 B/s) must not ask for continuous animation frames.
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatalf("expected idle global map (0 B/s) not to request extra frames")
+	}
+
+	// 2. Active outbound traffic schedules 30 fps telemetry pulse frames.
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.Sample(now)
+	connID := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:        "tcp",
+		AppName:        "Cursor",
+		Target:         "api.openai.com",
+		Port:           443,
+		LaneID:         "preset-ai-services",
+		OutboundNodeID: "svc-jp",
+		OutboundLabel:  "JP-Tokyo-01",
+	})
+	a.traffic.AddConnBytes(connID, "Cursor", "preset-ai-services", "api.openai.com", 64*1024, 8*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatalf("expected active global map traffic to request animation frames")
+	}
+
+	// 3. Enabling ReduceMotion stops continuous map animation frames even with active traffic.
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatalf("expected ReduceMotion global map not to request continuous frames")
+	}
+
+	// 4. Restoring normal motion and switching back to Routing Lanes stops map animation frames.
+	tt.SetPreferences(ui.Preferences{ReduceMotion: false})
+	if err := tt.Click("btn-dash-view-lanes"); err != nil {
+		t.Fatalf("switch back to lanes view: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatalf("expected routing lanes view not to request continuous map animation frames")
+	}
+}
+
+// Adaptive expanded windows, cursor-anchored zoom, bounded pan, focus-path fit, and GPU fast-blit math preserve coordinates cleanly.
+func TestMapCamera_ZoomPanFitAndFastBlit(t *testing.T) {
+	cnOrigin, _ := telemetry.LookupCountryCoord("CN")
+	jpPt, _ := telemetry.LookupCountryCoord("JP")
+	hkPt, _ := telemetry.LookupCountryCoord("HK")
+	usPt, _ := telemetry.LookupColoCoord("LAX")
+	dePt, _ := telemetry.LookupCountryCoord("DE")
+
+	// 1. Expanded adaptive window zooms tightly on regional nodes and falls back to global on worldwide spread.
+	regional := dashboardMapScene{
+		Origin: cnOrigin,
+		Clusters: []dashboardMapCluster{
+			{Key: "JP-Tokyo", CountryCode: "JP", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "HK", CountryCode: "HK", Lat: hkPt.Lat, Lon: hkPt.Lon},
+		},
+	}
+	regWin := computeExpandedMapWindow(regional, 1.8)
+	if regWin == globalMapGeoWindow || regWin.spanLon() >= 220 {
+		t.Fatalf("expected expanded regional window to zoom in tightly, got %+v", regWin)
+	}
+
+	worldwide := dashboardMapScene{
+		Origin: cnOrigin,
+		Clusters: []dashboardMapCluster{
+			{Key: "DE", CountryCode: "DE", Lat: dePt.Lat, Lon: dePt.Lon},
+			{Key: "US-LAX", CountryCode: "US", Lat: usPt.Lat, Lon: usPt.Lon},
+		},
+		Exits: []dashboardMapExitNode{
+			{NodeID: "svc-us", ClusterKey: "US-LAX", Lat: usPt.Lat, Lon: usPt.Lon, PlotRelay: true, EntryGeo: hkPt},
+		},
+	}
+	if w := computeExpandedMapWindow(worldwide, 1.8); w != globalMapGeoWindow {
+		t.Fatalf("expected worldwide spread to fall back to global window, got %+v", w)
+	}
+
+	// 2. Focusing a selected relayed node frames Origin + Relay + Exit tightly.
+	focusWin, ok := computeFocusPathMapWindow(worldwide, "US-LAX", "svc-us", 1.8)
+	if !ok || focusWin == globalMapGeoWindow {
+		t.Fatalf("expected focus window for selected relayed node, got ok=%v win=%+v", ok, focusWin)
+	}
+	if shiftPacificLon(hkPt.Lon) < focusWin.minLon || shiftPacificLon(usPt.Lon) > focusWin.maxLon {
+		t.Fatalf("expected focus window %+v to contain HK relay and LAX exit", focusWin)
+	}
+
+	// 3. Cursor-anchored zoom keeps the geographic point under (px, py) stationary and clamps cleanly.
+	vp := ui.Rect{X: 10, Y: 20, W: 600, H: 300}
+	px, py := float32(430), float32(110)
+	lonBefore := globalMapGeoWindow.minLon + ((px-vp.X)/vp.W)*globalMapGeoWindow.spanLon()
+	latBefore := globalMapGeoWindow.maxLat - ((py-vp.Y)/vp.H)*globalMapGeoWindow.spanLat()
+
+	zoomed := zoomMapWindowAt(globalMapGeoWindow, vp, px, py, 2.0, vp.W/vp.H)
+	if mapWindowZoomLevel(zoomed) <= 1.5 {
+		t.Fatalf("expected 2x zoom to shrink longitude span, got %+v (zoom=%.2f)", zoomed, mapWindowZoomLevel(zoomed))
+	}
+	lonAfter := zoomed.minLon + ((px-vp.X)/vp.W)*zoomed.spanLon()
+	latAfter := zoomed.maxLat - ((py-vp.Y)/vp.H)*zoomed.spanLat()
+	if math.Abs(float64(lonAfter-lonBefore)) > 1.0 || math.Abs(float64(latAfter-latBefore)) > 1.0 {
+		t.Fatalf("expected cursor anchor (%.1f, %.1f) to stay fixed under zoom, got (%.1f, %.1f)", lonBefore, latBefore, lonAfter, latAfter)
+	}
+
+	// Repeated zoom-in respects minimum 110m span; zoom-out snaps back to globalMapGeoWindow.
+	maxZoomed := zoomed
+	for range 12 {
+		maxZoomed = zoomMapWindowAt(maxZoomed, vp, px, py, 1.5, vp.W/vp.H)
+	}
+	if maxZoomed.spanLon() < mapMinManualSpanLon-0.1 || maxZoomed.spanLat() < mapMinManualSpanLat-0.1 {
+		t.Fatalf("expected max zoom span to respect minimum bounds, got %+v", maxZoomed)
+	}
+	zoomedOut := zoomMapWindowAt(globalMapGeoWindow, vp, px, py, 0.5, vp.W/vp.H)
+	if zoomedOut != globalMapGeoWindow {
+		t.Fatalf("expected zooming out from global to stay global, got %+v", zoomedOut)
+	}
+
+	// 4. Pan preserves exact span even when hitting world edge.
+	panned := panMapWindowBy(zoomed, vp, 5000, -5000)
+	if math.Abs(float64(panned.spanLon()-zoomed.spanLon())) > 0.01 || math.Abs(float64(panned.spanLat()-zoomed.spanLat())) > 0.01 {
+		t.Fatalf("expected clamped pan to preserve window span: before=%+v after=%+v", zoomed, panned)
+	}
+	if panned.minLon < worldMapSplitLon || panned.maxLon > worldMapMaxLon || panned.minLat < worldMapMinLat || panned.maxLat > worldMapMaxLat {
+		t.Fatalf("expected panned window within global bounds, got %+v", panned)
+	}
+
+	// 5. GPU fast-blit rect maps a cached geographic point onto the exact same screen pixel as projectInWindow.
+	bounds := ui.Rect{X: 0, Y: 0, W: 620, H: 340}
+	dest := mapCachedBasemapDestRect(bounds, vp, globalMapGeoWindow, vp, zoomed)
+	oldX, oldY := projectInWindow(jpPt.Lon, jpPt.Lat, globalMapGeoWindow, vp)
+	newX, newY := projectInWindow(jpPt.Lon, jpPt.Lat, zoomed, vp)
+	mappedX := dest.X + (oldX-bounds.X)/bounds.W*dest.W
+	mappedY := dest.Y + (oldY-bounds.Y)/bounds.H*dest.H
+	if math.Abs(float64(mappedX-newX)) > 0.5 || math.Abs(float64(mappedY-newY)) > 0.5 {
+		t.Fatalf("expected fast-blit transform to align JP anchor: mapped=(%.2f,%.2f) expected=(%.2f,%.2f)", mappedX, mappedY, newX, newY)
+	}
+}
+
+// Expanded map supports button zoom, wheel zoom with settle re-rasterization, drag pan, focus-path fit, and zero idle frames; compact map wheel does not hijack page scroll.
+func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-de", Name: "DE-Frankfurt", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+		{ID: "svc-us", Name: "US-LosAngeles", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "203.0.113.2", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.regions.SetRuntimeGeo("svc-de", telemetry.GeoPoint{CountryCode: "DE", City: "Frankfurt", Colo: "FRA", Lat: 50.11, Lon: 8.68, Valid: true})
+	a.regions.SetRuntimeGeo("svc-us", telemetry.GeoPoint{CountryCode: "US", City: "Los Angeles", Colo: "LAX", Lat: 33.94, Lon: -118.41, Valid: true})
+	a.mgr.SetStatusForTest("svc-de", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-us", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
+
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	// 1. Plain wheel scroll over compact map (without Cmd/Ctrl) must NOT hijack scroll into map zoom.
+	tt.Wheel(620, 180, 0, -40)
+	tt.Frame()
+	if a.dashboardMapCam.Manual {
+		t.Fatalf("expected plain wheel over compact map not to hijack page scroll into manual zoom")
+	}
+
+	// 2. Open expanded panoramic map (worldwide DE + US starts at 1.0x global view).
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("open expanded map: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Click + button to zoom in immediately.
+	if err := tt.Click("btn-dash-map-zoom-in"); err != nil {
+		t.Fatalf("click zoom in: %v", err)
+	}
+	tt.Frame()
+	if !a.dashboardExpandedMapCam.Manual {
+		t.Fatalf("expected zoom-in button to switch expanded camera to Manual mode")
+	}
+	zAfterPlus := mapWindowZoomLevel(a.dashboardExpandedMapCam.Window)
+	if zAfterPlus <= 1.25 {
+		t.Fatalf("expected zoom level > 1.25x after clicking +, got %.2f", zAfterPlus)
+	}
+
+	// 3. Mouse wheel zoom over expanded map uses fast-blit first, then settles into crisp cached bitmap after 130ms.
+	tt.Wheel(420, 320, 0, -60)
+	tt.Frame()
+	zAfterWheel := mapWindowZoomLevel(a.dashboardExpandedMapCam.Window)
+	if zAfterWheel <= zAfterPlus {
+		t.Fatalf("expected wheel-up over expanded map to zoom further in: before=%.2f after=%.2f", zAfterPlus, zAfterWheel)
+	}
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if a.dashboardExpandedMapCanvas.win != a.dashboardExpandedMapCam.Window {
+		t.Fatalf("expected basemap cache to re-rasterize to settled window after settle delay: cache=%+v cam=%+v",
+			a.dashboardExpandedMapCanvas.win, a.dashboardExpandedMapCam.Window)
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle expanded map after zoom settle not to request continuous frames")
+	}
+
+	// 4. Dragging across expanded map surface pans the window smoothly and settles with zero idle frames.
+	winBeforePan := a.dashboardExpandedMapCam.Window
+	tt.Press(420, 320)
+	tt.Move(480, 340)
+	tt.Release(480, 340)
+	tt.Frame()
+	if a.dashboardExpandedMapCam.Window == winBeforePan {
+		t.Fatalf("expected dragging expanded map to pan camera window")
+	}
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatalf("expected idle expanded map after pan settle not to request continuous frames")
+	}
+
+	// 5. Select US exit row and click Fit button -> focuses on selected path; click Fit again -> resets to auto-fit.
+	if err := tt.Click("dash-map-exit-svc-us"); err != nil {
+		t.Fatalf("select US exit row: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("btn-dash-map-fit"); err != nil {
+		t.Fatalf("click Fit to focus selected path: %v", err)
+	}
+	tt.Frame()
+	if !a.dashboardExpandedMapCam.Manual || a.dashboardExpandedMapCam.Window == globalMapGeoWindow {
+		t.Fatalf("expected Fit with selected node to focus tightly on selected path, got %+v", a.dashboardExpandedMapCam.Window)
+	}
+	if err := tt.Click("btn-dash-map-fit"); err != nil {
+		t.Fatalf("click Fit second time to reset to auto-fit: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardExpandedMapCam.Manual {
+		t.Fatalf("expected second Fit click to reset expanded camera back to Auto-Fit")
+	}
+}
+
+// Regression: when Local Direct (preset-cn-direct) has WARP enabled, its traffic exits via Cloudflare WARP
+// and must not be double-counted into Local Direct, avoiding duplicate Active Exits with identical throughput.
+func TestDashboardMap_DirectWarpDoesNotDuplicateLocalDirect(t *testing.T) {
+	a, _, _ := newTestApp(t, nil)
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.regions.SetRuntimeGeo(config.BuiltinWarpServiceID, telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Colo: "HKG", Lat: 22.32, Lon: 114.17, Valid: true})
+	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
+	a.tracker.RecordProbe(config.BuiltinWarpServiceID, 38*time.Millisecond)
+
+	lanes := []dashboardLaneItem{
+		{
+			ID:               "preset-cn-direct",
+			Name:             "CN Direct",
+			RegionCode:       "CN",
+			PrimaryNode:      "WARP",
+			PrimaryWarpBadge: "MASQUE",
+			CandidateNodeID:  []string{config.BuiltinWarpServiceID},
+			DownloadBps:      120_000,
+			UploadBps:        15_000,
+			IsDirect:         true, // Mirrors buildLaneFromRule for isDirectWarpRule(r)
+		},
+	}
+	outboundStats := map[string]telemetry.OutboundTrafficStats{
+		config.BuiltinWarpServiceID: {
+			OutboundNodeID: config.BuiltinWarpServiceID,
+			DownloadBps:    120_000,
+			UploadBps:      15_000,
+			ActiveConns:    4,
+			LaneIDs:        []string{"preset-cn-direct"},
+		},
+	}
+
+	scene := a.buildDashboardMapScene(nil, lanes, outboundStats)
+	if scene.DirectRateBps != 0 || scene.DirectConns != 0 {
+		t.Fatalf("expected WARP-routed CN Direct not to duplicate into Local Direct, got rate=%.0f conns=%d", scene.DirectRateBps, scene.DirectConns)
+	}
+	if len(scene.Exits) != 1 || scene.Exits[0].NodeID != config.BuiltinWarpServiceID {
+		t.Fatalf("expected single Cloudflare WARP active exit, got %+v", scene.Exits)
+	}
+	warpExit := scene.Exits[0]
+	if warpExit.totalRate() != 135_000 || !warpExit.HasEWMA || warpExit.EWMAMs != 38 || warpExit.locationLabel() != "Hong Kong (WARP)" {
+		t.Fatalf("unexpected Cloudflare WARP active exit: %+v label=%q", warpExit, warpExit.locationLabel())
+	}
+
+	// If real local LAN traffic also exists alongside WARP-routed CN Direct, Local Direct shows ONLY the LAN traffic.
+	outboundStats["direct"] = telemetry.OutboundTrafficStats{
+		OutboundNodeID: "direct",
+		DownloadBps:    2_000,
+		UploadBps:      500,
+		ActiveConns:    1,
+		LaneIDs:        []string{"preset-lan-direct"},
+	}
+	scene2 := a.buildDashboardMapScene(nil, lanes, outboundStats)
+	if scene2.DirectRateBps != 2_500 || scene2.DirectConns != 1 {
+		t.Fatalf("expected Local Direct to show only true direct LAN traffic (2500 B/s), got %.0f", scene2.DirectRateBps)
+	}
+
+	// Regression: before builtin-warp resolves its real egress city, Active Exits still lists it
+	// without fabricating a synthetic offset pin (e.g. origin+12°E) on the geographic map.
+	a.regions = telemetry.NewRegionResolver()
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	sceneUnprobed := a.buildDashboardMapScene(nil, lanes, outboundStats)
+	if len(sceneUnprobed.Exits) != 1 || sceneUnprobed.Exits[0].NodeID != config.BuiltinWarpServiceID {
+		t.Fatalf("expected unprobed builtin-warp to remain in Active Exits, got %+v", sceneUnprobed.Exits)
+	}
+	if len(sceneUnprobed.Clusters) != 0 {
+		t.Fatalf("expected unprobed builtin-warp not to plot a synthetic offset cluster on the map, got %+v", sceneUnprobed.Clusters)
+	}
+}
+
+// Regression: when two clusters occupy the same city (e.g. Proxy HK and Cloudflare WARP HK),
+// selecting either route renders its anchor marker cleanly on top of the dimmed co-located dot.
+func TestDashboardMap_SelectedRouteNodesRenderOnTopOfSameCityPeers(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-hk", Name: "HK-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	hkGeo := telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Colo: "HKG", Lat: 22.32, Lon: 114.17, Valid: true}
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.regions.SetRuntimeGeo("svc-hk", hkGeo)
+	a.regions.SetRuntimeGeo(config.BuiltinWarpServiceID, hkGeo)
+	a.mgr.SetStatusForTest("svc-hk", runner.Status{State: runner.StateRunning, Latency: 35 * time.Millisecond})
+	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.Sample(now)
+	c1 := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network: "tcp", AppName: "Browser", Target: "example.com", Port: 443,
+		LaneID: "final", OutboundNodeID: "svc-hk", OutboundLabel: "HK-01",
+	})
+	c2 := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network: "tcp", AppName: "Chat", Target: "cn.example.com", Port: 443,
+		LaneID: "preset-cn-direct", OutboundNodeID: config.BuiltinWarpServiceID, OutboundLabel: "Cloudflare WARP",
+	})
+	a.traffic.AddConnBytes(c1, "Browser", "final", "example.com", 64*1024, 4*1024)
+	a.traffic.AddConnBytes(c2, "Chat", "preset-cn-direct", "cn.example.com", 32*1024, 2*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+	tt.Frame()
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("open expanded map: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Select Proxy HK: its blue anchor must render on top of the co-located WARP HK anchor.
+	if err := tt.Click("dash-map-exit-svc-hk"); err != nil {
+		t.Fatalf("select Proxy HK exit row: %v", err)
+	}
+	tt.Frame()
+	imgProxySel := tt.Image()
+
+	// Select Cloudflare WARP HK: its amber anchor must render on top of the co-located Proxy HK anchor.
+	if err := tt.Click("dash-map-exit-" + config.BuiltinWarpServiceID); err != nil {
+		t.Fatalf("select WARP HK exit row: %v", err)
+	}
+	tt.Frame()
+	imgWarpSel := tt.Image()
+
+	// Verify the expanded map area around Hong Kong visibly switches between blue-dominant (Proxy) and amber-dominant (WARP).
+	var blueWinsProxy, amberWinsWarp int
+	b := image.Rect(230, 90, 610, 580).Intersect(imgProxySel.Bounds())
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			p1 := imgProxySel.RGBAAt(x, y)
+			p2 := imgWarpSel.RGBAAt(x, y)
+			if p1 == p2 {
+				continue
+			}
+			if int(p1.B)-int(p1.R) > 60 {
+				blueWinsProxy++
+			}
+			if int(p2.R)-int(p2.B) > 60 {
+				amberWinsWarp++
+			}
+		}
+	}
+	if blueWinsProxy < 25 || amberWinsWarp < 25 {
+		t.Fatalf("expected co-located HK selection to render blue Proxy on top (%d px) vs amber WARP on top (%d px)", blueWinsProxy, amberWinsWarp)
+	}
+}
