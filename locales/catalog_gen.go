@@ -8950,11 +8950,11 @@ func (msgs Messages) DashboardFailureSuggestDirect() string {
 	return Catalog.Format(msgs.locale, "dashboardFailureSuggestDirect", nil)
 }
 
-// DashboardAppsTitle says "Historical Traffic by App"
+// DashboardAppsTitle says "App Traffic"
 // in the language the app shows.
 func DashboardAppsTitle() string { return In(i18n.Locale()).DashboardAppsTitle() }
 
-// DashboardAppsTitle says "Historical Traffic by App"
+// DashboardAppsTitle says "App Traffic"
 // in the language of msgs.
 func (msgs Messages) DashboardAppsTitle() string {
 	return Catalog.Format(msgs.locale, "dashboardAppsTitle", nil)
@@ -9412,4 +9412,316 @@ func ToastSwitchedToCustomOrder() string { return In(i18n.Locale()).ToastSwitche
 // in the language of msgs.
 func (msgs Messages) ToastSwitchedToCustomOrder() string {
 	return Catalog.Format(msgs.locale, "toastSwitchedToCustomOrder", nil)
+}
+
+// DashboardAppsFullStats says "Full Stats →"
+// in the language the app shows.
+func DashboardAppsFullStats() string { return In(i18n.Locale()).DashboardAppsFullStats() }
+
+// DashboardAppsFullStats says "Full Stats →"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsFullStats() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsFullStats", nil)
+}
+
+// InsightsTabSecurity says "Security & Blocking"
+// in the language the app shows.
+func InsightsTabSecurity() string { return In(i18n.Locale()).InsightsTabSecurity() }
+
+// InsightsTabSecurity says "Security & Blocking"
+// in the language of msgs.
+func (msgs Messages) InsightsTabSecurity() string {
+	return Catalog.Format(msgs.locale, "insightsTabSecurity", nil)
+}
+
+// InsightsTabTraffic says "Traffic Statistics"
+// in the language the app shows.
+func InsightsTabTraffic() string { return In(i18n.Locale()).InsightsTabTraffic() }
+
+// InsightsTabTraffic says "Traffic Statistics"
+// in the language of msgs.
+func (msgs Messages) InsightsTabTraffic() string {
+	return Catalog.Format(msgs.locale, "insightsTabTraffic", nil)
+}
+
+// InsightsTrafficHeaderSummary says "{range} · {total}"
+// in the language the app shows.
+func InsightsTrafficHeaderSummary(range_ string, total string) string {
+	return In(i18n.Locale()).InsightsTrafficHeaderSummary(range_, total)
+}
+
+// InsightsTrafficHeaderSummary says "{range} · {total}"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficHeaderSummary(range_ string, total string) string {
+	return Catalog.Format(msgs.locale, "insightsTrafficHeaderSummary", map[string]any{"range": range_, "total": total})
+}
+
+// InsightsTrafficKpiTotal says "Total Traffic"
+// in the language the app shows.
+func InsightsTrafficKpiTotal() string { return In(i18n.Locale()).InsightsTrafficKpiTotal() }
+
+// InsightsTrafficKpiTotal says "Total Traffic"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficKpiTotal() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficKpiTotal", nil)
+}
+
+// InsightsTrafficKpiDownload says "Download"
+// in the language the app shows.
+func InsightsTrafficKpiDownload() string { return In(i18n.Locale()).InsightsTrafficKpiDownload() }
+
+// InsightsTrafficKpiDownload says "Download"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficKpiDownload() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficKpiDownload", nil)
+}
+
+// InsightsTrafficKpiUpload says "Upload"
+// in the language the app shows.
+func InsightsTrafficKpiUpload() string { return In(i18n.Locale()).InsightsTrafficKpiUpload() }
+
+// InsightsTrafficKpiUpload says "Upload"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficKpiUpload() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficKpiUpload", nil)
+}
+
+// InsightsTrafficKpiApps says "Tracked Apps"
+// in the language the app shows.
+func InsightsTrafficKpiApps() string { return In(i18n.Locale()).InsightsTrafficKpiApps() }
+
+// InsightsTrafficKpiApps says "Tracked Apps"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficKpiApps() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficKpiApps", nil)
+}
+
+// InsightsTrafficKpiDomains says "Tracked Domains"
+// in the language the app shows.
+func InsightsTrafficKpiDomains() string { return In(i18n.Locale()).InsightsTrafficKpiDomains() }
+
+// InsightsTrafficKpiDomains says "Tracked Domains"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficKpiDomains() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficKpiDomains", nil)
+}
+
+// InsightsTrafficDimApps says "By App"
+// in the language the app shows.
+func InsightsTrafficDimApps() string { return In(i18n.Locale()).InsightsTrafficDimApps() }
+
+// InsightsTrafficDimApps says "By App"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficDimApps() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficDimApps", nil)
+}
+
+// InsightsTrafficDimDomains says "By Domain"
+// in the language the app shows.
+func InsightsTrafficDimDomains() string { return In(i18n.Locale()).InsightsTrafficDimDomains() }
+
+// InsightsTrafficDimDomains says "By Domain"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficDimDomains() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficDimDomains", nil)
+}
+
+// InsightsTrafficCount says "{count} items"
+// in the language the app shows.
+func InsightsTrafficCount(count int) string { return In(i18n.Locale()).InsightsTrafficCount(count) }
+
+// InsightsTrafficCount says "{count} items"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficCount(count int) string {
+	return Catalog.Format(msgs.locale, "insightsTrafficCount", map[string]any{"count": count})
+}
+
+// InsightsTrafficFilteredCount says "{shown} / {total}"
+// in the language the app shows.
+func InsightsTrafficFilteredCount(shown int, total int) string {
+	return In(i18n.Locale()).InsightsTrafficFilteredCount(shown, total)
+}
+
+// InsightsTrafficFilteredCount says "{shown} / {total}"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficFilteredCount(shown int, total int) string {
+	return Catalog.Format(msgs.locale, "insightsTrafficFilteredCount", map[string]any{"shown": shown, "total": total})
+}
+
+// InsightsTrafficSearchAppsPlaceholder says "Filter apps or lanes..."
+// in the language the app shows.
+func InsightsTrafficSearchAppsPlaceholder() string {
+	return In(i18n.Locale()).InsightsTrafficSearchAppsPlaceholder()
+}
+
+// InsightsTrafficSearchAppsPlaceholder says "Filter apps or lanes..."
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficSearchAppsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficSearchAppsPlaceholder", nil)
+}
+
+// InsightsTrafficSearchDomainsPlaceholder says "Filter domains, IPs, or lanes..."
+// in the language the app shows.
+func InsightsTrafficSearchDomainsPlaceholder() string {
+	return In(i18n.Locale()).InsightsTrafficSearchDomainsPlaceholder()
+}
+
+// InsightsTrafficSearchDomainsPlaceholder says "Filter domains, IPs, or lanes..."
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficSearchDomainsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficSearchDomainsPlaceholder", nil)
+}
+
+// InsightsTrafficColApp says "Application"
+// in the language the app shows.
+func InsightsTrafficColApp() string { return In(i18n.Locale()).InsightsTrafficColApp() }
+
+// InsightsTrafficColApp says "Application"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColApp() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColApp", nil)
+}
+
+// InsightsTrafficColDomain says "Domain / Target"
+// in the language the app shows.
+func InsightsTrafficColDomain() string { return In(i18n.Locale()).InsightsTrafficColDomain() }
+
+// InsightsTrafficColDomain says "Domain / Target"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColDomain() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColDomain", nil)
+}
+
+// InsightsTrafficColLane says "Primary Lane"
+// in the language the app shows.
+func InsightsTrafficColLane() string { return In(i18n.Locale()).InsightsTrafficColLane() }
+
+// InsightsTrafficColLane says "Primary Lane"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColLane() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColLane", nil)
+}
+
+// InsightsTrafficColShare says "Share"
+// in the language the app shows.
+func InsightsTrafficColShare() string { return In(i18n.Locale()).InsightsTrafficColShare() }
+
+// InsightsTrafficColShare says "Share"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColShare() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColShare", nil)
+}
+
+// InsightsTrafficColDownload says "Download"
+// in the language the app shows.
+func InsightsTrafficColDownload() string { return In(i18n.Locale()).InsightsTrafficColDownload() }
+
+// InsightsTrafficColDownload says "Download"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColDownload() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColDownload", nil)
+}
+
+// InsightsTrafficColUpload says "Upload"
+// in the language the app shows.
+func InsightsTrafficColUpload() string { return In(i18n.Locale()).InsightsTrafficColUpload() }
+
+// InsightsTrafficColUpload says "Upload"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColUpload() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColUpload", nil)
+}
+
+// InsightsTrafficColTotal says "Total"
+// in the language the app shows.
+func InsightsTrafficColTotal() string { return In(i18n.Locale()).InsightsTrafficColTotal() }
+
+// InsightsTrafficColTotal says "Total"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColTotal() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColTotal", nil)
+}
+
+// InsightsTrafficColAction says "Action"
+// in the language the app shows.
+func InsightsTrafficColAction() string { return In(i18n.Locale()).InsightsTrafficColAction() }
+
+// InsightsTrafficColAction says "Action"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficColAction() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficColAction", nil)
+}
+
+// InsightsTrafficCreateRule says "Create Rule"
+// in the language the app shows.
+func InsightsTrafficCreateRule() string { return In(i18n.Locale()).InsightsTrafficCreateRule() }
+
+// InsightsTrafficCreateRule says "Create Rule"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficCreateRule() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficCreateRule", nil)
+}
+
+// InsightsTrafficCreateRuleTooltip says "Create a routing rule for {target}"
+// in the language the app shows.
+func InsightsTrafficCreateRuleTooltip(target string) string {
+	return In(i18n.Locale()).InsightsTrafficCreateRuleTooltip(target)
+}
+
+// InsightsTrafficCreateRuleTooltip says "Create a routing rule for {target}"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficCreateRuleTooltip(target string) string {
+	return Catalog.Format(msgs.locale, "insightsTrafficCreateRuleTooltip", map[string]any{"target": target})
+}
+
+// InsightsTrafficActiveConns says "{count} active"
+// in the language the app shows.
+func InsightsTrafficActiveConns(count int) string {
+	return In(i18n.Locale()).InsightsTrafficActiveConns(count)
+}
+
+// InsightsTrafficActiveConns says "{count} active"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficActiveConns(count int) string {
+	return Catalog.Format(msgs.locale, "insightsTrafficActiveConns", map[string]any{"count": count})
+}
+
+// InsightsTrafficEmptyApps says "No application traffic recorded in this time window"
+// in the language the app shows.
+func InsightsTrafficEmptyApps() string { return In(i18n.Locale()).InsightsTrafficEmptyApps() }
+
+// InsightsTrafficEmptyApps says "No application traffic recorded in this time window"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficEmptyApps() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficEmptyApps", nil)
+}
+
+// InsightsTrafficEmptyDomains says "No domain traffic recorded in this time window"
+// in the language the app shows.
+func InsightsTrafficEmptyDomains() string { return In(i18n.Locale()).InsightsTrafficEmptyDomains() }
+
+// InsightsTrafficEmptyDomains says "No domain traffic recorded in this time window"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficEmptyDomains() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficEmptyDomains", nil)
+}
+
+// InsightsTrafficSearchEmpty says "No matching traffic records"
+// in the language the app shows.
+func InsightsTrafficSearchEmpty() string { return In(i18n.Locale()).InsightsTrafficSearchEmpty() }
+
+// InsightsTrafficSearchEmpty says "No matching traffic records"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficSearchEmpty", nil)
+}
+
+// InsightsTrafficClearSearch says "Clear Search"
+// in the language the app shows.
+func InsightsTrafficClearSearch() string { return In(i18n.Locale()).InsightsTrafficClearSearch() }
+
+// InsightsTrafficClearSearch says "Clear Search"
+// in the language of msgs.
+func (msgs Messages) InsightsTrafficClearSearch() string {
+	return Catalog.Format(msgs.locale, "insightsTrafficClearSearch", nil)
 }

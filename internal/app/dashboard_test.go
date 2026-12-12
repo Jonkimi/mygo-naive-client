@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -114,22 +115,24 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 	}
 }
 
-// Switching the historical app traffic segmented control between Today, 7d, and 30d updates the displayed time range and apps.
-func TestDashboard_AppTrafficRangeSwitching(t *testing.T) {
-	a, tt, _ := newTestApp(t, nil)
+// Overview App Traffic shows today's traffic only and leaves multi-day ranges to Insights Traffic Statistics.
+func TestDashboard_AppTrafficShowsTodayOnly(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Tags: []string{"AI"}, Server: "jp.example.com", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
 	cur := day0
 	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
 
-	// 15 days ago: ArchiveApp only appears in 30d.
+	// 15 days ago and 3 days ago: must not appear in Overview's today-only card.
 	cur = day0.AddDate(0, 0, -15)
 	a.traffic.AddBytes("ArchiveApp", "preset-gfw", 500*1024*1024, 10*1024*1024)
-
-	// 3 days ago: WeeklyApp appears in 7d and 30d.
 	cur = day0.AddDate(0, 0, -3)
 	a.traffic.AddBytes("WeeklyApp", "preset-streaming", 200*1024*1024, 5*1024*1024)
 
-	// Today: Cursor appears in all ranges.
+	// Today: Cursor appears.
 	cur = day0
 	a.traffic.AddBytes("Cursor", "preset-ai-services", 50*1024*1024, 5*1024*1024)
 
@@ -137,23 +140,30 @@ func TestDashboard_AppTrafficRangeSwitching(t *testing.T) {
 	tt.Frame()
 
 	if !tt.HasText("Cursor") || tt.HasText("WeeklyApp") || tt.HasText("ArchiveApp") {
-		t.Fatalf("expected Today view to show only Cursor, got texts: %v", tt.Texts())
+		t.Fatalf("expected Overview App Traffic to show today's apps only, got texts: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("dash-range-7d"); ok {
+		t.Fatalf("expected Overview App Traffic not to render multi-day range switcher")
 	}
 
-	if err := tt.Click("dash-range-7d"); err != nil {
-		t.Fatalf("click 7d range: %v", err)
+	// Regression: App Traffic and Proxy Pool table header dividers and data rows previously drifted in height.
+	appsHead, ok1 := tt.Find("dash-apps-thead")
+	ewmaHead, ok2 := tt.Find("dash-ewma-thead")
+	if !ok1 || !ok2 {
+		t.Fatalf("expected both dash-apps-thead and dash-ewma-thead to be rendered")
 	}
-	tt.Frame()
-	if a.dashboardAppRange != 1 || !tt.HasText("WeeklyApp") || tt.HasText("ArchiveApp") {
-		t.Fatalf("expected 7d view to show WeeklyApp without ArchiveApp, range=%d", a.dashboardAppRange)
+	if appsHead.Y+appsHead.H != ewmaHead.Y+ewmaHead.H {
+		t.Fatalf("expected App Traffic and Proxy Pool header dividers to align exactly, got apps=%.2f ewma=%.2f",
+			appsHead.Y+appsHead.H, ewmaHead.Y+ewmaHead.H)
 	}
-
-	if err := tt.Click("dash-range-30d"); err != nil {
-		t.Fatalf("click 30d range: %v", err)
+	appRow, ok3 := tt.Find("dash-app-row-Cursor")
+	ewmaRow, ok4 := tt.Find("dash-ewma-row-svc-jp")
+	if !ok3 || !ok4 {
+		t.Fatalf("expected both dash-app-row-Cursor and dash-ewma-row-svc-jp to be rendered")
 	}
-	tt.Frame()
-	if a.dashboardAppRange != 2 || !tt.HasText("ArchiveApp") {
-		t.Fatalf("expected 30d view to show ArchiveApp, range=%d", a.dashboardAppRange)
+	if appRow.Y != ewmaRow.Y || appRow.H != ewmaRow.H {
+		t.Fatalf("expected App Traffic and Proxy Pool data rows to share identical Y and height, got app=(y=%.2f h=%.2f) ewma=(y=%.2f h=%.2f)",
+			appRow.Y, appRow.H, ewmaRow.Y, ewmaRow.H)
 	}
 }
 
@@ -619,6 +629,54 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected idle Dashboard after stopping all pool nodes not to request extra frames")
+	}
+}
+
+// Overview App Traffic caps displayed rows at Top 10 and Full Stats navigates to Insights Traffic Statistics with the selected time range preserved.
+func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
+	cur := day0
+	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+
+	// 4 days ago: WeeklyOnlyApp appears only in 7d/30d.
+	cur = day0.AddDate(0, 0, -4)
+	a.traffic.AddBytesWithTarget("WeeklyOnlyApp", "preset-streaming", "media.example.com", 50*1024*1024, 1*1024*1024)
+
+	// Today: 12 distinct apps with strictly decreasing totals so App-01..App-10 are Top 10 and App-11/App-12 are capped.
+	cur = day0
+	for i := 1; i <= 12; i++ {
+		dl := uint64((13 - i) * 1024 * 1024)
+		a.traffic.AddBytesWithTarget(fmt.Sprintf("App-%02d", i), "preset-gfw", fmt.Sprintf("host%02d.example.com", i), dl, 1024)
+	}
+
+	a.activeTab = TabDashboard
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if !tt.HasText("App-01") || !tt.HasText("App-10") {
+		t.Fatalf("expected Top 10 apps App-01..App-10 in Overview card")
+	}
+	if tt.HasText("App-11") || tt.HasText("App-12") {
+		t.Fatalf("expected Overview App Traffic card to cap display at Top 10, hiding App-11 and App-12")
+	}
+
+	// Clicking Full Stats → opens Insights Traffic Statistics with Today's full app list (including ranks beyond Top 10).
+	if err := tt.Click("btn-dash-full-traffic-stats"); err != nil {
+		t.Fatalf("click btn-dash-full-traffic-stats: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if a.activeTab != TabInsights || a.insightsSubTab != 1 || a.insightsTrafficRange != 0 {
+		t.Fatalf("expected Full Stats link to open TabInsights Traffic sub-tab on Today range, got tab=%v sub=%d range=%d",
+			a.activeTab, a.insightsSubTab, a.insightsTrafficRange)
+	}
+	if !tt.HasText("App-12") {
+		t.Fatalf("expected Insights Traffic Statistics to display full Today app list including App-12")
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle Insights Traffic Statistics after navigation not to request extra frames")
 	}
 }
 

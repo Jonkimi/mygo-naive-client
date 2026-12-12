@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -15,86 +16,131 @@ import (
 
 func (a *app) renderInsightsPage(c *ui.Context, p palette) {
 	cat := a.catalog()
+	if a.insightsSubTab < 0 || a.insightsSubTab > 1 {
+		a.insightsSubTab = 0
+	}
+	if a.insightsSubTab != 0 {
+		a.insightsShowManageRules = false
+	}
+
 	activeRules := 0
 	if a.blocker != nil {
 		activeRules = a.blocker.RuleCount()
 	}
 
+	rangeDays, rangeLabel := a.insightsTrafficRangeSpec()
+
 	ui.Column(c.Key("insights-page")).Grow(1).Fill().MinHeight(0).Children(func() {
-		// Header row: Title + quiet status dot summary | Protection & Ads Switches + Manage Rules button
-		dsPageHeader(c, p, "insights-header", false, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
+		// Header row: Title + Sub-Tab Segmented Switch + quiet contextual status | Sub-tab actions
+		dsPageHeader(c, p, "insights-header", true, func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().MinWidth(0).Shrink(1).Children(func() {
 				dsPageTitle(c, p, cat.NavInsights())
 
-				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
-					statusLabel := cat.InsightsProtectionPaused()
-					if a.state.BlockerEnabled {
-						statusDot(c, p.green)
-						statusLabel = cat.InsightsProtectionActive()
-					} else {
-						hollowStatusDot(c, p.textDim.Alpha(0.5))
+				subTabOpts := []segmentedOption{
+					{Label: cat.InsightsTabSecurity(), A11yLabel: "insights-tab-security"},
+					{Label: cat.InsightsTabTraffic(), A11yLabel: "insights-tab-traffic"},
+				}
+				if segmentedOptions(c.Key("insights-subtab-ctrl"), p, &a.insightsSubTab, subTabOpts) {
+					if a.insightsSubTab != 0 {
+						a.insightsShowManageRules = false
 					}
-					ui.Text(c, statusLabel).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-					ui.Text(c, "·").FontSize(dsFontBody).TextColor(p.textDim).NoWrap()
-					ui.Text(c, cat.InsightsRulesCountShort(activeRules)).
-						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
-				})
-			})
-		}, func() {
-			// Header Action Controls
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-					ui.Text(c, cat.InsightsProtectionShort()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-					blockerOn := a.state.BlockerEnabled
-					if ui.Switch(c.Key("btn-toggle-blocker"), &blockerOn).
-						Label("btn-toggle-blocker").
-						Tooltip(cat.InsightsToggleProtectionTooltip()).
-						Changed() {
-						a.toggleBlockerEnabled()
+				}
+
+				if a.insightsSubTab == 0 {
+					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
+						statusLabel := cat.InsightsProtectionPaused()
+						if a.state.BlockerEnabled {
+							statusDot(c, p.green)
+							statusLabel = cat.InsightsProtectionActive()
+						} else {
+							hollowStatusDot(c, p.textDim.Alpha(0.5))
+						}
+						ui.Text(c, statusLabel).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
+						ui.Text(c, "·").FontSize(dsFontBody).TextColor(p.textDim).NoWrap()
+						ui.Text(c, cat.InsightsRulesCountShort(activeRules)).
+							FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
+					})
+				} else {
+					var totalBytes uint64
+					if a.traffic != nil {
+						s := a.traffic.AppHistory(rangeDays)
+						totalBytes = s.TotalDownload + s.TotalUpload
 					}
-				})
-
-				ui.Box(c).Size(1, 16).Background(p.borderSubtle).Shrink(0)
-
-				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-					ui.Text(c, cat.InsightsBuiltinAdsShort()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-					adsOn := a.state.BlockerBlockAds
-					if ui.Switch(c.Key("btn-toggle-ads"), &adsOn).
-						Label("btn-toggle-ads").
-						Tooltip(cat.InsightsToggleAdsTooltip()).
-						Changed() {
-						a.toggleBlockerBlockAds()
-					}
-				})
-
-				btnRules := actionChip(c.Key("btn-manage-rules"), p, iconList, cat.InsightsRulesAndSubscriptions(), false).
-					Label("btn-manage-rules").
-					Tooltip(cat.InsightsManageRulesTooltip())
-				if btnRules.Clicked() {
-					a.insightsShowManageRules = !a.insightsShowManageRules
+					ui.Text(c, cat.InsightsTrafficHeaderSummary(rangeLabel, formatBytesCompact(totalBytes))).
+						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
 				}
 			})
+		}, func() {
+			if a.insightsSubTab == 0 {
+				// Security & Blocking Action Controls
+				ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
+						ui.Text(c, cat.InsightsProtectionShort()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
+						blockerOn := a.state.BlockerEnabled
+						if ui.Switch(c.Key("btn-toggle-blocker"), &blockerOn).
+							Label("btn-toggle-blocker").
+							Tooltip(cat.InsightsToggleProtectionTooltip()).
+							Changed() {
+							a.toggleBlockerEnabled()
+						}
+					})
+
+					ui.Box(c).Size(1, 16).Background(p.borderSubtle).Shrink(0)
+
+					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
+						ui.Text(c, cat.InsightsBuiltinAdsShort()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
+						adsOn := a.state.BlockerBlockAds
+						if ui.Switch(c.Key("btn-toggle-ads"), &adsOn).
+							Label("btn-toggle-ads").
+							Tooltip(cat.InsightsToggleAdsTooltip()).
+							Changed() {
+							a.toggleBlockerBlockAds()
+						}
+					})
+
+					btnRules := actionChip(c.Key("btn-manage-rules"), p, iconList, cat.InsightsRulesAndSubscriptions(), false).
+						Label("btn-manage-rules").
+						Tooltip(cat.InsightsManageRulesTooltip())
+					if btnRules.Clicked() {
+						a.insightsShowManageRules = !a.insightsShowManageRules
+					}
+				})
+			} else {
+				// Traffic Statistics Range Selector
+				rangeOpts := []segmentedOption{
+					{Label: cat.DashboardAppsRangeToday(), A11yLabel: "insights-traffic-range-today"},
+					{Label: cat.DashboardAppsRange7d(), A11yLabel: "insights-traffic-range-7d"},
+					{Label: cat.DashboardAppsRange30d(), A11yLabel: "insights-traffic-range-30d"},
+				}
+				ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
+					segmentedOptions(c.Key("insights-traffic-range-ctrl"), p, &a.insightsTrafficRange, rangeOpts)
+				})
+			}
 		})
 
-		// Scrollable main content
-		ui.Scroll(c.Key("insights-scroll")).Grow(1).Fill().MinHeight(0).Children(func() {
-			ui.Column(c).Padding(16, 18, 22, 18).Gap(14).Children(func() {
-				// 1. KPI Cards
-				a.renderInsightsKPICards(c, p)
+		if a.insightsSubTab == 0 {
+			// Scrollable Security & Blocking content
+			ui.Scroll(c.Key("insights-scroll")).Grow(1).Fill().MinHeight(0).Children(func() {
+				ui.Column(c).Padding(16, 18, 22, 18).Gap(14).Children(func() {
+					// 1. KPI Cards
+					a.renderInsightsKPICards(c, p)
 
-				// 2. 24-Hour Activity Trend Chart
-				a.renderInsightsTrendChart(c, p)
+					// 2. 24-Hour Activity Trend Chart
+					a.renderInsightsTrendChart(c, p)
 
-				// 3. Top-10 Blocked & Allowed Rankings
-				a.renderInsightsTopDomains(c, p)
+					// 3. Top-10 Blocked & Allowed Rankings
+					a.renderInsightsTopDomains(c, p)
 
-				// 4. Failed Requests (FailureMonitor)
-				a.renderInsightsFailures(c, p)
+					// 4. Failed Requests (FailureMonitor)
+					a.renderInsightsFailures(c, p)
 
-				// 5. Live Query Log
-				a.renderInsightsQueryLogs(c, p)
+					// 5. Live Query Log
+					a.renderInsightsQueryLogs(c, p)
+				})
 			})
-		})
+		} else {
+			a.renderInsightsTrafficView(c, p, rangeDays)
+		}
 	})
 }
 
@@ -755,17 +801,29 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 	} else if recommendedAction == "BLOCK" {
 		actionIdx = 2
 	}
+	clean := strings.TrimSpace(target)
+	domainsInput := clean
+	cidrsInput := ""
+	if ip := net.ParseIP(clean); ip != nil {
+		domainsInput = ""
+		if ip.To4() != nil {
+			cidrsInput = ip.String() + "/32"
+		} else {
+			cidrsInput = ip.String() + "/128"
+		}
+	}
 	a.activeTab = TabRouting
 	a.ruleEditor = ruleEditorForm{
-		open:           true,
-		isNew:          true,
-		ruleID:         fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
-		name:           "分流修复: " + target,
+		open:            true,
+		isNew:           true,
+		ruleID:          fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
+		name:            "分流修复: " + clean,
 		actionIndex:     actionIdx,
 		dispatchPolicy:  routing.DispatchSmart,
 		strictIsolation: true,
-		domainsInput:    target,
-		tab:            1, // Custom domains tab
+		domainsInput:    domainsInput,
+		cidrsInput:      cidrsInput,
+		tab:             1, // Custom domains/CIDRs tab
 	}
 	if a.win != nil {
 		a.win.Invalidate()

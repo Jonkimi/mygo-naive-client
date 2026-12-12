@@ -343,3 +343,73 @@ func TestFailureMonitor_PopulatesOriginalRuleAndDirectEWMA(t *testing.T) {
 	}
 }
 
+// TestTrafficConnectionTracker_RecordsDomainWithPrecedenceAndIPFallback verifies domain attribution prefers sniffed Domain over Destination.Fqdn and falls back to destination IP across TCP, UDP, and TUN flows.
+func TestTrafficConnectionTracker_RecordsDomainWithPrecedenceAndIPFallback(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	aiRule := &stubRule{text: "rule_set=[geosite-openai]"}
+	tracker := newTrafficConnectionTracker(stats, map[adapter.Rule]RouteRuleMeta{
+		aiRule: {LaneID: "preset-ai-services", RuleName: "AI 服务", Kind: "user"},
+	})
+
+	// 1. TCP with both sniffed Domain and Destination.Fqdn: sniffed Domain wins.
+	c1, s1 := net.Pipe()
+	defer s1.Close()
+	metaTCP := adapter.InboundContext{
+		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54001),
+		Domain:      "API.OpenAI.COM.",
+		Destination: M.Socksaddr{Fqdn: "fallback.example.com", Port: 443},
+	}
+	wTCP := tracker.RoutedConnection(context.Background(), c1, metaTCP, aiRule, nil)
+	go func() {
+		sink := make([]byte, 16)
+		_, _ = io.ReadFull(s1, sink)
+	}()
+	if _, err := wTCP.Write([]byte("0123456789abcdef")); err != nil {
+		t.Fatalf("tcp write failed: %v", err)
+	}
+	_ = wTCP.Close()
+
+	// 2. UDP with Destination.Fqdn only: Fqdn is recorded.
+	pkt := &stubPacketConn{readPayload: []byte("123456")}
+	metaUDP := adapter.InboundContext{
+		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54002),
+		Destination: M.Socksaddr{Fqdn: "dns.google", Port: 443},
+	}
+	wUDP := tracker.RoutedPacketConnection(context.Background(), pkt, metaUDP, nil, nil)
+	b := buf.NewSize(32)
+	defer b.Release()
+	if _, err := wUDP.ReadPacket(b); err != nil {
+		t.Fatalf("udp read failed: %v", err)
+	}
+	_ = wUDP.Close()
+
+	// 3. TUN flow with raw destination IP only: IP string is recorded.
+	metaFlow := adapter.InboundContext{
+		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54003),
+		Destination: M.SocksaddrFrom(netip.MustParseAddr("8.8.8.8"), 53),
+	}
+	ft := tracker.RoutedFlow(context.Background(), metaFlow, nil, nil)
+	ft.FlowEstablished()
+	ft.CountForward(120)
+	ft.CountReverse(280)
+	ft.CloseFlow(tun.FlowCloseReason(0))
+
+	hist := stats.DomainHistory(1)
+	if len(hist.Domains) != 3 {
+		t.Fatalf("expected 3 domain entries, got %+v", hist.Domains)
+	}
+	byDom := make(map[string]telemetry.DomainTrafficItem, len(hist.Domains))
+	for _, d := range hist.Domains {
+		byDom[d.Domain] = d
+	}
+	if got := byDom["api.openai.com"]; got.Download != 16 || got.PrimaryLaneID != "preset-ai-services" {
+		t.Fatalf("unexpected api.openai.com stats: %+v", got)
+	}
+	if got := byDom["dns.google"]; got.Upload != 6 || got.PrimaryLaneID != telemetry.LaneIDFinal {
+		t.Fatalf("unexpected dns.google stats: %+v", got)
+	}
+	if got := byDom["8.8.8.8"]; got.Download != 280 || got.Upload != 120 {
+		t.Fatalf("unexpected 8.8.8.8 stats: %+v", got)
+	}
+}
+

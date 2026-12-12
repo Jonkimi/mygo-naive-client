@@ -1212,7 +1212,7 @@
   },
   "dashboardFailureSuggestProxy": "Route via Proxy",
   "dashboardFailureSuggestDirect": "Route Direct",
-  "dashboardAppsTitle": "Historical Traffic by App",
+  "dashboardAppsTitle": "App Traffic",
   "dashboardAppsFocus": "Focus \"{rule}\" · {range}",
   "@dashboardAppsFocus": {
     "placeholders": {
@@ -1278,5 +1278,62 @@
       "name": { "type": "String" }
     }
   },
-  "toastSwitchedToCustomOrder": "Switched to Custom order"
+  "toastSwitchedToCustomOrder": "Switched to Custom order",
+  "dashboardAppsFullStats": "Full Stats →",
+  "insightsTabSecurity": "Security & Blocking",
+  "insightsTabTraffic": "Traffic Statistics",
+  "insightsTrafficHeaderSummary": "{range} · {total}",
+  "@insightsTrafficHeaderSummary": {
+    "placeholders": {
+      "range": { "type": "String" },
+      "total": { "type": "String" }
+    }
+  },
+  "insightsTrafficKpiTotal": "Total Traffic",
+  "insightsTrafficKpiDownload": "Download",
+  "insightsTrafficKpiUpload": "Upload",
+  "insightsTrafficKpiApps": "Tracked Apps",
+  "insightsTrafficKpiDomains": "Tracked Domains",
+  "insightsTrafficDimApps": "By App",
+  "insightsTrafficDimDomains": "By Domain",
+  "insightsTrafficCount": "{count} items",
+  "@insightsTrafficCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "insightsTrafficFilteredCount": "{shown} / {total}",
+  "@insightsTrafficFilteredCount": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "insightsTrafficSearchAppsPlaceholder": "Filter apps or lanes...",
+  "insightsTrafficSearchDomainsPlaceholder": "Filter domains, IPs, or lanes...",
+  "insightsTrafficColApp": "Application",
+  "insightsTrafficColDomain": "Domain / Target",
+  "insightsTrafficColLane": "Primary Lane",
+  "insightsTrafficColShare": "Share",
+  "insightsTrafficColDownload": "Download",
+  "insightsTrafficColUpload": "Upload",
+  "insightsTrafficColTotal": "Total",
+  "insightsTrafficColAction": "Action",
+  "insightsTrafficCreateRule": "Create Rule",
+  "insightsTrafficCreateRuleTooltip": "Create a routing rule for {target}",
+  "@insightsTrafficCreateRuleTooltip": {
+    "placeholders": {
+      "target": { "type": "String" }
+    }
+  },
+  "insightsTrafficActiveConns": "{count} active",
+  "@insightsTrafficActiveConns": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "insightsTrafficEmptyApps": "No application traffic recorded in this time window",
+  "insightsTrafficEmptyDomains": "No domain traffic recorded in this time window",
+  "insightsTrafficSearchEmpty": "No matching traffic records",
+  "insightsTrafficClearSearch": "Clear Search"
 }

@@ -3,6 +3,7 @@ package boxengine
 import (
 	"context"
 	"net"
+	"strings"
 	"sync"
 
 	"naive-client/internal/telemetry"
@@ -11,6 +12,7 @@ import (
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/bufio"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
 )
 
 // RouteRuleMeta links a compiled sing-box route rule back to its logical routing lane and display name.
@@ -64,6 +66,31 @@ func resolveAppNameFromMetadata(metadata adapter.InboundContext) string {
 	return telemetry.AppNameSystem
 }
 
+func resolveTargetFromMetadata(ctx context.Context, metadata adapter.InboundContext) string {
+	if dom := extractDomainFromMetadata(metadata); dom != "" {
+		return dom
+	}
+	if metadata.Destination.Addr.IsValid() {
+		if ctx != nil {
+			if dnsRouter := service.FromContext[adapter.DNSRouter](ctx); dnsRouter != nil {
+				if rev, ok := dnsRouter.LookupReverseMapping(metadata.Destination.Addr); ok && rev != "" {
+					if clean := strings.Trim(strings.ToLower(strings.TrimSpace(rev)), "."); clean != "" {
+						return clean
+					}
+				}
+			}
+		}
+		return metadata.Destination.Addr.String()
+	}
+	if fqdn := strings.Trim(strings.ToLower(strings.TrimSpace(metadata.Destination.Fqdn)), "."); fqdn != "" {
+		return fqdn
+	}
+	if dom := strings.Trim(strings.ToLower(strings.TrimSpace(metadata.Domain)), "."); dom != "" {
+		return dom
+	}
+	return ""
+}
+
 func shouldSkipTrafficMeta(meta RouteRuleMeta) bool {
 	return meta.Kind == "infra" || meta.Kind == "block" || meta.Kind == "action"
 }
@@ -110,6 +137,7 @@ type trafficFlowTracker struct {
 	stats      *telemetry.TrafficStats
 	appName    string
 	laneID     string
+	target     string
 	openOnce   sync.Once
 	closeOnce  sync.Once
 	opened     bool
@@ -129,13 +157,13 @@ func (f *trafficFlowTracker) FlowEstablished() {
 
 func (f *trafficFlowTracker) CountForward(n int) {
 	if n > 0 {
-		f.stats.AddBytes(f.appName, f.laneID, 0, uint64(n))
+		f.stats.AddBytesWithTarget(f.appName, f.laneID, f.target, 0, uint64(n))
 	}
 }
 
 func (f *trafficFlowTracker) CountReverse(n int) {
 	if n > 0 {
-		f.stats.AddBytes(f.appName, f.laneID, uint64(n), 0)
+		f.stats.AddBytesWithTarget(f.appName, f.laneID, f.target, uint64(n), 0)
 	}
 }
 
@@ -160,6 +188,7 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 	}
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
+	target := resolveTargetFromMetadata(ctx, metadata)
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(laneID, meta.RuleName)
 	}
@@ -169,12 +198,12 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 	// Read = bytes sent by client (Upload), Write = bytes sent to client (Download).
 	readCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytes(appName, laneID, 0, uint64(n))
+			t.stats.AddBytesWithTarget(appName, laneID, target, 0, uint64(n))
 		}
 	}}
 	writeCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytes(appName, laneID, uint64(n), 0)
+			t.stats.AddBytesWithTarget(appName, laneID, target, uint64(n), 0)
 		}
 	}}
 
@@ -197,6 +226,7 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 	}
 	appName := resolveAppNameFromMetadata(metadata)
 	laneID := meta.LaneID
+	target := resolveTargetFromMetadata(ctx, metadata)
 	if meta.Kind == "user" && meta.RuleName != "" {
 		t.stats.SetLaneName(laneID, meta.RuleName)
 	}
@@ -204,12 +234,12 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 
 	readCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytes(appName, laneID, 0, uint64(n))
+			t.stats.AddBytesWithTarget(appName, laneID, target, 0, uint64(n))
 		}
 	}}
 	writeCounter := []N.CountFunc{func(n int64) {
 		if n > 0 {
-			t.stats.AddBytes(appName, laneID, uint64(n), 0)
+			t.stats.AddBytesWithTarget(appName, laneID, target, uint64(n), 0)
 		}
 	}}
 
@@ -237,5 +267,6 @@ func (t *TrafficConnectionTracker) RoutedFlow(ctx context.Context, metadata adap
 		stats:   t.stats,
 		appName: resolveAppNameFromMetadata(metadata),
 		laneID:  meta.LaneID,
+		target:  resolveTargetFromMetadata(ctx, metadata),
 	}
 }

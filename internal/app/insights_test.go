@@ -506,5 +506,146 @@ func TestInsights_DenylistPersistedAcrossLoadStateAndFormats(t *testing.T) {
 	}
 }
 
+// Tests Insights Traffic Statistics sub-tab switching, Today/7d/30d range filtering, By App vs By Domain views, sorting, searching, one-click Create Routing Rule for domains and IPs, and idle frame budget.
+func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
+	a, tt, _ := newTestApp(t, []config.Service{})
+	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
+	cur := day0
+	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+
+	// 15 days ago: ArchiveApp / archive.example.org only visible in 30d.
+	cur = day0.AddDate(0, 0, -15)
+	a.traffic.AddBytesWithTarget("ArchiveApp", "preset-gfw", "archive.example.org", 900*1024*1024, 10*1024*1024)
+
+	// 3 days ago: WeeklyApp / weekly.example.com visible in 7d and 30d.
+	cur = day0.AddDate(0, 0, -3)
+	a.traffic.AddBytesWithTarget("WeeklyApp", "preset-streaming", "weekly.example.com", 200*1024*1024, 5*1024*1024)
+
+	// Today: Cursor (high DL) + UploadTool (high UL) + direct IP target.
+	cur = day0
+	a.traffic.AddBytesWithTarget("Cursor", "preset-ai-services", "api.openai.com", 100*1024*1024, 2*1024*1024)
+	a.traffic.AddBytesWithTarget("UploadTool", "preset-gfw", "upload.example.net", 5*1024*1024, 60*1024*1024)
+	a.traffic.AddBytesWithTarget("System", "preset-cn-direct", "1.1.1.1", 10*1024*1024, 1*1024*1024)
+
+	a.activeTab = TabInsights
+	tt.Frame()
+
+	// 1. Switch from Security & Blocking (default) to Traffic Statistics sub-tab.
+	if err := tt.Click("insights-tab-traffic"); err != nil {
+		t.Fatalf("click insights-tab-traffic: %v", err)
+	}
+	tt.Frame()
+	if a.insightsSubTab != 1 {
+		t.Fatalf("expected insightsSubTab == 1, got %d", a.insightsSubTab)
+	}
+	if !tt.HasText("Cursor") || !tt.HasText("UploadTool") || tt.HasText("WeeklyApp") {
+		t.Fatalf("expected Today By App view to show Cursor and UploadTool without WeeklyApp")
+	}
+
+	// 2. Switch range to 7d and 30d.
+	if err := tt.Click("insights-traffic-range-7d"); err != nil {
+		t.Fatalf("click insights-traffic-range-7d: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("WeeklyApp") || tt.HasText("ArchiveApp") {
+		t.Fatalf("expected 7d view to show WeeklyApp without ArchiveApp")
+	}
+
+	if err := tt.Click("insights-traffic-range-30d"); err != nil {
+		t.Fatalf("click insights-traffic-range-30d: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("ArchiveApp") {
+		t.Fatalf("expected 30d view to show ArchiveApp")
+	}
+
+	// Return to Today and verify sorting by Upload puts UploadTool first via filterAndSortTrafficRows.
+	if err := tt.Click("insights-traffic-range-today"); err != nil {
+		t.Fatalf("click insights-traffic-range-today: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("btn-traffic-sort-ul"); err != nil {
+		t.Fatalf("click btn-traffic-sort-ul: %v", err)
+	}
+	tt.Frame()
+	if a.insightsTrafficSortCol != trafficSortUpload || a.insightsTrafficSortAsc {
+		t.Fatalf("expected upload desc sort after clicking Upload header, got col=%d asc=%v", a.insightsTrafficSortCol, a.insightsTrafficSortAsc)
+	}
+	rows, _, _ := a.buildInsightsTrafficRows(1, 0)
+	sorted := filterAndSortTrafficRows(rows, "", a.insightsTrafficSortCol, a.insightsTrafficSortAsc)
+	if len(sorted) < 2 || sorted[0].Key != "UploadTool" {
+		t.Fatalf("expected UploadTool ranked #1 when sorting by Upload desc, got %+v", sorted)
+	}
+
+	// Clicking Upload header again toggles ascending order.
+	if err := tt.Click("btn-traffic-sort-ul"); err != nil {
+		t.Fatalf("click btn-traffic-sort-ul second time: %v", err)
+	}
+	tt.Frame()
+	if !a.insightsTrafficSortAsc {
+		t.Fatalf("expected second click on Upload header to toggle ascending sort")
+	}
+
+	// 3. Switch to By Domain view and test search filtering + clear search.
+	if err := tt.Click("insights-traffic-dim-domains"); err != nil {
+		t.Fatalf("click insights-traffic-dim-domains: %v", err)
+	}
+	tt.Frame()
+	if a.insightsTrafficDim != 1 {
+		t.Fatalf("expected insightsTrafficDim == 1, got %d", a.insightsTrafficDim)
+	}
+	if !tt.HasText("api.openai.com") || !tt.HasText("1.1.1.1") {
+		t.Fatalf("expected By Domain view to show api.openai.com and 1.1.1.1")
+	}
+
+	a.insightsTrafficSearch = "nonexistent-domain-xyz"
+	tt.Frame()
+	if err := tt.Click("btn-traffic-clear-search"); err != nil {
+		t.Fatalf("click btn-traffic-clear-search: %v", err)
+	}
+	tt.Frame()
+	if a.insightsTrafficSearch != "" {
+		t.Fatalf("expected Clear Search to reset insightsTrafficSearch, got %q", a.insightsTrafficSearch)
+	}
+
+	// 4. One-click Create Routing Rule on a domain row populates domainsInput.
+	if err := tt.Click("btn-traffic-create-rule-api.openai.com"); err != nil {
+		t.Fatalf("click btn-traffic-create-rule-api.openai.com: %v", err)
+	}
+	tt.Frame()
+	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "api.openai.com" || a.ruleEditor.cidrsInput != "" {
+		t.Fatalf("expected Create Rule on domain to open ruleEditor with domainsInput=api.openai.com, got tab=%v open=%v domains=%q cidrs=%q",
+			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput, a.ruleEditor.cidrsInput)
+	}
+
+	// 5. One-click Create Routing Rule on an IP row populates cidrsInput with /32.
+	a.ruleEditor.open = false
+	a.activeTab = TabInsights
+	a.insightsSubTab = 1
+	a.insightsTrafficDim = 1
+	tt.Frame()
+	if err := tt.Click("btn-traffic-create-rule-1.1.1.1"); err != nil {
+		t.Fatalf("click btn-traffic-create-rule-1.1.1.1: %v", err)
+	}
+	tt.Frame()
+	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.cidrsInput != "1.1.1.1/32" || a.ruleEditor.domainsInput != "" {
+		t.Fatalf("expected Create Rule on IP to open ruleEditor with cidrsInput=1.1.1.1/32, got tab=%v open=%v domains=%q cidrs=%q",
+			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput, a.ruleEditor.cidrsInput)
+	}
+
+	// 6. Idle frame budget in both Light and Dark modes on Traffic Statistics sub-tab.
+	a.ruleEditor.open = false
+	a.activeTab = TabInsights
+	a.insightsSubTab = 1
+	for _, appearance := range []string{appearanceLight, appearanceDark} {
+		a.state.Appearance = appearance
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		if tt.FramePending() {
+			t.Fatalf("expected idle Insights Traffic Statistics (%s) not to request extra frames", appearance)
+		}
+	}
+}
+
 
 

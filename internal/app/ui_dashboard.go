@@ -1510,6 +1510,7 @@ func (a *app) renderDashboardFailureDrawer(c *ui.Context, p palette) {
 				btnInsights := dashboardLinkButton(c.Key("btn-dash-fm-open-insights"), p, "btn-dash-fm-open-insights", cat.DashboardFailureOpenInsights())
 				if btnInsights.Clicked() {
 					a.dashboardFailureDrawerOpen = false
+					a.insightsSubTab = 0
 					a.activeTab = TabInsights
 				}
 			})
@@ -1517,22 +1518,18 @@ func (a *app) renderDashboardFailureDrawer(c *ui.Context, p palette) {
 	})
 }
 
+const (
+	dashboardMaxAppRows         = 10
+	dashTableRowH       float32 = 46
+)
+
 func (a *app) renderDashboardAppTrafficCard(c *ui.Context, p palette, selectedLane *dashboardLaneItem) {
 	cat := a.catalog()
-	rangeDays := 1
 	rangeLabel := cat.DashboardAppsRangeToday()
-	switch a.dashboardAppRange {
-	case 1:
-		rangeDays = 7
-		rangeLabel = cat.DashboardAppsRange7dLong()
-	case 2:
-		rangeDays = 30
-		rangeLabel = cat.DashboardAppsRange30dLong()
-	}
 
 	var summary telemetry.AppTrafficSummary
 	if a.traffic != nil {
-		summary = a.traffic.AppHistory(rangeDays)
+		summary = a.traffic.AppHistory(1)
 	}
 	subText := fmt.Sprintf("%s %s", rangeLabel, formatBytesCompact(summary.TotalDownload+summary.TotalUpload))
 	if selectedLane != nil {
@@ -1545,22 +1542,25 @@ func (a *app) renderDashboardAppTrafficCard(c *ui.Context, p palette, selectedLa
 		Background(p.card).Border(1, p.cardBorder()).Shadow(p.cardShadow()).
 		Gap(8).
 		Children(func() {
-			// Header + Range Segmented Switcher
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
+			// Header + Full Stats Link
+			ui.Row(c).Height(22).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Shrink(1).Children(func() {
 					ui.Text(c, cat.DashboardAppsTitle()).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
 					ui.Text(c, subText).FontSize(dsFontCaption).FontFeatures("tnum").TextColor(p.textDim).SingleLine().Ellipsis("…")
 				})
-				rangeOpts := []segmentedOption{
-					{Label: cat.DashboardAppsRangeToday(), A11yLabel: "dash-range-today"},
-					{Label: cat.DashboardAppsRange7d(), A11yLabel: "dash-range-7d"},
-					{Label: cat.DashboardAppsRange30d(), A11yLabel: "dash-range-30d"},
+				btnFullStats := dashboardLinkButton(c.Key("btn-dash-full-traffic-stats"), p, "btn-dash-full-traffic-stats", cat.DashboardAppsFullStats())
+				if btnFullStats.Clicked() {
+					a.insightsSubTab = 1
+					a.insightsTrafficRange = 0
+					a.insightsTrafficDim = 0
+					a.insightsTrafficScroll.Y = 0
+					a.activeTab = TabInsights
 				}
-				compactSegmentedOptions(c.Key("dash-apps-range"), p, &a.dashboardAppRange, rangeOpts)
 			})
 
 			// Table Header
-			ui.Row(c).FillWidth().Padding(0, 6, 6, 6).Gap(10).AlignItems(ui.Center).
+			ui.Row(c.Key("dash-apps-thead")).Label("dash-apps-thead").
+				FillWidth().Height(22).Padding(0, 6, 6, 6).Gap(10).AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).Shrink(0).
 				Children(func() {
 					ui.Text(c, cat.DashboardAppsColApp()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Grow(1).MinWidth(0)
@@ -1576,8 +1576,13 @@ func (a *app) renderDashboardAppTrafficCard(c *ui.Context, p palette, selectedLa
 				return
 			}
 
+			displayApps := summary.Apps
+			if len(displayApps) > dashboardMaxAppRows {
+				displayApps = displayApps[:dashboardMaxAppRows]
+			}
+
 			var maxTot uint64 = 1
-			for _, appItem := range summary.Apps {
+			for _, appItem := range displayApps {
 				if tot := appItem.Download + appItem.Upload; tot > maxTot {
 					maxTot = tot
 				}
@@ -1588,7 +1593,7 @@ func (a *app) renderDashboardAppTrafficCard(c *ui.Context, p palette, selectedLa
 				Grow(1).Fill().MinHeight(0).
 				Children(func() {
 					ui.Column(c).FillWidth().Children(func() {
-						for idx, appItem := range summary.Apps {
+						for idx, appItem := range displayApps {
 							tot := appItem.Download + appItem.Upload
 							dlRatio := float32(appItem.Download) / float32(maxTot)
 							ulRatio := float32(appItem.Upload) / float32(maxTot)
@@ -1608,9 +1613,10 @@ func (a *app) renderDashboardAppTrafficCard(c *ui.Context, p palette, selectedLa
 							laneLbl := a.dashboardLaneLabelByID(appItem.PrimaryLaneID)
 
 							row := ui.Row(c.Key("dash-app-row-"+appItem.AppName)).
-								FillWidth().Padding(7, 6, 7, 6).Gap(10).AlignItems(ui.Center).
+								Label("dash-app-row-"+appItem.AppName).
+								FillWidth().Height(dashTableRowH).Padding(0, 6, 0, 6).Gap(10).AlignItems(ui.Center).
 								Background(rowBg).Radius(dsRadiusXS)
-							if idx < len(summary.Apps)-1 {
+							if idx < len(displayApps)-1 {
 								row.BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle.Alpha(0.55))
 							}
 							row.Children(func() {
@@ -1740,7 +1746,7 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 		Gap(8).
 		Children(func() {
 			// Header
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
+			ui.Row(c).Height(22).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
 					ui.Text(c, cat.DashboardEwmaTitle()).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
 					helpBtn := ui.ButtonBase(c.Key("btn-dash-ewma-help")).
@@ -1775,7 +1781,8 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 			})
 
 			// Table Header
-			ui.Row(c).FillWidth().Padding(0, 6, 6, 6).Gap(6).AlignItems(ui.Center).
+			ui.Row(c.Key("dash-ewma-thead")).Label("dash-ewma-thead").
+				FillWidth().Height(22).Padding(0, 6, 6, 6).Gap(6).AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).Shrink(0).
 				Children(func() {
 					ui.Text(c, cat.DashboardEwmaColNode()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Grow(1).MinWidth(0)
@@ -1873,7 +1880,8 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 							}
 
 							row := ui.Row(c.Key("dash-ewma-row-"+svc.ID)).
-								FillWidth().Padding(8, 6, 8, 6).Gap(6).AlignItems(ui.Center).
+								Label("dash-ewma-row-"+svc.ID).
+								FillWidth().Height(dashTableRowH).Padding(0, 6, 0, 6).Gap(6).AlignItems(ui.Center).
 								Background(rowBg).Radius(dsRadiusXS)
 							if idx < len(nodes)-1 {
 								row.BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle.Alpha(0.55))

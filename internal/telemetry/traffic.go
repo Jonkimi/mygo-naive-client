@@ -18,6 +18,11 @@ const (
 	// TrafficRetentionDays is the maximum number of calendar days retained in historical traffic stats.
 	TrafficRetentionDays = 30
 
+	// TrafficMaxDomainsPerDay bounds per-day persisted domain cardinality to prevent random CDN subdomains from bloating storage.
+	TrafficMaxDomainsPerDay = 200
+
+	trafficSoftMaxDomainsPerDay = TrafficMaxDomainsPerDay * 2
+
 	// AppNameSystem is the fallback bucket for local sockets whose owning process could not be resolved.
 	AppNameSystem = "System"
 
@@ -82,6 +87,23 @@ type AppTrafficSummary struct {
 	Apps          []AppTrafficItem
 }
 
+// DomainTrafficItem holds aggregated historical traffic for a single target host/domain over a requested time window.
+type DomainTrafficItem struct {
+	Domain        string
+	Download      uint64
+	Upload        uint64
+	PrimaryLaneID string
+	ByLane        map[string]uint64
+}
+
+// DomainTrafficSummary holds totals and ranked per-domain traffic for a requested time window.
+type DomainTrafficSummary struct {
+	RangeDays     int
+	TotalDownload uint64
+	TotalUpload   uint64
+	Domains       []DomainTrafficItem
+}
+
 type byteTotals struct {
 	Download uint64 `json:"dl"`
 	Upload   uint64 `json:"ul"`
@@ -98,6 +120,7 @@ type dayBucket struct {
 	Upload   uint64                   `json:"ul"`
 	Lanes    map[string]*byteTotals   `json:"lanes,omitempty"`
 	Apps     map[string]*appDayRecord `json:"apps,omitempty"`
+	Domains  map[string]*appDayRecord `json:"domains,omitempty"`
 }
 
 type persistedTrafficFile struct {
@@ -232,6 +255,10 @@ func normalizeLaneID(laneID string) string {
 	return id
 }
 
+func normalizeTargetHost(target string) string {
+	return strings.Trim(strings.ToLower(strings.TrimSpace(target)), ".")
+}
+
 func dayKey(ts time.Time) string {
 	return ts.In(time.Local).Format("2006-01-02")
 }
@@ -249,8 +276,9 @@ func (t *TrafficStats) getOrCreateDayLocked(key string) *dayBucket {
 	b, ok := t.days[key]
 	if !ok {
 		b = &dayBucket{
-			Lanes: make(map[string]*byteTotals),
-			Apps:  make(map[string]*appDayRecord),
+			Lanes:   make(map[string]*byteTotals),
+			Apps:    make(map[string]*appDayRecord),
+			Domains: make(map[string]*appDayRecord),
 		}
 		t.days[key] = b
 	}
@@ -259,6 +287,9 @@ func (t *TrafficStats) getOrCreateDayLocked(key string) *dayBucket {
 	}
 	if b.Apps == nil {
 		b.Apps = make(map[string]*appDayRecord)
+	}
+	if b.Domains == nil {
+		b.Domains = make(map[string]*appDayRecord)
 	}
 	return b
 }
@@ -309,6 +340,11 @@ func (t *TrafficStats) CloseConn(appName, laneID string) {
 
 // AddBytes records download and upload bytes attributed to appName and laneID.
 func (t *TrafficStats) AddBytes(appName, laneID string, download, upload uint64) {
+	t.AddBytesWithTarget(appName, laneID, "", download, upload)
+}
+
+// AddBytesWithTarget records download and upload bytes attributed to appName, laneID, and an optional target domain/IP.
+func (t *TrafficStats) AddBytesWithTarget(appName, laneID, target string, download, upload uint64) {
 	if t == nil || (download == 0 && upload == 0) {
 		return
 	}
@@ -321,6 +357,7 @@ func (t *TrafficStats) AddBytes(appName, laneID string, download, upload uint64)
 
 	app := normalizeAppName(appName)
 	lane := normalizeLaneID(laneID)
+	dom := normalizeTargetHost(target)
 
 	t.mu.Lock()
 	ls := t.getOrCreateLaneLocked(lane)
@@ -351,6 +388,23 @@ func (t *TrafficStats) AddBytes(appName, laneID string, download, upload uint64)
 	ar.Download += download
 	ar.Upload += upload
 	ar.ByLane[lane] += download + upload
+
+	if dom != "" {
+		dr, ok := b.Domains[dom]
+		if !ok {
+			dr = &appDayRecord{ByLane: make(map[string]uint64)}
+			b.Domains[dom] = dr
+		}
+		if dr.ByLane == nil {
+			dr.ByLane = make(map[string]uint64)
+		}
+		dr.Download += download
+		dr.Upload += upload
+		dr.ByLane[lane] += download + upload
+		if len(b.Domains) > trafficSoftMaxDomainsPerDay {
+			pruneDayDomainsLocked(b)
+		}
+	}
 
 	t.dirty = true
 	t.mu.Unlock()
@@ -441,6 +495,34 @@ func (t *TrafficStats) pushRingLocked(sample SpeedSample) {
 	}
 }
 
+func pruneDayDomainsLocked(b *dayBucket) bool {
+	if b == nil || len(b.Domains) <= TrafficMaxDomainsPerDay {
+		return false
+	}
+	type rankedDomain struct {
+		domain string
+		total  uint64
+	}
+	ranked := make([]rankedDomain, 0, len(b.Domains))
+	for dom, rec := range b.Domains {
+		var tot uint64
+		if rec != nil {
+			tot = rec.Download + rec.Upload
+		}
+		ranked = append(ranked, rankedDomain{domain: dom, total: tot})
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].total != ranked[j].total {
+			return ranked[i].total > ranked[j].total
+		}
+		return ranked[i].domain < ranked[j].domain
+	})
+	for i := TrafficMaxDomainsPerDay; i < len(ranked); i++ {
+		delete(b.Domains, ranked[i].domain)
+	}
+	return true
+}
+
 func (t *TrafficStats) pruneOldDaysLocked(now time.Time) {
 	cutoff := now.In(time.Local).AddDate(0, 0, -(TrafficRetentionDays - 1)).Format("2006-01-02")
 	var evicted bool
@@ -449,6 +531,11 @@ func (t *TrafficStats) pruneOldDaysLocked(now time.Time) {
 			delete(t.days, k)
 			t.dirty = true
 			evicted = true
+		}
+	}
+	for _, b := range t.days {
+		if pruneDayDomainsLocked(b) {
+			t.dirty = true
 		}
 	}
 	if evicted && len(t.laneNames) > 0 {
@@ -468,6 +555,14 @@ func (t *TrafficStats) pruneOldDaysLocked(now time.Time) {
 					continue
 				}
 				for id := range ar.ByLane {
+					referenced[id] = true
+				}
+			}
+			for _, dr := range b.Domains {
+				if dr == nil {
+					continue
+				}
+				for id := range dr.ByLane {
 					referenced[id] = true
 				}
 			}
@@ -649,6 +744,93 @@ func (t *TrafficStats) AppHistory(rangeDays int) AppTrafficSummary {
 	}
 }
 
+// DomainHistory aggregates per-domain traffic over the last rangeDays calendar days (inclusive of today).
+// Common values are 1 (today), 7 (last 7 days), and 30 (last 30 days).
+func (t *TrafficStats) DomainHistory(rangeDays int) DomainTrafficSummary {
+	if rangeDays <= 0 {
+		rangeDays = 1
+	}
+	if rangeDays > TrafficRetentionDays {
+		rangeDays = TrafficRetentionDays
+	}
+	if t == nil {
+		return DomainTrafficSummary{RangeDays: rangeDays}
+	}
+
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+
+	now := t.nowLocked().In(time.Local)
+	cutoff := now.AddDate(0, 0, -(rangeDays - 1)).Format("2006-01-02")
+	todayStr := now.Format("2006-01-02")
+
+	type domAccum struct {
+		dl     uint64
+		ul     uint64
+		byLane map[string]uint64
+	}
+	agg := make(map[string]*domAccum)
+	var totalDL, totalUL uint64
+
+	for key, b := range t.days {
+		if b == nil || key < cutoff || key > todayStr {
+			continue
+		}
+		totalDL += b.Download
+		totalUL += b.Upload
+		for dom, rec := range b.Domains {
+			if rec == nil || (rec.Download == 0 && rec.Upload == 0) {
+				continue
+			}
+			ac, ok := agg[dom]
+			if !ok {
+				ac = &domAccum{byLane: make(map[string]uint64)}
+				agg[dom] = ac
+			}
+			ac.dl += rec.Download
+			ac.ul += rec.Upload
+			for laneID, bytes := range rec.ByLane {
+				ac.byLane[laneID] += bytes
+			}
+		}
+	}
+
+	domains := make([]DomainTrafficItem, 0, len(agg))
+	for dom, ac := range agg {
+		var primaryLane string
+		var primaryBytes uint64
+		for laneID, bytes := range ac.byLane {
+			if bytes > primaryBytes || (bytes == primaryBytes && laneID < primaryLane) {
+				primaryBytes = bytes
+				primaryLane = laneID
+			}
+		}
+		domains = append(domains, DomainTrafficItem{
+			Domain:        dom,
+			Download:      ac.dl,
+			Upload:        ac.ul,
+			PrimaryLaneID: primaryLane,
+			ByLane:        ac.byLane,
+		})
+	}
+
+	sort.Slice(domains, func(i, j int) bool {
+		totI := domains[i].Download + domains[i].Upload
+		totJ := domains[j].Download + domains[j].Upload
+		if totI != totJ {
+			return totI > totJ
+		}
+		return domains[i].Domain < domains[j].Domain
+	})
+
+	return DomainTrafficSummary{
+		RangeDays:     rangeDays,
+		TotalDownload: totalDL,
+		TotalUpload:   totalUL,
+		Domains:       domains,
+	}
+}
+
 // SaveIfDirty atomically writes the 30-day traffic history to path only if modified since last save.
 // It reports whether a write occurred.
 func (t *TrafficStats) SaveIfDirty(path string) (bool, error) {
@@ -753,6 +935,7 @@ func cloneDayBucketsLocked(src map[string]*dayBucket) map[string]*dayBucket {
 			Upload:   b.Upload,
 			Lanes:    make(map[string]*byteTotals, len(b.Lanes)),
 			Apps:     make(map[string]*appDayRecord, len(b.Apps)),
+			Domains:  make(map[string]*appDayRecord, len(b.Domains)),
 		}
 		for k, lt := range b.Lanes {
 			if lt != nil {
@@ -767,6 +950,19 @@ func cloneDayBucketsLocked(src map[string]*dayBucket) map[string]*dayBucket {
 					byLane[lk] = lv
 				}
 				nb.Apps[appName] = &appDayRecord{
+					Download: rec.Download,
+					Upload:   rec.Upload,
+					ByLane:   byLane,
+				}
+			}
+		}
+		for dom, rec := range b.Domains {
+			if rec != nil {
+				byLane := make(map[string]uint64, len(rec.ByLane))
+				for lk, lv := range rec.ByLane {
+					byLane[lk] = lv
+				}
+				nb.Domains[dom] = &appDayRecord{
 					Download: rec.Download,
 					Upload:   rec.Upload,
 					ByLane:   byLane,

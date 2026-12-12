@@ -210,7 +210,6 @@ type app struct {
 	dashboardLanesExpanded     bool
 	dashboardFailureDrawerOpen bool
 	dashboardEwmaHelpOpen      bool
-	dashboardAppRange          int // 0: today, 1: 7d, 2: 30d
 	dashboardExpandedScroll    ui.ScrollState
 	dashboardAppsScroll        ui.ScrollState
 	dashboardEwmaScroll        ui.ScrollState
@@ -245,6 +244,13 @@ type app struct {
 	openRoutingMoreMenu     bool
 	showRoutingStrategyHelp bool
 
+	insightsSubTab           int // 0: Security & Blocking, 1: Traffic Statistics
+	insightsTrafficRange     int // 0: today, 1: 7d, 2: 30d
+	insightsTrafficDim       int // 0: apps, 1: domains
+	insightsTrafficSearch    string
+	insightsTrafficSortCol   int // 0: total, 1: download, 2: upload, 3: name
+	insightsTrafficSortAsc   bool
+	insightsTrafficScroll    ui.ScrollState
 	insightsFilter           string
 	insightsSearch           string
 	insightsShowManageRules  bool
@@ -641,7 +647,7 @@ func (a *app) initSubsystems() {
 		a.blocker.Logger().SetOnUpdate(func() {
 			if a.win != nil {
 				a.win.Update(func() {
-					if a.activeTab == TabInsights {
+					if a.activeTab == TabInsights && a.insightsSubTab == 0 {
 						a.win.Invalidate()
 					}
 				})
@@ -838,7 +844,7 @@ func (a *app) boot() {
 }
 
 func (a *app) shouldRefreshTrafficUI() bool {
-	return a.activeTab == TabDashboard && !a.headless
+	return (a.activeTab == TabDashboard || (a.activeTab == TabInsights && a.insightsSubTab == 1)) && !a.headless
 }
 
 func (a *app) startTrafficSampler() {

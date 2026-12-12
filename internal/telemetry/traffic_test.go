@@ -242,3 +242,126 @@ func TestTrafficStats_LaneNamesPersistence(t *testing.T) {
 	}
 }
 
+// TestTrafficStats_DomainHistoryRangesAndNormalization verifies multi-day domain aggregation, normalization, primary lane selection, and backward-compatible JSON loading.
+func TestTrafficStats_DomainHistoryRangesAndNormalization(t *testing.T) {
+	ts := NewTrafficStats()
+	day0 := time.Date(2026, 11, 29, 14, 0, 0, 0, time.Local)
+	cur := day0
+	ts.SetNowFuncForTest(func() time.Time { return cur })
+
+	// Day -15 (in 30d, outside 7d)
+	cur = day0.AddDate(0, 0, -15)
+	ts.AddBytesWithTarget("Google Chrome", "preset-gfw", "Archive.Example.COM.", 5000, 500)
+
+	// Day -3 (in 7d, outside today)
+	cur = day0.AddDate(0, 0, -3)
+	ts.AddBytesWithTarget("Google Chrome", "preset-gfw", "github.com", 2000, 200)
+
+	// Today: mixed case / trailing dot normalization + multi-lane split + IP fallback target.
+	cur = day0
+	ts.AddBytesWithTarget("Cursor", "preset-ai-services", "API.OpenAI.com.", 3000, 300)
+	ts.AddBytesWithTarget("Cursor", "preset-ai-services", " api.openai.com ", 1000, 100)
+	ts.AddBytesWithTarget("Google Chrome", "preset-ai-services", "github.com", 100, 50)
+	ts.AddBytesWithTarget("Google Chrome", "preset-gfw", "github.com", 600, 100)
+	ts.AddBytesWithTarget("System", "preset-cn-direct", "1.1.1.1", 400, 100)
+	// Empty target records app traffic without creating an empty domain row.
+	ts.AddBytesWithTarget("System", "preset-cn-direct", "  ", 200, 50)
+
+	today := ts.DomainHistory(1)
+	if today.TotalDownload != 5300 || today.TotalUpload != 700 {
+		t.Fatalf("unexpected today totals: dl=%d ul=%d", today.TotalDownload, today.TotalUpload)
+	}
+	if len(today.Domains) != 3 {
+		t.Fatalf("expected 3 domains today, got %+v", today.Domains)
+	}
+	if today.Domains[0].Domain != "api.openai.com" || today.Domains[0].Download != 4000 || today.Domains[0].Upload != 400 || today.Domains[0].PrimaryLaneID != "preset-ai-services" {
+		t.Fatalf("unexpected #1 domain today: %+v", today.Domains[0])
+	}
+	if today.Domains[1].Domain != "github.com" || today.Domains[1].PrimaryLaneID != "preset-gfw" || today.Domains[1].ByLane["preset-ai-services"] != 150 {
+		t.Fatalf("unexpected #2 domain today: %+v", today.Domains[1])
+	}
+	if today.Domains[2].Domain != "1.1.1.1" {
+		t.Fatalf("unexpected #3 domain today: %+v", today.Domains[2])
+	}
+
+	week := ts.DomainHistory(7)
+	if len(week.Domains) != 3 || week.Domains[0].Domain != "api.openai.com" || week.Domains[1].Domain != "github.com" {
+		t.Fatalf("unexpected 7d domain ranking: %+v", week.Domains)
+	}
+	// github.com in 7d: 2200 + 850 = 3050
+	if week.Domains[1].Download+week.Domains[1].Upload != 3050 {
+		t.Fatalf("expected github.com 7d total=3050, got %+v", week.Domains[1])
+	}
+
+	month := ts.DomainHistory(30)
+	if len(month.Domains) != 4 || month.Domains[0].Domain != "archive.example.com" {
+		t.Fatalf("expected archive.example.com #1 over 30d, got %+v", month.Domains)
+	}
+
+	// Verify backward compatibility when loading legacy JSON without a "domains" field.
+	legacyPath := filepath.Join(t.TempDir(), "legacy_traffic_stats.json")
+	legacyJSON := `{"version":1,"days":{"2026-11-29":{"dl":1024,"ul":256,"apps":{"Cursor":{"dl":1024,"ul":256,"byLane":{"preset-ai-services":1280}}}}}}`
+	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatalf("write legacy json: %v", err)
+	}
+	legacyTS := NewTrafficStats()
+	legacyTS.SetNowFuncForTest(func() time.Time { return day0 })
+	if err := legacyTS.Load(legacyPath); err != nil {
+		t.Fatalf("Load legacy json failed: %v", err)
+	}
+	if got := legacyTS.AppHistory(1); len(got.Apps) != 1 || got.Apps[0].AppName != "Cursor" {
+		t.Fatalf("expected legacy apps restored cleanly, got %+v", got.Apps)
+	}
+	if got := legacyTS.DomainHistory(1); len(got.Domains) != 0 || got.TotalDownload != 1024 {
+		t.Fatalf("expected legacy domains empty with preserved totals, got %+v", got)
+	}
+}
+
+// TestTrafficStats_DomainTop200PruningAndPersistence verifies per-day domain cardinality is bounded to Top 200 by total bytes across persist/load.
+func TestTrafficStats_DomainTop200PruningAndPersistence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "traffic_stats.json")
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+
+	ts1 := NewTrafficStats()
+	ts1.SetNowFuncForTest(func() time.Time { return now })
+
+	// Record 260 distinct domains with strictly increasing bytes so top 200 are 61..260.
+	for i := 1; i <= 260; i++ {
+		dom := "cdn-" + string(rune('a'+(i%26))) + "-" + time.Duration(i).String() + ".example.net"
+		ts1.AddBytesWithTarget("Chrome", "preset-gfw", dom, uint64(i*100), uint64(i*10))
+	}
+	// Also record a very heavy domain that must definitely survive pruning.
+	ts1.AddBytesWithTarget("Cursor", "preset-ai-services", "api.anthropic.com", 9999999, 1000)
+
+	if saved, err := ts1.SaveIfDirty(path); err != nil || !saved {
+		t.Fatalf("SaveIfDirty failed: saved=%v err=%v", saved, err)
+	}
+
+	hist1 := ts1.DomainHistory(1)
+	if len(hist1.Domains) != TrafficMaxDomainsPerDay {
+		t.Fatalf("expected domain map pruned to %d after SaveIfDirty, got %d", TrafficMaxDomainsPerDay, len(hist1.Domains))
+	}
+	if hist1.Domains[0].Domain != "api.anthropic.com" {
+		t.Fatalf("expected heaviest domain api.anthropic.com at #1, got %+v", hist1.Domains[0])
+	}
+
+	// Reload into a fresh TrafficStats and verify persistence round-trip preserves exact Top 200.
+	ts2 := NewTrafficStats()
+	ts2.SetNowFuncForTest(func() time.Time { return now })
+	if err := ts2.Load(path); err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	hist2 := ts2.DomainHistory(1)
+	if len(hist2.Domains) != TrafficMaxDomainsPerDay {
+		t.Fatalf("expected %d persisted domains after Load, got %d", TrafficMaxDomainsPerDay, len(hist2.Domains))
+	}
+	if hist2.Domains[0].Domain != "api.anthropic.com" || hist2.Domains[0].Download != 9999999 {
+		t.Fatalf("expected api.anthropic.com restored cleanly, got %+v", hist2.Domains[0])
+	}
+	// Total daily bytes must still include pruned tail domains.
+	if hist2.TotalDownload != hist1.TotalDownload || hist2.TotalUpload != hist1.TotalUpload {
+		t.Fatalf("expected persisted totals (%d,%d) to match (%d,%d)", hist2.TotalDownload, hist2.TotalUpload, hist1.TotalDownload, hist1.TotalUpload)
+	}
+}
+
