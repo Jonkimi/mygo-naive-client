@@ -6,7 +6,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/Diniboy1123/connect-ip-go v0.0.0-20260613064811-66cba32d7d33
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	github.com/metacubex/utls v1.8.7
 	github.com/miekg/dns v1.1.73
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1
