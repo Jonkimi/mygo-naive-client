@@ -557,11 +557,12 @@ func TestDashboard_SankeyBranchVisualsAndLatencySemantics(t *testing.T) {
 	}
 }
 
-// EWMA formula help popover toggles from the compact '?' trigger, and healthy pool rows omit redundant 'Healthy' labels while surfacing tripped circuits.
+// EWMA formula help popover toggles from the compact '?' trigger, only running nodes appear in the pool table, and healthy rows omit redundant 'Healthy' labels while surfacing tripped circuits.
 func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	svcs := []config.Service{
 		{ID: "svc-ok", Name: "JP-Healthy", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
 		{ID: "svc-trip", Name: "US-Tripped", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "us.example.com", ServerPort: 443},
+		{ID: "svc-stopped", Name: "SG-Stopped", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "sg.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
 	a.mgr.SetStatusForTest("svc-ok", runner.Status{State: runner.StateRunning, Latency: 420 * time.Millisecond})
@@ -576,6 +577,12 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 
 	cat := a.catalog()
+	if tt.HasText("SG-Stopped") {
+		t.Fatalf("expected stopped node SG-Stopped to be excluded from active proxy pool table")
+	}
+	if !tt.HasText("JP-Healthy") || !tt.HasText("US-Tripped") {
+		t.Fatalf("expected running nodes JP-Healthy and US-Tripped in proxy pool table")
+	}
 	if tt.HasText(cat.DashboardEwmaCircuitNormal()) {
 		t.Fatalf("expected healthy pool rows to hide redundant %q circuit label", cat.DashboardEwmaCircuitNormal())
 	}
@@ -601,8 +608,17 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	if a.dashboardEwmaHelpOpen {
 		t.Fatalf("expected Escape to dismiss EWMA help popover")
 	}
+
+	// Stopping all nodes switches the pool table to the distinct 'no active nodes running' state with a Nodes shortcut.
+	a.mgr.SetStatusForTest("svc-ok", runner.Status{State: runner.StateStopped})
+	a.mgr.SetStatusForTest("svc-trip", runner.Status{State: runner.StateStopped})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.DashboardEwmaEmptyRunning()) {
+		t.Fatalf("expected empty-running message %q when configured nodes are all stopped", cat.DashboardEwmaEmptyRunning())
+	}
 	if tt.FramePending() {
-		t.Fatalf("expected idle Dashboard after closing EWMA help popover not to request extra frames")
+		t.Fatalf("expected idle Dashboard after stopping all pool nodes not to request extra frames")
 	}
 }
 

@@ -9202,6 +9202,16 @@ func (msgs Messages) DashboardEwmaEmpty() string {
 	return Catalog.Format(msgs.locale, "dashboardEwmaEmpty", nil)
 }
 
+// DashboardEwmaEmptyRunning says "No active proxy nodes running"
+// in the language the app shows.
+func DashboardEwmaEmptyRunning() string { return In(i18n.Locale()).DashboardEwmaEmptyRunning() }
+
+// DashboardEwmaEmptyRunning says "No active proxy nodes running"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaEmptyRunning() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaEmptyRunning", nil)
+}
+
 // DashboardEwmaCircuitNormal says "Healthy"
 // in the language the app shows.
 func DashboardEwmaCircuitNormal() string { return In(i18n.Locale()).DashboardEwmaCircuitNormal() }

@@ -1243,6 +1243,7 @@
   "dashboardEwmaColCircuit": "Circuit",
   "dashboardEwmaColAction": "Probe",
   "dashboardEwmaEmpty": "No proxy nodes configured yet",
+  "dashboardEwmaEmptyRunning": "No active proxy nodes running",
   "dashboardEwmaCircuitNormal": "Healthy",
   "dashboardEwmaCircuitHalfOpen": "Half-Open",
   "dashboardEwmaCircuitOpen": "Tripped",

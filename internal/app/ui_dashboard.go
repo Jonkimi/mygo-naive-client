@@ -380,16 +380,15 @@ func (a *app) dashboardLaneWarpBadge(svc config.Service) string {
 }
 
 func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNodeItem {
-	items := make([]dashboardPoolNodeItem, 0, len(a.state.Services))
+	items := make([]dashboardPoolNodeItem, 0, len(running))
 	for _, svc := range a.state.Services {
-		if svc.IsBuiltinWarp() {
+		if svc.IsBuiltinWarp() || !running[svc.ID] {
 			continue
 		}
 		var rt runner.Status
 		if a.mgr != nil {
 			rt = a.mgr.StatusOf(svc.ID)
 		}
-		isRun := running[svc.ID]
 		var sc telemetry.QualityScore
 		if a.tracker != nil {
 			sc = a.tracker.GetScore(svc.ID)
@@ -410,7 +409,7 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 		warpChained := svc.EnableWARP && svc.EffectiveProtocol() != config.ProtoWARP
 		items = append(items, dashboardPoolNodeItem{
 			Service:      svc,
-			Running:      isRun,
+			Running:      true,
 			Probing:      rt.Probing,
 			ProtocolText: formatNodeProtocolLabel(svc),
 			EngineText:   formatNodeEngineLabel(svc),
@@ -427,9 +426,6 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 	}
 
 	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].Running != items[j].Running {
-			return items[i].Running
-		}
 		if items[i].Score != items[j].Score {
 			return items[i].Score < items[j].Score
 		}
@@ -560,9 +556,6 @@ func (a *app) renderDashboardPage(c *ui.Context, p palette) {
 						cat.DashboardHeaderSummary(int(speedSnap.ActiveConns), formatBytesCompact(todayDL+todayUL)),
 						cat.DashboardHeaderPool(poolOnline, poolTotal),
 					}
-					if blocked24h > 0 {
-						summaryParts = append(summaryParts, cat.DashboardHeaderBlocked(formatCompactInt(blocked24h)))
-					}
 					ui.Text(c, strings.Join(summaryParts, " · ")).
 						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
 				})
@@ -576,18 +569,18 @@ func (a *app) renderDashboardPage(c *ui.Context, p palette) {
 			Padding(16, 20, 18, 20).Gap(14).
 			Children(func() {
 				// 1. Top Module: Left-to-Right Fan-Out Multi-Lane Topology with integrated 60s Sparkline Hub
-				a.renderDashboardTopologyCard(c, p, speedSnap, lanes, false)
+				a.renderDashboardTopologyCard(c, p, speedSnap, lanes, total24h, blocked24h, false)
 
 				// 2. Lower Module: Spacious 1x2 Primary Tables (Historical App Traffic | Proxy Pool EWMA Scoring)
 				ui.Row(c.Key("dashboard-lower-row")).Grow(1).MinHeight(220).FillWidth().AlignItems(ui.Stretch).Gap(14).Children(func() {
 					a.renderDashboardAppTrafficCard(c, p, selectedLane)
-					a.renderDashboardEwmaTableCard(c, p, poolNodes, selectedLane)
+					a.renderDashboardEwmaTableCard(c, p, poolNodes, poolTotal, selectedLane)
 				})
 			})
 	})
 
 	// Expanded full-workspace topology overlay when user unfolds stacked lanes
-	a.renderDashboardExpandedOverlay(c, p, speedSnap, lanes)
+	a.renderDashboardExpandedOverlay(c, p, speedSnap, lanes, total24h, blocked24h)
 }
 
 func (a *app) renderDashboardExpandedOverlay(
@@ -595,6 +588,7 @@ func (a *app) renderDashboardExpandedOverlay(
 	p palette,
 	speedSnap telemetry.SpeedSnapshot,
 	lanes []dashboardLaneItem,
+	total24h, blocked24h int64,
 ) {
 	ui.Overlay(c, func() {
 		if !a.dashboardLanesExpanded {
@@ -641,7 +635,7 @@ func (a *app) renderDashboardExpandedOverlay(
 					a.dashboardExpandedScroll.Y = 0
 				}
 				panel.Children(func() {
-					a.renderDashboardTopologyCard(c, p, speedSnap, lanes, true)
+					a.renderDashboardTopologyCard(c, p, speedSnap, lanes, total24h, blocked24h, true)
 				})
 			})
 	})
@@ -652,12 +646,22 @@ func (a *app) renderDashboardTopologyCard(
 	p palette,
 	speedSnap telemetry.SpeedSnapshot,
 	lanes []dashboardLaneItem,
+	total24h, blocked24h int64,
 	expanded bool,
 ) {
 	cat := a.catalog()
 	key := "dash-topology-card"
 	if expanded {
 		key = "dash-topology-card-expanded"
+	}
+
+	blockRate := 0.0
+	if total24h > 0 {
+		blockRate = float64(blocked24h) / float64(total24h) * 100.0
+	}
+	blockCol := p.textMuted
+	if blocked24h > 0 {
+		blockCol = p.redText
 	}
 
 	card := ui.Column(c.Key(key)).
@@ -678,11 +682,22 @@ func (a *app) renderDashboardTopologyCard(
 	}
 
 	card.Children(func() {
-		// Card Header
+		// Card Header: Title | live DNS & 24h block-rate summary | filter/expand actions
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Shrink(1).Children(func() {
-				ui.Text(c, cat.DashboardTopologyTitle()).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
-				ui.Text(c, cat.DashboardTopologyHint()).FontSize(dsFontCaption).TextColor(p.textDim).SingleLine().Ellipsis("…")
+			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
+				ui.Text(c, cat.DashboardTopologyTitle()).
+					FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap().
+					Tooltip(cat.DashboardTopologyHint())
+				ui.Box(c).Size(1, 12).Background(p.borderSubtle).Shrink(0)
+				ui.Row(c).AlignItems(ui.Center).Gap(5).MinWidth(0).Shrink(1).Children(func() {
+					ui.Text(c, cat.DashboardHubDNSLabel()).FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
+					ui.Text(c, cat.DashboardHubDNSValue()).FontSize(dsFontCaption).FontWeight(500).TextColor(p.textMuted).NoWrap()
+					ui.Text(c, "·").FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
+					ui.Text(c, cat.DashboardHubBlockedLabel()).FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
+					ui.Text(c, fmt.Sprintf("%s (%.1f%%)", formatCompactInt(blocked24h), blockRate)).
+						Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
+						TextColor(blockCol).SingleLine().Ellipsis("…")
+				})
 			})
 
 			ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
@@ -692,14 +707,10 @@ func (a *app) renderDashboardTopologyCard(
 						a.dashboardSelectedLane = ""
 					}
 				}
-				if hasStack {
-					toggleLabel := cat.DashboardExpandAll(len(lanes))
-					if expanded {
-						toggleLabel = cat.DashboardCollapseStack()
-					}
-					btnToggle := dashboardLinkButton(c.Key(key+"-toggle"), p, "btn-dash-toggle-expand", toggleLabel)
+				if expanded && hasStack {
+					btnToggle := dashboardLinkButton(c.Key(key+"-toggle"), p, "btn-dash-toggle-expand", cat.DashboardCollapseStack())
 					if btnToggle.Clicked() {
-						a.dashboardLanesExpanded = !a.dashboardLanesExpanded
+						a.dashboardLanesExpanded = false
 						a.dashboardExpandedScroll.Y = 0
 					}
 				}
@@ -1713,7 +1724,7 @@ func appBadgeColors(name string, p palette) (bg, fg ui.Color) {
 	return pair[0], pair[1]
 }
 
-func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []dashboardPoolNodeItem, selectedLane *dashboardLaneItem) {
+func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []dashboardPoolNodeItem, poolTotal int, selectedLane *dashboardLaneItem) {
 	cat := a.catalog()
 	selectedNodeSet := make(map[string]bool)
 	if selectedLane != nil {
@@ -1776,8 +1787,18 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 				})
 
 			if len(nodes) == 0 {
-				ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, cat.DashboardEwmaEmpty()).FontSize(dsFontCaption).TextColor(p.textDim)
+				ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(6).Children(func() {
+					emptyMsg := cat.DashboardEwmaEmpty()
+					if poolTotal > 0 {
+						emptyMsg = cat.DashboardEwmaEmptyRunning()
+					}
+					ui.Text(c, emptyMsg).FontSize(dsFontCaption).TextColor(p.textDim)
+					if poolTotal > 0 {
+						btnGoNodes := dashboardLinkButton(c.Key("btn-dash-empty-open-nodes"), p, "btn-dash-empty-open-nodes", cat.DashboardManageNodes())
+						if btnGoNodes.Clicked() {
+							a.activeTab = TabNodes
+						}
+					}
 				})
 				return
 			}

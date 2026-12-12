@@ -1103,6 +1103,7 @@
   "dashboardEwmaColCircuit": "熔断",
   "dashboardEwmaColAction": "操作",
   "dashboardEwmaEmpty": "尚未配置代理节点",
+  "dashboardEwmaEmptyRunning": "当前无运行中的代理节点",
   "dashboardEwmaCircuitNormal": "正常",
   "dashboardEwmaCircuitHalfOpen": "半开试探",
   "dashboardEwmaCircuitOpen": "已熔断",
