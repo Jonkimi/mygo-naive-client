@@ -1833,10 +1833,10 @@ func (a *app) renderDashboardTrajectoryMap(
 			pt.StrokePath(new(ui.Path).Circle(ox, oy, 3.8), 1.8, origRingCol)
 			pt.FillPath(new(ui.Path).Circle(ox, oy, 1.4), origRingCol)
 
-			// Label Local Origin consistently with remote anchors: show full city name when expanded,
-			// zoomed in (LOD), active, hovered, or selected; show concise country code in compact global idle view.
+			// Label Local Origin consistently with remote anchors: show full city name only when
+			// zoomed in (LOD), hovered, or selected; otherwise show concise country code.
 			if ox >= bounds.X-6 && ox <= bounds.X+bounds.W+6 && oy >= bounds.Y-6 && oy <= bounds.Y+bounds.H+6 {
-				showOriginCity := expanded || zoomedForCities || localActive || origSel || origHov
+				showOriginCity := origSel || origHov || zoomedForCities
 				originLabel := localScene.Origin.CountryCode
 				if showOriginCity && localScene.Origin.City != "" {
 					originLabel = localScene.Origin.City
@@ -1867,7 +1867,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					text:     originLabel,
 					size:     9.5,
 					col:      lblCol,
-					mustShow: showOriginCity,
+					mustShow: origSel || origHov,
 				})
 			}
 
