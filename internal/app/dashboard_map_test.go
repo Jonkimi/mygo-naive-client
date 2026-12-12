@@ -1108,3 +1108,54 @@ func TestDashboardMap_SelectedRouteNodesRenderOnTopOfSameCityPeers(t *testing.T)
 		t.Fatalf("expected co-located HK selection to render blue Proxy on top (%d px) vs amber WARP on top (%d px)", blueWinsProxy, amberWinsWarp)
 	}
 }
+
+// Regression: active trajectories and their markers must render above inactive nodes (instead of idle dots occluding active arcs or co-located active hubs).
+func TestDashboardMap_ActiveTrajectoryRendersAboveInactiveNodes(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-hk-idle", Name: "HK-Idle", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	hkGeo := telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Colo: "HKG", Lat: 22.32, Lon: 114.17, Valid: true}
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.regions.SetRuntimeGeo("svc-hk-idle", hkGeo)
+	a.regions.SetRuntimeGeo(config.BuiltinWarpServiceID, hkGeo)
+	a.mgr.SetStatusForTest("svc-hk-idle", runner.Status{State: runner.StateRunning, Latency: 35 * time.Millisecond})
+	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+
+	// Only Cloudflare WARP (amber) has active traffic; HK-Idle proxy has 0 B/s.
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.Sample(now)
+	connID := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network: "tcp", AppName: "Browser", Target: "example.com", Port: 443,
+		LaneID: "preset-cn-direct", OutboundNodeID: config.BuiltinWarpServiceID, OutboundLabel: "Cloudflare WARP",
+	})
+	a.traffic.AddConnBytes(connID, "Browser", "preset-cn-direct", "example.com", 64*1024, 4*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.state.DashboardTopologyView = dashboardTopologyViewMap
+	a.activeTab = TabDashboard
+	tt.Frame()
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("open expanded map: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// With nothing selected, active amber WARP trajectory and marker must sit on top of the co-located idle gray Proxy dot.
+	img := tt.Image()
+	b := image.Rect(230, 90, 610, 580).Intersect(img.Bounds())
+	amberPixels := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			px := img.RGBAAt(x, y)
+			if int(px.R)-int(px.B) > 60 {
+				amberPixels++
+			}
+		}
+	}
+	if amberPixels < 30 {
+		t.Fatalf("expected active amber WARP route to render above co-located idle Proxy node, found only %d amber pixels", amberPixels)
+	}
+}

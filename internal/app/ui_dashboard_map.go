@@ -1741,27 +1741,37 @@ func (a *app) renderDashboardTrajectoryMap(
 				}
 			}
 
-			// Strict Z-order so both selected and hovered routes (arc + relay ◇ + landing ●) ALWAYS sit
-			// cleanly on top of co-located/background nodes without altering non-hovered styling.
-			// Layer 1: Background arcs (idle then active).
+			// Strict Z-order so active trajectories sit cleanly above inactive nodes, and selected/hovered
+			// routes (arc + relay ◇ + landing ●) ALWAYS sit on top of everything else.
+			// Layer 1: Inactive background routes (idle arcs, then idle relay ◇ and idle landing ●).
 			for i, cl := range localScene.Clusters {
 				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() <= 0 {
 					drawClusterArc(i, cl)
 				}
 			}
 			for i, cl := range localScene.Clusters {
-				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() > 0 {
-					drawClusterArc(i, cl)
-				}
-			}
-			// Layer 2: Background markers (relay diamonds, then landing anchors).
-			for i, cl := range localScene.Clusters {
-				if cl.Key != selectedKey && cl.Key != hoveredKey {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() <= 0 {
 					drawRelayMarker(i, cl)
 				}
 			}
 			for i, cl := range localScene.Clusters {
-				if cl.Key != selectedKey && cl.Key != hoveredKey {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() <= 0 {
+					drawClusterMarker(i, cl)
+				}
+			}
+			// Layer 2: Active background routes (active arcs above all inactive nodes, then active markers).
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() > 0 {
+					drawClusterArc(i, cl)
+				}
+			}
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() > 0 {
+					drawRelayMarker(i, cl)
+				}
+			}
+			for i, cl := range localScene.Clusters {
+				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() > 0 {
 					drawClusterMarker(i, cl)
 				}
 			}
@@ -2131,9 +2141,14 @@ func (a *app) renderDashboardTrajectoryMap(
 					}
 				}
 			}
-			// Emit non-selected hit buttons first and the selected cluster last so co-located anchors prioritize the selected node.
+			// Emit idle hit buttons first, then active, and selected last so pointer priority matches visual Z-order.
 			for _, cl := range scene.Clusters {
-				if cl.Key != selectedKey {
+				if cl.Key != selectedKey && cl.totalRate() <= 0 {
+					renderClusterHitButton(cl)
+				}
+			}
+			for _, cl := range scene.Clusters {
+				if cl.Key != selectedKey && cl.totalRate() > 0 {
 					renderClusterHitButton(cl)
 				}
 			}
