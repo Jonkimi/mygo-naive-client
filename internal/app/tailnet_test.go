@@ -495,3 +495,33 @@ func TestTailnetHostStateSig_ChangesOnHostInterfaceChange(t *testing.T) {
 	}
 }
 
+// Tests that tailnet error banner allows copying the error message.
+func TestTailnetErrorBanner_CopyError(t *testing.T) {
+	a, tt, _ := newTestApp(t, []config.Service{})
+
+	a.activeTab = TabTailnet
+	tt.Frame()
+
+	// Set an error on tailnet manager
+	testErr := "tailscale auth failed: key expired"
+	a.tailnetMgr.SetError(testErr)
+	tt.Frame()
+
+	if !tt.HasText(testErr) {
+		t.Fatalf("expected tailnet error banner to display %q, got texts: %v", testErr, tt.Texts())
+	}
+
+	// Click copy tailnet error
+	if err := tt.Click("btn-copy-tailnet-error"); err != nil {
+		t.Fatalf("failed to click btn-copy-tailnet-error: %v", err)
+	}
+	tt.Frame()
+
+	if a.clipboardMem != testErr {
+		t.Fatalf("expected clipboard = %q, got %q", testErr, a.clipboardMem)
+	}
+	if !tt.HasText(a.catalog().ToastErrorCopied()) {
+		t.Fatalf("expected toast %q, got texts: %v", a.catalog().ToastErrorCopied(), tt.Texts())
+	}
+}
+

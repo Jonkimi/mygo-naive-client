@@ -1,14 +1,11 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
 	"fmt"
-	"net"
-	"net/url"
-	"strconv"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/boxengine"
@@ -18,240 +15,367 @@ import (
 	"naive-client/locales"
 )
 
-func (a *app) view(c *ui.Context) {
-	if a.win == nil {
-		a.setUIServices(c.Services())
-		a.drainUI()
-	}
-	a.applyThemeToContext(c)
-	p := paletteFor(c.Theme())
+var (
+	styleMainRoot = s.Of(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Align(s.Stretch),
+	)
+	styleMainPane = s.Of(
+		s.Grow(1),
+		s.MinWidth(0),
+		s.Background(pal.surface),
+	)
+	styleTagFilterBar = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(12),
+		s.Padding(8, 18, 8, 18),
+		s.Background(pal.surface),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleFilterChipBase = s.Of(
+		s.PaddingX(10),
+		s.PaddingY(4),
+		s.Radius(6),
+		s.Hover(s.Background(pal.elevated)),
+	)
+	styleSortSelectTrigger = s.Of(
+		s.Height(26),
+		s.Padding(0, 8, 0, 8),
+		s.Radius(6),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+		s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.border)),
+	)
+	styleSortSelectPanel = s.Of(
+		s.Direction(s.Vertical),
+		s.Gap(2),
+		s.MinWidth(148),
+		s.Margin(4, 0, 0, 0),
+		s.Padding(4),
+		s.Radius(dsRadiusLG),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.border),
+		s.Shadow(pal.popoverShadow()),
+	)
+	styleSortSelectOption = s.Of(
+		s.Width(s.Fill),
+		s.Height(28),
+		s.PaddingX(10),
+		s.Radius(6),
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(8),
+		s.TextColor(pal.textMuted),
+		s.Hover(s.Background(pal.elevated), s.TextColor(pal.text)),
+		s.Focused(s.Background(pal.elevated), s.TextColor(pal.text)),
+		s.Checked(s.TextColor(pal.text)),
+	)
+	styleServiceListContainer = s.Of(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.Padding(14, 18, 18, 18),
+		s.Gap(8),
+	)
+	styleServiceCardBase = s.Of(
+		s.Width(s.Fill),
+		s.Gap(10),
+		s.Radius(12),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.Hover(s.Background(pal.cardHover)),
+	)
+	stylePinBtnBase = s.Of(
+		s.Width(28),
+		s.Height(28),
+		s.Radius(7),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(pal.elevated)),
+	)
+	stylePinBtnPinned = s.Of(
+		s.Width(28),
+		s.Height(28),
+		s.Radius(7),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Background(pal.accentBg),
+		s.Hover(s.Background(pal.accent.Alpha(0.22))),
+	)
+	styleServiceStrip = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(10),
+		s.Padding(8, 0, 0, 0),
+		s.BorderWidth(1, 0, 0, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+)
 
-	if a.activeTab != TabDashboard {
-		a.dashboardLanesExpanded = false
-		a.dashboardMapExpanded = false
-		a.dashboardExpandedMapCam.reset()
-		a.dashboardFailureDrawerOpen = false
-		a.dashboardEwmaHelpOpen = false
-	}
-	if a.activeTab != TabNodes {
-		a.openNodeMenuID = ""
-		a.openBatchMenu = false
-	}
-	if a.activeTab != TabRouting {
-		a.openRoutingMoreMenu = false
-		a.showRoutingStrategyHelp = false
-	}
-	if a.activeTab != TabInsights {
-		a.insightsShowManageRules = false
-	}
-	if a.activeTab != TabSettings {
-		a.dnsStrategyHelpOpen = false
-		a.dnsOptimisticHelpOpen = false
-	}
+func (a *app) view() {
+	c := ui.Current()
+	a.attachUIContext(c)
+	ui.OnCleanup(func() {
+		a.detachUIContext(c)
+	})
 
-	c.OnShortcut(0, ui.KeyEscape, func() {
+	a.bindThemeWatch(c)
+
+	// Tab-change side effects handled in Watch (never in view body).
+	ui.Watch(a.sig.activeTab.Get, func(tab, prev TabID) {
+		if tab != TabDashboard {
+			a.dashboardLanesExpanded = false
+			a.dashboardMapExpanded = false
+			a.dashboardExpandedMapCam.reset()
+			a.dashboardFailureDrawerOpen = false
+			a.dashboardEwmaHelpOpen = false
+		}
+		if tab != TabNodes {
+			a.setOpenNodeMenuID("")
+			a.setOpenBatchMenu(false)
+		}
+		if tab != TabRouting {
+			a.openRoutingMoreMenu = false
+			a.showRoutingStrategyHelp = false
+		}
+		if tab != TabInsights {
+			a.insightsShowManageRules = false
+		}
+		if tab != TabSettings {
+			a.dnsStrategyHelpOpen = false
+			a.dnsOptimisticHelpOpen = false
+		}
+		if tab == TabNodes && prev != TabNodes && a.nodeSortMode() == nodeSortLatency {
+			a.refreshLatencySortSnapshot()
+		}
+		a.lastRenderedTab = tab
+	})
+
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		a.dashboardLanesExpanded = false
 		a.dashboardMapExpanded = false
 		a.dashboardExpandedMapCam.reset()
 		a.dashboardFailureDrawerOpen = false
 		a.dashboardEwmaHelpOpen = false
 		if a.activeLogDrawerID != "" {
-			a.activeLogDrawerID = ""
+			a.dismissLogDrawer()
 		}
 		if a.activeRuleDrawerID != "" {
-			a.activeRuleDrawerID = ""
+			a.setActiveRuleDrawerID("")
 		}
 		if a.activeNodeDrawerID != "" {
-			a.activeNodeDrawerID = ""
-			a.nodeDrawerHelpOpen = false
+			a.setActiveNodeDrawerID("")
 		}
 		a.openRoutingMoreMenu = false
 		a.showRoutingStrategyHelp = false
 		a.dnsStrategyHelpOpen = false
 		a.dnsOptimisticHelpOpen = false
-		a.selectedNodeID = ""
+		a.setSelectedNodeID("")
 	})
-	c.OnShortcut(ui.Cmd, ui.Key1, func() { a.activeTab = TabDashboard })
-	c.OnShortcut(ui.Cmd, ui.Key2, func() { a.activeTab = TabNodes })
-	c.OnShortcut(ui.Cmd, ui.Key3, func() { a.activeTab = TabRouting })
-	c.OnShortcut(ui.Cmd, ui.Key4, func() { a.activeTab = TabInsights })
-	c.OnShortcut(ui.Cmd, ui.Key5, func() { a.activeTab = TabTailnet })
-	c.OnShortcut(ui.Cmd, ui.Key6, func() { a.activeTab = TabCloudflare })
-	c.OnShortcut(ui.Cmd, ui.Key7, func() { a.activeTab = TabLogs })
-	c.OnShortcut(ui.Cmd, ui.Key8, func() { a.activeTab = TabSettings })
-	c.OnShortcut(ui.Cmd, ui.KeyComma, func() { a.activeTab = TabSettings })
-	c.OnShortcut(ui.Cmd, ui.KeyB, func() { a.toggleSidebar() })
-	c.OnShortcut(ui.Cmd, ui.KeyN, func() { a.openCreateServiceDialog() })
-	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyV, func() { a.openImportDialog() })
-	c.OnShortcut(ui.Cmd, ui.KeyR, func() { a.triggerCheckUpdate(true) })
-	c.OnShortcut(ui.Cmd, ui.KeyQ, func() { a.quitApp() })
+	ui.Shortcut(ui.Cmd, ui.Key1, func() { a.setActiveTab(TabDashboard) })
+	ui.Shortcut(ui.Cmd, ui.Key2, func() { a.setActiveTab(TabNodes) })
+	ui.Shortcut(ui.Cmd, ui.Key3, func() { a.setActiveTab(TabRouting) })
+	ui.Shortcut(ui.Cmd, ui.Key4, func() { a.setActiveTab(TabInsights) })
+	ui.Shortcut(ui.Cmd, ui.Key5, func() { a.setActiveTab(TabTailnet) })
+	ui.Shortcut(ui.Cmd, ui.Key6, func() { a.setActiveTab(TabCloudflare) })
+	ui.Shortcut(ui.Cmd, ui.Key7, func() { a.setActiveTab(TabLogs) })
+	ui.Shortcut(ui.Cmd, ui.Key8, func() { a.setActiveTab(TabSettings) })
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.setActiveTab(TabSettings) })
+	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.toggleSidebar() })
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.openCreateServiceDialog() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyV, func() { a.openImportDialog() })
+	ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.triggerCheckUpdate(true) })
+	ui.Shortcut(ui.Cmd, ui.KeyQ, func() { a.quitApp() })
 
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		a.renderSidebar(c, p)
+	ui.Row().Style(styleMainRoot).Children(func() {
+		a.renderSidebar()
 
-		ui.Column(c.Key("main")).Grow(1).MinWidth(0).Background(p.surface).Children(func() {
-			switch a.activeTab {
-			case TabDashboard:
-				a.renderDashboardPage(c, p)
-			case TabNodes:
-				if a.lastRenderedTab != TabNodes && a.nodeSortMode() == nodeSortLatency {
-					a.refreshLatencySortSnapshot()
+		ui.Column().Key("main").Style(styleMainPane).Children(func() {
+			ui.DynamicOn(a.sig.activeTab.Get, func(tab TabID) {
+				switch tab {
+				case TabDashboard:
+					a.renderDashboardPage()
+				case TabNodes:
+					a.renderToolbar()
+					a.renderTagFilterBar()
+					a.renderServiceList()
+				case TabSettings:
+					a.renderSettingsPage()
+				case TabRouting:
+					a.renderRoutingPage()
+				case TabInsights:
+					a.renderInsightsPage()
+				case TabTailnet:
+					a.renderTailnetPage()
+				case TabCloudflare:
+					a.renderCloudflarePage()
+				case TabLogs:
+					a.renderLogsPage()
 				}
-				a.renderToolbar(c, p)
-				a.renderTagFilterBar(c, p)
-				a.renderServiceList(c, p)
-			case TabSettings:
-				a.renderSettingsPage(c, p)
-			case TabRouting:
-				a.renderRoutingPage(c, p)
-			case TabInsights:
-				a.renderInsightsPage(c, p)
-			case TabTailnet:
-				a.renderTailnetPage(c, p)
-			case TabCloudflare:
-				a.renderCloudflarePage(c, p)
-			case TabLogs:
-				a.renderLogsPage(c, p)
-			}
-			a.lastRenderedTab = a.activeTab
+			})
 		})
 	})
 
-	a.renderDashboardFailureDrawer(c, p)
-	a.renderLogDrawer(c, p)
-	a.renderRuleDrawer(c, p)
-	a.renderNodeDrawer(c, p)
+	a.renderDashboardFailureDrawer()
+	a.renderLogDrawer()
+	a.renderRuleDrawer()
+	a.renderNodeDrawer()
 
-	a.renderEditorDrawer(c, p)
-	a.renderImportDialog(c, p)
-	a.renderDeleteDialog(c, p)
-	a.renderRuleEditorDrawer(c, p)
-	a.renderInsightsManageRulesDrawer(c, p)
-
-	if msg := a.consumePendingToast(); msg != "" {
-		c.Toast(msg)
-	}
+	a.renderEditorDrawer()
+	a.renderImportDialog()
+	a.renderDeleteDialog()
+	a.renderRuleEditorDrawer()
+	a.renderInsightsManageRulesDrawer()
 }
 
-func (a *app) renderPlaceholderPage(c *ui.Context, p palette, title, desc string) {
-	ui.Column(c).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Grow(1).Fill().Gap(10).
-		Children(func() {
-			ui.Text(c, title).FontSize(16).FontWeight(700).TextColor(p.text)
-			ui.Text(c, desc).FontSize(12).TextColor(p.textMuted)
-		})
-}
-
-func (a *app) applyThemeToContext(c *ui.Context) {
-	var t *ui.Theme
-	switch a.state.Appearance {
-	case appearanceDark:
-		t = ui.DarkTheme()
-	case appearanceLight:
-		t = ui.LightTheme()
-	default:
-		if cur := c.Theme(); cur != nil {
-			cp := *cur
-			t = &cp
-		} else {
-			t = ui.LightTheme()
+// bindThemeWatch keeps the window's theme synchronized with a.sig.appearance.
+// In "system" mode, SetThemes hands system light/dark tracking directly to MyGo.
+func (a *app) bindThemeWatch(c *ui.Context) {
+	ui.Watch(a.sig.appearance.Get, func(mode, _ string) {
+		switch mode {
+		case appearanceDark:
+			c.SetTheme(appDarkTheme)
+		case appearanceLight:
+			c.SetTheme(appLightTheme)
+		default:
+			c.SetThemes(appLightTheme, appDarkTheme)
 		}
-	}
-	p := paletteFor(t)
-	p.applyToTheme(t)
-	c.SetTheme(t)
+	})
 }
 
-func (a *app) renderToolbar(c *ui.Context, p palette) {
-	cat := a.catalog()
-	runningCount := a.activeRunningCount()
-	totalCount := len(a.state.Services)
+func (a *app) renderPlaceholderPage[T, D ui.StringValue](title T, desc D) {
+	ui.Column().Style(
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(10),
+	).Children(func() {
+		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(pal.text))
+		ui.Text(desc).Style(s.FontSize(12), s.TextColor(pal.textMuted))
+	})
+}
 
-	dsPageHeader(c, p, "nodes-header", false, func() {
+func (a *app) renderToolbar() {
+	totalCountMemo := ui.NewMemo(func() int { return len(a.sig.services.Get()) })
+
+	// Sync search query signal edits back to plain field used by business helpers.
+	ui.Watch(a.sig.searchQuery.Get, func(q, _ string) { a.searchQuery = q })
+
+	dsPageHeader("nodes-header", false, func() {
 		// Left: Page title & quiet tabular running summary
-		ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
-			dsPageTitle(c, p, cat.NavNodes())
-			if totalCount > 0 {
-				ui.Text(c, cat.NodesRunningSummary(runningCount, totalCount)).
-					FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
-			}
+		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
+			dsPageTitle(func() string { return a.catalogTracked().NavNodes() })
+			ui.Show(func() bool { return totalCountMemo.Get() > 0 }, func() {
+				ui.Text(func() string {
+					return a.catalogTracked().NodesRunningSummary(a.sig.runningCount.Get(), totalCountMemo.Get())
+				}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
+			})
 		})
 	}, func() {
 		// Right: Search + quiet secondary actions + optional batch overflow + single primary CTA
-		ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Shrink(0).Children(func() {
-				if totalCount > 0 {
-					ui.SearchField(c.Key("input-nodes-search"), &a.searchQuery).
-						Bind(&a.nodeSearchHandle).
-						Placeholder(cat.SearchPlaceholder()).
-						Label(cat.SearchPlaceholder()).
-						Width(164).Height(32).Radius(8).FontSize(12).
-						Background(p.card)
+		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
+			ui.Show(func() bool { return totalCountMemo.Get() > 0 }, func() {
+				sf := ui.SearchField(a.sig.searchQuery).Placeholder(func() string { return a.catalogTracked().SearchPlaceholder() })
+				sf.Key("input-nodes-search").
+					Ref(&a.nodeSearchInput).
+					Label(func() string { return a.catalogTracked().SearchPlaceholder() }).
+					Style(s.Width(164), s.Height(32), s.Radius(8), s.FontSize(12), s.Background(pal.card))
 
-					batchLabel := cat.ActionBatchTestShort()
-					if a.batchTesting && a.batchStage != "" {
-						batchLabel = a.batchStage
-					}
-					batchDimmed := runningCount == 0 && !a.batchTesting
-					batchTip := cat.BatchTestTooltip()
-					if batchDimmed {
-						batchTip = cat.TestRequiresRunning()
-					}
-					batchProbeBtn := quietToolbarButton(c.Key("btn-batch-test"), p, iconBolt, batchLabel, batchDimmed).
-						Tooltip(batchTip)
-					if batchProbeBtn.Clicked() {
-						a.openNodeMenuID = ""
-						a.openBatchMenu = false
+				batchDimmed := func() bool {
+					return a.sig.runningCount.Get() == 0 && !a.sig.batchTesting.Get()
+				}
+				quietToolbarButtonReactive(
+					iconBolt,
+					func() string {
+						if a.sig.batchTesting.Get() {
+							if stage := a.sig.batchStage.Get(); stage != "" {
+								return stage
+							}
+						}
+						return a.catalogTracked().ActionBatchTestShort()
+					},
+					batchDimmed,
+				).
+					Key("btn-batch-test").
+					Tooltip(func() string {
+						cat := a.catalogTracked()
+						if batchDimmed() {
+							return cat.TestRequiresRunning()
+						}
+						return cat.BatchTestTooltip()
+					}).
+					OnClick(func() {
+						a.setOpenNodeMenuID("")
+						a.setOpenBatchMenu(false)
 						a.triggerBatchTest()
-					}
-				}
-
-				importBtn := quietToolbarButton(c.Key("btn-import-service"), p, nil, cat.ActionImportShort(), false).
-					Tooltip(cat.ImportFromClipboard())
-				if importBtn.Clicked() {
-					a.openNodeMenuID = ""
-					a.openBatchMenu = false
-					a.openImportDialog()
-				}
-
-				if totalCount > 1 {
-					batchMoreBtn := quietToolbarIconButton(c.Key("btn-batch-actions"), p, iconMore, cat.BatchActionsLabel(), a.openBatchMenu).
-						Tooltip(cat.BatchActionsLabel())
-					if batchMoreBtn.Clicked() {
-						a.openNodeMenuID = ""
-						a.openBatchMenu = !a.openBatchMenu
-					}
-					ui.PopoverBase(c, batchMoreBtn, &a.openBatchMenu, func(panel ui.Element) {
-						styleMenuPopoverPanel(panel, batchMoreBtn, p, 156)
-						panel.Children(func() {
-							allRunning := runningCount == totalCount
-							startAllItem := popoverMenuItem(c.Key("menu-start-all"), p, cat.ActionStartAll(), p.text, allRunning, false)
-							if allRunning {
-								startAllItem.Tooltip(cat.AllRunningTip())
-							}
-							if startAllItem.Clicked() {
-								a.openBatchMenu = false
-								a.startAllServices()
-							}
-
-							allStopped := runningCount == 0
-							stopAllItem := popoverMenuItem(c.Key("menu-stop-all"), p, cat.ActionStopAll(), p.text, allStopped, false)
-							if allStopped {
-								stopAllItem.Tooltip(cat.AllStoppedTip())
-							}
-							if stopAllItem.Clicked() {
-								a.openBatchMenu = false
-								a.stopAllServices()
-							}
-						})
 					})
-				}
+			})
 
-		if primaryPillButton(c.Key("btn-new-service"), p, iconPlus, cat.NewNode(), p.accent, false).Clicked() {
-			a.openNodeMenuID = ""
-			a.openBatchMenu = false
-			a.openCreateServiceDialog()
-		}
+			quietToolbarButton(nil, func() string { return a.catalogTracked().ActionImportShort() }, false).
+				Key("btn-import-service").
+				Tooltip(func() string { return a.catalogTracked().ImportFromClipboard() }).
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.setOpenBatchMenu(false)
+					a.openImportDialog()
+				})
+
+			ui.Show(func() bool { return totalCountMemo.Get() > 1 }, func() {
+				batchMoreBtn := quietToolbarIconButtonReactive(
+					iconMore,
+					func() string { return a.catalogTracked().BatchActionsLabel() },
+					a.sig.openBatchMenu.Get,
+				).
+					Key("btn-batch-actions").
+					Tooltip(func() string { return a.catalogTracked().BatchActionsLabel() }).
+					OnClick(func() {
+						a.setOpenNodeMenuID("")
+						a.setOpenBatchMenu(!a.sig.openBatchMenu.Peek())
+					})
+
+				ui.PopoverBase(batchMoreBtn, a.sig.openBatchMenu, func(panel ui.Element) {
+					styleMenuPopoverPanel(panel, 156)
+					panel.Children(func() {
+						allRunning := a.sig.runningCount.Peek() == totalCountMemo.Peek()
+						startAllItem := popoverMenuItem(
+							func() string { return a.catalogTracked().ActionStartAll() },
+							pal.text, allRunning, false,
+						).Key("menu-start-all").OnClick(func() {
+							a.setOpenBatchMenu(false)
+							a.startAllServices()
+						})
+						if allRunning {
+							startAllItem.Tooltip(func() string { return a.catalogTracked().AllRunningTip() })
+						}
+
+						allStopped := a.sig.runningCount.Peek() == 0
+						stopAllItem := popoverMenuItem(
+							func() string { return a.catalogTracked().ActionStopAll() },
+							pal.text, allStopped, false,
+						).Key("menu-stop-all").OnClick(func() {
+							a.setOpenBatchMenu(false)
+							a.stopAllServices()
+						})
+						if allStopped {
+							stopAllItem.Tooltip(func() string { return a.catalogTracked().AllStoppedTip() })
+						}
+					})
+				}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
+			})
+
+			primaryPillButton(iconPlus, func() string { return a.catalogTracked().NewNode() }, pal.accent, false).
+				Key("btn-new-service").
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.setOpenBatchMenu(false)
+					a.openCreateServiceDialog()
+				})
 		})
 	})
 }
@@ -268,6 +392,38 @@ func (a *app) filteredServices() []config.Service {
 			continue
 		}
 		if a.onlyRunningFilter && !a.isServiceActive(svc.ID) {
+			continue
+		}
+		if q != "" && !serviceMatchesQuery(a.resolveDisplayService(svc), q) {
+			continue
+		}
+		filtered = append(filtered, svc)
+	}
+	return filtered
+}
+
+func (a *app) filteredServicesTracked() []config.Service {
+	_ = a.sig.services.Get()
+	_ = a.sig.nodeSortMode.Get()
+	_ = a.sig.latencySortRev.Get()
+	q := strings.ToLower(strings.TrimSpace(a.sig.searchQuery.Get()))
+	tag := a.sig.activeTagFilter.Get()
+	onlyRunning := a.sig.onlyRunningFilter.Get()
+	if onlyRunning {
+		_ = a.sig.runningIDs.Get()
+		_ = a.sig.serviceStatusRev.Get()
+	}
+
+	ordered := a.orderedServices()
+	if tag == "" && !onlyRunning && q == "" {
+		return ordered
+	}
+	var filtered []config.Service
+	for _, svc := range ordered {
+		if tag != "" && !serviceHasTag(svc, tag) {
+			continue
+		}
+		if onlyRunning && !a.isServiceActive(svc.ID) {
 			continue
 		}
 		if q != "" && !serviceMatchesQuery(a.resolveDisplayService(svc), q) {
@@ -304,269 +460,311 @@ func serviceMatchesQuery(svc config.Service, lowerQuery string) bool {
 	return false
 }
 
-func (a *app) renderTagFilterBar(c *ui.Context, p palette) {
-	if len(a.state.Services) == 0 {
-		return
-	}
-	tags := a.allKnownServiceTags()
-	runningCount := a.activeRunningCount()
-	cat := a.catalog()
+func (a *app) renderTagFilterBar() {
+	tagsMemo := ui.NewMemoFunc(func() []string {
+		_ = a.sig.services.Get()
+		return a.allKnownServiceTags()
+	}, slices.Equal)
 
-	ui.Row(c.Key("tag-filter-bar")).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).
-		Padding(8, 18, 8, 18).
-		Background(p.surface).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
-		Children(func() {
-			// Left: Status + Tag filter chips (all ephemeral view filters grouped together)
-			ui.Row(c).AlignItems(ui.Center).Gap(4).Wrap().Grow(1).MinWidth(0).Children(func() {
-				allActive := a.activeTagFilter == "" && !a.onlyRunningFilter
-				if filterTagChip(c.Key("filter-tag-all"), p, cat.TagFilterAll(), len(a.state.Services), allActive).Clicked() {
-					a.activeTagFilter = ""
-					a.onlyRunningFilter = false
-				}
-				if filterTagChip(c.Key("filter-only-running"), p, cat.FilterOnlyRunning(), runningCount, a.onlyRunningFilter).Clicked() {
-					a.onlyRunningFilter = !a.onlyRunningFilter
-				}
-				if len(tags) > 0 {
-					ui.Box(c).Size(1, 14).Margin(0, 4, 0, 4).Background(p.borderSubtle).Shrink(0)
-				}
-				for _, t := range tags {
-					tag := t
-					count := 0
-					for _, s := range a.state.Services {
-						if serviceHasTag(s, tag) {
-							count++
-						}
-					}
-					isActive := strings.EqualFold(a.activeTagFilter, tag)
-					if filterTagChip(c.Key("filter-tag-"+strings.ToLower(tag)), p, "#"+tag, count, isActive).Clicked() {
-						if isActive {
-							a.activeTagFilter = ""
-						} else {
-							a.activeTagFilter = tag
-						}
-					}
-				}
+	ui.Show(func() bool { return len(a.sig.services.Get()) > 0 }, func() {
+		ui.Row().Key("tag-filter-bar").Style(styleTagFilterBar).Children(func() {
+			// Left: Status + Tag filter chips
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Wrap(true), s.Grow(1), s.MinWidth(0)).Children(func() {
+				filterTagChip(
+					"filter-tag-all",
+					func() string { return a.catalogTracked().TagFilterAll() },
+					func() int { return len(a.sig.services.Get()) },
+					func() bool { return a.sig.activeTagFilter.Get() == "" && !a.sig.onlyRunningFilter.Get() },
+					func() {
+						a.setActiveTagFilter("")
+						a.setOnlyRunningFilter(false)
+					},
+				)
+				filterTagChip(
+					"filter-only-running",
+					func() string { return a.catalogTracked().FilterOnlyRunning() },
+					a.sig.runningCount.Get,
+					a.sig.onlyRunningFilter.Get,
+					func() {
+						a.setOnlyRunningFilter(!a.sig.onlyRunningFilter.Peek())
+					},
+				)
+
+				ui.Show(func() bool { return len(tagsMemo.Get()) > 0 }, func() {
+					ui.Box().Style(s.Width(1), s.Height(14), s.Margin(0, 4, 0, 4), s.Background(pal.borderSubtle), s.NoShrink(true))
+				})
+
+				ui.For(tagsMemo, func(tag string) string { return strings.ToLower(tag) }, func(tag string) {
+					filterTagChip(
+						"filter-tag-"+strings.ToLower(tag),
+						func() string { return "#" + tag },
+						func() int {
+							count := 0
+							for _, svc := range a.sig.services.Get() {
+								if serviceHasTag(svc, tag) {
+									count++
+								}
+							}
+							return count
+						},
+						func() bool { return strings.EqualFold(a.sig.activeTagFilter.Get(), tag) },
+						func() {
+							if strings.EqualFold(a.sig.activeTagFilter.Peek(), tag) {
+								a.setActiveTagFilter("")
+							} else {
+								a.setActiveTagFilter(tag)
+							}
+						},
+					)
+				})
 			})
 
 			// Right: Persisted sort mode selector (only meaningful with 2+ nodes)
-			if len(a.state.Services) > 1 {
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-					if a.nodeSortMode() == nodeSortLatency {
-						refreshBtn := ui.ButtonBase(c.Key("btn-nodes-sort-refresh")).
+			ui.Show(func() bool { return len(a.sig.services.Get()) > 1 }, func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+					ui.Show(func() bool { return a.sig.nodeSortMode.Get() == nodeSortLatency }, func() {
+						ui.ButtonBase().
+							Key("btn-nodes-sort-refresh").
 							Label("btn-nodes-sort-refresh").
-							Size(26, 26).Radius(6).
-							AlignItems(ui.Center).Justify(ui.Center).
-							Background(ui.Transparent).
-							Cursor(ui.CursorPointer).
-							Tooltip(cat.NodesSortRefreshOrder())
-						if refreshBtn.Hovered() {
-							refreshBtn.Background(p.elevated)
-						}
-						refreshBtn.Children(func() {
-							ui.Icon(c, iconRefresh).Size(12, 12).TextColor(p.textMuted)
-						})
-						if refreshBtn.Clicked() {
-							a.refreshLatencySortSnapshot()
-						}
-					}
-					a.renderNodeSortSelect(c, p)
+							Tooltip(func() string { return a.catalogTracked().NodesSortRefreshOrder() }).
+							Style(
+								s.Width(26), s.Height(26), s.Radius(6),
+								s.Align(s.Center), s.Justify(s.Center),
+								s.Background(s.Transparent),
+								s.Cursor(s.CursorPointer),
+								s.Hover(s.Background(pal.elevated)),
+							).
+							OnClick(a.refreshLatencySortSnapshot).
+							Children(func() {
+								ui.Icon(iconRefresh).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
+							})
+					})
+					a.renderNodeSortSelect()
 				})
-			}
+			})
 		})
+	})
 }
 
-func (a *app) renderNodeSortSelect(c *ui.Context, p palette) {
-	cat := a.catalog()
-	if a.state.NodeSortMode == "" {
-		a.state.NodeSortMode = nodeSortCustom
-	}
-	activeKey := normalizeNodeSortMode(a.state.NodeSortMode)
+func (a *app) renderNodeSortSelect() {
 	options := []struct {
 		key   string
-		label string
+		label func() string
 	}{
-		{nodeSortCustom, cat.NodesSortCustom()},
-		{nodeSortLatency, cat.NodesSortLatency()},
-		{nodeSortName, cat.NodesSortName()},
-	}
-	activeLabel := options[0].label
-	for _, opt := range options {
-		if opt.key == activeKey {
-			activeLabel = opt.label
-			break
-		}
+		{nodeSortCustom, func() string { return a.catalogTracked().NodesSortCustom() }},
+		{nodeSortLatency, func() string { return a.catalogTracked().NodesSortLatency() }},
+		{nodeSortName, func() string { return a.catalogTracked().NodesSortName() }},
 	}
 
-	sel := ui.SelectBase(c.Key("select-nodes-sort"), &a.state.NodeSortMode)
+	sel := ui.SelectBase(a.sig.nodeSortMode)
 	sel.Trigger.
+		Key("select-nodes-sort").
 		Label("select-nodes-sort").
-		Tooltip(cat.NodesSortLabel()).
-		Height(26).Padding(0, 8, 0, 8).Radius(6).
-		Background(p.card).Border(1, p.borderSubtle).
+		Tooltip(func() string { return a.catalogTracked().NodesSortLabel() }).
+		Style(styleSortSelectTrigger).
+		OnChange(func() {
+			a.setNodeSortMode(a.sig.nodeSortMode.Peek())
+		}).
 		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Text(c, cat.NodesSortLabel()).FontSize(11).TextColor(p.textDim).NoWrap()
-				ui.Text(c, activeLabel).FontSize(12).FontWeight(500).TextColor(p.text).NoWrap()
-				ui.Icon(c, iconChevronDown).Size(12, 12).TextColor(p.textMuted)
+			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().NodesSortLabel() }).
+					Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
+				ui.Text(func() string {
+					activeKey := normalizeNodeSortMode(a.sig.nodeSortMode.Get())
+					for _, opt := range options {
+						if opt.key == activeKey {
+							return opt.label()
+						}
+					}
+					return options[0].label()
+				}).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.NoWrap(true))
+				ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
 			})
 		})
-	if sel.Trigger.Hovered() {
-		sel.Trigger.Background(p.cardHover).Border(1, p.border)
-	}
 
 	sel.Popup(func(panel ui.Element) {
-		panel.Column().Gap(2).MinWidth(148).
-			AttachTo(sel.Trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Margin(4, 0, 0, 0).
-			Padding(4).Radius(dsRadiusLG).
-			Background(p.card).Border(1, p.border).
-			Shadow(p.popoverShadow())
+		panel.Style(styleSortSelectPanel)
 		for _, item := range options {
-			selected := item.key == activeKey
-			opt := sel.Item(item.key).
-				Label("btn-nodes-sort-" + item.key).
-				FillWidth().Height(28).PaddingX(10).Radius(6).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8)
-			if opt.Highlighted() {
-				opt.Background(p.elevated)
-			}
+			key := item.key
+			lblFn := item.label
+			opt := sel.Item(key).
+				Label("btn-nodes-sort-" + key).
+				Style(styleSortSelectOption)
 			opt.Children(func() {
-				fg := p.textMuted
-				if selected || opt.Highlighted() {
-					fg = p.text
-				}
-				ui.Text(c, item.label).FontSize(12).FontWeight(500).TextColor(fg).NoWrap()
-				if selected {
-					statusDot(c, p.accent)
-				}
+				ui.Text(lblFn).Style(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true))
+				ui.Show(func() bool { return normalizeNodeSortMode(a.sig.nodeSortMode.Get()) == key }, func() {
+					statusDot(pal.accent)
+				})
 			})
 		}
-	})
-
-	if sel.Trigger.Changed() {
-		a.setNodeSortMode(a.state.NodeSortMode)
-	}
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 }
 
-func filterTagChip(c *ui.Context, p palette, label string, count int, active bool) ui.Element {
-	bg := ui.Transparent
-	fg := p.textMuted
-	weight := 500
-	if active {
-		bg = p.accentBg
-		fg = p.accentText
-		weight = 600
+func filterTagChip(key string, label func() string, count func() int, active func() bool, onClick func()) {
+	fgFn := func() s.Color {
+		if active() {
+			return pal.accentText
+		}
+		return pal.textMuted
 	}
-	btn := ui.ButtonBase(c).
-		PaddingX(10).PaddingY(4).Radius(6).
-		Background(bg)
-	if !active && btn.Hovered() {
-		btn.Background(p.elevated)
-		fg = p.text
-	}
-	return btn.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-			ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(fg).NoWrap()
-			ui.Text(c, fmt.Sprint(count)).FontSize(11).FontFeatures("tnum").TextColor(fg.Alpha(0.7)).NoWrap()
-		})
-	})
-}
-
-func (a *app) renderServiceList(c *ui.Context, p palette) {
-	services := a.filteredServices()
-	cat := a.catalog()
-
-	if len(a.state.Services) == 0 || len(services) == 0 {
-		ui.Scroll(c.Key("service-scroll")).
-			Grow(1).Fill().MinHeight(0).
-			Padding(14, 18, 18, 18).
-			Gap(8).
-			Children(func() {
-				if len(a.state.Services) == 0 {
-					a.renderEmptyState(c, p)
-					return
+	ui.ButtonBase().
+		Key(key).
+		Style(
+			styleFilterChipBase,
+			s.Background(func() s.Color {
+				if active() {
+					return pal.accentBg
 				}
-				emptyMsg := cat.EmptyFilteredNodes()
-				if a.activeTagFilter != "" && strings.TrimSpace(a.searchQuery) == "" && !a.onlyRunningFilter {
-					emptyMsg = cat.EmptyNodesWithTag(a.activeTagFilter)
-				}
-				ui.Column(c.Key("filter-empty-state")).
-					AlignItems(ui.Center).Justify(ui.Center).
-					Padding(36).Gap(10).
-					Radius(12).Background(p.card).Border(1, p.borderSubtle).
-					Children(func() {
-						ui.Text(c, emptyMsg).FontSize(13).FontWeight(600).TextColor(p.textMuted)
-						resetBtn := ui.ButtonBase(c.Key("btn-clear-tag-filter")).
-							PaddingX(10).PaddingY(4).Radius(6).
-							Background(ui.Transparent)
-						if resetBtn.Hovered() {
-							resetBtn.Background(p.accentBg)
+				return s.Transparent
+			}),
+		).
+		OnClick(onClick).
+		Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Text(label).Style(
+					s.FontSize(12),
+					s.FontWeight(func() s.Weight {
+						if active() {
+							return s.Semibold
 						}
-						resetBtn.Children(func() {
-							ui.Text(c, cat.ResetFilters()).FontSize(12).FontWeight(500).TextColor(p.accentText)
+						return s.Medium
+					}),
+					s.TextColor(fgFn),
+					s.NoWrap(true),
+				)
+				ui.Text(func() string { return fmt.Sprint(count()) }).Style(
+					s.FontSize(11),
+					s.FontFeatures("tnum"),
+					s.TextColor(func() s.Color { return fgFn().Alpha(0.7) }),
+					s.NoWrap(true),
+				)
+			})
+		})
+}
+
+func (a *app) renderServiceList() {
+	visibleMemo := ui.NewMemoFunc(a.filteredServicesTracked, nil)
+	a.registerNodeListShortcuts(visibleMemo)
+
+	isEmpty := func() bool {
+		return len(a.sig.services.Get()) == 0 || len(visibleMemo.Get()) == 0
+	}
+
+	ui.Show(isEmpty, func() {
+		ui.ScrollView().Key("service-scroll").Style(styleServiceListContainer).Children(func() {
+			ui.Show(func() bool { return len(a.sig.services.Get()) == 0 }, func() {
+				a.renderEmptyState()
+			}, func() {
+				ui.Column().Key("filter-empty-state").Style(
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Padding(36), s.Gap(10),
+					s.Radius(12), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+				).Children(func() {
+					ui.Text(func() string {
+						cat := a.catalogTracked()
+						tag := a.sig.activeTagFilter.Get()
+						if tag != "" && strings.TrimSpace(a.sig.searchQuery.Get()) == "" && !a.sig.onlyRunningFilter.Get() {
+							return cat.EmptyNodesWithTag(tag)
+						}
+						return cat.EmptyFilteredNodes()
+					}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.textMuted))
+
+					ui.ButtonBase().
+						Key("btn-clear-tag-filter").
+						Style(
+							s.PaddingX(10), s.PaddingY(4), s.Radius(6),
+							s.Background(s.Transparent),
+							s.Hover(s.Background(pal.accentBg)),
+						).
+						OnClick(func() {
+							a.setActiveTagFilter("")
+							a.setSearchQuery("")
+							a.setOnlyRunningFilter(false)
+						}).
+						Children(func() {
+							ui.Text(func() string { return a.catalogTracked().ResetFilters() }).
+								Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
 						})
-						if resetBtn.Clicked() {
-							a.activeTagFilter = ""
-							a.searchQuery = ""
-							a.onlyRunningFilter = false
-						}
-					})
+				})
 			})
-		return
-	}
-
-	visible := services
-	a.registerNodeListShortcuts(c, visible)
-
-	if a.nodeSortMode() == nodeSortLatency && len(visible) > 1 && a.countServicesWithLatency(visible) == 0 {
-		ui.Row(c.Key("nodes-latency-empty-hint")).
-			AlignItems(ui.Center).Gap(6).
-			Padding(6, 18, 6, 18).
-			Background(p.surface).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
-			Children(func() {
-				ui.Icon(c, iconInfo).Size(12, 12).TextColor(p.textDim).Shrink(0)
-				ui.Text(c, cat.NodesSortLatencyNoData()).FontSize(11).TextColor(p.textMuted)
-			})
-	}
-
-	canDragReorder := a.canDragReorderNodes(len(visible))
-	pinnedCount := 0
-	for _, s := range visible {
-		if s.Pinned {
-			pinnedCount++
-		}
-	}
-
-	a.serviceListState.Key = func(i int) any { return visible[i].ID }
-	a.serviceListState.KeepOffset = true
-	a.serviceListState.MoveAnimation = &nodeListMoveAnim
-	if canDragReorder {
-		a.serviceListState.Reorder = func(rows []int, to int) {
-			a.reorderVisibleServices(visible, rows, to)
-		}
-	} else {
-		a.serviceListState.Reorder = nil
-	}
-
-	ui.List(c.Key("service-list"), &a.serviceListState, len(visible), func(i int) {
-		isLastPinned := visible[i].Pinned && pinnedCount < len(visible) && i == pinnedCount-1
-		ui.Column(c).FillWidth().Children(func() {
-			a.renderServiceCard(c, p, visible[i], canDragReorder)
-			if isLastPinned {
-				ui.Row(c.Key("pinned-section-divider")).
-					FillWidth().Padding(8, 6, 0, 6).
-					Children(func() {
-						ui.Box(c).Grow(1).Height(1).Background(p.border)
-					})
-			}
 		})
-	}).
-		Grow(1).Fill().MinHeight(0).
-		Padding(14, 18, 18, 18).
-		Gap(8)
+	}, func() {
+		ui.Show(func() bool {
+			_ = a.sig.serviceStatusRev.Get()
+			_ = a.sig.telemetryRev.Get()
+			visible := visibleMemo.Get()
+			return a.sig.nodeSortMode.Get() == nodeSortLatency && len(visible) > 1 && a.countServicesWithLatency(visible) == 0
+		}, func() {
+			ui.Row().Key("nodes-latency-empty-hint").Style(
+				s.Align(s.Center), s.Gap(6),
+				s.Padding(6, 18, 6, 18),
+				s.Background(pal.surface),
+				s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle),
+			).Children(func() {
+				ui.Icon(iconInfo).Style(s.Width(12), s.Height(12), s.TextColor(pal.textDim), s.NoShrink(true))
+				ui.Text(func() string { return a.catalogTracked().NodesSortLatencyNoData() }).
+					Style(s.FontSize(11), s.TextColor(pal.textMuted))
+			})
+		})
+
+		canDragMemo := ui.NewMemo(func() bool {
+			visible := visibleMemo.Get()
+			mode := a.sig.nodeSortMode.Get()
+			hasFilters := a.sig.activeTagFilter.Get() != "" ||
+				a.sig.onlyRunningFilter.Get() ||
+				strings.TrimSpace(a.sig.searchQuery.Get()) != ""
+			return mode == nodeSortCustom && !hasFilters && len(visible) > 1
+		})
+
+		pinnedCountMemo := ui.NewMemo(func() int {
+			n := 0
+			for _, svc := range visibleMemo.Get() {
+				if svc.Pinned {
+					n++
+				}
+			}
+			return n
+		})
+
+		selectedSel := ui.NewSelector(a.sig.selectedNodeID)
+		openMenuSel := ui.NewSelector(a.sig.openNodeMenuID)
+
+		ui.DynamicOn(canDragMemo.Get, func(canDrag bool) {
+			list := ui.List(visibleMemo, func(svc config.Service) string { return svc.ID }, func(svc config.Service, r ui.ListRow) {
+				svcID := svc.ID
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					a.renderServiceCard(svcID, svc, canDrag, selectedSel, openMenuSel)
+					ui.Show(func() bool {
+						pc := pinnedCountMemo.Get()
+						vis := visibleMemo.Get()
+						idx := r.Index()
+						return pc > 0 && pc < len(vis) && idx == pc-1
+					}, func() {
+						ui.Row().Key("pinned-section-divider").Style(s.Width(s.Fill), s.Padding(8, 6, 0, 6)).Children(func() {
+							ui.Box().Style(s.Grow(1), s.Height(1), s.Background(pal.border))
+						})
+					})
+				})
+			}).
+				KeepOffset(true).
+				MoveAnimation(nodeListMoveAnim)
+
+			if canDrag {
+				list.Reorder(func(rows []int, to int) {
+					a.reorderVisibleServices(visibleMemo.Peek(), rows, to)
+				})
+			}
+
+			list.Key("service-list")
+			list.Style(styleServiceListContainer)
+			a.serviceList = list
+			ui.OnCleanup(func() {
+				if a.serviceList == list {
+					a.serviceList = nil
+				}
+			})
+		})
+	})
 }
 
 func (a *app) hasNodeListOverlayOpen() bool {
@@ -574,338 +772,501 @@ func (a *app) hasNodeListOverlayOpen() bool {
 		a.activeNodeDrawerID != "" || a.activeLogDrawerID != "" || a.activeRuleDrawerID != ""
 }
 
-func (a *app) registerNodeListShortcuts(c *ui.Context, visible []config.Service) {
-	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+func (a *app) registerNodeListShortcuts(visibleMemo *ui.Memo[[]config.Service]) {
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		if a.hasNodeListOverlayOpen() || len(a.state.Services) == 0 {
 			return
 		}
-		a.nodeSearchHandle.Focus(c)
+		if a.nodeSearchInput.Valid() {
+			a.nodeSearchInput.Focus()
+		}
 	})
 
 	navEnabled := func() bool {
-		return !a.hasNodeListOverlayOpen() && !a.nodeSearchHandle.Focused(c) && len(visible) > 0
+		return !a.hasNodeListOverlayOpen() &&
+			!(a.nodeSearchInput.Valid() && a.nodeSearchInput.Focused()) &&
+			len(visibleMemo.Peek()) > 0
 	}
 
-	selectedIndex := func() int {
+	selectedIndex := func(visible []config.Service) int {
+		sel := a.sig.selectedNodeID.Peek()
 		for i := range visible {
-			if visible[i].ID == a.selectedNodeID {
+			if visible[i].ID == sel {
 				return i
 			}
 		}
 		return -1
 	}
 
-	c.OnShortcut(0, ui.KeyDown, func() {
+	ui.Shortcut(0, ui.KeyDown, func() {
 		if !navEnabled() {
 			return
 		}
-		idx := selectedIndex()
+		visible := visibleMemo.Peek()
+		idx := selectedIndex(visible)
 		if idx < 0 {
 			idx = 0
 		} else if idx+1 < len(visible) {
 			idx++
 		}
-		a.selectedNodeID = visible[idx].ID
-		a.serviceListState.ScrollIntoView(idx)
+		a.setSelectedNodeID(visible[idx].ID)
+		if a.serviceList != nil {
+			a.serviceList.ScrollTo(idx, 0)
+		}
 	})
 
-	c.OnShortcut(0, ui.KeyUp, func() {
+	ui.Shortcut(0, ui.KeyUp, func() {
 		if !navEnabled() {
 			return
 		}
-		idx := selectedIndex()
+		visible := visibleMemo.Peek()
+		idx := selectedIndex(visible)
 		if idx < 0 {
 			idx = len(visible) - 1
 		} else if idx > 0 {
 			idx--
 		}
-		a.selectedNodeID = visible[idx].ID
-		a.serviceListState.ScrollIntoView(idx)
+		a.setSelectedNodeID(visible[idx].ID)
+		if a.serviceList != nil {
+			a.serviceList.ScrollTo(idx, 0)
+		}
 	})
 
-	c.OnShortcut(ui.Alt, ui.KeyUp, func() {
-		if !navEnabled() || a.selectedNodeID == "" {
+	ui.Shortcut(ui.Alt, ui.KeyUp, func() {
+		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
 			return
 		}
-		a.moveServiceBy(a.selectedNodeID, -1)
+		a.moveServiceBy(a.sig.selectedNodeID.Peek(), -1)
 	})
 
-	c.OnShortcut(ui.Alt, ui.KeyDown, func() {
-		if !navEnabled() || a.selectedNodeID == "" {
+	ui.Shortcut(ui.Alt, ui.KeyDown, func() {
+		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
 			return
 		}
-		a.moveServiceBy(a.selectedNodeID, 1)
+		a.moveServiceBy(a.sig.selectedNodeID.Peek(), 1)
 	})
 
-	c.OnShortcut(0, ui.KeyP, func() {
-		if !navEnabled() || a.selectedNodeID == "" {
+	ui.Shortcut(0, ui.KeyP, func() {
+		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
 			return
 		}
-		a.togglePinService(a.selectedNodeID)
+		a.togglePinService(a.sig.selectedNodeID.Peek())
 	})
 
-	c.OnShortcut(0, ui.KeyEnter, func() {
-		if !navEnabled() || a.selectedNodeID == "" {
+	ui.Shortcut(0, ui.KeyEnter, func() {
+		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
 			return
 		}
-		if selectedIndex() >= 0 {
-			a.openNodeMenuID = ""
-			a.openBatchMenu = false
-			a.activeLogDrawerID = ""
-			a.activeNodeDrawerID = a.selectedNodeID
+		visible := visibleMemo.Peek()
+		if selectedIndex(visible) >= 0 {
+			a.setOpenNodeMenuID("")
+			a.setOpenBatchMenu(false)
+			a.dismissLogDrawer()
+			a.setActiveNodeDrawerID(a.sig.selectedNodeID.Peek())
 		}
 	})
 }
 
-func (a *app) renderEmptyState(c *ui.Context, p palette) {
-	cat := a.catalog()
-	ui.Column(c).
-		AlignItems(ui.Center).Justify(ui.Center).
-		PaddingX(32).PaddingY(48).Gap(12).
-		Radius(12).Background(p.card).Border(1, p.borderSubtle).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).
-				Size(48, 48).Radius(999).Background(p.accentBg).TextColor(p.accent).
-				Children(func() {
-					ui.Icon(c, iconShield).Size(24, 24)
-				})
-			ui.Text(c, cat.NoNodes()).FontSize(15).FontWeight(600).TextColor(p.text)
-			ui.Text(c, cat.NoNodesDesc()).FontSize(12).TextColor(p.textMuted)
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(8, 0, 0, 0).Children(func() {
-				if primaryPillButton(c.Key("empty-new-btn"), p, iconPlus, cat.AddNode(), p.accent, false).Clicked() {
-					a.openCreateServiceDialog()
-				}
-				if quietToolbarButton(c.Key("empty-import-btn"), p, iconPaste, cat.ImportFromClipboard(), false).Clicked() {
-					a.openImportDialog()
-				}
-			})
+func (a *app) renderEmptyState() {
+	ui.Column().Style(
+		s.Align(s.Center), s.Justify(s.Center),
+		s.PaddingX(32), s.PaddingY(48), s.Gap(12),
+		s.Radius(12), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Row().Style(
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Width(48), s.Height(48), s.Radius(999),
+			s.Background(pal.accentBg), s.TextColor(pal.accent),
+		).Children(func() {
+			ui.Icon(iconShield).Style(s.Width(24), s.Height(24))
 		})
+		ui.Text(func() string { return a.catalogTracked().NoNodes() }).
+			Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+		ui.Text(func() string { return a.catalogTracked().NoNodesDesc() }).
+			Style(s.FontSize(12), s.TextColor(pal.textMuted))
+		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Padding(8, 0, 0, 0)).Children(func() {
+			primaryPillButton(iconPlus, func() string { return a.catalogTracked().AddNode() }, pal.accent, false).
+				Key("empty-new-btn").
+				OnClick(a.openCreateServiceDialog)
+			quietToolbarButton(iconPaste, func() string { return a.catalogTracked().ImportFromClipboard() }, false).
+				Key("empty-import-btn").
+				OnClick(a.openImportDialog)
+		})
+	})
 }
 
-func (a *app) renderServiceCard(c *ui.Context, p palette, svc config.Service, canDragReorder bool) {
-	cat := a.catalog()
-	rt := a.mgr.StatusOf(svc.ID)
-	unhealthy := a.isNodeUnhealthy(svc, rt)
-	isRunning := rt.State == runner.StateRunning || rt.State == runner.StateStarting
+type serviceCardState struct {
+	svc        config.Service
+	displaySvc config.Service
+	rt         runner.Status
+	unhealthy  bool
+	isRunning  bool
+	canTest    bool
+}
 
-	isSelected := a.selectedNodeID == svc.ID
+func (a *app) renderServiceCard(
+	svcID string,
+	initial config.Service,
+	canDragReorder bool,
+	selectedSel *ui.Selector[string],
+	openMenuSel *ui.Selector[string],
+) {
+	rowMemo := ui.NewMemoFunc(func() serviceCardState {
+		svcs := a.sig.services.Get()
+		_ = a.sig.serviceStatusRev.Get()
+		_ = a.sig.telemetryRev.Get()
+
+		svc := initial
+		for _, cur := range svcs {
+			if cur.ID == svcID {
+				svc = cur
+				break
+			}
+		}
+		var rt runner.Status
+		if a.mgr != nil {
+			rt = a.mgr.StatusOf(svcID)
+		}
+		return serviceCardState{
+			svc:        svc,
+			displaySvc: resolveRuntimeService(svc, rt),
+			rt:         rt,
+			unhealthy:  a.isNodeUnhealthy(svc, rt),
+			isRunning:  rt.State == runner.StateRunning || rt.State == runner.StateStarting,
+			canTest:    rt.State == runner.StateRunning,
+		}
+	}, nil)
+
 	padLeft := float32(16)
 	if canDragReorder {
 		padLeft = 10
 	}
-	borderColor := p.borderSubtle
-	hoverBorderColor := p.border
-	if svc.Pinned {
-		borderColor = p.accent.Alpha(0.24)
-		hoverBorderColor = p.accent.Alpha(0.45)
-	}
-	if isSelected {
-		borderColor = p.accent
-		hoverBorderColor = p.accent
-	}
 
-	card := ui.Column(c).
-		FillWidth().
-		Padding(12, 16, 12, padLeft).Gap(10).
-		Radius(12).Background(p.card).
-		Border(1, borderColor)
-	hovered := card.Hovered() || a.openNodeMenuID == svc.ID
-	if hovered {
-		card.Background(p.cardHover).Border(1, hoverBorderColor)
-	}
+	cardHovered := ui.NewSignal(false)
+	menuOpenSig := ui.NewSignal(a.sig.openNodeMenuID.Peek() == svcID)
+	ui.Watch(func() bool { return openMenuSel.Is(svcID) }, func(open, _ bool) {
+		if menuOpenSig.Peek() != open {
+			menuOpenSig.Set(open)
+		}
+	})
+	ui.Watch(menuOpenSig.Get, func(open, prev bool) {
+		if !open && prev && a.sig.openNodeMenuID.Peek() == svcID {
+			a.setOpenNodeMenuID("")
+		}
+	})
 
-	canTest := rt.State == runner.StateRunning
+	card := ui.Column().Style(
+		styleServiceCardBase,
+		s.Padding(12, 16, 12, padLeft),
+		s.Background(func() s.Color {
+			if cardHovered.Get() || openMenuSel.Is(svcID) {
+				return pal.cardHover
+			}
+			return pal.card
+		}),
+		s.BorderColor(func() s.Color {
+			hov := cardHovered.Get() || openMenuSel.Is(svcID)
+			if selectedSel.Is(svcID) {
+				return pal.accent
+			}
+			if rowMemo.Get().svc.Pinned {
+				if hov {
+					return pal.accent.Alpha(0.45)
+				}
+				return pal.accent.Alpha(0.24)
+			}
+			if hov {
+				return pal.border
+			}
+			return pal.borderSubtle
+		}),
+	).
+		OnHover(func(in bool) { cardHovered.Set(in) }).
+		OnClick(func() {
+			a.setOpenNodeMenuID("")
+			a.setOpenBatchMenu(false)
+			a.dismissLogDrawer()
+			a.setActiveNodeDrawerID(svcID)
+		})
+
 	card.ContextMenu(func(m *ui.Menu) {
-		a.buildNodeContextMenu(m, svc, rt, canTest)
+		st := rowMemo.Peek()
+		a.buildNodeContextMenu(m, st.svc, st.rt, st.canTest)
 	})
 
 	card.Children(func() {
-		// Upper row: Left (Optional Grip + Status dot + Name + Pin/Neutral Tags + Clean Metadata) | Right (Telemetry + Actions + Switch)
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(16).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+		// Upper row
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				if canDragReorder {
-					gripColor := p.textDim.Alpha(0.55)
-					if hovered || isSelected {
-						gripColor = p.textMuted
-					}
-					ui.Row(c.Key("drag-handle-" + svc.ID)).
-						Label("drag-node-" + svc.ID).
-						Size(14, 28).
-						AlignItems(ui.Center).Justify(ui.Center).
-						Cursor(ui.CursorGrab).
-						Tooltip(cat.NodeDragReorderTooltip()).
-						Shrink(0).
+					ui.Row().
+						Key("drag-handle-" + svcID).
+						Label("drag-node-" + svcID).
+						Tooltip(func() string { return a.catalogTracked().NodeDragReorderTooltip() }).
+						Style(
+							s.Width(14), s.Height(28),
+							s.Align(s.Center), s.Justify(s.Center),
+							s.Cursor(s.CursorGrab), s.NoShrink(true),
+						).
 						Children(func() {
-							ui.Icon(c, iconGripVertical).Size(12, 12).TextColor(gripColor)
+							ui.Icon(iconGripVertical).Style(
+								s.Width(12), s.Height(12),
+								s.TextColor(func() s.Color {
+									if cardHovered.Get() || openMenuSel.Is(svcID) || selectedSel.Is(svcID) {
+										return pal.textMuted
+									}
+									return pal.textDim.Alpha(0.55)
+								}),
+							)
 						})
 				}
 
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-					// Line 1: 7px Status dot + Node Name + Pinned Indicator + 0~2 Neutral Pills
-					ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
-						renderServiceStatusDot(c, p, rt, unhealthy)
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+					// Line 1: 7px Status dot + Node Name + Pinned Indicator + Neutral Pills
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
+						renderServiceStatusDotReactive(
+							func() runner.Status { return rowMemo.Get().rt },
+							func() bool { return rowMemo.Get().unhealthy },
+						)
 
-						titleColor := p.textMuted
-						if isRunning || rt.LastError != "" || rt.State == runner.StateError {
-							titleColor = p.text
-						}
-						ui.Text(c, svc.Name).FontSize(14).FontWeight(600).TextColor(titleColor).
-							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+						ui.Text(func() string { return rowMemo.Get().svc.Name }).Style(
+							s.FontSize(14),
+							s.FontWeight(s.Semibold),
+							s.TextColor(func() s.Color {
+								st := rowMemo.Get()
+								if st.isRunning || st.rt.LastError != "" || st.rt.State == runner.StateError {
+									return pal.text
+								}
+								return pal.textMuted
+							}),
+							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+						)
 
-						if svc.Pinned {
-							ui.Icon(c, iconPin).Size(11, 11).TextColor(p.accentText).Shrink(0)
-						}
+						ui.Show(func() bool { return rowMemo.Get().svc.Pinned }, func() {
+							ui.Icon(iconPin).Style(s.Width(11), s.Height(11), s.TextColor(pal.accentText), s.NoShrink(true))
+						})
 
-						renderServiceNeutralPills(c, p, svc, cat)
+						a.renderServiceNeutralPills(rowMemo)
 					})
 
-					// Line 2: Clean Metadata (Protocol · Engine · compact endpoint with WARP transport)
-					displaySvc := resolveRuntimeService(svc, rt)
-					metaText, compactRemote := a.formatNodeListMetaAndRemote(displaySvc, svc)
-					ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(0, 0, 0, 15).MinWidth(0).Children(func() {
-						ui.Text(c, metaText).FontSize(12).FontWeight(500).TextColor(p.textMuted).NoWrap().Shrink(0)
-						if compactRemote != "" {
-							ui.Text(c, "·").FontSize(12).TextColor(p.textDim).NoWrap().Shrink(0)
-							ui.Text(c, compactRemote).Font("monospace").FontSize(11).TextColor(p.textDim).
-								SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).
-								Tooltip(svc.RedactedProxy())
-						}
+					// Line 2: Clean Metadata
+					metaMemo := ui.NewMemoFunc(func() (out struct {
+						meta, remote, tip string
+					}) {
+						st := rowMemo.Get()
+						out.meta, out.remote = a.formatNodeListMetaAndRemote(st.displaySvc, st.svc)
+						out.tip = st.svc.RedactedProxy()
+						return out
+					}, nil)
+
+					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Padding(0, 0, 0, 15), s.MinWidth(0)).Children(func() {
+						ui.Text(func() string { return metaMemo.Get().meta }).
+							Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true), s.NoShrink(true))
+						ui.Show(func() bool { return metaMemo.Get().remote != "" }, func() {
+							ui.Text("·").Style(s.FontSize(12), s.TextColor(pal.textDim), s.NoWrap(true), s.NoShrink(true))
+							ui.Text(func() string { return metaMemo.Get().remote }).
+								Tooltip(func() string { return metaMemo.Get().tip }).
+								Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+						})
 					})
 				})
 			})
 
 			// Right: Fixed-width tabular telemetry + quiet icon actions + overflow + switch
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
-				a.renderServiceTelemetryColumn(c, p, svc, rt, isRunning)
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+				a.renderServiceTelemetryColumn(rowMemo)
 
-				ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
-					pinBtnLabel := "pin-node-" + svc.ID
-					pinBtnTip := cat.ActionPinNode()
-					pinBg := ui.Transparent
-					pinIconColor := ui.Transparent
-					if svc.Pinned {
-						pinBtnLabel = "unpin-node-" + svc.ID
-						pinBtnTip = cat.NodePinnedBadgeTooltip()
-						pinBg = p.accentBg
-						pinIconColor = p.accentText
-					} else if hovered || isSelected {
-						pinIconColor = p.textMuted
-					}
-					pinBtn := ui.ButtonBase(c.Key("pin-btn")).
-						Label(pinBtnLabel).
-						Size(28, 28).Radius(7).
-						AlignItems(ui.Center).Justify(ui.Center).
-						Background(pinBg).
-						Cursor(ui.CursorPointer).
-						Tooltip(pinBtnTip)
-					if pinBtn.Hovered() {
-						if svc.Pinned {
-							pinBtn.Background(p.accent.Alpha(0.22))
-						} else {
-							pinBtn.Background(p.elevated)
-							pinIconColor = p.text
-						}
-					}
-					pinBtn.Children(func() {
-						ui.Icon(c, iconPin).Size(13, 13).TextColor(pinIconColor)
-					})
-					if pinBtn.Clicked() {
-						a.togglePinService(svc.ID)
-					}
+				ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+					pinHovered := ui.NewSignal(false)
+					ui.ButtonBase().
+						Key("pin-btn").
+						Label(func() string {
+							if rowMemo.Get().svc.Pinned {
+								return "unpin-node-" + svcID
+							}
+							return "pin-node-" + svcID
+						}).
+						Tooltip(func() string {
+							cat := a.catalogTracked()
+							if rowMemo.Get().svc.Pinned {
+								return cat.NodePinnedBadgeTooltip()
+							}
+							return cat.ActionPinNode()
+						}).
+						Style(
+							stylePinBtnBase,
+							s.Background(func() s.Color {
+								pinned := rowMemo.Get().svc.Pinned
+								if pinHovered.Get() {
+									if pinned {
+										return pal.accent.Alpha(0.22)
+									}
+									return pal.elevated
+								}
+								if pinned {
+									return pal.accentBg
+								}
+								return s.Transparent
+							}),
+						).
+						OnHover(func(in bool) { pinHovered.Set(in) }).
+						OnClick(func() { a.togglePinService(svcID) }).
+						Children(func() {
+							ui.Icon(iconPin).Style(
+								s.Width(13), s.Height(13),
+								s.TextColor(func() s.Color {
+									if rowMemo.Get().svc.Pinned {
+										return pal.accentText
+									}
+									if pinHovered.Get() {
+										return pal.text
+									}
+									if cardHovered.Get() || openMenuSel.Is(svcID) || selectedSel.Is(svcID) {
+										return pal.textMuted
+									}
+									return s.Transparent
+								}),
+							)
+						})
 
-					manualProbing := rt.Probing && !rt.AutoProbing
-					probeTip := cat.ActionLatency()
-					if manualProbing {
-						probeTip = cat.LatencyTesting()
-					} else if rt.Probing && rt.AutoProbing {
-						probeTip = cat.AutoProbingActionHint()
-					} else if !canTest {
-						probeTip = cat.TestRequiresRunning()
+					probeDimmed := func() bool {
+						st := rowMemo.Get()
+						return !st.canTest || (st.rt.Probing && !st.rt.AutoProbing)
 					}
-					probeBtn := quietRowIconButton(c.Key("probe-btn"), p, iconBolt, cat.ActionLatency(), !canTest || manualProbing, false).
-						Tooltip(probeTip)
-					if probeBtn.Clicked() && !manualProbing {
-						a.openNodeMenuID = ""
-						a.openBatchMenu = false
-						a.triggerServiceProbe(svc)
-					}
+					quietRowIconButtonReactive(
+						iconBolt,
+						func() string { return a.catalogTracked().ActionLatency() },
+						probeDimmed,
+						nil,
+					).
+						Key("probe-btn").
+						Tooltip(func() string {
+							st := rowMemo.Get()
+							cat := a.catalogTracked()
+							if st.rt.Probing && !st.rt.AutoProbing {
+								return cat.LatencyTesting()
+							}
+							if st.rt.Probing && st.rt.AutoProbing {
+								return cat.AutoProbingActionHint()
+							}
+							if !st.canTest {
+								return cat.TestRequiresRunning()
+							}
+							return cat.ActionLatency()
+						}).
+						OnClick(func() {
+							st := rowMemo.Peek()
+							if st.rt.Probing && !st.rt.AutoProbing {
+								return
+							}
+							a.setOpenNodeMenuID("")
+							a.setOpenBatchMenu(false)
+							a.triggerServiceProbe(st.svc)
+						})
 
-					editLocked := svc.IsBuiltinWarp() && isRunning
-					editBtn := quietRowIconButton(c.Key("edit-btn"), p, iconEdit, cat.ActionEdit(), editLocked, false).
-						Tooltip(cat.ActionEdit())
-					if editBtn.Clicked() && !editLocked {
-						a.openNodeMenuID = ""
-						a.openBatchMenu = false
-						a.openEditServiceDialog(svc)
+					editDimmed := func() bool {
+						st := rowMemo.Get()
+						return st.svc.IsBuiltinWarp() && st.isRunning
 					}
+					quietRowIconButtonReactive(
+						iconEdit,
+						func() string { return a.catalogTracked().ActionEdit() },
+						editDimmed,
+						nil,
+					).
+						Key("edit-btn").
+						Tooltip(func() string { return a.catalogTracked().ActionEdit() }).
+						OnClick(func() {
+							st := rowMemo.Peek()
+							if st.svc.IsBuiltinWarp() && st.isRunning {
+								return
+							}
+							a.setOpenNodeMenuID("")
+							a.setOpenBatchMenu(false)
+							a.openEditServiceDialog(st.svc)
+						})
 
-					menuOpen := a.openNodeMenuID == svc.ID
-					moreBtn := quietRowIconButton(c.Key("more-btn"), p, iconMore, cat.MoreActionsForNode(svc.Name), false, menuOpen).
-						Tooltip(cat.ActionMore())
-					if moreBtn.Clicked() {
-						a.openBatchMenu = false
-						if a.openNodeMenuID == svc.ID {
-							a.openNodeMenuID = ""
-						} else {
-							a.openNodeMenuID = svc.ID
-						}
-					}
+					moreBtn := quietRowIconButtonReactive(
+						iconMore,
+						func() string { return a.catalogTracked().MoreActionsForNode(rowMemo.Get().svc.Name) },
+						nil,
+						func() bool { return openMenuSel.Is(svcID) },
+					).
+						Key("more-btn").
+						Tooltip(func() string { return a.catalogTracked().ActionMore() }).
+						OnClick(func() {
+							a.setOpenBatchMenu(false)
+							if a.sig.openNodeMenuID.Peek() == svcID {
+								a.setOpenNodeMenuID("")
+							} else {
+								a.setOpenNodeMenuID(svcID)
+							}
+						})
 
-					menuOpen = a.openNodeMenuID == svc.ID
-					ui.PopoverBase(c, moreBtn, &menuOpen, func(panel ui.Element) {
-						a.renderNodeOverflowMenu(c, panel, moreBtn, p, svc, rt, canTest)
-					})
-					if !menuOpen && a.openNodeMenuID == svc.ID {
-						a.openNodeMenuID = ""
-					}
+					ui.PopoverBase(moreBtn, menuOpenSig, func(panel ui.Element) {
+						st := rowMemo.Peek()
+						a.renderNodeOverflowMenu(panel, st.svc, st.rt, st.canTest)
+					}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 				})
 
-				ui.Box(c).Size(1, 16).Background(p.borderSubtle).Shrink(0)
+				ui.Box().Style(s.Width(1), s.Height(16), s.Background(pal.borderSubtle), s.NoShrink(true))
 
-				toggleKey := "toggle-node-" + svc.ID
-				toggleTip := cat.ActionStartNode()
-				if isRunning {
-					toggleTip = cat.ActionStopNode()
-				}
-				swVal := isRunning
-				if ui.Switch(c.Key(toggleKey), &swVal).Label(toggleKey).Tooltip(toggleTip).Changed() {
-					a.openNodeMenuID = ""
-					a.openBatchMenu = false
-					a.toggleService(svc)
-				}
+				toggleKey := "toggle-node-" + svcID
+				switchOn := ui.NewSignal(rowMemo.Peek().isRunning)
+				ui.Watch(func() bool { return rowMemo.Get().isRunning }, func(running, _ bool) {
+					if switchOn.Peek() != running {
+						switchOn.Set(running)
+					}
+				})
+				ui.Switch(switchOn, "").
+					Key(toggleKey).
+					Label(toggleKey).
+					Tooltip(func() string {
+						cat := a.catalogTracked()
+						if rowMemo.Get().isRunning {
+							return cat.ActionStopNode()
+						}
+						return cat.ActionStartNode()
+					}).
+					OnChange(func() {
+						a.setOpenNodeMenuID("")
+						a.setOpenBatchMenu(false)
+						a.toggleService(rowMemo.Peek().svc)
+					})
 			})
 		})
 
 		// Contextual inline diagnostic strip (only when error or unhealthy)
-		if rt.LastError != "" {
-			a.renderServiceErrorStrip(c, p, svc, rt)
-		} else if unhealthy {
-			a.renderServiceUnhealthyStrip(c, p, svc, rt)
-		}
+		ui.Show(func() bool { return rowMemo.Get().rt.LastError != "" }, func() {
+			a.renderServiceErrorStrip(rowMemo)
+		}, func() {
+			ui.Show(func() bool { return rowMemo.Get().unhealthy }, func() {
+				a.renderServiceUnhealthyStrip(rowMemo)
+			})
+		})
 	})
-
-	if card.Clicked() {
-		a.openNodeMenuID = ""
-		a.openBatchMenu = false
-		a.activeLogDrawerID = ""
-		a.activeNodeDrawerID = svc.ID
-	}
 }
 
-func renderServiceStatusDot(c *ui.Context, p palette, rt runner.Status, unhealthy bool) {
-	dot := ui.Box(c).Size(7, 7).Radius(999).Shrink(0)
-	switch {
-	case rt.LastError != "" || rt.State == runner.StateError:
-		dot.Background(p.red)
-	case unhealthy && rt.State == runner.StateRunning:
-		dot.Background(p.amber)
-	case rt.State == runner.StateStarting:
-		dot.Background(p.amber)
-	case rt.State == runner.StateRunning:
-		dot.Background(p.green)
-	default:
-		dot.Border(1.5, p.textDim)
-	}
+func renderServiceStatusDotReactive(rtFn func() runner.Status, unhealthyFn func() bool) {
+	ui.Box().Style(
+		s.Width(7), s.Height(7), s.Radius(999), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			rt := rtFn()
+			unhealthy := unhealthyFn()
+			switch {
+			case rt.LastError != "" || rt.State == runner.StateError:
+				return s.Background(pal.red)
+			case unhealthy && rt.State == runner.StateRunning:
+				return s.Background(pal.amber)
+			case rt.State == runner.StateStarting:
+				return s.Background(pal.amber)
+			case rt.State == runner.StateRunning:
+				return s.Background(pal.green)
+			default:
+				return s.Of(s.BorderWidth(1.5), s.BorderColor(pal.textDim))
+			}
+		}),
+	)
 }
 
 func (a *app) formatNodeListMetaAndRemote(displaySvc, svc config.Service) (string, string) {
@@ -926,95 +1287,150 @@ func (a *app) formatNodeListMetaAndRemote(displaySvc, svc config.Service) (strin
 	return meta, remote
 }
 
-func renderServiceNeutralPills(c *ui.Context, p palette, svc config.Service, cat locales.Messages) {
-	var pills []string
-	if svc.IsBuiltinWarp() {
-		pills = append(pills, cat.BuiltinTag())
-	}
-	var tags []string
-	for _, t := range svc.Tags {
-		if trimmed := strings.TrimSpace(t); trimmed != "" {
-			tags = append(tags, trimmed)
+func (a *app) renderServiceNeutralPills(rowMemo *ui.Memo[serviceCardState]) {
+	pillsMemo := ui.NewMemoFunc(func() []string {
+		svc := rowMemo.Get().svc
+		cat := a.catalogTracked()
+		var pills []string
+		if svc.IsBuiltinWarp() {
+			pills = append(pills, cat.BuiltinTag())
 		}
-	}
-	limit := min(2, len(tags))
-	for i := 0; i < limit; i++ {
-		pills = append(pills, "#"+tags[i])
-	}
-	if len(tags) > 2 {
-		pills = append(pills, fmt.Sprintf("+%d", len(tags)-2))
-	}
-	if len(pills) == 0 {
-		return
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-		for _, label := range pills {
-			ui.Row(c).AlignItems(ui.Center).Shrink(0).
-				PaddingX(6).PaddingY(2).Radius(4).Background(p.elevated).
-				Children(func() {
-					ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(p.textMuted).NoWrap()
-				})
-		}
-	})
-}
-
-func (a *app) renderServiceTelemetryColumn(c *ui.Context, p palette, svc config.Service, rt runner.Status, isRunning bool) {
-	cat := a.catalog()
-	latText, latColor, latTip := a.serviceLatencyDisplay(p, svc, rt, isRunning, cat)
-
-	ui.Column(c).Width(84).AlignItems(ui.End).Gap(2).Shrink(0).Children(func() {
-		latLabel := ui.Text(c, latText).FontSize(13).FontWeight(600).FontFeatures("tnum").TextAlign(ui.End).TextColor(latColor).NoWrap()
-		if latText == "—" {
-			latLabel.FontSize(12).FontWeight(500)
-		}
-		if latTip != "" {
-			latLabel.Tooltip(latTip)
-		}
-
-		if isRunning {
-			if rt.SpeedTesting {
-				txt := cat.DownloadTesting()
-				if rt.DownloadSpeed > 0 {
-					txt = "↓ " + runner.FormatSpeed(rt.DownloadSpeed)
-				}
-				ui.Text(c, txt).FontSize(11).FontFeatures("tnum").TextAlign(ui.End).TextColor(p.amberText).NoWrap()
-			} else if rt.SpeedError != "" {
-				txt := cat.DownloadFailed()
-				if isWarpUnreachable(rt.SpeedError) {
-					txt = cat.WarpServerUnreachablePill()
-				}
-				ui.Text(c, txt).FontSize(11).TextAlign(ui.End).TextColor(p.redText).NoWrap().Tooltip(rt.SpeedError)
-			} else if rt.DownloadSpeed > 0 {
-				ui.Text(c, "↓ "+runner.FormatSpeed(rt.DownloadSpeed)).FontSize(11).FontFeatures("tnum").TextAlign(ui.End).TextColor(p.textDim).NoWrap()
+		var tags []string
+		for _, t := range svc.Tags {
+			if trimmed := strings.TrimSpace(t); trimmed != "" {
+				tags = append(tags, trimmed)
 			}
 		}
+		limit := min(2, len(tags))
+		for i := 0; i < limit; i++ {
+			pills = append(pills, "#"+tags[i])
+		}
+		if len(tags) > 2 {
+			pills = append(pills, fmt.Sprintf("+%d", len(tags)-2))
+		}
+		return pills
+	}, slices.Equal)
+
+	ui.Show(func() bool { return len(pillsMemo.Get()) > 0 }, func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+			ui.For(pillsMemo, func(label string) string { return label }, func(label string) {
+				ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.PaddingX(6), s.PaddingY(2), s.Radius(4), s.Background(pal.elevated)).Children(func() {
+					ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+				})
+			})
+		})
 	})
 }
 
-func (a *app) serviceLatencyDisplay(p palette, svc config.Service, rt runner.Status, isRunning bool, cat locales.Messages) (string, ui.Color, string) {
+func (a *app) renderServiceTelemetryColumn(rowMemo *ui.Memo[serviceCardState]) {
+	latMemo := ui.NewMemoFunc(func() (out struct {
+		text  string
+		color s.Color
+		tip   string
+	}) {
+		st := rowMemo.Get()
+		out.text, out.color, out.tip = a.serviceLatencyDisplay(st.svc, st.rt, st.isRunning, a.catalogTracked())
+		return out
+	}, nil)
+
+	speedMemo := ui.NewMemoFunc(func() (out struct {
+		show  bool
+		text  string
+		color s.Color
+		tip   string
+		tnum  bool
+	}) {
+		st := rowMemo.Get()
+		if !st.isRunning {
+			return out
+		}
+		cat := a.catalogTracked()
+		switch {
+		case st.rt.SpeedTesting:
+			out.show = true
+			out.text = cat.DownloadTesting()
+			if st.rt.DownloadSpeed > 0 {
+				out.text = "↓ " + runner.FormatSpeed(st.rt.DownloadSpeed)
+			}
+			out.color = pal.amberText
+			out.tnum = true
+		case st.rt.SpeedError != "":
+			out.show = true
+			out.text = cat.DownloadFailed()
+			if isWarpUnreachable(st.rt.SpeedError) {
+				out.text = cat.WarpServerUnreachablePill()
+			}
+			out.color = pal.redText
+			out.tip = st.rt.SpeedError
+		case st.rt.DownloadSpeed > 0:
+			out.show = true
+			out.text = "↓ " + runner.FormatSpeed(st.rt.DownloadSpeed)
+			out.color = pal.textDim
+			out.tnum = true
+		}
+		return out
+	}, nil)
+
+	ui.Column().Style(s.Width(84), s.Align(s.End), s.Gap(2), s.NoShrink(true)).Children(func() {
+		ui.Text(func() string { return latMemo.Get().text }).
+			Tooltip(func() string { return latMemo.Get().tip }).
+			Style(
+				s.FontFeatures("tnum"),
+				s.TextAlign(s.End),
+				s.NoWrap(true),
+				s.FontSize(func() float32 {
+					if latMemo.Get().text == "—" {
+						return 12
+					}
+					return 13
+				}),
+				s.FontWeight(func() s.Weight {
+					if latMemo.Get().text == "—" {
+						return s.Medium
+					}
+					return s.Semibold
+				}),
+				s.TextColor(func() s.Color { return latMemo.Get().color }),
+			)
+
+		ui.Show(func() bool { return speedMemo.Get().show }, func() {
+			ui.Text(func() string { return speedMemo.Get().text }).
+				Tooltip(func() string { return speedMemo.Get().tip }).
+				Style(
+					s.FontSize(11),
+					s.FontFeatures("tnum"),
+					s.TextAlign(s.End),
+					s.TextColor(func() s.Color { return speedMemo.Get().color }),
+					s.NoWrap(true),
+				)
+		})
+	})
+}
+
+func (a *app) serviceLatencyDisplay(svc config.Service, rt runner.Status, isRunning bool, cat locales.Messages) (string, s.Color, string) {
 	if !isRunning {
-		return "—", p.textDim, ""
+		return "—", pal.textDim, ""
 	}
 	if rt.Probing {
 		if rt.AutoProbing {
-			return cat.AutoProbingShort(), p.textMuted, cat.AutoProbing()
+			return cat.AutoProbingShort(), pal.textMuted, cat.AutoProbing()
 		}
-		return cat.LatencyTestingShort(), p.amberText, cat.LatencyTesting()
+		return cat.LatencyTestingShort(), pal.amberText, cat.LatencyTesting()
 	}
 	if rt.ProbeError != "" {
 		txt := cat.LatencyFailed()
 		if isWarpUnreachable(rt.ProbeError) {
 			txt = cat.WarpServerUnreachablePill()
 		}
-		return txt, p.redText, rt.ProbeError
+		return txt, pal.redText, rt.ProbeError
 	}
 
 	ms, ewmaMs, probeMs := a.nodeLatencyMs(svc.ID, rt)
 	if ms <= 0 {
-		return "—", p.textDim, ""
+		return "—", pal.textDim, ""
 	}
 
-	fg := latencyThresholdColor(p, ms)
+	fg := latencyThresholdColor(ms)
 
 	tip := ""
 	switch {
@@ -1028,147 +1444,178 @@ func (a *app) serviceLatencyDisplay(p palette, svc config.Service, rt runner.Sta
 	return fmt.Sprintf("%d ms", ms), fg, tip
 }
 
-func latencyThresholdColor(p palette, ms int) ui.Color {
+func latencyThresholdColor(ms int) s.Color {
 	if ms >= 250 {
-		return p.redText
+		return pal.redText
 	}
 	if ms >= 120 {
-		return p.amberText
+		return pal.amberText
 	}
-	return p.greenText
+	return pal.greenText
 }
 
-func (a *app) renderNodeOverflowMenu(c *ui.Context, panel, anchor ui.Element, p palette, svc config.Service, rt runner.Status, canTest bool) {
+func (a *app) renderNodeOverflowMenu(panel ui.Element, svc config.Service, rt runner.Status, canTest bool) {
 	cat := a.catalog()
-	styleMenuPopoverPanel(panel, anchor, p, 176)
+	styleMenuPopoverPanel(panel, 176)
 
 	panel.Children(func() {
-		if popoverMenuItem(c.Key("menu-details"), p, cat.ActionDetailsTelemetry(), p.text, false, false).Clicked() {
-			a.openNodeMenuID = ""
-			a.activeLogDrawerID = ""
-			a.activeNodeDrawerID = svc.ID
-		}
+		popoverMenuItem(cat.ActionDetailsTelemetry(), pal.text, false, false).
+			Key("menu-details").
+			OnClick(func() {
+				a.setOpenNodeMenuID("")
+				a.dismissLogDrawer()
+				a.setActiveNodeDrawerID(svc.ID)
+			})
 
-		if popoverMenuItem(c.Key("menu-logs"), p, cat.NodeDrawerLogs(), p.text, false, false).Clicked() {
-			a.openNodeMenuID = ""
-			a.activeNodeDrawerID = ""
-			a.activeLogDrawerID = svc.ID
-		}
+		popoverMenuItem(cat.NodeDrawerLogs(), pal.text, false, false).
+			Key("menu-logs").
+			OnClick(func() {
+				a.setOpenNodeMenuID("")
+				a.setActiveNodeDrawerID("")
+				a.setActiveLogDrawerID(svc.ID)
+			})
 
 		speedDimmed := !canTest || rt.SpeedTesting
-		speedItem := popoverMenuItem(c.Key("menu-speed"), p, cat.ActionDownload(), p.text, speedDimmed, false)
+		speedItem := popoverMenuItem(cat.ActionDownload(), pal.text, speedDimmed, false).
+			Key("menu-speed").
+			OnClick(func() {
+				a.setOpenNodeMenuID("")
+				if !rt.SpeedTesting {
+					a.triggerServiceDownloadTest(svc)
+				}
+			})
 		if !canTest {
 			speedItem.Tooltip(cat.TestRequiresRunning())
 		}
-		if speedItem.Clicked() {
-			a.openNodeMenuID = ""
-			if !rt.SpeedTesting {
-				a.triggerServiceDownloadTest(svc)
-			}
-		}
 
 		if svc.IsNaiveHTTP2Sidecar() {
-			restartItem := popoverMenuItem(c.Key("menu-restart-h2"), p, cat.ActionRestartNode(), p.text, !canTest, false)
+			restartItem := popoverMenuItem(cat.ActionRestartNode(), pal.text, !canTest, false).
+				Key("menu-restart-h2").
+				OnClick(func() {
+					if canTest {
+						a.setOpenNodeMenuID("")
+						a.restartService(svc)
+					}
+				})
 			if !canTest {
 				restartItem.Tooltip(cat.TestRequiresRunning())
 			} else {
 				restartItem.Tooltip(cat.ActionRestartH2Tooltip())
 			}
-			if restartItem.Clicked() && canTest {
-				a.openNodeMenuID = ""
-				a.restartService(svc)
-			}
 		}
 
-		ui.Box(c).Height(1).Margin(4, 6, 4, 6).Background(p.borderSubtle)
+		ui.Box().Style(s.Height(1), s.Margin(4, 6, 4, 6), s.Background(pal.borderSubtle))
 
 		pinLabel := cat.ActionPinNode()
 		if svc.Pinned {
 			pinLabel = cat.ActionUnpinNode()
 		}
-		if popoverMenuItem(c.Key("menu-pin"), p, pinLabel, p.text, false, false).Clicked() {
-			a.togglePinService(svc.ID)
-		}
+		popoverMenuItem(pinLabel, pal.text, false, false).
+			Key("menu-pin").
+			OnClick(func() { a.togglePinService(svc.ID) })
 
 		if len(a.state.Services) > 1 {
 			canMoveTop := a.canMoveServiceToTop(svc)
-			if popoverMenuItem(c.Key("menu-move-top"), p, cat.ActionMoveNodeToTop(), p.text, !canMoveTop, false).Clicked() && canMoveTop {
-				a.moveServiceToTop(svc.ID)
-			}
+			popoverMenuItem(cat.ActionMoveNodeToTop(), pal.text, !canMoveTop, false).
+				Key("menu-move-top").
+				OnClick(func() {
+					if canMoveTop {
+						a.moveServiceToTop(svc.ID)
+					}
+				})
 			if a.nodeSortMode() == nodeSortCustom && !a.hasActiveNodeFilters() {
 				canUp := a.canMoveServiceBy(svc, -1)
-				if popoverMenuItem(c.Key("menu-move-up"), p, cat.ActionMoveNodeUp(), p.text, !canUp, false).Clicked() && canUp {
-					a.moveServiceBy(svc.ID, -1)
-				}
+				popoverMenuItem(cat.ActionMoveNodeUp(), pal.text, !canUp, false).
+					Key("menu-move-up").
+					OnClick(func() {
+						if canUp {
+							a.moveServiceBy(svc.ID, -1)
+						}
+					})
 				canDown := a.canMoveServiceBy(svc, 1)
-				if popoverMenuItem(c.Key("menu-move-down"), p, cat.ActionMoveNodeDown(), p.text, !canDown, false).Clicked() && canDown {
-					a.moveServiceBy(svc.ID, 1)
-				}
+				popoverMenuItem(cat.ActionMoveNodeDown(), pal.text, !canDown, false).
+					Key("menu-move-down").
+					OnClick(func() {
+						if canDown {
+							a.moveServiceBy(svc.ID, 1)
+						}
+					})
 			}
 		}
 
-		ui.Box(c).Height(1).Margin(4, 6, 4, 6).Background(p.borderSubtle)
+		ui.Box().Style(s.Height(1), s.Margin(4, 6, 4, 6), s.Background(pal.borderSubtle))
 
 		shareTip := svc.ShareURI()
 		if shareTip == "" {
 			shareTip = cat.NoRemoteConfigured()
 		}
-		if popoverMenuItem(c.Key("menu-copy-share"), p, cat.ActionCopyNaive(), p.text, false, false).Tooltip(shareTip).Clicked() {
-			a.openNodeMenuID = ""
-			a.copyShareLink(svc)
-		}
+		popoverMenuItem(cat.ActionCopyNaive(), pal.text, false, false).
+			Key("menu-copy-share").
+			Tooltip(shareTip).
+			OnClick(func() {
+				a.setOpenNodeMenuID("")
+				a.copyShareLink(svc)
+			})
 
 		if svc.EffectiveEngine() == config.EngineSidecar {
 			displaySvc := resolveRuntimeService(svc, rt)
 			localLink := displaySvc.V2rayNSocksURI()
-			if popoverMenuItem(c.Key("menu-copy-local"), p, cat.ActionCopyV2rayN(), p.text, false, false).Tooltip(localLink).Clicked() {
-				a.openNodeMenuID = ""
-				a.copyV2rayNLink(displaySvc)
-			}
+			popoverMenuItem(cat.ActionCopyV2rayN(), pal.text, false, false).
+				Key("menu-copy-local").
+				Tooltip(localLink).
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.copyV2rayNLink(displaySvc)
+				})
 		}
 
-		if popoverMenuItem(c.Key("menu-clone"), p, cat.ActionClone(), p.text, false, false).Clicked() {
-			a.openNodeMenuID = ""
-			a.cloneServiceNode(svc)
-		}
+		popoverMenuItem(cat.ActionClone(), pal.text, false, false).
+			Key("menu-clone").
+			OnClick(func() {
+				a.setOpenNodeMenuID("")
+				a.cloneServiceNode(svc)
+			})
 
-		ui.Box(c).Height(1).Margin(4, 6, 4, 6).Background(p.borderSubtle)
+		ui.Box().Style(s.Height(1), s.Margin(4, 6, 4, 6), s.Background(pal.borderSubtle))
 
 		if svc.IsBuiltinWarp() {
-			popoverMenuItem(c.Key("menu-delete"), p, cat.ActionDeleteNode(), p.redText, true, true).
+			popoverMenuItem(cat.ActionDeleteNode(), pal.redText, true, true).
+				Key("menu-delete").
 				Tooltip(cat.BuiltinWarpDeleteTooltip())
 		} else {
-			if popoverMenuItem(c.Key("menu-delete"), p, cat.ActionDeleteNode(), p.redText, false, true).Clicked() {
-				a.openNodeMenuID = ""
-				a.openDeleteServiceDialog(svc)
-			}
+			popoverMenuItem(cat.ActionDeleteNode(), pal.redText, false, true).
+				Key("menu-delete").
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.openDeleteServiceDialog(svc)
+				})
 		}
 	})
 }
 
 func (a *app) buildNodeContextMenu(m *ui.Menu, svc config.Service, rt runner.Status, canTest bool) {
 	cat := a.catalog()
-	if m.Item(cat.ActionDetailsTelemetry()).Shortcut(0, ui.KeyEnter).Chosen() {
-		a.openNodeMenuID = ""
-		a.activeLogDrawerID = ""
-		a.activeNodeDrawerID = svc.ID
-	}
-	if m.Item(cat.NodeDrawerLogs()).Chosen() {
-		a.openNodeMenuID = ""
-		a.activeNodeDrawerID = ""
-		a.activeLogDrawerID = svc.ID
-	}
-	if m.Item(cat.ActionDownload()).Disabled(!canTest || rt.SpeedTesting).Chosen() {
-		a.openNodeMenuID = ""
+	m.Item(cat.ActionDetailsTelemetry()).Shortcut(0, ui.KeyEnter).OnClick(func() {
+		a.setOpenNodeMenuID("")
+		a.dismissLogDrawer()
+		a.setActiveNodeDrawerID(svc.ID)
+	})
+	m.Item(cat.NodeDrawerLogs()).OnClick(func() {
+		a.setOpenNodeMenuID("")
+		a.setActiveNodeDrawerID("")
+		a.setActiveLogDrawerID(svc.ID)
+	})
+	m.Item(cat.ActionDownload()).Disabled(!canTest || rt.SpeedTesting).OnClick(func() {
+		a.setOpenNodeMenuID("")
 		if !rt.SpeedTesting {
 			a.triggerServiceDownloadTest(svc)
 		}
-	}
+	})
 	if svc.IsNaiveHTTP2Sidecar() {
-		if m.Item(cat.ActionRestartNode()).Disabled(!canTest).Chosen() {
-			a.openNodeMenuID = ""
+		m.Item(cat.ActionRestartNode()).Disabled(!canTest).OnClick(func() {
+			a.setOpenNodeMenuID("")
 			a.restartService(svc)
-		}
+		})
 	}
 
 	m.Separator()
@@ -1177,184 +1624,230 @@ func (a *app) buildNodeContextMenu(m *ui.Menu, svc config.Service, rt runner.Sta
 	if svc.Pinned {
 		pinLabel = cat.ActionUnpinNode()
 	}
-	if m.Item(pinLabel).Shortcut(0, ui.KeyP).Chosen() {
+	m.Item(pinLabel).Shortcut(0, ui.KeyP).OnClick(func() {
 		a.togglePinService(svc.ID)
-	}
+	})
 	if len(a.state.Services) > 1 {
-		if m.Item(cat.ActionMoveNodeToTop()).Disabled(!a.canMoveServiceToTop(svc)).Chosen() {
+		m.Item(cat.ActionMoveNodeToTop()).Disabled(!a.canMoveServiceToTop(svc)).OnClick(func() {
 			a.moveServiceToTop(svc.ID)
-		}
+		})
 		if a.nodeSortMode() == nodeSortCustom && !a.hasActiveNodeFilters() {
-			if m.Item(cat.ActionMoveNodeUp()).Shortcut(ui.Alt, ui.KeyUp).Disabled(!a.canMoveServiceBy(svc, -1)).Chosen() {
+			m.Item(cat.ActionMoveNodeUp()).Shortcut(ui.Alt, ui.KeyUp).Disabled(!a.canMoveServiceBy(svc, -1)).OnClick(func() {
 				a.moveServiceBy(svc.ID, -1)
-			}
-			if m.Item(cat.ActionMoveNodeDown()).Shortcut(ui.Alt, ui.KeyDown).Disabled(!a.canMoveServiceBy(svc, 1)).Chosen() {
+			})
+			m.Item(cat.ActionMoveNodeDown()).Shortcut(ui.Alt, ui.KeyDown).Disabled(!a.canMoveServiceBy(svc, 1)).OnClick(func() {
 				a.moveServiceBy(svc.ID, 1)
-			}
+			})
 		}
 	}
 
 	m.Separator()
 
-	if m.Item(cat.ActionCopyNaive()).Chosen() {
-		a.openNodeMenuID = ""
+	m.Item(cat.ActionCopyNaive()).OnClick(func() {
+		a.setOpenNodeMenuID("")
 		a.copyShareLink(svc)
-	}
+	})
 	if svc.EffectiveEngine() == config.EngineSidecar {
 		displaySvc := resolveRuntimeService(svc, rt)
-		if m.Item(cat.ActionCopyV2rayN()).Chosen() {
-			a.openNodeMenuID = ""
+		m.Item(cat.ActionCopyV2rayN()).OnClick(func() {
+			a.setOpenNodeMenuID("")
 			a.copyV2rayNLink(displaySvc)
-		}
+		})
 	}
-	if m.Item(cat.ActionClone()).Chosen() {
-		a.openNodeMenuID = ""
+	m.Item(cat.ActionClone()).OnClick(func() {
+		a.setOpenNodeMenuID("")
 		a.cloneServiceNode(svc)
-	}
+	})
 
 	m.Separator()
 
-	if m.Item(cat.ActionDeleteNode()).Disabled(svc.IsBuiltinWarp()).Chosen() {
-		a.openNodeMenuID = ""
+	m.Item(cat.ActionDeleteNode()).Disabled(svc.IsBuiltinWarp()).OnClick(func() {
+		a.setOpenNodeMenuID("")
 		a.openDeleteServiceDialog(svc)
-	}
+	})
 }
 
-func (a *app) renderServiceErrorStrip(c *ui.Context, p palette, svc config.Service, rt runner.Status) {
-	cat := a.catalog()
-	isMissingCore, isXray := isMissingCoreError(rt.LastError)
-	if !isMissingCore {
-		if svc.EffectiveProtocol() == config.ProtoNaive && (a.localVersion == "" || !a.mgr.BinaryExists()) {
-			isMissingCore = true
-			isXray = false
-		} else if svc.EffectiveProtocol() != config.ProtoNaive && (a.localXrayVersion == "" || !a.mgr.XrayBinaryExists()) {
-			isMissingCore = true
-			isXray = true
-		}
-	}
+func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
+	errInfoMemo := ui.NewMemoFunc(func() (out struct {
+		svcID         string
+		isMissingCore bool
+		isXray        bool
+		displayErr    string
+		rawErr        string
+		isUpdating    bool
+	}) {
+		st := rowMemo.Get()
+		_ = a.sig.coreVersionsRev.Get()
+		cat := a.catalogTracked()
+		out.svcID = st.svc.ID
+		out.rawErr = st.rt.LastError
 
-	displayErr := rt.LastError
-	if isMissingCore {
-		if isXray {
-			displayErr = cat.CoreMissingXrayError()
+		out.isMissingCore, out.isXray = isMissingCoreError(st.rt.LastError)
+		if !out.isMissingCore && a.mgr != nil {
+			if st.svc.EffectiveProtocol() == config.ProtoNaive && (a.localVersion == "" || !a.mgr.BinaryExists()) {
+				out.isMissingCore = true
+				out.isXray = false
+			} else if st.svc.EffectiveProtocol() != config.ProtoNaive && (a.localXrayVersion == "" || !a.mgr.XrayBinaryExists()) {
+				out.isMissingCore = true
+				out.isXray = true
+			}
+		}
+
+		out.displayErr = st.rt.LastError
+		if out.isMissingCore {
+			if out.isXray {
+				out.displayErr = cat.CoreMissingXrayError()
+			} else {
+				out.displayErr = cat.CoreMissingNaiveError()
+			}
+		} else if !strings.HasPrefix(st.rt.LastError, cat.ErrorPrefix()) && !strings.HasPrefix(st.rt.LastError, "Error:") && !strings.HasPrefix(st.rt.LastError, "错误:") {
+			out.displayErr = cat.ErrorPrefix() + st.rt.LastError
+		}
+		if out.isXray {
+			out.isUpdating = a.updatingXrayCore
 		} else {
-			displayErr = cat.CoreMissingNaiveError()
+			out.isUpdating = a.updatingCore
 		}
-	} else if !strings.HasPrefix(rt.LastError, cat.ErrorPrefix()) && !strings.HasPrefix(rt.LastError, "Error:") && !strings.HasPrefix(rt.LastError, "错误:") {
-		displayErr = cat.ErrorPrefix() + rt.LastError
-	}
+		return out
+	}, nil)
 
-	strip := ui.Row(c.Key("error-banner-" + svc.ID)).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).
-		Padding(8, 0, 0, 0).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.borderSubtle)
-
-	strip.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Icon(c, iconAlert).Size(13, 13).TextColor(p.redText).Shrink(0)
-			ui.Text(c, displayErr).FontSize(11).FontWeight(500).TextColor(p.redText).
-				Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(displayErr)
+	svcID := rowMemo.Peek().svc.ID
+	ui.Row().Key("error-banner-" + svcID).Style(styleServiceStrip).OnClick(func() {}).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+			ui.Icon(iconAlert).Style(s.Width(13), s.Height(13), s.TextColor(pal.redText), s.NoShrink(true))
+			ui.Text(func() string { return errInfoMemo.Get().displayErr }).
+				Tooltip(func() string { return errInfoMemo.Get().displayErr }).
+				Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.redText), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 		})
 
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-			if isMissingCore {
-				isUpdating := a.updatingCore
-				if isXray {
-					isUpdating = a.updatingXrayCore
-				}
-				btnLabel := cat.ActionInstallCoreShort()
-				if isUpdating {
-					btnLabel = cat.CoreDownloading()
-				}
-				btnInstall := ui.ButtonBase(c.Key("btn-install-core-" + svc.ID)).
-					Label("btn-install-core-" + svc.ID).
-					Padding(4, 8, 4, 8).Radius(6).
-					Background(p.accent).
-					Tooltip(cat.EngineStatusPillHint()).
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+			ui.Show(func() bool { return errInfoMemo.Get().isMissingCore }, func() {
+				ui.ButtonBase().
+					Key("btn-install-core-" + svcID).
+					Label("btn-install-core-" + svcID).
+					Tooltip(func() string { return a.catalogTracked().EngineStatusPillHint() }).
+					Style(s.Padding(4, 8, 4, 8), s.Radius(6), s.Background(pal.accent)).
+					OnClick(func() {
+						info := errInfoMemo.Peek()
+						if info.isUpdating {
+							return
+						}
+						if info.isXray {
+							a.triggerSeamlessXrayUpdate()
+						} else {
+							a.triggerSeamlessUpdate()
+						}
+					}).
 					Children(func() {
-						ui.Text(c, btnLabel).FontSize(11).FontWeight(600).TextColor(ui.RGB(255, 255, 255)).NoWrap()
+						ui.Text(func() string {
+							cat := a.catalogTracked()
+							if errInfoMemo.Get().isUpdating {
+								return cat.CoreDownloading()
+							}
+							return cat.ActionInstallCoreShort()
+						}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.RGB(255, 255, 255)), s.NoWrap(true))
 					})
-				if !isUpdating && btnInstall.Clicked() {
-					if isXray {
-						a.triggerSeamlessXrayUpdate()
-					} else {
-						a.triggerSeamlessUpdate()
-					}
-				}
 
-				btnSettings := compactStripButton(c.Key("btn-goto-settings-"+svc.ID), p, "btn-goto-settings-"+svc.ID, cat.ActionGoToSettings(), p.text).
-					Tooltip(cat.ActionGoToSettings())
-				if btnSettings.Clicked() {
-					a.activeTab = TabSettings
-					a.settingsSubTab = 2
-				}
-			}
-
-			if compactStripButton(c.Key("btn-error-logs-"+svc.ID), p, "btn-error-logs-"+svc.ID, cat.ActionLogs(), p.text).Clicked() {
-				a.openNodeMenuID = ""
-				a.activeNodeDrawerID = ""
-				a.activeLogDrawerID = svc.ID
-			}
-
-			btnCopy := ui.ButtonBase(c.Key("btn-copy-error-" + svc.ID)).
-				Label("btn-copy-error-" + svc.ID).
-				Size(24, 24).Radius(6).
-				Background(ui.Transparent).
-				Tooltip(cat.ActionCopyError())
-			if btnCopy.Hovered() {
-				btnCopy.Background(p.elevated)
-			}
-			btnCopy.Children(func() {
-				ui.Icon(c, iconCopy).Size(13, 13).TextColor(p.textMuted)
+				compactStripButton(
+					"btn-goto-settings-"+svcID,
+					func() string { return a.catalogTracked().ActionGoToSettings() },
+					pal.text,
+				).
+					Key("btn-goto-settings-" + svcID).
+					Tooltip(func() string { return a.catalogTracked().ActionGoToSettings() }).
+					OnClick(func() {
+						a.setActiveTab(TabSettings)
+						a.setSettingsSubTab(2)
+					})
 			})
-			if btnCopy.Clicked() {
-				copyText := rt.LastError
-				if isMissingCore && displayErr != "" {
-					copyText = displayErr
-				}
-				a.writeClipboard(copyText, cat.ToastErrorCopied())
-			}
+
+			compactStripButton(
+				"btn-error-logs-"+svcID,
+				func() string { return a.catalogTracked().ActionLogs() },
+				pal.text,
+			).
+				Key("btn-error-logs-" + svcID).
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.setActiveNodeDrawerID("")
+					a.setActiveLogDrawerID(svcID)
+				})
+
+			ui.ButtonBase().
+				Key("btn-copy-error-" + svcID).
+				Label("btn-copy-error-" + svcID).
+				Tooltip(func() string { return a.catalogTracked().ActionCopyError() }).
+				Style(
+					s.Width(24), s.Height(24), s.Radius(6),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Background(s.Transparent),
+					s.Hover(s.Background(pal.elevated)),
+				).
+				OnClick(func() {
+					info := errInfoMemo.Peek()
+					copyText := info.rawErr
+					if info.isMissingCore && info.displayErr != "" {
+						copyText = info.displayErr
+					}
+					a.writeClipboard(copyText, a.catalog().ToastErrorCopied())
+				}).
+				Children(func() {
+					ui.Icon(iconCopy).Style(s.Width(13), s.Height(13), s.TextColor(pal.textMuted))
+				})
 		})
 	})
-	_ = strip.Clicked()
 }
 
-func (a *app) renderServiceUnhealthyStrip(c *ui.Context, p palette, svc config.Service, rt runner.Status) {
-	cat := a.catalog()
-	hint, isWarp, _ := a.diagnoseNodeUnhealthy(svc, rt)
+func (a *app) renderServiceUnhealthyStrip(rowMemo *ui.Memo[serviceCardState]) {
+	diagMemo := ui.NewMemoFunc(func() (out struct {
+		hint   string
+		isWarp bool
+	}) {
+		st := rowMemo.Get()
+		_ = a.catalogTracked()
+		out.hint, out.isWarp, _ = a.diagnoseNodeUnhealthy(st.svc, st.rt)
+		return out
+	}, nil)
 
-	strip := ui.Row(c.Key("unhealthy-banner-" + svc.ID)).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).
-		Padding(8, 0, 0, 0).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.borderSubtle)
-
-	strip.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Icon(c, iconAlert).Size(13, 13).TextColor(p.amberText).Shrink(0)
-			ui.Text(c, cat.StatusUnhealthy()).FontSize(11).FontWeight(700).TextColor(p.amberText).NoWrap().Shrink(0)
-			ui.Text(c, "·").FontSize(11).TextColor(p.amberText.Alpha(0.6)).NoWrap().Shrink(0)
-			ui.Text(c, cat.NodeUnhealthyDiagnosticTitle()).FontSize(11).FontWeight(600).TextColor(p.amberText).NoWrap().Shrink(0)
-			ui.Text(c, hint).FontSize(11).TextColor(p.textMuted).
-				Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(hint)
+	svcID := rowMemo.Peek().svc.ID
+	ui.Row().Key("unhealthy-banner-" + svcID).Style(styleServiceStrip).OnClick(func() {}).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+			ui.Icon(iconAlert).Style(s.Width(13), s.Height(13), s.TextColor(pal.amberText), s.NoShrink(true))
+			ui.Text(func() string { return a.catalogTracked().StatusUnhealthy() }).
+				Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.amberText), s.NoWrap(true), s.NoShrink(true))
+			ui.Text("·").Style(s.FontSize(11), s.TextColor(pal.amberText.Alpha(0.6)), s.NoWrap(true), s.NoShrink(true))
+			ui.Text(func() string { return a.catalogTracked().NodeUnhealthyDiagnosticTitle() }).
+				Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.amberText), s.NoWrap(true), s.NoShrink(true))
+			ui.Text(func() string { return diagMemo.Get().hint }).
+				Tooltip(func() string { return diagMemo.Get().hint }).
+				Style(s.FontSize(11), s.TextColor(pal.textMuted), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 		})
 
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-			if compactStripButton(c.Key("btn-unhealthy-logs-"+svc.ID), p, "btn-unhealthy-logs-"+svc.ID, cat.ActionLogs(), p.textMuted).Clicked() {
-				a.openNodeMenuID = ""
-				a.activeNodeDrawerID = ""
-				a.activeLogDrawerID = svc.ID
-			}
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+			compactStripButton(
+				"btn-unhealthy-logs-"+svcID,
+				func() string { return a.catalogTracked().ActionLogs() },
+				pal.textMuted,
+			).
+				Key("btn-unhealthy-logs-" + svcID).
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.setActiveNodeDrawerID("")
+					a.setActiveLogDrawerID(svcID)
+				})
 
-			if isWarp {
-				btnCF := compactStripButton(c.Key("btn-goto-cloudflare-"+svc.ID), p, "btn-goto-cloudflare-"+svc.ID, cat.ActionGoToCloudflare(), p.text).
-					Tooltip(cat.ActionGoToCloudflare())
-				if btnCF.Clicked() {
-					a.activeTab = TabCloudflare
-				}
-			}
+			ui.Show(func() bool { return diagMemo.Get().isWarp }, func() {
+				compactStripButton(
+					"btn-goto-cloudflare-"+svcID,
+					func() string { return a.catalogTracked().ActionGoToCloudflare() },
+					pal.text,
+				).
+					Key("btn-goto-cloudflare-" + svcID).
+					Tooltip(func() string { return a.catalogTracked().ActionGoToCloudflare() }).
+					OnClick(func() { a.setActiveTab(TabCloudflare) })
+			})
 		})
 	})
-	_ = strip.Clicked()
 }
 
 func nodeProtocolDisplayName(p config.Protocol) string {

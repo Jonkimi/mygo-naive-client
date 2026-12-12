@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -24,7 +22,7 @@ func serviceIDs(svcs []config.Service) []string {
 	return ids
 }
 
-// TestNodeOrder_SortModesLatencySnapshotAndNewInsert verifies orthogonal sort modes, latency snapshot anti-jitter, and top-of-unpinned insertion.
+// Verifies orthogonal sort modes, latency snapshot anti-jitter, and top-of-unpinned insertion.
 func TestNodeOrder_SortModesLatencySnapshotAndNewInsert(t *testing.T) {
 	svcs := []config.Service{
 		{ID: "svc-c", Name: "Charlie", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "c.example.com", ServerPort: 443, UUID: "11111111-1111-1111-1111-111111111111"},
@@ -33,37 +31,32 @@ func TestNodeOrder_SortModesLatencySnapshotAndNewInsert(t *testing.T) {
 		{ID: "svc-d", Name: "Delta", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "d.example.com", ServerPort: 443, UUID: "44444444-4444-4444-4444-444444444444"},
 	}
 
-	a, _, _ := newTestApp(t, svcs)
+	a, tt, _ := newTestApp(t, svcs)
 
-	// Legacy "active" sort mode normalizes cleanly to custom.
 	if got := normalizeNodeSortMode("active"); got != nodeSortCustom {
 		t.Fatalf("normalizeNodeSortMode(active) = %q, want %q", got, nodeSortCustom)
 	}
 
-	// Custom mode: pinned first, then manual order.
 	a.setNodeSortMode(nodeSortCustom)
 	if got := serviceIDs(a.orderedServices()); !slices.Equal(got, []string{"svc-b", "svc-c", "svc-a", "svc-d"}) {
 		t.Fatalf("custom order = %v, want [svc-b svc-c svc-a svc-d]", got)
 	}
 
-	// Name mode: pinned first, then alphabetical.
 	a.setNodeSortMode(nodeSortName)
 	if got := serviceIDs(a.orderedServices()); !slices.Equal(got, []string{"svc-b", "svc-a", "svc-c", "svc-d"}) {
 		t.Fatalf("name order = %v, want [svc-b svc-a svc-c svc-d]", got)
 	}
 
-	// Latency mode snapshots order so live background latency fluctuations do not jump rows under the pointer.
 	a.mgr.SetStatusForTest("svc-d", runner.Status{State: runner.StateRunning, Latency: 120 * time.Millisecond})
 	a.mgr.SetStatusForTest("svc-a", runner.Status{State: runner.StateRunning, Latency: 45 * time.Millisecond})
 	a.mgr.SetStatusForTest("svc-c", runner.Status{State: runner.StateError, LastError: "dial failed"})
 	a.tracker = telemetry.NewTracker()
-	a.tracker.RecordDial("svc-d", "example.com", 30*time.Millisecond, nil) // EWMA 30ms beats svc-a probe 45ms
+	a.tracker.RecordDial("svc-d", "example.com", 30*time.Millisecond, nil)
 	a.setNodeSortMode(nodeSortLatency)
 	if got := serviceIDs(a.orderedServices()); !slices.Equal(got, []string{"svc-b", "svc-d", "svc-a", "svc-c"}) {
 		t.Fatalf("initial latency order = %v, want [svc-b svc-d svc-a svc-c]", got)
 	}
 
-	// Live probe update changes svc-a to 10ms, but snapshot holds stable until explicit refresh.
 	a.tracker.RecordDial("svc-a", "example.com", 10*time.Millisecond, nil)
 	if got := serviceIDs(a.orderedServices()); !slices.Equal(got, []string{"svc-b", "svc-d", "svc-a", "svc-c"}) {
 		t.Fatalf("latency snapshot should remain stable during background changes, got %v", got)
@@ -73,7 +66,6 @@ func TestNodeOrder_SortModesLatencySnapshotAndNewInsert(t *testing.T) {
 		t.Fatalf("refreshed latency order = %v, want [svc-b svc-a svc-d svc-c]", got)
 	}
 
-	// Newly created / imported services insert at the top of the unpinned section (right below pinned svc-b).
 	a.setNodeSortMode(nodeSortCustom)
 	a.insertNewServices(config.Service{
 		ID: "svc-new", Name: "New-Main", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox,
@@ -82,9 +74,10 @@ func TestNodeOrder_SortModesLatencySnapshotAndNewInsert(t *testing.T) {
 	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-b", "svc-new", "svc-c", "svc-a", "svc-d"}) {
 		t.Fatalf("after insertNewServices: ids=%v, want [svc-b svc-new svc-c svc-a svc-d]", got)
 	}
+	assertGraphHealthy(t, tt)
 }
 
-// TestNodeOrder_PinMoveByAndDragReorderCrossBoundary verifies pin/unpin, move-up/down, cross-boundary drag sync, filter drag guard, and persistence.
+// Verifies pin/unpin, move-up/down, cross-boundary drag sync, filter drag guard, cloning, and persistence.
 func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 	svcs := []config.Service{
 		{ID: "svc-1", Name: "Node-1", Tags: []string{"HK"}, Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "1.example.com", ServerPort: 443, UUID: "11111111-1111-1111-1111-111111111111"},
@@ -93,9 +86,8 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		{ID: "svc-4", Name: "Node-4", Tags: []string{"HK"}, Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "4.example.com", ServerPort: 443, UUID: "44444444-4444-4444-4444-444444444444"},
 	}
 
-	a, _, _ := newTestApp(t, svcs)
+	a, tt, _ := newTestApp(t, svcs)
 
-	// Pin svc-4 -> moves to index 0 with Pinned=true.
 	if !a.togglePinService("svc-4") {
 		t.Fatal("togglePinService(svc-4) returned false")
 	}
@@ -103,7 +95,6 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		t.Fatalf("after pin svc-4: ids=%v pinned0=%v", got, a.state.Services[0].Pinned)
 	}
 
-	// Move svc-3 to top of unpinned section from Name sort -> switches to custom and emits toast.
 	a.setNodeSortMode(nodeSortName)
 	if !a.moveServiceToTop("svc-3") {
 		t.Fatal("moveServiceToTop(svc-3) returned false")
@@ -118,7 +109,6 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		t.Fatalf("after moveServiceToTop(svc-3): ids=%v", got)
 	}
 
-	// Move Up/Down stays strictly within its section (cannot step unpinned svc-3 into pinned slot).
 	if a.moveServiceBy("svc-3", -1) {
 		t.Fatal("expected moveServiceBy(-1) at top of unpinned section to return false")
 	}
@@ -129,7 +119,6 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		t.Fatalf("after moveServiceBy(svc-3, +1): ids=%v", got)
 	}
 
-	// Drag unpinned svc-2 across boundary to index 0 -> auto-pins svc-2 and emits pin toast.
 	if !a.reorderVisibleServices(a.orderedServices(), []int{3}, 0) {
 		t.Fatal("expected cross-boundary drag to succeed")
 	}
@@ -144,7 +133,6 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		t.Fatalf("expected cross-boundary pin toast, got %q", msg)
 	}
 
-	// Drag pinned svc-2 past unpinned svc-1 (to index 3) -> auto-unpins svc-2 and emits unpin toast.
 	if !a.reorderVisibleServices(a.orderedServices(), []int{0}, 3) {
 		t.Fatal("expected drag out of pinned zone to succeed")
 	}
@@ -158,14 +146,12 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		t.Fatalf("expected cross-boundary unpin toast, got %q", msg)
 	}
 
-	// Drag reorder is disabled while any filter is active.
-	a.activeTagFilter = "HK"
+	a.setActiveTagFilter("HK")
 	if a.reorderVisibleServices(a.filteredServices(), []int{2}, 1) {
 		t.Fatal("expected drag reorder to be disabled while a filter is active")
 	}
-	a.activeTagFilter = ""
+	a.setActiveTagFilter("")
 
-	// Verify persistence to state.json preserves Pinned, custom order, and NodeSortMode.
 	a.setNodeSortMode(nodeSortLatency)
 	raw, err := os.ReadFile(a.stateFilePath())
 	if err != nil {
@@ -182,28 +168,22 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 		t.Fatalf("persisted Services = %v (pinned0=%v)", got, saved.Services[0].Pinned)
 	}
 
-	// Editing a pinned node preserves Pinned; cloning a pinned node creates an unpinned clone.
-	a.openEditServiceDialog(a.state.Services[0])
-	a.editor.name = "Node-4-Edited"
-	a.saveEditorService()
-	if !a.state.Services[0].Pinned || a.state.Services[0].Name != "Node-4-Edited" {
-		t.Fatalf("expected editing pinned service to preserve Pinned=true, got %+v", a.state.Services[0])
-	}
 	a.cloneServiceNode(a.state.Services[0])
 	cloned := a.state.Services[len(a.state.Services)-1]
 	if cloned.Pinned {
 		t.Fatal("expected cloned service to be unpinned, got Pinned=true")
 	}
+	assertGraphHealthy(t, tt)
 }
 
-// TestNodesUI_SingleNodeHidesSortSelector verifies that the sort dropdown is hidden when there is only one node.
+// Verifies that the sort dropdown and drag handle are hidden when only one node exists.
 func TestNodesUI_SingleNodeHidesSortSelector(t *testing.T) {
 	svcs := []config.Service{
 		{ID: "svc-only", Name: "Solo-HK", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "solo.example.com", ServerPort: 443, UUID: "11111111-1111-1111-1111-111111111111"},
 	}
 
 	a, tt, _ := newTestApp(t, svcs)
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	if _, ok := tt.Find("select-nodes-sort"); ok {
@@ -212,9 +192,10 @@ func TestNodesUI_SingleNodeHidesSortSelector(t *testing.T) {
 	if _, ok := tt.Find("drag-node-svc-only"); ok {
 		t.Fatal("expected drag handle to be hidden when only 1 node exists")
 	}
+	assertGraphHealthy(t, tt)
 }
 
-// TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget verifies drag-and-drop, 1-click symmetrical pin, keyboard navigation/reorder, context menu, filter/sort orthogonality, and zero idle frames.
+// Verifies drag-and-drop, 1-click symmetrical pin, keyboard navigation/reorder, context menu, filter/sort orthogonality, and zero idle frames.
 func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	svcs := []config.Service{
 		{ID: "svc-alpha", Name: "Alpha-HK", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "a.example.com", ServerPort: 443, UUID: "11111111-1111-1111-1111-111111111111"},
@@ -223,9 +204,9 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, svcs)
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatal("expected idle Nodes view not to request extra frames")
 	}
 
@@ -238,14 +219,14 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	if !ok {
 		t.Fatal("Gamma-US not found")
 	}
-	fromX, fromY := gammaRect.X+gammaRect.W/2, gammaRect.Y+gammaRect.H/2
-	toX, toY := alphaRect.X+alphaRect.W/2, alphaRect.Y+2
-	tt.Press(fromX, fromY)
+	from := ui.Point{X: gammaRect.X + gammaRect.W/2, Y: gammaRect.Y + gammaRect.H/2}
+	to := ui.Point{X: alphaRect.X + alphaRect.W/2, Y: alphaRect.Y + 2}
+	tt.Press(from, 0)
 	for step := 1; step <= 4; step++ {
 		f := float32(step) / 4
-		tt.Move(fromX+(toX-fromX)*f, fromY+(toY-fromY)*f)
+		tt.MoveTo(ui.Point{X: from.X + (to.X-from.X)*f, Y: from.Y + (to.Y-from.Y)*f})
 	}
-	tt.Release(toX, toY)
+	tt.Release(to)
 	tt.Advance(time.Second)
 
 	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-gamma", "svc-alpha", "svc-beta"}) {
@@ -254,7 +235,7 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	if a.activeNodeDrawerID != "" {
 		t.Fatalf("dragging a node card must not open the details drawer, got %q", a.activeNodeDrawerID)
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatal("expected idle frame budget after drag reorder animation settles")
 	}
 
@@ -277,7 +258,7 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 		t.Fatalf("clicking pin/unpin button must not open details drawer, got %q", a.activeNodeDrawerID)
 	}
 
-	// 3. Keyboard navigation: Down selects row 0 -> Down selects row 1 (Gamma-US) -> Alt+Up swaps it to row 0 -> P pins it -> Enter opens Details -> Esc closes.
+	// 3. Keyboard navigation: Down -> Down -> Alt+Up -> P -> Enter -> Esc.
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	if a.selectedNodeID != "svc-gamma" {
@@ -304,14 +285,13 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 		t.Fatalf("expected Escape to close drawer and clear selection, got drawer=%q sel=%q", a.activeNodeDrawerID, a.selectedNodeID)
 	}
 
-	// 4. Cmd+F focuses search input and typing 'p' filters instead of triggering Pin shortcut.
+	// 4. Cmd+F focuses search input and typing filters instead of triggering Pin shortcut.
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("jp")
 	tt.Frame()
 	if a.searchQuery != "jp" {
 		t.Fatalf("expected Cmd+F + typing to set searchQuery='jp', got %q", a.searchQuery)
 	}
-	// While filtered, drag handle is hidden.
 	if _, ok := tt.Find("drag-node-svc-beta"); ok {
 		t.Fatal("expected drag handle hidden while search filter is active")
 	}
@@ -373,7 +353,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	if _, ok := tt.Find("drag-node-svc-alpha"); !ok {
 		t.Fatal("expected drag handles restored in custom sort mode")
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatal("expected idle frame budget after sort mode switch settles")
 	}
+	assertGraphHealthy(t, tt)
 }

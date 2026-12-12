@@ -34,7 +34,7 @@ func (a *app) installAppMenu() {
 				Click: func(*mygo.MenuItem, *mygo.Window) {
 					a.showMainWindow()
 					a.dispatchUI(func() {
-						a.activeTab = TabSettings
+						a.setActiveTab(TabSettings)
 					})
 				},
 			},

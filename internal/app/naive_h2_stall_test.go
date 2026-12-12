@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -13,6 +11,7 @@ import (
 	"naive-client/locales"
 )
 
+// Verifies slow download speed alone does not mark Naive H2 or QUIC nodes unhealthy.
 func TestNaiveH2_SlowDownloadDoesNotTriggerUnhealthy(t *testing.T) {
 	h2Svc := config.Service{
 		ID:       "svc-naive-h2",
@@ -59,8 +58,10 @@ func TestNaiveH2_SlowDownloadDoesNotTriggerUnhealthy(t *testing.T) {
 	if _, ok := tt.Find(cat.StatusUnhealthy()); ok {
 		t.Fatalf("did not expect %q badge on card for slow download speed alone", cat.StatusUnhealthy())
 	}
+	assertGraphHealthy(t, tt)
 }
 
+// Verifies HTTP/2 Naive sidecar exposes Restart Node in overflow menu while QUIC nodes exclude it.
 func TestNaiveH2_CardOverflowMenuRestartAndQuicExclusion(t *testing.T) {
 	h2Svc := config.Service{
 		ID:       "svc-h2-menu",
@@ -98,7 +99,6 @@ func TestNaiveH2_CardOverflowMenuRestartAndQuicExclusion(t *testing.T) {
 	tt.Frame()
 	cat := a.catalog()
 
-	// 1. QUIC Naive nodes (direct and chained) must not expose the HTTP/2 restart action in overflow menu.
 	for _, svc := range []config.Service{quicSvc, quicChainSvc} {
 		if err := tt.Click(cat.MoreActionsForNode(svc.Name)); err != nil {
 			t.Fatalf("open overflow menu for %s: %v", svc.Name, err)
@@ -111,7 +111,6 @@ func TestNaiveH2_CardOverflowMenuRestartAndQuicExclusion(t *testing.T) {
 		tt.Frame()
 	}
 
-	// 2. HTTP/2 Naive sidecar exposes Restart Node in overflow menu and clicking it restarts the service.
 	if err := tt.Click(cat.MoreActionsForNode(h2Svc.Name)); err != nil {
 		t.Fatalf("open overflow menu for %s: %v", h2Svc.Name, err)
 	}
@@ -134,8 +133,10 @@ func TestNaiveH2_CardOverflowMenuRestartAndQuicExclusion(t *testing.T) {
 	if !tt.HasText(cat.ToastServiceRestarted(h2Svc.Name)) {
 		t.Fatalf("expected restart toast %q, got texts: %v", cat.ToastServiceRestarted(h2Svc.Name), tt.Texts())
 	}
+	assertGraphHealthy(t, tt)
 }
 
+// Verifies node drawer HTTP/2 hint, disabled restart while stopped, active restart while running, and QUIC exclusion.
 func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 	h2Svc := config.Service{
 		ID:       "svc-h2-drawer",
@@ -157,14 +158,12 @@ func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{h2Svc, quicSvc})
 	cat := a.catalog()
 
-	// 1. QUIC node drawer must not show HTTP/2 hint or H2 restart action even when speed is low.
 	a.mgr.SetStatusForTest(quicSvc.ID, runner.Status{
 		State:         runner.StateRunning,
 		Latency:       138 * time.Millisecond,
 		DownloadSpeed: 52 * 1024,
 	})
-	a.activeNodeDrawerID = quicSvc.ID
-	tt.Frame()
+	a.setActiveNodeDrawerID(quicSvc.ID)
 	tt.Advance(300 * time.Millisecond)
 	if tt.HasText(cat.NaiveH2TelemetryHint()) {
 		t.Fatalf("did not expect HTTP/2 telemetry hint in QUIC node drawer")
@@ -173,8 +172,7 @@ func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 		t.Fatalf("did not expect %q in QUIC node drawer", cat.ActionRestartNode())
 	}
 
-	// 2. Stopped HTTP/2 Naive sidecar shows subtle HTTP/2 hint, but restart button is disabled.
-	a.activeNodeDrawerID = h2Svc.ID
+	a.setActiveNodeDrawerID(h2Svc.ID)
 	tt.Frame()
 	if !tt.HasText(cat.NaiveH2TelemetryHint()) {
 		t.Fatalf("expected HTTP/2 telemetry hint in HTTP/2 Naive node drawer")
@@ -185,14 +183,12 @@ func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 		t.Fatalf("expected stopped node restart button to be disabled")
 	}
 
-	// 3. Running HTTP/2 Naive sidecar (even with slow download speed) stays non-unhealthy and allows one-click restart.
 	a.mgr.SetStatusForTest(h2Svc.ID, runner.Status{
 		State:         runner.StateRunning,
 		Latency:       138 * time.Millisecond,
 		DownloadSpeed: 52 * 1024,
 	})
-	a.state.Language = locales.LangEn
-	a.applyLanguagePolicy()
+	a.setLanguage(locales.LangEn)
 	tt.Frame()
 	enCat := a.catalog()
 
@@ -210,4 +206,5 @@ func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 	if !tt.HasText(enCat.ToastServiceRestarted(h2Svc.Name)) {
 		t.Fatalf("expected English restart toast %q, got texts: %v", enCat.ToastServiceRestarted(h2Svc.Name), tt.Texts())
 	}
+	assertGraphHealthy(t, tt)
 }

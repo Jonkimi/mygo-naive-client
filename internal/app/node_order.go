@@ -22,8 +22,11 @@ func (a *app) setNodeSortMode(mode string) {
 	norm := normalizeNodeSortMode(mode)
 	changed := a.state.NodeSortMode != norm
 	a.state.NodeSortMode = norm
-	a.openNodeMenuID = ""
-	a.openBatchMenu = false
+	a.setOpenNodeMenuID("")
+	a.setOpenBatchMenu(false)
+	if a.sig.nodeSortMode != nil {
+		a.sig.nodeSortMode.Set(norm)
+	}
 	if norm == nodeSortLatency {
 		a.refreshLatencySortSnapshot()
 	} else {
@@ -142,6 +145,7 @@ func (a *app) refreshLatencySortSnapshot() {
 	}
 	a.latencySortOrder = ids
 	a.latencySortReady = true
+	bumpRev(a.sig.latencySortRev)
 }
 
 // orderedServices returns a copy of a.state.Services ordered according to Pinned
@@ -286,8 +290,8 @@ func (a *app) moveServiceBy(id string, delta int) bool {
 	}
 	normalized[idx], normalized[target] = normalized[target], normalized[idx]
 	a.state.Services = normalized
-	a.openNodeMenuID = ""
-	a.openBatchMenu = false
+	a.setOpenNodeMenuID("")
+	a.setOpenBatchMenu(false)
 	a.refreshServicesSnapshot()
 	a.saveState()
 	a.rebuildTrayMenu()
@@ -324,8 +328,8 @@ func (a *app) togglePinService(id string) bool {
 	}
 
 	a.state.Services = slices.Insert(remaining, insertAt, svc)
-	a.openNodeMenuID = ""
-	a.openBatchMenu = false
+	a.setOpenNodeMenuID("")
+	a.setOpenBatchMenu(false)
 	if a.latencySortReady && a.nodeSortMode() == nodeSortLatency {
 		a.refreshLatencySortSnapshot()
 	}
@@ -366,10 +370,13 @@ func (a *app) moveServiceToTop(id string) bool {
 
 	a.state.Services = slices.Insert(remaining, insertAt, svc)
 	a.state.NodeSortMode = nodeSortCustom
+	if a.sig.nodeSortMode != nil {
+		a.sig.nodeSortMode.Set(nodeSortCustom)
+	}
 	a.latencySortReady = false
 	a.latencySortOrder = nil
-	a.openNodeMenuID = ""
-	a.openBatchMenu = false
+	a.setOpenNodeMenuID("")
+	a.setOpenBatchMenu(false)
 	a.refreshServicesSnapshot()
 	a.saveState()
 	a.rebuildTrayMenu()

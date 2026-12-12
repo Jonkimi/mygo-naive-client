@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -47,7 +45,7 @@ func TestServiceCard_ErrorBannerCopyAndMissingCoreGuidance(t *testing.T) {
 	}
 
 	// Switch back to TabNodes
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	// 3. Verify copy error button copies the error and toasts feedback
@@ -73,8 +71,7 @@ func TestServiceCard_ErrorBannerCopyAndMissingCoreGuidance(t *testing.T) {
 	}
 
 	// 5. Test English locale switching on the error banner
-	a.state.Language = locales.LangEn
-	a.applyLanguagePolicy()
+	a.setLanguage(locales.LangEn)
 	tt.Frame()
 
 	enCat := a.catalog()
@@ -82,38 +79,10 @@ func TestServiceCard_ErrorBannerCopyAndMissingCoreGuidance(t *testing.T) {
 		t.Fatalf("expected English missing core error %q, got texts: %v",
 			enCat.CoreMissingNaiveError(), tt.Texts())
 	}
+	assertGraphHealthy(t, tt)
 }
 
-// Tests that tailnet error banner allows copying the error message.
-func TestTailnetErrorBanner_CopyError(t *testing.T) {
-	a, tt, _ := newTestApp(t, []config.Service{})
-
-	a.activeTab = TabTailnet
-	tt.Frame()
-
-	// Set an error on tailnet manager
-	testErr := "tailscale auth failed: key expired"
-	a.tailnetMgr.SetError(testErr)
-	tt.Frame()
-
-	if !tt.HasText(testErr) {
-		t.Fatalf("expected tailnet error banner to display %q, got texts: %v", testErr, tt.Texts())
-	}
-
-	// Click copy tailnet error
-	if err := tt.Click("btn-copy-tailnet-error"); err != nil {
-		t.Fatalf("failed to click btn-copy-tailnet-error: %v", err)
-	}
-	tt.Frame()
-
-	if a.clipboardMem != testErr {
-		t.Fatalf("expected clipboard = %q, got %q", testErr, a.clipboardMem)
-	}
-	if !tt.HasText(a.catalog().ToastErrorCopied()) {
-		t.Fatalf("expected toast %q, got texts: %v", a.catalog().ToastErrorCopied(), tt.Texts())
-	}
-}
-
+// Tests that a WARP unhealthy banner displays localized diagnostics in Chinese and English and navigates to TabCloudflare.
 func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 	svc := config.Service{
 		ID:       "warp-direct-test",
@@ -126,7 +95,6 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 	a.state.Cloudflare.Account.WGPrivateKey = "key-ok"
 	a.saveState()
 
-	// Inject probe failure
 	stUnhealthy := runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
@@ -134,7 +102,6 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 	a.mgr.SetStatusForTest(svc.ID, stUnhealthy)
 	tt.Frame()
 
-	// 1. In Simplified Chinese
 	catZh := a.catalog()
 	if !tt.HasText(catZh.StatusUnhealthy()) {
 		t.Errorf("expected Chinese StatusUnhealthy %q", catZh.StatusUnhealthy())
@@ -143,9 +110,7 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 		t.Errorf("expected Chinese DiagnosticTitle %q", catZh.NodeUnhealthyDiagnosticTitle())
 	}
 
-	// 2. Switch to English
-	a.state.Language = locales.LangEn
-	a.applyLanguagePolicy()
+	a.setLanguage(locales.LangEn)
 	tt.Frame()
 
 	catEn := a.catalog()
@@ -159,7 +124,6 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 		t.Errorf("expected English ActionGoToCloudflare %q", catEn.ActionGoToCloudflare())
 	}
 
-	// 3. Click "Cloudflare Settings" button to switch tabs
 	if err := tt.Click(catEn.ActionGoToCloudflare()); err != nil {
 		t.Fatalf("failed to click '%s': %v", catEn.ActionGoToCloudflare(), err)
 	}
@@ -167,4 +131,5 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 	if a.activeTab != TabCloudflare {
 		t.Errorf("expected activeTab to switch to TabCloudflare, got %v", a.activeTab)
 	}
+	assertGraphHealthy(t, tt)
 }

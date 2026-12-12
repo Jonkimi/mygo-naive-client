@@ -378,13 +378,16 @@ func (a *app) localizedRuleDescription(rule routing.Rule) string {
 
 func (a *app) toggleSidebar() {
 	a.state.SidebarCollapsed = !a.state.SidebarCollapsed
-	a.saveState()
-	if a.win != nil {
-		a.win.Invalidate()
+	if a.sig.sidebarCollapsed != nil {
+		a.sig.sidebarCollapsed.Set(a.state.SidebarCollapsed)
 	}
+	a.saveState()
 }
 
 func (a *app) applyLanguagePolicy() {
+	if a.sig.language != nil {
+		a.sig.language.Set(a.state.Language)
+	}
 	if a.headless {
 		return
 	}
@@ -576,13 +579,9 @@ func newApp(dataDir string) *app {
 		quitCh:         make(chan struct{}),
 	}
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
-		if a.win != nil {
-			a.win.Update(func() {
-				if a.activeTab == TabLogs && a.logsSubTab == 0 && !a.logsPaused {
-					a.win.Invalidate()
-				}
-			})
-		}
+		a.dispatchUI(func() {
+			bumpRev(a.sig.logStreamRev)
+		})
 	})
 	if st.AutoProbeInterval > 0 {
 		a.tracker.SetProbeInterval(time.Duration(st.AutoProbeInterval) * time.Minute)
@@ -684,13 +683,11 @@ func (a *app) initSubsystems() {
 		})
 	}
 	a.mgr.OnLog = func(id string) {
-		if a.win != nil {
-			a.win.Update(func() {
-				if (a.activeLogDrawerID == id && !a.logDrawerPaused) || a.expandedLogs[id] || (a.activeTab == TabLogs && a.logsSubTab == 1 && !a.logsPaused && (a.logsSelectedNodeID == id || a.logsSelectedNodeID == "")) {
-					a.win.Invalidate()
-				}
-			})
-		}
+		a.dispatchUI(func() {
+			if (a.activeLogDrawerID == id && !a.logDrawerPaused) || a.expandedLogs[id] || (a.activeTab == TabLogs && a.logsSubTab == 1 && !a.logsPaused && (a.logsSelectedNodeID == id || a.logsSelectedNodeID == "")) {
+				bumpRev(a.sig.logStreamRev)
+			}
+		})
 	}
 	a.mgr.OnProbeSuccess = func(id string, rtt time.Duration) {
 		if a.tracker != nil {
@@ -785,6 +782,9 @@ func (a *app) initSubsystems() {
 		firstEvent := true
 		prevSig := ""
 		a.tailnetUnsub = a.tailnetMgr.Subscribe(func(st tailnet.Status) {
+			a.dispatchUI(func() {
+				bumpRev(a.sig.tailnetRev)
+			})
 			var hostIface string
 			if st.ActiveMode == tailnet.ModeHost && st.BackendState == "Running" {
 				hostIface = a.tailnetMgr.GetHostInterface()
@@ -1597,7 +1597,7 @@ func (a *app) notifyTelemetryUI() {
 		a.lastTelemetryUI = now
 		a.telemetryPending = false
 		a.telemetryUIMu.Unlock()
-		a.dispatchUI(nil)
+		a.dispatchUI(a.bumpTelemetrySignals)
 		return
 	}
 	if !a.telemetryPending {
@@ -1608,7 +1608,7 @@ func (a *app) notifyTelemetryUI() {
 			a.lastTelemetryUI = time.Now()
 			a.telemetryPending = false
 			a.telemetryUIMu.Unlock()
-			a.dispatchUI(nil)
+			a.dispatchUI(a.bumpTelemetrySignals)
 		})
 	}
 	a.telemetryUIMu.Unlock()
@@ -1995,6 +1995,7 @@ func (a *app) triggerBatchTest() {
 		}
 		a.batchTesting = false
 		a.batchStage = ""
+		a.syncBatchSignals()
 		a.toast("已取消测速")
 		return
 	}
@@ -2016,6 +2017,7 @@ func (a *app) triggerBatchTest() {
 	a.batchCancel = cancel
 	a.batchTesting = true
 	a.batchStage = "测延迟中..."
+	a.syncBatchSignals()
 
 	downloadURL := a.state.DownloadTestURL
 	probeURLs := make(map[string]string, len(targets))
@@ -2032,6 +2034,7 @@ func (a *app) triggerBatchTest() {
 				a.batchTesting = false
 				a.batchStage = ""
 				a.batchCancel = nil
+				a.syncBatchSignals()
 				if a.nodeSortMode() == nodeSortLatency {
 					a.refreshLatencySortSnapshot()
 				}
@@ -2069,6 +2072,7 @@ func (a *app) triggerBatchTest() {
 					return
 				}
 				a.batchStage = fmt.Sprintf("测速中 (%d/%d)...", idx, total)
+				a.syncBatchSignals()
 			})
 			_, _ = a.mgr.DownloadTestServiceCtx(ctx, svc, downloadURL)
 		}
@@ -3227,6 +3231,9 @@ func (a *app) setLastGatewayErr(err error) {
 	a.gatewayMu.Lock()
 	a.lastGatewayErr = err
 	a.gatewayMu.Unlock()
+	a.dispatchUI(func() {
+		bumpRev(a.sig.gatewayStatusRev)
+	})
 }
 
 func (a *app) getTrafficMode() string {
@@ -3248,6 +3255,9 @@ func (a *app) setTrafficModeState(mode string) {
 		a.gwSnap.TrafficMode = mode
 	}
 	a.gatewayMu.Unlock()
+	if a.sig.trafficMode != nil {
+		a.sig.trafficMode.Set(mode)
+	}
 }
 
 func (a *app) setSnapshotTrafficModeLocked(mode string) {

@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -7,6 +5,7 @@ import (
 	"runtime"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sagernet/sing-box/constant"
 
@@ -15,6 +14,152 @@ import (
 )
 
 const collapsedTileSize float32 = 36
+
+var (
+	sidebarWidthTransition = &ui.Transition{
+		Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.04}},
+		Width:     true,
+	}
+
+	colSidebarBarUnlit = s.LightDark(lightPalette.borderSubtle, darkPalette.textDim)
+
+	styleSidebarShell = s.Of(
+		s.Padding(10, 10, 10, 10),
+		s.Gap(8),
+		s.Overflow(s.Clip),
+		s.Background(pal.sidebarBg),
+		s.BorderWidth(0, 1, 0, 0),
+		s.BorderColor(pal.borderSubtle),
+		ui.Animate(sidebarWidthTransition),
+	)
+	styleSidebarBrandBadge = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Width(collapsedTileSize),
+		s.Height(collapsedTileSize),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.accentBg),
+	)
+	styleSidebarBrandTitle = s.Of(
+		s.FontSize(dsFontDrawerTitle),
+		s.FontWeight(s.Bold),
+		s.TextColor(pal.text),
+		s.NoWrap(true),
+	)
+	styleSidebarToggleCollapsed = s.Of(
+		s.Width(collapsedTileSize),
+		s.Height(collapsedTileSize),
+		s.Radius(dsRadiusMD),
+		s.Background(s.Transparent),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarToggleExpanded = s.Of(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(8),
+		s.Height(collapsedTileSize),
+		s.PaddingX(10),
+		s.Radius(dsRadiusMD),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarNavCollapsed = s.Of(
+		s.Width(collapsedTileSize),
+		s.Height(collapsedTileSize),
+		s.Radius(dsRadiusMD),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarNavExpanded = s.Of(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(8),
+		s.Height(collapsedTileSize),
+		s.PaddingX(10),
+		s.Radius(dsRadiusMD),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarEngineCardCollapsed = s.Of(
+		s.Width(collapsedTileSize),
+		s.Height(91),
+		s.Padding(6, 2, 6, 2),
+		s.Gap(dsSpaceXS),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+		s.Align(s.Center),
+	)
+	styleSidebarEngineCardExpanded = s.Of(
+		s.Height(91),
+		s.Padding(6, 8, 6, 8),
+		s.Gap(dsSpaceXS),
+		s.Radius(dsRadiusMD),
+		s.Background(pal.card),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleSidebarMiniRowBtn = s.Of(
+		s.Width(s.Fill),
+		s.Height(22),
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Padding(0, 4, 0, 4),
+		s.Radius(dsRadiusSM),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarCollapsedDotBtn = s.Of(
+		s.Width(28),
+		s.Height(22),
+		s.Radius(dsRadiusXS),
+		s.Background(s.Transparent),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarCollapsedModeBtn = s.Of(
+		s.Direction(s.Vertical),
+		s.Grow(1),
+		s.Height(22),
+		s.Radius(3),
+		s.Background(s.Transparent),
+		s.Align(s.Center),
+		s.Justify(s.End),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.elevated)),
+	)
+	styleSidebarExpandedModeBtn = s.Of(
+		s.Grow(1),
+		s.Justify(s.Center),
+		s.Align(s.Center),
+		s.Height(22),
+		s.Radius(dsRadiusXS),
+		s.Hover(s.Background(pal.cardHover)),
+		s.Pressed(s.Background(pal.borderSubtle)),
+	)
+	styleSidebarTooltipBox = s.Of(
+		s.Attach(s.AnchorRight, s.AnchorLeft),
+		s.Margin(0, 0, 0, dsSpaceMD),
+		s.Padding(10, 12, 10, 12),
+		s.Radius(dsRadiusMD),
+		s.Background(darkPalette.card),
+		s.BorderWidth(1),
+		s.BorderColor(darkPalette.border),
+		s.Shadow(darkPalette.popoverShadow()),
+	)
+)
 
 func primaryShortcutLabel(key string) string {
 	return formatPrimaryShortcutForOS(runtime.GOOS, key)
@@ -27,233 +172,252 @@ func formatPrimaryShortcutForOS(goos, key string) string {
 	return "Ctrl+" + key
 }
 
-func renderSidebarShortcutHint(c *ui.Context, p palette, shortcut string) {
-	row := ui.Row(c).AlignItems(ui.Center)
+func renderSidebarShortcutHint(shortcut string) {
+	st := s.Of(s.Align(s.Center), s.MinWidth(36), s.Justify(s.End))
 	if runtime.GOOS == "darwin" {
-		row.Width(24).Justify(ui.Start)
-	} else {
-		row.MinWidth(36).Justify(ui.End)
+		st = s.Of(s.Align(s.Center), s.Width(24), s.Justify(s.Start))
 	}
-	row.Children(func() {
-		ui.Text(c, shortcut).FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
+	ui.Row().Style(st).Children(func() {
+		ui.Text(shortcut).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
 	})
 }
 
-func (a *app) renderSidebar(c *ui.Context, p palette) {
-	cat := a.catalog()
-	collapsed := a.state.SidebarCollapsed
+func (a *app) renderSidebar() {
+	tabSel := ui.NewSelector(a.sig.activeTab)
 
-	var targetWidth float32 = 190
-	if runtime.GOOS != "darwin" {
-		targetWidth = 204
-	}
-	if collapsed {
-		targetWidth = 56
-	}
-
-	sidebar := ui.Column(c.Key("sidebar"))
-	if collapsed {
-		sidebar.AlignItems(ui.Center)
-	}
-	anim := ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.04}}
-	width := sidebar.AnimateTo("width", targetWidth, anim)
-
-	sidebar.
-		Width(width).
-		Padding(10, 10, 10, 10).Gap(8).
-		Clip().
-		Background(p.sidebarBg).
-		BorderWidth(0, 1, 0, 0).BorderColor(p.borderSubtle).
-		Children(func() {
-			// Brand header with window control clearance
-			a.renderSidebarHeader(c, p, collapsed)
-
-			// Navigation items
-			navCol := ui.Column(c).Fill().Gap(4)
-			if collapsed {
-				navCol.AlignItems(ui.Center)
+	sidebar := ui.Column().Key("sidebar").Style(
+		styleSidebarShell,
+		s.Dynamic(func() s.Attr {
+			collapsed := a.sig.sidebarCollapsed.Get()
+			var targetWidth float32 = 190
+			if runtime.GOOS != "darwin" {
+				targetWidth = 204
 			}
-			navCol.Children(func() {
-				a.renderNavItem(c, p, TabDashboard, iconNavDashboard, cat.NavDashboard(), primaryShortcutLabel("1"), collapsed)
-				a.renderNavItem(c, p, TabNodes, iconNavNodes, cat.NavNodes(), primaryShortcutLabel("2"), collapsed)
-				a.renderNavItem(c, p, TabRouting, iconNavRouting, cat.NavRouting(), primaryShortcutLabel("3"), collapsed)
-				a.renderNavItem(c, p, TabInsights, iconNavInsights, cat.NavInsights(), primaryShortcutLabel("4"), collapsed)
-				a.renderNavItem(c, p, TabTailnet, iconNavTailnet, cat.NavTailnet(), primaryShortcutLabel("5"), collapsed)
-				a.renderNavItem(c, p, TabCloudflare, iconNavCloudflare, cat.NavCloudflare(), primaryShortcutLabel("6"), collapsed)
-				a.renderNavItem(c, p, TabLogs, iconTerminal, cat.NavLogs(), primaryShortcutLabel("7"), collapsed)
-				a.renderNavItem(c, p, TabSettings, iconNavSettings, cat.NavSettings(), primaryShortcutLabel(","), collapsed)
-			})
+			if collapsed {
+				return s.Of(s.Width(56), s.Align(s.Center))
+			}
+			return s.Width(targetWidth)
+		}),
+	)
 
-			// Spacer
-			ui.Box(c).Grow(1)
+	sidebar.Children(func() {
+		// Brand header
+		a.renderSidebarHeader()
 
-			// Multi-engine status pill (sing-box + sidecars)
-			a.renderSidebarEngineStatusPill(c, p, collapsed)
-
-			// Dedicated collapse/expand toggle button at bottom of navigation
-			a.renderSidebarToggleButton(c, p, collapsed)
+		// Navigation items
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Gap(4),
+			s.Dynamic(func() s.Attr {
+				if a.sig.sidebarCollapsed.Get() {
+					return s.Align(s.Center)
+				}
+				return s.Attr{}
+			}),
+		).Children(func() {
+			a.renderNavItem(tabSel, TabDashboard, iconNavDashboard, func() string { return a.catalogTracked().NavDashboard() }, primaryShortcutLabel("1"))
+			a.renderNavItem(tabSel, TabNodes, iconNavNodes, func() string { return a.catalogTracked().NavNodes() }, primaryShortcutLabel("2"))
+			a.renderNavItem(tabSel, TabRouting, iconNavRouting, func() string { return a.catalogTracked().NavRouting() }, primaryShortcutLabel("3"))
+			a.renderNavItem(tabSel, TabInsights, iconNavInsights, func() string { return a.catalogTracked().NavInsights() }, primaryShortcutLabel("4"))
+			a.renderNavItem(tabSel, TabTailnet, iconNavTailnet, func() string { return a.catalogTracked().NavTailnet() }, primaryShortcutLabel("5"))
+			a.renderNavItem(tabSel, TabCloudflare, iconNavCloudflare, func() string { return a.catalogTracked().NavCloudflare() }, primaryShortcutLabel("6"))
+			a.renderNavItem(tabSel, TabLogs, iconTerminal, func() string { return a.catalogTracked().NavLogs() }, primaryShortcutLabel("7"))
+			a.renderNavItem(tabSel, TabSettings, iconNavSettings, func() string { return a.catalogTracked().NavSettings() }, primaryShortcutLabel(","))
 		})
+
+		// Spacer
+		ui.Box().Style(s.Grow(1))
+
+		// Multi-engine status pill (sing-box + sidecars + tailnet)
+		a.renderSidebarEngineStatusPill()
+
+		// Dedicated collapse/expand toggle button at bottom of navigation
+		a.renderSidebarToggleButton()
+	})
 }
 
-func (a *app) renderSidebarHeader(c *ui.Context, p palette, collapsed bool) {
-	if collapsed {
-		ui.Column(c).AlignItems(ui.Center).Padding(4, 0, 6, 0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).
-				Size(collapsedTileSize, collapsedTileSize).Radius(dsRadiusMD).Background(p.accentBg).
-				Children(func() {
-					ui.Image(c, iconBrandFor(p.dark)).Size(18, 18)
-				})
-		})
-		return
+func (a *app) renderSidebarHeader() {
+	c := ui.Current()
+	brandImg := func() ui.ImageSource {
+		return iconBrandFor(c.Theme().Dark)
 	}
-
-	ui.Row(c).AlignItems(ui.Center).Padding(4, 2, 6, 2).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).
-				Size(collapsedTileSize, collapsedTileSize).Radius(dsRadiusMD).Background(p.accentBg).
-				Children(func() {
-					ui.Image(c, iconBrandFor(p.dark)).Size(18, 18)
+	ui.Show(a.sig.sidebarCollapsed.Get, func() {
+		ui.Column().Style(s.Align(s.Center), s.Padding(4, 0, 6, 0)).Children(func() {
+			ui.Row().Style(styleSidebarBrandBadge).Children(func() {
+				ui.Image(brandImg).Style(s.Width(18), s.Height(18))
+			})
+		})
+	}, func() {
+		ui.Row().Style(s.Align(s.Center), s.Padding(4, 2, 6, 2)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Row().Style(styleSidebarBrandBadge).Children(func() {
+					ui.Image(brandImg).Style(s.Width(18), s.Height(18))
 				})
-			ui.Text(c, "NaiveClient").FontSize(dsFontDrawerTitle).FontWeight(700).TextColor(p.text).NoWrap()
+				ui.Text("NaiveClient").Style(styleSidebarBrandTitle)
+			})
 		})
 	})
 }
 
-func (a *app) renderSidebarToggleButton(c *ui.Context, p palette, collapsed bool) {
-	cat := a.catalog()
+func (a *app) renderSidebarToggleButton() {
 	toggleShortcut := primaryShortcutLabel("B")
 
-	if collapsed {
-		btn := ui.ButtonBase(c.Key("btn-sidebar-toggle-bottom")).
-			Label(cat.SidebarExpand()).
-			Size(collapsedTileSize, collapsedTileSize).Radius(dsRadiusMD).
-			Background(ui.Transparent).
-			AlignItems(ui.Center).Justify(ui.Center).
-			Tooltip(fmt.Sprintf("%s (%s)", cat.SidebarExpand(), toggleShortcut)).
+	ui.Show(a.sig.sidebarCollapsed.Get, func() {
+		ui.ButtonBase().
+			Key("btn-sidebar-toggle-bottom").
+			Label(func() string { return a.catalogTracked().SidebarExpand() }).
+			Tooltip(func() string { return fmt.Sprintf("%s (%s)", a.catalogTracked().SidebarExpand(), toggleShortcut) }).
+			Style(styleSidebarToggleCollapsed).
+			OnClick(a.toggleSidebar).
 			Children(func() {
-				ui.Icon(c, iconSidebarExpand).Size(16, 16).TextColor(p.textDim)
+				ui.Icon(iconSidebarExpand).Style(s.Width(16), s.Height(16), s.TextColor(pal.textDim))
 			})
-		if btn.Pressed() {
-			btn.Background(p.elevated)
-		} else if btn.Hovered() {
-			btn.Background(p.cardHover)
-		}
-		if btn.Clicked() {
-			a.toggleSidebar()
-		}
-		return
-	}
-
-	btn := ui.ButtonBase(c.Key("btn-sidebar-toggle-bottom")).
-		Label(cat.SidebarCollapse()).
-		FillWidth().
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-		Height(collapsedTileSize).PaddingX(10).Radius(dsRadiusMD).
-		Background(ui.Transparent).
-		Tooltip(fmt.Sprintf("%s (%s)", cat.SidebarCollapse(), toggleShortcut)).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(9).Children(func() {
-				ui.Icon(c, iconSidebarCollapse).Size(16, 16).TextColor(p.textDim)
-				ui.Text(c, cat.SidebarCollapse()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
+	}, func() {
+		ui.ButtonBase().
+			Key("btn-sidebar-toggle-bottom").
+			Label(func() string { return a.catalogTracked().SidebarCollapse() }).
+			Tooltip(func() string { return fmt.Sprintf("%s (%s)", a.catalogTracked().SidebarCollapse(), toggleShortcut) }).
+			Style(styleSidebarToggleExpanded).
+			OnClick(a.toggleSidebar).
+			Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(9)).Children(func() {
+					ui.Icon(iconSidebarCollapse).Style(s.Width(16), s.Height(16), s.TextColor(pal.textDim))
+					ui.Text(func() string { return a.catalogTracked().SidebarCollapse() }).
+						Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
+				})
+				renderSidebarShortcutHint(toggleShortcut)
 			})
-			renderSidebarShortcutHint(c, p, toggleShortcut)
-		})
-	if btn.Pressed() {
-		btn.Background(p.elevated)
-	} else if btn.Hovered() {
-		btn.Background(p.cardHover)
-	}
-	if btn.Clicked() {
-		a.toggleSidebar()
-	}
+	})
 }
 
-func (a *app) renderNavItem(c *ui.Context, p palette, tab TabID, icon *ui.SVG, label, shortcut string, collapsed bool) {
-	active := a.activeTab == tab
-	bg := ui.Transparent
-	fg := p.textMuted
-	weight := 400
-	if active {
-		bg = p.elevated
-		fg = p.navActiveColor()
-		weight = 600
-	}
-
-	hasBadge := tab == TabSettings && (a.localVersion == "" || a.hasUpdate || a.hasXrayUpdate)
+func (a *app) renderNavItem(tabSel *ui.Selector[TabID], tab TabID, icon *ui.SVG, label func() string, shortcut string) {
 	key := fmt.Sprintf("nav-item-%d", tab)
-	if collapsed {
-		tip := fmt.Sprintf("%s (%s)", label, shortcut)
-		btn := ui.ButtonBase(c.Key(key)).
+	hasBadge := func() bool {
+		if tab != TabSettings {
+			return false
+		}
+		_ = a.sig.coreVersionsRev.Get()
+		return a.localVersion == "" || a.hasUpdate || a.hasXrayUpdate
+	}
+	fgColor := func() s.Color {
+		if tabSel.Is(tab) {
+			return pal.navActiveColor()
+		}
+		return pal.textMuted
+	}
+	bgColor := func() s.Color {
+		if tabSel.Is(tab) {
+			return pal.elevated
+		}
+		return s.Transparent
+	}
+
+	ui.Show(a.sig.sidebarCollapsed.Get, func() {
+		ui.ButtonBase().
+			Key(key).
 			Label(label).
-			Size(collapsedTileSize, collapsedTileSize).Radius(dsRadiusMD).
-			Background(bg).
-			AlignItems(ui.Center).Justify(ui.Center).
-			Tooltip(tip).
+			Tooltip(func() string { return fmt.Sprintf("%s (%s)", label(), shortcut) }).
+			Style(styleSidebarNavCollapsed, s.Background(bgColor)).
+			OnClick(func() { a.setActiveTab(tab) }).
 			Children(func() {
 				if icon != nil {
-					ui.Icon(c, icon).Size(16, 16).TextColor(fg)
+					ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(fgColor))
 				}
-				if hasBadge {
-					ui.Box(c).Absolute().Top(6).Right(6).Size(6, 6).Radius(dsRadiusPill).Background(p.amber)
-				}
+				ui.Show(hasBadge, func() {
+					ui.Box().Style(
+						s.Position(s.Absolute), s.Top(6), s.Right(6),
+						s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(pal.amber),
+					)
+				})
 			})
-		if !active {
-			if btn.Pressed() {
-				btn.Background(p.elevated)
-			} else if btn.Hovered() {
-				btn.Background(p.cardHover)
-			}
-		}
-		if btn.Clicked() {
-			a.activeTab = tab
-		}
-		return
-	}
-
-	btn := ui.ButtonBase(c.Key(key)).
-		Label(label).
-		FillWidth().
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-		Height(collapsedTileSize).PaddingX(10).Radius(dsRadiusMD).
-		Background(bg).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(9).Children(func() {
-				if icon != nil {
-					ui.Icon(c, icon).Size(16, 16).TextColor(fg)
-				}
-				ui.Text(c, label).FontSize(dsFontSectionTitle).FontWeight(weight).TextColor(fg).NoWrap()
-				if hasBadge {
-					ui.Box(c).Size(6, 6).Radius(dsRadiusPill).Background(p.amber)
-				}
+	}, func() {
+		ui.ButtonBase().
+			Key(key).
+			Label(label).
+			Style(styleSidebarNavExpanded, s.Background(bgColor)).
+			OnClick(func() { a.setActiveTab(tab) }).
+			Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(9)).Children(func() {
+					if icon != nil {
+						ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(fgColor))
+					}
+					ui.Text(label).Style(
+						s.FontSize(dsFontSectionTitle),
+						s.FontWeight(func() s.Weight {
+							if tabSel.Is(tab) {
+								return s.Semibold
+							}
+							return s.Regular
+						}),
+						s.TextColor(fgColor),
+						s.NoWrap(true),
+					)
+					ui.Show(hasBadge, func() {
+						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(pal.amber))
+					})
+				})
+				renderSidebarShortcutHint(shortcut)
 			})
-			renderSidebarShortcutHint(c, p, shortcut)
-		})
-
-	if !active {
-		if btn.Pressed() {
-			btn.Background(p.elevated)
-		} else if btn.Hovered() {
-			btn.Background(p.cardHover)
-		}
-	}
-	if btn.Clicked() {
-		a.activeTab = tab
-	}
+	})
 }
 
-func (a *app) renderSidebarEngineStatusPill(c *ui.Context, p palette, collapsed bool) {
-	cat := a.catalog()
+type sidebarEngineStatusSnapshot struct {
+	sbVer           string
+	runningSidecars int
+	missingCore     bool
+	hasAnyUpdate    bool
+	gwRunning       bool
+	gwAddr          string
+	gwDotColor      s.Color
+	gwBadgeText     string
+	gwBadgeFg       s.Color
+	gwBadgeBg       s.Color
+	gwDetail        string
+	gwTipColor      s.Color
+
+	tsDotColor   s.Color
+	tsBadgeText  string
+	tsBadgeFg    s.Color
+	tsBadgeBg    s.Color
+	tsModeName   string
+	tsIP         string
+	tsDetail     string
+	tsTipColor   s.Color
+	tsShowMode   bool
+
+	activeMode      string
+	activeModeLabel string
+	naiveText       string
+	naiveInstalled  bool
+	naiveHasUpd     bool
+	xrayText        string
+	xrayInstalled   bool
+	xrayHasUpd      bool
+}
+
+func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
+	cat := a.catalogTracked()
+	svcs := a.sig.services.Get()
+	runningSidecars := a.sig.runningCount.Get()
+	_ = a.sig.gatewayStatusRev.Get()
+	_ = a.sig.tailnetRev.Get()
+	_ = a.sig.coreVersionsRev.Get()
+	activeMode := a.sig.trafficMode.Get()
+	if activeMode == "" {
+		activeMode = "port"
+	}
+
 	sbVer := "v1.14.4"
 	if constant.Version != "" && constant.Version != "unknown" {
 		sbVer = constant.Version
 	}
 
-	runningSidecars := a.activeRunningCount()
 	needsNaive := false
 	needsXray := false
-	for _, s := range a.state.Services {
-		if s.EffectiveEngine() == config.EngineSidecar {
-			if s.EffectiveProtocol() == config.ProtoNaive {
+	for _, svc := range svcs {
+		if svc.EffectiveEngine() == config.EngineSidecar {
+			if svc.EffectiveProtocol() == config.ProtoNaive {
 				needsNaive = true
 			} else {
 				needsXray = true
@@ -272,37 +436,36 @@ func (a *app) renderSidebarEngineStatusPill(c *ui.Context, p palette, collapsed 
 		gwAddr = fmt.Sprintf("LAN :%d", gwPort)
 	}
 
-	// Gateway dot & badge colors
 	gwRunning := a.state.GatewayEnabled && a.getGateway() != nil
 	gwErr := a.getLastGatewayErr()
-	gwDotColor := p.textDim
+	gwDotColor := pal.textDim
 	gwBadgeText := ""
-	gwBadgeFg := p.textDim
-	gwBadgeBg := p.elevated
+	gwBadgeFg := pal.textDim
+	gwBadgeBg := pal.elevated
 
 	if !gwRunning {
 		if a.state.GatewayEnabled && gwErr != nil {
-			gwDotColor = p.red
+			gwDotColor = pal.red
 			gwBadgeText = cat.StatusError()
-			gwBadgeFg = p.redText
-			gwBadgeBg = p.redBg
+			gwBadgeFg = pal.redText
+			gwBadgeBg = pal.redBg
 		} else {
 			gwBadgeText = cat.TailnetModeOff()
 		}
 	} else {
-		gwDotColor = p.green
+		gwDotColor = pal.green
 	}
 
 	if missingCore {
-		gwDotColor = p.amber
+		gwDotColor = pal.amber
 		gwBadgeText = cat.EngineMissingSidecar()
-		gwBadgeFg = p.amberText
-		gwBadgeBg = p.amberBg
+		gwBadgeFg = pal.amberText
+		gwBadgeBg = pal.amberBg
 	} else if hasAnyUpdate {
-		gwDotColor = p.amber
+		gwDotColor = pal.amber
 		gwBadgeText = cat.UpdateAvailableBadge()
-		gwBadgeFg = p.amberText
-		gwBadgeBg = p.amberBg
+		gwBadgeFg = pal.amberText
+		gwBadgeBg = pal.amberBg
 	}
 
 	tp := darkPalette
@@ -315,15 +478,14 @@ func (a *app) renderSidebarEngineStatusPill(c *ui.Context, p palette, collapsed 
 		gwTipColor = tp.amberText
 	}
 
-	// Tailnet status
 	var ts tailnet.Status
 	if a.tailnetMgr != nil {
 		ts = a.tailnetMgr.Status()
 	}
-	tsDotColor := p.textDim
+	tsDotColor := pal.textDim
 	tsBadgeText := cat.TailnetModeOff()
-	tsBadgeFg := p.textDim
-	tsBadgeBg := p.elevated
+	tsBadgeFg := pal.textDim
+	tsBadgeBg := pal.elevated
 	var tsModeName string
 
 	tsIP := ""
@@ -339,29 +501,29 @@ func (a *app) renderSidebarEngineStatusPill(c *ui.Context, p palette, collapsed 
 		}
 		switch ts.BackendState {
 		case "Running":
-			tsDotColor = p.green
+			tsDotColor = pal.green
 			if tsIP == "" {
 				tsBadgeText = cat.TailnetStatusConnected()
 			} else {
 				tsBadgeText = ""
 			}
-			tsBadgeFg = p.accentText
-			tsBadgeBg = p.accentBg
+			tsBadgeFg = pal.accentText
+			tsBadgeBg = pal.accentBg
 		case "NeedsLogin":
-			tsDotColor = p.amber
+			tsDotColor = pal.amber
 			tsBadgeText = cat.TailnetStatusNeedsLogin()
-			tsBadgeFg = p.amberText
-			tsBadgeBg = p.amberBg
+			tsBadgeFg = pal.amberText
+			tsBadgeBg = pal.amberBg
 		case "Starting":
-			tsDotColor = p.amber
+			tsDotColor = pal.amber
 			tsBadgeText = cat.TailnetStarting()
-			tsBadgeFg = p.textDim
-			tsBadgeBg = p.elevated
+			tsBadgeFg = pal.textDim
+			tsBadgeBg = pal.elevated
 		default:
-			tsDotColor = p.textDim
+			tsDotColor = pal.textDim
 			tsBadgeText = cat.TailnetStatusOffline()
-			tsBadgeFg = p.textDim
-			tsBadgeBg = p.elevated
+			tsBadgeFg = pal.textDim
+			tsBadgeBg = pal.elevated
 		}
 	}
 
@@ -382,11 +544,6 @@ func (a *app) renderSidebarEngineStatusPill(c *ui.Context, p palette, collapsed 
 		}
 	}
 
-	// Mode handling
-	activeMode := a.getTrafficMode()
-	if activeMode == "" {
-		activeMode = "port"
-	}
 	var activeModeLabel string
 	switch activeMode {
 	case "sysproxy":
@@ -397,336 +554,369 @@ func (a *app) renderSidebarEngineStatusPill(c *ui.Context, p palette, collapsed 
 		activeModeLabel = cat.ModePortOnly()
 	}
 
-	renderSidebarTooltip := func(anchor ui.Element) {
-		ui.TooltipBase(c, anchor, func(tip ui.Element) {
-			tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).
-				Margin(0, 0, 0, dsSpaceMD).
-				Padding(10, 12, 10, 12).Radius(dsRadiusMD).
-				Background(tp.card).
-				Border(1, tp.border).
-				Shadow(tp.popoverShadow()).
-				Children(func() {
-					ui.Column(c).Gap(dsSpaceSM).Width(210).Children(func() {
-						// Section 1: Gateway & Working mode
-						ui.Column(c).Gap(dsSpaceXS).Children(func() {
-							// Line 1: Gateway
-							ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-								ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-									ui.Box(c).Size(6, 6).Radius(dsRadiusPill).Background(gwDotColor)
-									ui.Text(c, cat.MasterGateway()).FontSize(dsFontCaption).FontWeight(600).TextColor(tp.text)
-								})
-								ui.Text(c, gwDetail).FontSize(dsFontCaption).TextColor(gwTipColor)
-							})
+	naiveText := a.localVersion
+	if naiveText == "" {
+		naiveText = cat.CoreNotInstalled()
+	}
+	xrayText := a.localXrayVersion
+	if xrayText == "" {
+		xrayText = cat.XrayNotInstalled()
+	}
 
-							// Line 1b: Working mode (belongs to Gateway)
-							ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-								ui.Text(c, cat.TrafficModeLabel()).FontSize(dsFontCaption).TextColor(tp.textMuted)
-								ui.Text(c, activeModeLabel).FontSize(dsFontCaption).FontWeight(600).TextColor(tp.accentText)
-							})
+	return sidebarEngineStatusSnapshot{
+		sbVer:           sbVer,
+		runningSidecars: runningSidecars,
+		missingCore:     missingCore,
+		hasAnyUpdate:    hasAnyUpdate,
+		gwRunning:       gwRunning,
+		gwAddr:          gwAddr,
+		gwDotColor:      gwDotColor,
+		gwBadgeText:     gwBadgeText,
+		gwBadgeFg:       gwBadgeFg,
+		gwBadgeBg:       gwBadgeBg,
+		gwDetail:        gwDetail,
+		gwTipColor:      gwTipColor,
+		tsDotColor:      tsDotColor,
+		tsBadgeText:     tsBadgeText,
+		tsBadgeFg:       tsBadgeFg,
+		tsBadgeBg:       tsBadgeBg,
+		tsModeName:      tsModeName,
+		tsIP:            tsIP,
+		tsDetail:        tsDetail,
+		tsTipColor:      tsTipColor,
+		tsShowMode:      a.state.TailnetEnabled && a.state.TailnetMode != string(tailnet.ModeOff) && ts.BackendState == "Running" && tsModeName != "",
+		activeMode:      activeMode,
+		activeModeLabel: activeModeLabel,
+		naiveText:       naiveText,
+		naiveInstalled:  a.localVersion != "",
+		naiveHasUpd:     a.hasUpdate,
+		xrayText:        xrayText,
+		xrayInstalled:   a.localXrayVersion != "",
+		xrayHasUpd:      a.hasXrayUpdate,
+	}
+}
 
-							// Line 1c: Running nodes count (shown in tooltip)
-							if gwRunning {
-								ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-									ui.Text(c, cat.RuleDrawerActiveNodes()).FontSize(dsFontCaption).TextColor(tp.textMuted)
-									nodeColor := tp.greenText
-									if runningSidecars == 0 {
-										nodeColor = tp.textMuted
-									}
-									ui.Text(c, cat.RunningCountBadge(runningSidecars)).FontSize(dsFontCaption).TextColor(nodeColor)
-								})
-							}
+func (a *app) renderSidebarEngineStatusPill() {
+	snapMemo := ui.NewMemoFunc(a.sidebarEngineStatusSnapshot, nil)
+	tp := darkPalette
+
+	attachTooltip := func(anchor ui.Element) {
+		ui.TooltipBase(anchor, func() string { return a.catalogTracked().EngineStatusPillTitle() }, func(tip ui.Element) {
+			tip.Style(styleSidebarTooltipBox).Children(func() {
+				ui.Column().Style(s.Gap(dsSpaceSM), s.Width(210)).Children(func() {
+					// Section 1: Gateway & Working mode
+					ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().gwDotColor }))
+								ui.Text(func() string { return a.catalogTracked().MasterGateway() }).
+									Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(tp.text))
+							})
+							ui.Text(func() string { return snapMemo.Get().gwDetail }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(func() s.Color { return snapMemo.Get().gwTipColor }))
 						})
 
-						// Divider 1: separates Gateway from Tailnet
-						ui.Box(c).Fill().Height(1).Background(tp.border)
-
-						// Section 2: Tailnet
-						ui.Column(c).Gap(dsSpaceXS).Children(func() {
-							// Line 2: Tailnet
-							ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-								ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-									ui.Box(c).Size(6, 6).Radius(dsRadiusPill).Background(tsDotColor)
-									ui.Text(c, cat.NavTailnet()).FontSize(dsFontCaption).TextColor(tp.text)
-								})
-								ui.Text(c, tsDetail).FontSize(dsFontCaption).TextColor(tsTipColor)
-							})
-
-							// Line 2b: Tailnet connection mode (shown in tooltip when connected)
-							if a.state.TailnetEnabled && a.state.TailnetMode != string(tailnet.ModeOff) && ts.BackendState == "Running" && tsModeName != "" {
-								ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-									ui.Text(c, cat.TailnetModeLabel()).FontSize(dsFontCaption).TextColor(tp.textMuted)
-									ui.Text(c, tsModeName).FontSize(dsFontCaption).TextColor(tp.accentText)
-								})
-							}
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().TrafficModeLabel() }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
+							ui.Text(func() string { return snapMemo.Get().activeModeLabel }).
+								Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(tp.accentText))
 						})
 
-						// Divider 2: separates Tailnet from Core versions
-						ui.Box(c).Fill().Height(1).Background(tp.border)
-
-						// Section 2: Core versions
-						ui.Column(c).Gap(3).Children(func() {
-							// sing-box
-							ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-								ui.Text(c, "sing-box ("+cat.TagBuiltin()+")").FontSize(dsFontCaption).TextColor(tp.textMuted)
-								ui.Text(c, sbVer).FontSize(dsFontCaption).TextColor(tp.greenText)
+						ui.Show(func() bool { return snapMemo.Get().gwRunning }, func() {
+							ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+								ui.Text(func() string { return a.catalogTracked().RuleDrawerActiveNodes() }).
+									Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
+								ui.Text(func() string {
+									return a.catalogTracked().RunningCountBadge(snapMemo.Get().runningSidecars)
+								}).Style(s.FontSize(dsFontCaption), s.TextColor(func() s.Color {
+									if snapMemo.Get().runningSidecars == 0 {
+										return tp.textMuted
+									}
+									return tp.greenText
+								}))
 							})
+						})
+					})
 
-							renderCoreVersion := func(name, statusText string, installed, hasUpd bool) {
-								ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-									ui.Text(c, name).FontSize(dsFontCaption).TextColor(tp.textMuted)
-									col := tp.text
-									canUpdate := installed && hasUpd
-									if !installed || canUpdate {
-										col = tp.amberText
-									}
-									if canUpdate {
-										ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-											ui.Text(c, statusText).FontSize(dsFontCaption).TextColor(col)
-											ui.Icon(c, iconArrowUp).Size(11, 11).TextColor(col)
-										})
-									} else {
-										ui.Text(c, statusText).FontSize(dsFontCaption).TextColor(col)
-									}
-								})
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tp.border))
+
+					// Section 2: Tailnet
+					ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().tsDotColor }))
+								ui.Text(func() string { return a.catalogTracked().NavTailnet() }).
+									Style(s.FontSize(dsFontCaption), s.TextColor(tp.text))
+							})
+							ui.Text(func() string { return snapMemo.Get().tsDetail }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(func() s.Color { return snapMemo.Get().tsTipColor }))
+						})
+
+						ui.Show(func() bool { return snapMemo.Get().tsShowMode }, func() {
+							ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+								ui.Text(func() string { return a.catalogTracked().TailnetModeLabel() }).
+									Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
+								ui.Text(func() string { return snapMemo.Get().tsModeName }).
+									Style(s.FontSize(dsFontCaption), s.TextColor(tp.accentText))
+							})
+						})
+					})
+
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tp.border))
+
+					// Section 3: Core versions
+					ui.Column().Style(s.Gap(3)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Text(func() string { return "sing-box (" + a.catalogTracked().TagBuiltin() + ")" }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
+							ui.Text(func() string { return snapMemo.Get().sbVer }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(tp.greenText))
+						})
+
+						renderCoreVersion := func(name string, textFn func() string, installedFn, hasUpdFn func() bool) {
+							colFn := func() s.Color {
+								if !installedFn() || (installedFn() && hasUpdFn()) {
+									return tp.amberText
+								}
+								return tp.text
 							}
-
-							// NaiveProxy
-							renderCoreVersion("NaiveProxy", a.naiveStatusText(), a.localVersion != "", a.hasUpdate)
-
-							// Xray-core
-							renderCoreVersion("Xray-core", a.xrayStatusText(), a.localXrayVersion != "", a.hasXrayUpdate)
-
-							if hasAnyUpdate {
-								ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-									ui.Text(c, cat.UpdateAvailableBadge()).FontSize(dsFontMicro).FontWeight(600).TextColor(tp.amberText)
+							ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+								ui.Text(name).Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
+								ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+									ui.Text(textFn).Style(s.FontSize(dsFontCaption), s.TextColor(colFn))
+									ui.Show(func() bool { return installedFn() && hasUpdFn() }, func() {
+										ui.Icon(iconArrowUp).Style(s.Width(11), s.Height(11), s.TextColor(colFn))
+									})
 								})
-							} else if missingCore {
-								ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-									ui.Text(c, cat.EngineMissingSidecar()).FontSize(dsFontMicro).FontWeight(500).TextColor(tp.amberText)
-								})
-							}
+							})
+						}
+
+						renderCoreVersion(
+							"NaiveProxy",
+							func() string { return snapMemo.Get().naiveText },
+							func() bool { return snapMemo.Get().naiveInstalled },
+							func() bool { return snapMemo.Get().naiveHasUpd },
+						)
+						renderCoreVersion(
+							"Xray-core",
+							func() string { return snapMemo.Get().xrayText },
+							func() bool { return snapMemo.Get().xrayInstalled },
+							func() bool { return snapMemo.Get().xrayHasUpd },
+						)
+
+						ui.Show(func() bool {
+							sn := snapMemo.Get()
+							return sn.hasAnyUpdate || sn.missingCore
+						}, func() {
+							ui.Row().Style(s.Align(s.Center), s.Justify(s.End)).Children(func() {
+								ui.Text(func() string {
+									sn := snapMemo.Get()
+									cat := a.catalogTracked()
+									if sn.hasAnyUpdate {
+										return cat.UpdateAvailableBadge()
+									}
+									return cat.EngineMissingSidecar()
+								}).Style(
+									s.FontSize(dsFontMicro),
+									s.FontWeight(func() s.Weight {
+										if snapMemo.Get().hasAnyUpdate {
+											return s.Semibold
+										}
+										return s.Medium
+									}),
+									s.TextColor(tp.amberText),
+								)
+							})
 						})
 					})
 				})
+			})
 		})
 	}
 
-	if collapsed {
-		card := ui.Column(c.Key("sidebar-engine-pill")).
-			Label(cat.EngineStatusPillTitle()).
-			Width(collapsedTileSize).Height(91).
-			Padding(6, 2, 6, 2).Gap(dsSpaceXS).Radius(dsRadiusMD).
-			Background(p.card).Border(1, p.borderSubtle).
-			AlignItems(ui.Center).
+	tierOf := func(id string) int {
+		switch id {
+		case "sysproxy":
+			return 2
+		case "tun":
+			return 3
+		default:
+			return 1
+		}
+	}
+
+	ui.Show(a.sig.sidebarCollapsed.Get, func() {
+		card := ui.Column().
+			Key("sidebar-engine-pill").
+			Label(func() string { return a.catalogTracked().EngineStatusPillTitle() }).
+			Style(styleSidebarEngineCardCollapsed).
 			Children(func() {
-				// Row 1: Positional 3-bar mode capsule (Left: Port, Center: SysProxy, Right: TUN)
-				ui.Row(c.Key("collapsed-mode-row")).
-					Size(32, 22).Radius(dsRadiusXS).
-					Background(ui.Transparent).
-					AlignItems(ui.Center).Justify(ui.Center).
-					Children(func() {
-						// Modes form an escalating ladder (port < sysproxy < tun):
-						// bars up to and including the active tier are lit, like signal strength.
-						tierOf := func(id string) int {
-							switch id {
-							case "sysproxy":
-								return 2
-							case "tun":
-								return 3
-							}
-							return 1
-						}
-						renderCollapsedModeBtn := func(modeID, label string) {
-							tier := tierOf(modeID)
-							lit := tier <= tierOf(activeMode)
-							barColor := p.borderSubtle
-							if p.dark {
-								barColor = p.textDim
-							}
-							if lit {
-								barColor = p.navActiveColor()
-							}
+				// Row 1: Positional 3-bar mode capsule
+				ui.Row().Key("collapsed-mode-row").Style(
+					s.Width(32), s.Height(22), s.Radius(dsRadiusXS),
+					s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center),
+				).Children(func() {
+					renderCollapsedModeBtn := func(modeID string, label func() string) {
+						tier := tierOf(modeID)
+						ui.ButtonBase().
+							Key("collapsed-mode-btn-" + modeID).
+							Label(label).
+							Tooltip(label).
+							Style(styleSidebarCollapsedModeBtn).
+							OnClick(func() { _ = a.setTrafficMode(modeID) }).
+							Children(func() {
+								ui.Box().Style(
+									s.Width(6),
+									s.Height(float32(6+tier*4)),
+									s.Radius(2),
+									s.Background(func() s.Color {
+										if tier <= tierOf(snapMemo.Get().activeMode) {
+											return pal.navActiveColor()
+										}
+										return colSidebarBarUnlit
+									}),
+								)
+							})
+					}
 
-							btn := ui.ButtonBase(c.Key("collapsed-mode-btn-" + modeID)).
-								Column().
-								Label(label).
-								Grow(1).Height(22).Radius(3).
-								Background(ui.Transparent).
-								AlignItems(ui.Center).Justify(ui.End).
-								Tooltip(label).
-								Children(func() {
-									ui.Box(c).Width(6).Height(float32(6+tier*4)).Radius(2).Background(barColor)
-								})
-							if btn.Pressed() {
-								btn.Background(p.elevated)
-							} else if btn.Hovered() {
-								btn.Background(p.cardHover)
-							}
-							if btn.Clicked() {
-								_ = a.setTrafficMode(modeID)
-							}
-						}
-
-						renderCollapsedModeBtn("port", cat.ModePortOnly())
-						renderCollapsedModeBtn("sysproxy", cat.ModeSysProxy())
-						renderCollapsedModeBtn("tun", cat.ModeTun())
-					})
+					renderCollapsedModeBtn("port", func() string { return a.catalogTracked().ModePortOnly() })
+					renderCollapsedModeBtn("sysproxy", func() string { return a.catalogTracked().ModeSysProxy() })
+					renderCollapsedModeBtn("tun", func() string { return a.catalogTracked().ModeTun() })
+				})
 
 				// Row 2: Gateway status dot
-				gwBtn := ui.ButtonBase(c.Key("collapsed-gw-dot")).
-					Label(cat.MasterGateway()).
-					Size(28, 22).Radius(dsRadiusXS).
-					Background(ui.Transparent).
-					AlignItems(ui.Center).Justify(ui.Center).
+				ui.ButtonBase().
+					Key("collapsed-gw-dot").
+					Label(func() string { return a.catalogTracked().MasterGateway() }).
+					Style(styleSidebarCollapsedDotBtn).
+					OnClick(func() {
+						a.setActiveTab(TabSettings)
+						a.setSettingsSubTab(1)
+					}).
 					Children(func() {
-						ui.Box(c).Size(7, 7).Radius(dsRadiusPill).Background(gwDotColor)
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().gwDotColor }))
 					})
-				if gwBtn.Pressed() {
-					gwBtn.Background(p.elevated)
-				} else if gwBtn.Hovered() {
-					gwBtn.Background(p.cardHover)
-				}
-				if gwBtn.Clicked() {
-					a.activeTab = TabSettings
-					a.settingsSubTab = 1
-				}
 
-				// Divider (separates Gateway and Tailnet)
-				ui.Box(c).Width(24).Height(1).Background(p.borderSubtle)
+				ui.Box().Style(s.Width(24), s.Height(1), s.Background(pal.borderSubtle))
 
 				// Row 3: Tailnet status dot
-				tsBtn := ui.ButtonBase(c.Key("collapsed-ts-dot")).
-					Label(cat.NavTailnet()).
-					Size(28, 22).Radius(dsRadiusXS).
-					Background(ui.Transparent).
-					AlignItems(ui.Center).Justify(ui.Center).
+				ui.ButtonBase().
+					Key("collapsed-ts-dot").
+					Label(func() string { return a.catalogTracked().NavTailnet() }).
+					Style(styleSidebarCollapsedDotBtn).
+					OnClick(func() { a.setActiveTab(TabTailnet) }).
 					Children(func() {
-						ui.Box(c).Size(7, 7).Radius(dsRadiusPill).Background(tsDotColor)
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().tsDotColor }))
 					})
-				if tsBtn.Pressed() {
-					tsBtn.Background(p.elevated)
-				} else if tsBtn.Hovered() {
-					tsBtn.Background(p.cardHover)
-				}
-				if tsBtn.Clicked() {
-					a.activeTab = TabTailnet
-				}
 			})
-		renderSidebarTooltip(card)
-		return
-	}
-
-	// Expanded state: unified 3-row card
-	card := ui.Column(c.Key("sidebar-engine-pill")).
-		Label(cat.EngineStatusPillTitle()).
-		Height(91).
-		Padding(6, 8, 6, 8).Gap(dsSpaceXS).Radius(dsRadiusMD).
-		Background(p.card).Border(1, p.borderSubtle).
-		Children(func() {
-			// Row 1: 3-Way Segmented Working Mode (Left: Port, Center: SysProxy, Right: TUN)
-			ui.Row(c.Key("expanded-mode-row")).
-				Height(22).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Padding(0, 0, 0, 0).Gap(3).
-				Children(func() {
-					renderModeBtn := func(modeID, label string) {
-						isSelected := activeMode == modeID
-						bg := ui.Transparent
-						fg := p.textDim
-						weight := 400
-						if isSelected {
-							bg = p.elevated
-							fg = p.navActiveColor()
-							weight = 600
-						}
-
-						btn := ui.ButtonBase(c.Key("btn-mode-" + modeID)).
+		attachTooltip(card)
+	}, func() {
+		// Expanded state: unified 3-row card
+		card := ui.Column().
+			Key("sidebar-engine-pill").
+			Label(func() string { return a.catalogTracked().EngineStatusPillTitle() }).
+			Style(styleSidebarEngineCardExpanded).
+			Children(func() {
+				// Row 1: 3-Way Segmented Working Mode
+				ui.Row().Key("expanded-mode-row").Style(
+					s.Height(22), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(3),
+				).Children(func() {
+					renderModeBtn := func(modeID string, label func() string) {
+						isSelected := func() bool { return snapMemo.Get().activeMode == modeID }
+						ui.ButtonBase().
+							Key("btn-mode-" + modeID).
 							Label(label).
-							Grow(1).Justify(ui.Center).AlignItems(ui.Center).
-							Height(22).Radius(dsRadiusXS).
-							Background(bg).
+							Style(
+								styleSidebarExpandedModeBtn,
+								s.Background(func() s.Color {
+									if isSelected() {
+										return pal.elevated
+									}
+									return s.Transparent
+								}),
+							).
+							OnClick(func() { _ = a.setTrafficMode(modeID) }).
 							Children(func() {
-								ui.Text(c, label).FontSize(dsFontMicro).FontWeight(weight).TextColor(fg).NoWrap()
+								ui.Text(label).Style(
+									s.FontSize(dsFontMicro),
+									s.FontWeight(func() s.Weight {
+										if isSelected() {
+											return s.Semibold
+										}
+										return s.Regular
+									}),
+									s.TextColor(func() s.Color {
+										if isSelected() {
+											return pal.navActiveColor()
+										}
+										return pal.textDim
+									}),
+									s.NoWrap(true),
+								)
 							})
-						if !isSelected {
-							if btn.Pressed() {
-								btn.Background(p.borderSubtle)
-							} else if btn.Hovered() {
-								btn.Background(p.cardHover)
-							}
-						}
-						if btn.Clicked() {
-							_ = a.setTrafficMode(modeID)
-						}
 					}
 
-					renderModeBtn("port", cat.ModePortOnly())
-					renderModeBtn("sysproxy", cat.ModeSysProxy())
-					renderModeBtn("tun", cat.ModeTun())
+					renderModeBtn("port", func() string { return a.catalogTracked().ModePortOnly() })
+					renderModeBtn("sysproxy", func() string { return a.catalogTracked().ModeSysProxy() })
+					renderModeBtn("tun", func() string { return a.catalogTracked().ModeTun() })
 				})
 
-			// Row 2: Gateway status + full address (127.0.0.1:10809)
-			row1 := ui.ButtonBase(c.Key("expanded-gw-row")).
-				Label(cat.MasterGateway()).
-				FillWidth().
-				Height(22).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Padding(0, 4, 0, 4).Radius(dsRadiusSM).
-				Background(ui.Transparent).
-				Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-						ui.Box(c).Size(7, 7).Radius(dsRadiusPill).Background(gwDotColor)
-						ui.Text(c, cat.MasterGateway()).FontSize(dsFontCaption).FontWeight(600).TextColor(p.text).NoWrap()
+				// Row 2: Gateway status + full address
+				ui.ButtonBase().
+					Key("expanded-gw-row").
+					Label(func() string { return a.catalogTracked().MasterGateway() }).
+					Style(styleSidebarMiniRowBtn).
+					OnClick(func() {
+						a.setActiveTab(TabSettings)
+						a.setSettingsSubTab(1)
+					}).
+					Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().gwDotColor }))
+							ui.Text(func() string { return a.catalogTracked().MasterGateway() }).
+								Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+						})
+						ui.Show(func() bool { return snapMemo.Get().gwBadgeText != "" }, func() {
+							ui.Row().Style(styleTagPill, s.Background(func() s.Color { return snapMemo.Get().gwBadgeBg })).Children(func() {
+								ui.Text(func() string { return snapMemo.Get().gwBadgeText }).
+									Style(styleTagPillText, s.TextColor(func() s.Color { return snapMemo.Get().gwBadgeFg }))
+							})
+						}, func() {
+							ui.Text(func() string { return snapMemo.Get().gwAddr }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.NoWrap(true))
+						})
 					})
 
-					if gwBadgeText != "" {
-						tagPill(c, gwBadgeText, gwBadgeFg, gwBadgeBg)
-					} else {
-						ui.Text(c, gwAddr).FontSize(dsFontCaption).TextColor(p.textMuted).NoWrap()
-					}
-				})
-			if row1.Pressed() {
-				row1.Background(p.elevated)
-			} else if row1.Hovered() {
-				row1.Background(p.cardHover)
-			}
-			if row1.Clicked() {
-				a.activeTab = TabSettings
-				a.settingsSubTab = 1
-			}
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-			// Divider: separates Gateway and Tailnet
-			ui.Box(c).Fill().Height(1).Background(p.borderSubtle)
-
-			// Row 3: Tailnet status
-			row2 := ui.ButtonBase(c.Key("expanded-ts-row")).
-				Label(cat.NavTailnet()).
-				FillWidth().
-				Height(22).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Padding(0, 4, 0, 4).Radius(dsRadiusSM).
-				Background(ui.Transparent).
-				Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-						ui.Box(c).Size(7, 7).Radius(dsRadiusPill).Background(tsDotColor)
-						ui.Text(c, cat.NavTailnet()).FontSize(dsFontCaption).FontWeight(600).TextColor(p.text).NoWrap()
+				// Row 3: Tailnet status
+				ui.ButtonBase().
+					Key("expanded-ts-row").
+					Label(func() string { return a.catalogTracked().NavTailnet() }).
+					Style(styleSidebarMiniRowBtn).
+					OnClick(func() { a.setActiveTab(TabTailnet) }).
+					Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().tsDotColor }))
+							ui.Text(func() string { return a.catalogTracked().NavTailnet() }).
+								Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+						})
+						ui.Show(func() bool { return snapMemo.Get().tsIP != "" }, func() {
+							ui.Text(func() string { return snapMemo.Get().tsIP }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.NoWrap(true))
+						}, func() {
+							ui.Show(func() bool { return snapMemo.Get().tsBadgeText != "" }, func() {
+								ui.Row().Style(styleTagPill, s.Background(func() s.Color { return snapMemo.Get().tsBadgeBg })).Children(func() {
+									ui.Text(func() string { return snapMemo.Get().tsBadgeText }).
+										Style(styleTagPillText, s.TextColor(func() s.Color { return snapMemo.Get().tsBadgeFg }))
+								})
+							})
+						})
 					})
-					if tsIP != "" {
-						ui.Text(c, tsIP).FontSize(dsFontCaption).TextColor(p.textMuted).NoWrap()
-					} else if tsBadgeText != "" {
-						tagPill(c, tsBadgeText, tsBadgeFg, tsBadgeBg)
-					}
-				})
-			if row2.Pressed() {
-				row2.Background(p.elevated)
-			} else if row2.Hovered() {
-				row2.Background(p.cardHover)
-			}
-			if row2.Clicked() {
-				a.activeTab = TabTailnet
-			}
-		})
-	renderSidebarTooltip(card)
+			})
+		attachTooltip(card)
+	})
 }
 
 func (a *app) naiveStatusText() string {

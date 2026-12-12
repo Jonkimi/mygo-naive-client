@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/config"
@@ -20,25 +19,25 @@ func srgbChannelLinear(v uint8) float64 {
 	return math.Pow((c+0.055)/1.055, 2.4)
 }
 
-func relativeLuminance(col ui.Color) float64 {
+func relativeLuminance(col s.Color) float64 {
 	return 0.2126*srgbChannelLinear(col.R) +
 		0.7152*srgbChannelLinear(col.G) +
 		0.0722*srgbChannelLinear(col.B)
 }
 
-func blendOverOpaque(fg, bg ui.Color) ui.Color {
+func blendOverOpaque(fg, bg s.Color) s.Color {
 	if fg.A >= 255 {
 		return fg
 	}
 	a := float64(fg.A) / 255.0
-	return ui.RGB(
+	return s.RGB(
 		uint8(math.Round(float64(fg.R)*a+float64(bg.R)*(1-a))),
 		uint8(math.Round(float64(fg.G)*a+float64(bg.G)*(1-a))),
 		uint8(math.Round(float64(fg.B)*a+float64(bg.B)*(1-a))),
 	)
 }
 
-func contrastRatio(fg, bg ui.Color) float64 {
+func contrastRatio(fg, bg s.Color) float64 {
 	l1 := relativeLuminance(blendOverOpaque(fg, bg))
 	l2 := relativeLuminance(bg)
 	if l1 < l2 {
@@ -47,9 +46,9 @@ func contrastRatio(fg, bg ui.Color) float64 {
 	return (l1 + 0.05) / (l2 + 0.05)
 }
 
+// Light and dark palette foreground/background pairs must meet WCAG AA (>= 4.5:1) to prevent unreadable dimmed or tinted text.
 func TestDesignSystem_WCAGContrastAA(t *testing.T) {
-	// Light and dark palette foreground/background pairs must meet WCAG AA (>= 4.5:1) to prevent unreadable dimmed or tinted text.
-	white := ui.RGB(255, 255, 255)
+	white := s.RGB(255, 255, 255)
 	palettes := []struct {
 		name string
 		p    palette
@@ -73,8 +72,8 @@ func TestDesignSystem_WCAGContrastAA(t *testing.T) {
 		}
 		pairs := []struct {
 			label string
-			fg    ui.Color
-			bg    ui.Color
+			fg    s.Color
+			bg    s.Color
 		}{
 			{"text on card", p.text, p.card},
 			{"text on surface", p.text, p.surface},
@@ -105,8 +104,8 @@ func TestDesignSystem_WCAGContrastAA(t *testing.T) {
 	}
 }
 
+// Expanded sidebar navigation, collapse toggle, and status card rows must expose focusable button roles and settle with zero idle frames.
 func TestDesignSystem_SidebarKeyboardAndAccessibility(t *testing.T) {
-	// Expanded sidebar navigation, collapse toggle, and status card rows must expose focusable button roles and settle with zero idle frames.
 	a, tt, _ := newTestApp(t, nil)
 	tt.Frame()
 	cat := a.catalog()
@@ -147,20 +146,21 @@ func TestDesignSystem_SidebarKeyboardAndAccessibility(t *testing.T) {
 	if !a.state.SidebarCollapsed {
 		t.Fatalf("expected sidebar to be collapsed")
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected no pending animation frames after sidebar collapse settled")
 	}
+	assertGraphHealthy(t, tt)
 }
 
+// Hard-disabled actionChip must block clicks and remove focusability, while soft-disabled node probe button stays focusable/clickable (AccessDisabled) for tooltip and toast guidance.
 func TestDesignSystem_DisabledVsSoftDisabledControls(t *testing.T) {
-	// Hard-disabled actionChip must block clicks and remove focusability, while soft-disabled node probe button stays focusable/clickable (AccessDisabled) for tooltip and toast guidance.
 	var hardClicks int
-	ttChip := ui.NewTester(func(c *ui.Context) {
-		p := lightPalette
-		if actionChip(c.Key("hard-disabled-chip"), p, nil, "Locked", true).Clicked() {
+	ttChip := ui.NewTester(func() {
+		actionChip(nil, "Locked", true).Key("hard-disabled-chip").OnClick(func() {
 			hardClicks++
-		}
+		})
 	}, 400, 120)
+	t.Cleanup(ttChip.Close)
 	ttChip.Frame()
 	if lockedNode, ok := ttChip.AccessByRole(ui.RoleButton, "Locked"); !ok || !lockedNode.Disabled || lockedNode.Focusable {
 		t.Fatalf("expected hard-disabled actionChip to have Disabled=true Focusable=false, got ok=%v node=%+v", ok, lockedNode)
@@ -170,6 +170,7 @@ func TestDesignSystem_DisabledVsSoftDisabledControls(t *testing.T) {
 	if hardClicks != 0 {
 		t.Fatalf("expected disabled actionChip to block clicks, got %d clicks", hardClicks)
 	}
+	assertGraphHealthy(t, ttChip)
 
 	svc := config.Service{
 		ID:       "svc-stopped",
@@ -196,4 +197,5 @@ func TestDesignSystem_DisabledVsSoftDisabledControls(t *testing.T) {
 	if !tt.HasText(cat.TestRequiresRunning()) {
 		t.Fatalf("expected toast %q after clicking stopped probe button", cat.TestRequiresRunning())
 	}
+	assertGraphHealthy(t, tt)
 }

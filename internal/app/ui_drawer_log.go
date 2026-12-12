@@ -1,15 +1,78 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
 	"fmt"
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
+)
+
+var (
+	styleLogDrawerHeader = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Gap(8),
+		s.Padding(14, 20, 12, 20),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleLogDrawerToolbar = s.Of(
+		s.Padding(10, 20, 10, 20),
+		s.Gap(8),
+		s.Background(pal.surface),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleLogDrawerBody = s.Of(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.Padding(12, 20, 18, 20),
+		s.Background(pal.surface),
+	)
+	styleLogDrawerFrame = s.Of(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.Radius(10),
+		s.Background(pal.codeBg),
+		s.BorderWidth(1),
+		s.BorderColor(pal.borderSubtle),
+	)
+	styleLogDrawerEmpty = s.Of(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Padding(24),
+		s.Gap(8),
+	)
+	styleLogDrawerScroll = s.Of(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.Padding(10, 12, 10, 12),
+		s.Gap(3),
+	)
+	styleLogDrawerLine = s.Of(
+		s.Font("monospace"),
+		s.FontSize(11),
+		s.LineHeight(1.45),
+		s.NoShrink(true),
+	)
+	styleLogLevelPill = s.Of(
+		s.Padding(3, 8, 3, 8),
+		s.Radius(6),
+		s.Hover(s.Background(pal.elevated)),
+	)
 )
 
 func (a *app) resetLogDrawerState() {
@@ -20,312 +83,434 @@ func (a *app) resetLogDrawerState() {
 	a.logDrawerFrozenEntries = nil
 	a.logDrawerFollow = true
 	a.logDrawerLastMaxSeq = 0
+	if a.sig.logDrawerSearch != nil {
+		a.sig.logDrawerSearch.Set("")
+	}
+	if a.sig.logDrawerLevel != nil {
+		a.sig.logDrawerLevel.Set("")
+	}
+	if a.sig.logDrawerPaused != nil {
+		a.sig.logDrawerPaused.Set(false)
+	}
+	if a.sig.logDrawerFrozenEntries != nil {
+		a.sig.logDrawerFrozenEntries.Set(nil)
+	}
+	if a.sig.logDrawerFollow != nil {
+		a.sig.logDrawerFollow.Set(true)
+	}
 }
 
 func (a *app) dismissLogDrawer() {
 	a.activeLogDrawerID = ""
+	if a.sig.activeLogDrawerID != nil {
+		a.sig.activeLogDrawerID.Set("")
+	}
 	a.resetLogDrawerState()
 }
 
-func (a *app) renderLogDrawer(c *ui.Context, p palette) {
-	if a.activeLogDrawerID == "" {
-		a.resetLogDrawerState()
-		return
+type logDrawerViewState struct {
+	id         string
+	svc        config.Service
+	svcOK      bool
+	name       string
+	rt         runner.Status
+	unhealthy  bool
+	rawEntries []runner.LogEntry
+	filtered   []runner.LogEntry
+	latestSeq  uint64
+}
+
+func (a *app) renderLogDrawer() {
+	if a.logDrawerScroll == nil {
+		a.logDrawerScroll = ui.NewScrollState()
 	}
 
-	if a.activeLogDrawerID != a.logDrawerLastID {
-		a.resetLogDrawerState()
-		a.logDrawerLastID = a.activeLogDrawerID
-		a.logDrawerScroll.Y = 0
-	}
+	ui.Show(func() bool { return a.sig.activeLogDrawerID.Get() != "" }, func() {
+		a.renderLogDrawerContent()
+	})
+}
 
-	svc, svcOK := a.findService(a.activeLogDrawerID)
-	name := a.activeLogDrawerID
-	var rt runner.Status
-	unhealthy := false
-	if svcOK {
-		if svc.Name != "" {
-			name = svc.Name
+func (a *app) renderLogDrawerContent() {
+	stateMemo := ui.NewMemoFunc(func() logDrawerViewState {
+		id := a.sig.activeLogDrawerID.Get()
+		if id == "" {
+			return logDrawerViewState{}
 		}
-		rt = a.mgr.StatusOf(svc.ID)
-		unhealthy = a.isNodeUnhealthy(svc, rt)
-	}
+		_ = a.sig.services.Get()
+		_ = a.sig.serviceStatusRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		_ = a.sig.logStreamRev.Get()
 
-	logs := a.mgr.LogsOf(a.activeLogDrawerID)
-	var rawEntries []runner.LogEntry
-	if a.logDrawerPaused && a.logDrawerFrozenEntries != nil {
-		rawEntries = a.logDrawerFrozenEntries
-	} else {
-		rawEntries = logs.Entries()
-	}
-	filtered := filterLogEntries(rawEntries, a.logDrawerLevel, "", a.logDrawerSearch)
+		svc, svcOK := a.findService(id)
+		name := id
+		var rt runner.Status
+		unhealthy := false
+		if svcOK {
+			if svc.Name != "" {
+				name = svc.Name
+			}
+			if a.mgr != nil {
+				rt = a.mgr.StatusOf(svc.ID)
+			}
+			unhealthy = a.isNodeUnhealthy(svc, rt)
+		}
 
-	var latestSeq uint64
-	if n := len(rawEntries); n > 0 {
-		latestSeq = rawEntries[n-1].Seq
-	}
-	// Pause auto-tail when the user scrolls up manually so log reading and mouse selection stay steady.
-	if a.logDrawerScroll.MaxY > 0 && a.logDrawerScroll.Y < a.logDrawerScroll.MaxY-12 {
-		a.logDrawerFollow = false
-	}
-	if a.logDrawerFollow && !a.logDrawerPaused && len(filtered) > 0 && latestSeq != a.logDrawerLastMaxSeq {
-		a.logDrawerScroll.Y = math.MaxFloat32
-	}
-	a.logDrawerLastMaxSeq = latestSeq
+		var rawEntries []runner.LogEntry
+		paused := a.sig.logDrawerPaused.Get()
+		frozen := a.sig.logDrawerFrozenEntries.Get()
+		if paused && frozen != nil {
+			rawEntries = frozen
+		} else if a.mgr != nil {
+			rawEntries = a.mgr.LogsOf(id).Entries()
+		}
 
-	// Backdrop (fades in and out, click to dismiss)
-	dsDrawerShell(c, p, dsDrawerSpec{
+		level := a.sig.logDrawerLevel.Get()
+		search := a.sig.logDrawerSearch.Get()
+		filtered := filterLogEntries(rawEntries, level, "", search)
+
+		var latestSeq uint64
+		if n := len(rawEntries); n > 0 {
+			latestSeq = rawEntries[n-1].Seq
+		}
+
+		return logDrawerViewState{
+			id:         id,
+			svc:        svc,
+			svcOK:      svcOK,
+			name:       name,
+			rt:         rt,
+			unhealthy:  unhealthy,
+			rawEntries: rawEntries,
+			filtered:   filtered,
+			latestSeq:  latestSeq,
+		}
+	}, nil)
+
+	// Keep legacy plain fields synced when user edits search/level in 1.0 signals.
+	ui.Watch(a.sig.logDrawerSearch.Get, func(q, _ string) { a.logDrawerSearch = q })
+
+	// Pause auto-tail when the user scrolls up manually.
+	ui.Watch(func() bool {
+		maxY := a.logDrawerScroll.MaxY()
+		y := a.logDrawerScroll.Y()
+		return maxY > 0 && y < maxY-12
+	}, func(scrolledUp, _ bool) {
+		if scrolledUp && a.sig.logDrawerFollow.Peek() {
+			a.logDrawerFollow = false
+			a.sig.logDrawerFollow.Set(false)
+		}
+	})
+
+	// Auto-tail to bottom on new log sequence when following and not paused.
+	ui.Watch(func() uint64 {
+		st := stateMemo.Get()
+		follow := a.sig.logDrawerFollow.Get()
+		paused := a.sig.logDrawerPaused.Get()
+		if !follow || paused || len(st.filtered) == 0 {
+			return 0
+		}
+		return st.latestSeq
+	}, func(seq, prev uint64) {
+		if seq != 0 && seq != prev {
+			a.logDrawerLastMaxSeq = seq
+			a.logDrawerScroll.ScrollTo(0, math.MaxFloat32)
+		}
+	})
+
+	dsDrawerShell(dsDrawerSpec{
 		BackdropKey: "drawer-backdrop",
 		PanelKey:    "drawer-panel",
 		OnDismiss:   a.dismissLogDrawer,
 	}, func() {
-		a.renderLogDrawerHeader(c, p, svc, svcOK, name, rt, unhealthy, logs, rawEntries, filtered)
-		a.renderLogDrawerToolbar(c, p, filtered)
-		a.renderLogDrawerViewport(c, p, rawEntries, filtered)
+		a.renderLogDrawerHeader(stateMemo)
+		a.renderLogDrawerToolbar(stateMemo)
+		a.renderLogDrawerViewport(stateMemo)
 	})
 }
 
-func (a *app) renderLogDrawerHeader(
-	c *ui.Context,
-	p palette,
-	svc config.Service,
-	svcOK bool,
-	name string,
-	rt runner.Status,
-	unhealthy bool,
-	logs *runner.LogBuffer,
-	rawEntries []runner.LogEntry,
-	filtered []runner.LogEntry,
-) {
-	cat := a.catalog()
-
-	liveText := cat.LogsStatusLive()
-	liveColor := p.greenText
-	if a.logDrawerPaused {
-		liveText = cat.LogsStatusPaused()
-		liveColor = p.amberText
-	}
-
-	ui.Row(c).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-		Padding(14, 20, 12, 20).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
-		Children(func() {
-			// Left: eyebrow (LogDrawerTitle · LIVE · lines) + service dot & name
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, cat.LogDrawerTitle()).FontSize(11).FontWeight(600).TextColor(p.textDim).NoWrap()
-					ui.Text(c, "·").FontSize(11).TextColor(p.textDim)
-					ui.Text(c, liveText).FontSize(11).FontWeight(600).TextColor(liveColor).NoWrap()
-					ui.Text(c, "·").FontSize(11).TextColor(p.textDim)
-					ui.Text(c, cat.LogsLineCount(len(filtered), len(rawEntries))).
-						FontSize(11).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
-				})
-
-				ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
-					if svcOK {
-						renderServiceStatusDot(c, p, rt, unhealthy)
-					} else {
-						ui.Box(c).Size(7, 7).Radius(999).Background(p.textDim).Shrink(0)
+func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState]) {
+	ui.Row().Style(styleLogDrawerHeader).Children(func() {
+		// Left: eyebrow (LogDrawerTitle · LIVE · lines) + service dot & name
+		ui.Column().Style(styleRuleDrawerTitleCol).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().LogDrawerTitle() }).Style(styleDetailEyebrowDim)
+				ui.Text("·").Style(styleDetailEyebrowDot)
+				ui.Text(func() string {
+					cat := a.catalogTracked()
+					if a.sig.logDrawerPaused.Get() {
+						return cat.LogsStatusPaused()
 					}
-					ui.Text(c, name).FontSize(15).FontWeight(700).TextColor(p.text).
-						SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				})
+					return cat.LogsStatusLive()
+				}).Style(styleDetailEyebrowStatus, s.TextColor(func() s.Color {
+					if a.sig.logDrawerPaused.Get() {
+						return pal.amberText
+					}
+					return pal.greenText
+				}))
+				ui.Text("·").Style(styleDetailEyebrowDot)
+				ui.Text(func() string {
+					st := stateMemo.Get()
+					return a.catalogTracked().LogsLineCount(len(st.filtered), len(st.rawEntries))
+				}).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 			})
 
-			// Right: Pause/Resume, Details, Full View | Copy, Clear, Close
-			ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
-				pauseIcon := iconStop
-				pauseLabel := cat.LogsActionPause()
-				if a.logDrawerPaused {
-					pauseIcon = iconPlay
-					pauseLabel = cat.LogsActionResume()
-				}
-				pauseBtn := quietRowIconButton(c.Key("btn-drawer-pause"), p, pauseIcon, pauseLabel, false, a.logDrawerPaused).
-					Tooltip(pauseLabel)
-				if pauseBtn.Clicked() {
-					if a.logDrawerPaused {
-						a.logDrawerPaused = false
-						a.logDrawerFrozenEntries = nil
-						a.logDrawerFollow = true
-						a.logDrawerScroll.Y = math.MaxFloat32
-					} else {
-						a.logDrawerFrozenEntries = logs.Entries()
-						a.logDrawerPaused = true
-					}
-				}
+			ui.Row().Style(styleRuleDrawerTitleRow).Children(func() {
+				ui.Show(func() bool { return stateMemo.Get().svcOK }, func() {
+					renderServiceStatusDotReactive(
+						func() runner.Status { return stateMemo.Get().rt },
+						func() bool { return stateMemo.Get().unhealthy },
+					)
+				}, func() {
+					statusDot(pal.textDim)
+				})
+				ui.Text(func() string { return stateMemo.Get().name }).Style(styleRuleDrawerTitleText)
+			})
+		})
 
-				if svcOK {
-					detailsBtn := quietRowIconButton(c.Key("btn-drawer-details-from-logs"), p, iconInfo, cat.NodeDrawerTitle(), false, false).
-						Tooltip(cat.NodeDrawerTitle())
-					if detailsBtn.Clicked() {
-						targetID := svc.ID
+		// Right: Pause/Resume, Details, Full View | Copy, Clear, Close
+		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+			pauseLabel := func() string {
+				cat := a.catalogTracked()
+				if a.sig.logDrawerPaused.Get() {
+					return cat.LogsActionResume()
+				}
+				return cat.LogsActionPause()
+			}
+			quietRowIconButtonReactive(
+				func() *ui.SVG {
+					if a.sig.logDrawerPaused.Get() {
+						return iconPlay
+					}
+					return iconStop
+				},
+				pauseLabel,
+				nil,
+				a.sig.logDrawerPaused.Get,
+			).Key("btn-drawer-pause").Tooltip(pauseLabel).OnClick(func() {
+				if a.sig.logDrawerPaused.Peek() {
+					a.logDrawerPaused = false
+					a.logDrawerFrozenEntries = nil
+					a.logDrawerFollow = true
+					a.sig.logDrawerPaused.Set(false)
+					a.sig.logDrawerFrozenEntries.Set(nil)
+					a.sig.logDrawerFollow.Set(true)
+					a.logDrawerScroll.ScrollTo(0, math.MaxFloat32)
+				} else {
+					var entries []runner.LogEntry
+					if a.mgr != nil {
+						entries = a.mgr.LogsOf(stateMemo.Peek().id).Entries()
+					}
+					a.logDrawerFrozenEntries = entries
+					a.logDrawerPaused = true
+					a.sig.logDrawerFrozenEntries.Set(entries)
+					a.sig.logDrawerPaused.Set(true)
+				}
+			})
+
+			ui.Show(func() bool { return stateMemo.Get().svcOK }, func() {
+				quietRowIconButton(iconInfo, func() string { return a.catalogTracked().NodeDrawerTitle() }, false, false).
+					Key("btn-drawer-details-from-logs").
+					Tooltip(func() string { return a.catalogTracked().NodeDrawerTitle() }).
+					OnClick(func() {
+						targetID := stateMemo.Peek().svc.ID
 						a.dismissLogDrawer()
-						a.activeNodeDrawerID = targetID
-					}
-				}
-
-				fullBtn := quietRowIconButton(c.Key("btn-drawer-open-full-logs"), p, iconTerminal, cat.LogsOpenFullPage(), false, false).
-					Tooltip(cat.LogsOpenFullPage())
-				if fullBtn.Clicked() {
-					a.logsSelectedNodeID = a.activeLogDrawerID
-					a.logsSubTab = 1
-					a.dismissLogDrawer()
-					a.activeTab = TabLogs
-				}
-
-				ui.Box(c).Size(1, 16).Background(p.borderSubtle).Margin(0, 4, 0, 4).Shrink(0)
-
-				copyBtn := subtleActionChip(c.Key("btn-drawer-copy"), p, iconCopy, cat.BtnCopy(), len(filtered) == 0).
-					Label(cat.LogCopy()).
-					Tooltip(cat.LogDrawerCopyTooltip())
-				if copyBtn.Clicked() {
-					a.writeClipboard(joinLogEntries(filtered), cat.CopiedServiceLogs())
-				}
-
-				clearBtn := quietRowIconButton(c.Key("btn-drawer-clear"), p, iconTrash, cat.LogClear(), len(rawEntries) == 0, false).
-					Disabled(len(rawEntries) == 0).DimDisabled(false).
-					Tooltip(cat.LogClear())
-				if clearBtn.Clicked() && len(rawEntries) > 0 {
-					logs.Clear()
-					if a.logDrawerPaused {
-						a.logDrawerFrozenEntries = []runner.LogEntry{}
-					}
-				}
-
-				closeBtn := quietRowIconButton(c.Key("btn-drawer-close"), p, iconClose, cat.LogClose(), false, false).
-					Tooltip(cat.LogClose())
-				if closeBtn.Clicked() {
-					a.dismissLogDrawer()
-				}
-			})
-		})
-}
-
-func (a *app) renderLogDrawerToolbar(c *ui.Context, p palette, filtered []runner.LogEntry) {
-	cat := a.catalog()
-	levels := []struct {
-		key      string
-		label    string
-		activeFg ui.Color
-		activeBg ui.Color
-	}{
-		{"", cat.LogsLevelAll(), p.text, p.elevated},
-		{"info", cat.LogsLevelInfo(), p.accentText, p.accentBg},
-		{"warn", cat.LogsLevelWarn(), p.amberText, p.amberBg},
-		{"error", cat.LogsLevelError(), p.redText, p.redBg},
-		{"debug", cat.LogsLevelDebug(), p.textMuted, p.elevated},
-	}
-
-	ui.Column(c.Key("drawer-log-toolbar")).
-		Padding(10, 20, 10, 20).Gap(8).
-		Background(p.surface).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
-		Children(func() {
-			ui.SearchField(c.Key("drawer-log-search"), &a.logDrawerSearch).
-				Placeholder(cat.LogsSearchPlaceholder()).
-				Label(cat.LogsSearchPlaceholder()).
-				Height(30).Radius(8).FontSize(12).
-				Background(p.card).
-				FillWidth()
-
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-					for _, item := range levels {
-						lvl := item.key
-						active := a.logDrawerLevel == lvl
-						bg := ui.Transparent
-						fg := p.textMuted
-						if active {
-							bg = item.activeBg
-							fg = item.activeFg
-						}
-						btnKey := "btn-drawer-level-" + lvl
-						if lvl == "" {
-							btnKey = "btn-drawer-level-all"
-						}
-						btn := ui.ButtonBase(c.Key(btnKey)).
-							Label(btnKey).
-							Padding(3, 8, 3, 8).Radius(6).
-							Background(bg)
-						if !active && btn.Hovered() {
-							fg = p.text
-							btn.Background(p.elevated)
-						}
-						btn.Children(func() {
-							ui.Text(c, item.label).FontSize(11).FontWeight(600).TextColor(fg).NoWrap()
-						})
-						if btn.Clicked() {
-							a.logDrawerLevel = lvl
-						}
-					}
-				})
-
-				if !a.logDrawerFollow && len(filtered) > 0 && a.logDrawerScroll.MaxY > 0 {
-					if compactStripButton(c.Key("btn-drawer-jump-bottom"), p, cat.LogJumpToLatest(), cat.LogJumpToLatest(), p.accentText).Clicked() {
-						a.logDrawerFollow = true
-						a.logDrawerScroll.Y = math.MaxFloat32
-					}
-				} else if len(filtered) > 0 {
-					ui.Text(c, cat.LogDrawerSelectionHint()).
-						FontSize(10).TextColor(p.textDim).NoWrap()
-				}
-			})
-		})
-}
-
-func (a *app) renderLogDrawerViewport(c *ui.Context, p palette, rawEntries, filtered []runner.LogEntry) {
-	cat := a.catalog()
-
-	ui.Column(c.Key("drawer-log-body")).
-		Grow(1).Fill().MinHeight(0).
-		Padding(12, 20, 18, 20).
-		Background(p.surface).
-		Children(func() {
-			frame := ui.Column(c.Key("drawer-log-frame")).
-				Grow(1).Fill().MinHeight(0).
-				Radius(10).
-				Background(p.codeBg).
-				Border(1, p.borderSubtle)
-
-			if len(rawEntries) == 0 {
-				frame.AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(8).Children(func() {
-					ui.Icon(c, iconTerminal).Size(20, 20).TextColor(p.textDim)
-					ui.Text(c, cat.LogEmpty()).FontSize(12).TextColor(p.textDim).TextAlign(ui.Center)
-				})
-				return
-			}
-
-			if len(filtered) == 0 {
-				frame.AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(10).Children(func() {
-					ui.Text(c, cat.LogsNoMatch()).FontSize(12).TextColor(p.textDim).TextAlign(ui.Center)
-					if compactStripButton(c.Key("btn-drawer-log-reset-filter"), p, cat.ResetFilters(), cat.ResetFilters(), p.accentText).Clicked() {
-						a.logDrawerSearch = ""
-						a.logDrawerLevel = ""
-					}
-				})
-				return
-			}
-
-			frame.Children(func() {
-				// Native multi-paragraph mouse selection: drag, double/triple click, Cmd+C, and right-click Copy.
-				ui.Scroll(c.Key("drawer-scroll")).
-					Selectable().
-					TrackScroll(&a.logDrawerScroll).
-					Grow(1).Fill().MinHeight(0).
-					Padding(10, 12, 10, 12).
-					Gap(3).
-					Children(func() {
-						for _, entry := range filtered {
-							fg := logLineColor(entry.Text, p)
-							ui.Text(c.Key(fmt.Sprintf("drawer-log-seq-%d", entry.Seq)), entry.Text).
-								Font("monospace").
-								FontSize(11).
-								LineHeight(1.45).
-								TextColor(fg).
-								Shrink(0)
-						}
+						a.setActiveNodeDrawerID(targetID)
 					})
 			})
+
+			quietRowIconButton(iconTerminal, func() string { return a.catalogTracked().LogsOpenFullPage() }, false, false).
+				Key("btn-drawer-open-full-logs").
+				Tooltip(func() string { return a.catalogTracked().LogsOpenFullPage() }).
+				OnClick(func() {
+					a.logsSelectedNodeID = stateMemo.Peek().id
+					a.logsSubTab = 1
+					a.dismissLogDrawer()
+					a.setActiveTab(TabLogs)
+				})
+
+			ui.Box().Style(styleRuleDrawerDivider)
+
+			subtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, func() bool {
+				return len(stateMemo.Get().filtered) == 0
+			}).
+				Key("btn-drawer-copy").
+				Label(func() string { return a.catalogTracked().LogCopy() }).
+				Tooltip(func() string { return a.catalogTracked().LogDrawerCopyTooltip() }).
+				OnClick(func() {
+					st := stateMemo.Peek()
+					a.writeClipboard(joinLogEntries(st.filtered), a.catalog().CopiedServiceLogs())
+				})
+
+			quietRowIconButtonReactive(
+				iconTrash,
+				func() string { return a.catalogTracked().LogClear() },
+				func() bool { return len(stateMemo.Get().rawEntries) == 0 },
+				nil,
+			).
+				Key("btn-drawer-clear").
+				Disabled(func() bool { return len(stateMemo.Get().rawEntries) == 0 }).
+				DimDisabled(false).
+				Tooltip(func() string { return a.catalogTracked().LogClear() }).
+				OnClick(func() {
+					st := stateMemo.Peek()
+					if len(st.rawEntries) == 0 || a.mgr == nil {
+						return
+					}
+					a.mgr.LogsOf(st.id).Clear()
+					if a.sig.logDrawerPaused.Peek() {
+						a.logDrawerFrozenEntries = []runner.LogEntry{}
+						a.sig.logDrawerFrozenEntries.Set([]runner.LogEntry{})
+					}
+					bumpRev(a.sig.logStreamRev)
+				})
+
+			quietRowIconButton(iconClose, func() string { return a.catalogTracked().LogClose() }, false, false).
+				Key("btn-drawer-close").
+				Tooltip(func() string { return a.catalogTracked().LogClose() }).
+				OnClick(a.dismissLogDrawer)
 		})
+	})
+}
+
+func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState]) {
+	levels := []struct {
+		key      string
+		label    func() string
+		activeFg s.Color
+		activeBg s.Color
+	}{
+		{"", func() string { return a.catalogTracked().LogsLevelAll() }, pal.text, pal.elevated},
+		{"info", func() string { return a.catalogTracked().LogsLevelInfo() }, pal.accentText, pal.accentBg},
+		{"warn", func() string { return a.catalogTracked().LogsLevelWarn() }, pal.amberText, pal.amberBg},
+		{"error", func() string { return a.catalogTracked().LogsLevelError() }, pal.redText, pal.redBg},
+		{"debug", func() string { return a.catalogTracked().LogsLevelDebug() }, pal.textMuted, pal.elevated},
+	}
+
+	ui.Column().Key("drawer-log-toolbar").Style(styleLogDrawerToolbar).Children(func() {
+		sf := ui.SearchField(a.sig.logDrawerSearch).Placeholder(func() string { return a.catalogTracked().LogsSearchPlaceholder() })
+		sf.Key("drawer-log-search").
+			Label(func() string { return a.catalogTracked().LogsSearchPlaceholder() }).
+			Style(s.Height(30), s.Radius(8), s.FontSize(12), s.Background(pal.card), s.Width(s.Fill))
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+				for _, item := range levels {
+					lvl := item.key
+					activeFg := item.activeFg
+					activeBg := item.activeBg
+					lblFn := item.label
+					btnKey := "btn-drawer-level-" + lvl
+					if lvl == "" {
+						btnKey = "btn-drawer-level-all"
+					}
+					ui.ButtonBase().
+						Key(btnKey).
+						Label(btnKey).
+						Style(
+							styleLogLevelPill,
+							s.Background(func() s.Color {
+								if a.sig.logDrawerLevel.Get() == lvl {
+									return activeBg
+								}
+								return s.Transparent
+							}),
+						).
+						OnClick(func() {
+							a.logDrawerLevel = lvl
+							a.sig.logDrawerLevel.Set(lvl)
+						}).
+						Children(func() {
+							ui.Text(lblFn).Style(
+								s.FontSize(11),
+								s.FontWeight(s.Semibold),
+								s.TextColor(func() s.Color {
+									if a.sig.logDrawerLevel.Get() == lvl {
+										return activeFg
+									}
+									return pal.textMuted
+								}),
+								s.NoWrap(true),
+							)
+						})
+				}
+			})
+
+			ui.Show(func() bool {
+				return !a.sig.logDrawerFollow.Get() && len(stateMemo.Get().filtered) > 0 && a.logDrawerScroll.MaxY() > 0
+			}, func() {
+				compactStripButton(
+					func() string { return a.catalogTracked().LogJumpToLatest() },
+					func() string { return a.catalogTracked().LogJumpToLatest() },
+					pal.accentText,
+				).Key("btn-drawer-jump-bottom").OnClick(func() {
+					a.logDrawerFollow = true
+					a.sig.logDrawerFollow.Set(true)
+					a.logDrawerScroll.ScrollTo(0, math.MaxFloat32)
+				})
+			}, func() {
+				ui.Show(func() bool { return len(stateMemo.Get().filtered) > 0 }, func() {
+					ui.Text(func() string { return a.catalogTracked().LogDrawerSelectionHint() }).
+						Style(s.FontSize(10), s.TextColor(pal.textDim), s.NoWrap(true))
+				})
+			})
+		})
+	})
+}
+
+func (a *app) renderLogDrawerViewport(stateMemo *ui.Memo[logDrawerViewState]) {
+	filteredMemo := ui.NewMemoFunc(func() []runner.LogEntry {
+		return stateMemo.Get().filtered
+	}, func(x, y []runner.LogEntry) bool {
+		if len(x) != len(y) {
+			return false
+		}
+		for i := range x {
+			if x[i].Seq != y[i].Seq || x[i].Text != y[i].Text {
+				return false
+			}
+		}
+		return true
+	})
+
+	ui.Column().Key("drawer-log-body").Style(styleLogDrawerBody).Children(func() {
+		ui.Column().Key("drawer-log-frame").Style(styleLogDrawerFrame).Children(func() {
+			ui.Show(func() bool { return len(stateMemo.Get().rawEntries) == 0 }, func() {
+				ui.Column().Style(styleLogDrawerEmpty).Children(func() {
+					ui.Icon(iconTerminal).Style(s.Width(20), s.Height(20), s.TextColor(pal.textDim))
+					ui.Text(func() string { return a.catalogTracked().LogEmpty() }).
+						Style(s.FontSize(12), s.TextColor(pal.textDim), s.TextAlign(s.Center))
+				})
+			}, func() {
+				ui.Show(func() bool { return len(filteredMemo.Get()) == 0 }, func() {
+					ui.Column().Style(styleLogDrawerEmpty, s.Gap(10)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().LogsNoMatch() }).
+							Style(s.FontSize(12), s.TextColor(pal.textDim), s.TextAlign(s.Center))
+						compactStripButton(
+							func() string { return a.catalogTracked().ResetFilters() },
+							func() string { return a.catalogTracked().ResetFilters() },
+							pal.accentText,
+						).Key("btn-drawer-log-reset-filter").OnClick(func() {
+							a.logDrawerSearch = ""
+							a.logDrawerLevel = ""
+							a.sig.logDrawerSearch.Set("")
+							a.sig.logDrawerLevel.Set("")
+						})
+					})
+				}, func() {
+					ui.ScrollView().
+						Key("drawer-scroll").
+						Selectable().
+						TrackScroll(a.logDrawerScroll).
+						Style(styleLogDrawerScroll).
+						Children(func() {
+							ui.For(filteredMemo, func(entry runner.LogEntry) uint64 { return entry.Seq }, func(entry runner.LogEntry) {
+								ui.Text(entry.Text).
+									Key(fmt.Sprintf("drawer-log-seq-%d", entry.Seq)).
+									Style(styleLogDrawerLine, s.TextColor(logLineColor(entry.Text)))
+							})
+						})
+				})
+			})
+		})
+	})
 }

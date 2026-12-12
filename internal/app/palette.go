@@ -965,12 +965,57 @@ func quietToolbarButton[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed bool)
 	})
 }
 
+func quietToolbarButtonReactive[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed func() bool) ui.Element {
+	btn := ui.ButtonBase().AccessDisabled(dimmed).Style(
+		styleQuietToolbarBtn,
+		s.TextColor(func() s.Color {
+			if dimmed() {
+				return pal.textDim
+			}
+			return pal.text
+		}),
+	)
+	return btn.Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+			if iconSVG != nil {
+				ui.Icon(iconSVG).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color {
+					if dimmed() {
+						return pal.textDim
+					}
+					return pal.textMuted
+				}))
+			}
+			ui.Text(label).Style(s.FontSize(dsFontBody), s.FontWeight(s.Medium), s.NoWrap(true))
+		})
+	})
+}
+
 func quietToolbarIconButton[L ui.StringValue](iconSVG *ui.SVG, label L, active bool) ui.Element {
 	st := styleQuietToolbarIconBtn
 	if active {
 		st = s.Of(st, s.Background(pal.cardHover), s.TextColor(pal.text))
 	}
 	return ui.ButtonBase().Label(label).Style(st).Children(func() {
+		ui.Icon(iconSVG).Style(s.Width(15), s.Height(15))
+	})
+}
+
+func quietToolbarIconButtonReactive[L ui.StringValue](iconSVG *ui.SVG, label L, active func() bool) ui.Element {
+	return ui.ButtonBase().Label(label).Style(
+		styleQuietToolbarIconBtn,
+		s.Background(func() s.Color {
+			if active() {
+				return pal.cardHover
+			}
+			return pal.card
+		}),
+		s.TextColor(func() s.Color {
+			if active() {
+				return pal.text
+			}
+			return pal.textMuted
+		}),
+	).Children(func() {
 		ui.Icon(iconSVG).Style(s.Width(15), s.Height(15))
 	})
 }
@@ -983,6 +1028,36 @@ func quietRowIconButton[L ui.StringValue](iconSVG *ui.SVG, label L, dimmed, acti
 		st = styleQuietRowIconBtnDimmed
 	}
 	return ui.ButtonBase().Label(label).AccessDisabled(dimmed).Style(st).Children(func() {
+		ui.Icon(iconSVG).Style(s.Width(14), s.Height(14))
+	})
+}
+
+func quietRowIconButtonReactive[V ui.SVGValue, L ui.StringValue](iconSVG V, label L, dimmed, active func() bool) ui.Element {
+	btn := ui.ButtonBase().Label(label)
+	if dimmed != nil {
+		btn = btn.AccessDisabled(dimmed)
+	}
+	styles := []s.Attr{styleQuietRowIconBtn}
+	if active != nil {
+		styles = append(styles, s.Background(func() s.Color {
+			if active() {
+				return pal.elevated
+			}
+			return s.Transparent
+		}))
+	}
+	if active != nil || dimmed != nil {
+		styles = append(styles, s.TextColor(func() s.Color {
+			if active != nil && active() {
+				return pal.text
+			}
+			if dimmed != nil && dimmed() {
+				return pal.textDim.Alpha(0.45)
+			}
+			return pal.textMuted
+		}))
+	}
+	return btn.Style(styles...).Children(func() {
 		ui.Icon(iconSVG).Style(s.Width(14), s.Height(14))
 	})
 }
