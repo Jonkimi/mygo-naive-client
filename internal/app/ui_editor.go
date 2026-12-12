@@ -1312,13 +1312,14 @@ func (a *app) saveEditorService() {
 	}
 	var shouldRestart bool
 	if a.editor.isNew {
-		a.state.Services = append(a.state.Services, svc)
+		a.insertNewServices(svc)
 		a.toast(a.catalog().ToastServiceCreated(svc.Name))
 	} else {
 		var prevIPv6Mode string
 		for i := range a.state.Services {
 			if a.state.Services[i].ID == svc.ID {
 				prevIPv6Mode = a.state.Services[i].EffectiveIPv6Mode()
+				svc.Pinned = a.state.Services[i].Pinned
 				a.state.Services[i] = svc
 				break
 			}
@@ -1451,8 +1452,8 @@ func (a *app) confirmImportDialog() {
 
 	for i := range svcs {
 		svcs[i].ID = a.generateServiceID()
-		a.state.Services = append(a.state.Services, svcs[i])
 	}
+	a.insertNewServices(svcs...)
 	a.importDlg.open = false
 	a.importDlg.errText = ""
 	a.importDlg.rawInput = ""

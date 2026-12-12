@@ -1095,5 +1095,21 @@
   "dashboardEwmaCircuitNormal": "正常",
   "dashboardEwmaCircuitHalfOpen": "半开试探",
   "dashboardEwmaCircuitOpen": "已熔断",
-  "dashboardEwmaProbeTooltip": "测速 {name}"
+  "dashboardEwmaProbeTooltip": "测速 {name}",
+  "nodesSortLabel": "排序",
+  "nodesSortCustom": "自定义",
+  "nodesSortLatency": "延迟最低",
+  "nodesSortName": "名称",
+  "nodesSortLatencyNoData": "启动或测速节点后将按延迟排序",
+  "nodesSortRefreshOrder": "按最新延迟重排",
+  "actionPinNode": "置顶",
+  "actionUnpinNode": "取消置顶",
+  "actionMoveNodeToTop": "移到顶部",
+  "actionMoveNodeUp": "上移",
+  "actionMoveNodeDown": "下移",
+  "nodePinnedBadgeTooltip": "已置顶 · 点击取消置顶",
+  "nodeDragReorderTooltip": "拖拽调整顺序",
+  "toastNodePinned": "已置顶 {name}",
+  "toastNodeUnpinned": "已取消置顶 {name}",
+  "toastSwitchedToCustomOrder": "已切换为自定义排序"
 }

@@ -111,7 +111,7 @@ func (a *app) buildTrayMenu() *mygo.Menu {
 			Disabled: true,
 		})
 	} else {
-		for _, svc := range a.state.Services {
+		for _, svc := range a.orderedServices() {
 			svcCopy := svc
 			rt := a.mgr.StatusOf(svcCopy.ID)
 			statusTag := rt.State.Label()

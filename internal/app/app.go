@@ -231,6 +231,12 @@ type app struct {
 	onlyRunningFilter  bool
 	openNodeMenuID     string
 	openBatchMenu      bool
+	selectedNodeID     string
+	nodeSearchHandle   ui.Handle
+	serviceListState   ui.ListState
+	latencySortOrder   []string
+	latencySortReady   bool
+	lastRenderedTab    TabID
 
 	routingSearch           string
 	openRoutingMoreMenu     bool
@@ -1696,6 +1702,9 @@ func (a *app) triggerBatchTest() {
 				a.batchTesting = false
 				a.batchStage = ""
 				a.batchCancel = nil
+				if a.nodeSortMode() == nodeSortLatency {
+					a.refreshLatencySortSnapshot()
+				}
 			})
 		}()
 
@@ -2401,6 +2410,7 @@ func (a *app) cloneServiceNode(svc config.Service) {
 		}
 	}
 
+	cp.Pinned = false
 	a.state.Services = append(a.state.Services, cp)
 	a.saveState()
 	a.rebuildTrayMenu()

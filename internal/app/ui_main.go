@@ -59,6 +59,7 @@ func (a *app) view(c *ui.Context) {
 		a.showRoutingStrategyHelp = false
 		a.dnsStrategyHelpOpen = false
 		a.dnsOptimisticHelpOpen = false
+		a.selectedNodeID = ""
 	})
 	c.OnShortcut(ui.Cmd, ui.Key1, func() { a.activeTab = TabDashboard })
 	c.OnShortcut(ui.Cmd, ui.Key2, func() { a.activeTab = TabNodes })
@@ -83,6 +84,9 @@ func (a *app) view(c *ui.Context) {
 			case TabDashboard:
 				a.renderDashboardPage(c, p)
 			case TabNodes:
+				if a.lastRenderedTab != TabNodes && a.nodeSortMode() == nodeSortLatency {
+					a.refreshLatencySortSnapshot()
+				}
 				a.renderToolbar(c, p)
 				a.renderTagFilterBar(c, p)
 				a.renderServiceList(c, p)
@@ -99,6 +103,7 @@ func (a *app) view(c *ui.Context) {
 			case TabLogs:
 				a.renderLogsPage(c, p)
 			}
+			a.lastRenderedTab = a.activeTab
 		})
 	})
 
@@ -173,6 +178,7 @@ func (a *app) renderToolbar(c *ui.Context, p palette) {
 		ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Shrink(0).Children(func() {
 				if totalCount > 0 {
 					ui.SearchField(c.Key("input-nodes-search"), &a.searchQuery).
+						Bind(&a.nodeSearchHandle).
 						Placeholder(cat.SearchPlaceholder()).
 						Label(cat.SearchPlaceholder()).
 						Width(164).Height(32).Radius(8).FontSize(12).
@@ -247,12 +253,13 @@ func (a *app) renderToolbar(c *ui.Context, p palette) {
 }
 
 func (a *app) filteredServices() []config.Service {
+	ordered := a.orderedServices()
 	q := strings.ToLower(strings.TrimSpace(a.searchQuery))
 	if a.activeTagFilter == "" && !a.onlyRunningFilter && q == "" {
-		return a.state.Services
+		return ordered
 	}
 	var filtered []config.Service
-	for _, svc := range a.state.Services {
+	for _, svc := range ordered {
 		if a.activeTagFilter != "" && !serviceHasTag(svc, a.activeTagFilter) {
 			continue
 		}
@@ -298,6 +305,7 @@ func (a *app) renderTagFilterBar(c *ui.Context, p palette) {
 		return
 	}
 	tags := a.allKnownServiceTags()
+	runningCount := a.activeRunningCount()
 	cat := a.catalog()
 
 	ui.Row(c.Key("tag-filter-bar")).
@@ -306,10 +314,18 @@ func (a *app) renderTagFilterBar(c *ui.Context, p palette) {
 		Background(p.surface).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
 		Children(func() {
-			// Left: Tag filter chips
+			// Left: Status + Tag filter chips (all ephemeral view filters grouped together)
 			ui.Row(c).AlignItems(ui.Center).Gap(4).Wrap().Grow(1).MinWidth(0).Children(func() {
-				if filterTagChip(c.Key("filter-tag-all"), p, cat.TagFilterAll(), len(a.state.Services), a.activeTagFilter == "").Clicked() {
+				allActive := a.activeTagFilter == "" && !a.onlyRunningFilter
+				if filterTagChip(c.Key("filter-tag-all"), p, cat.TagFilterAll(), len(a.state.Services), allActive).Clicked() {
 					a.activeTagFilter = ""
+					a.onlyRunningFilter = false
+				}
+				if filterTagChip(c.Key("filter-only-running"), p, cat.FilterOnlyRunning(), runningCount, a.onlyRunningFilter).Clicked() {
+					a.onlyRunningFilter = !a.onlyRunningFilter
+				}
+				if len(tags) > 0 {
+					ui.Box(c).Size(1, 14).Margin(0, 4, 0, 4).Background(p.borderSubtle).Shrink(0)
 				}
 				for _, t := range tags {
 					tag := t
@@ -330,12 +346,104 @@ func (a *app) renderTagFilterBar(c *ui.Context, p palette) {
 				}
 			})
 
-			// Right: Running-only filter toggle
-			ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Checkbox(c.Key("filter-only-running"), &a.onlyRunningFilter, cat.FilterOnlyRunning()).
-					FontSize(12).TextColor(p.textMuted)
+			// Right: Persisted sort mode selector (only meaningful with 2+ nodes)
+			if len(a.state.Services) > 1 {
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+					if a.nodeSortMode() == nodeSortLatency {
+						refreshBtn := ui.ButtonBase(c.Key("btn-nodes-sort-refresh")).
+							Label("btn-nodes-sort-refresh").
+							Size(26, 26).Radius(6).
+							AlignItems(ui.Center).Justify(ui.Center).
+							Background(ui.Transparent).
+							Cursor(ui.CursorPointer).
+							Tooltip(cat.NodesSortRefreshOrder())
+						if refreshBtn.Hovered() {
+							refreshBtn.Background(p.elevated)
+						}
+						refreshBtn.Children(func() {
+							ui.Icon(c, iconRefresh).Size(12, 12).TextColor(p.textMuted)
+						})
+						if refreshBtn.Clicked() {
+							a.refreshLatencySortSnapshot()
+						}
+					}
+					a.renderNodeSortSelect(c, p)
+				})
+			}
+		})
+}
+
+func (a *app) renderNodeSortSelect(c *ui.Context, p palette) {
+	cat := a.catalog()
+	if a.state.NodeSortMode == "" {
+		a.state.NodeSortMode = nodeSortCustom
+	}
+	activeKey := normalizeNodeSortMode(a.state.NodeSortMode)
+	options := []struct {
+		key   string
+		label string
+	}{
+		{nodeSortCustom, cat.NodesSortCustom()},
+		{nodeSortLatency, cat.NodesSortLatency()},
+		{nodeSortName, cat.NodesSortName()},
+	}
+	activeLabel := options[0].label
+	for _, opt := range options {
+		if opt.key == activeKey {
+			activeLabel = opt.label
+			break
+		}
+	}
+
+	sel := ui.SelectBase(c.Key("select-nodes-sort"), &a.state.NodeSortMode)
+	sel.Trigger.
+		Label("select-nodes-sort").
+		Tooltip(cat.NodesSortLabel()).
+		Height(26).Padding(0, 8, 0, 8).Radius(6).
+		Background(p.card).Border(1, p.borderSubtle).
+		Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+				ui.Text(c, cat.NodesSortLabel()).FontSize(11).TextColor(p.textDim).NoWrap()
+				ui.Text(c, activeLabel).FontSize(12).FontWeight(500).TextColor(p.text).NoWrap()
+				ui.Icon(c, iconChevronDown).Size(12, 12).TextColor(p.textMuted)
 			})
 		})
+	if sel.Trigger.Hovered() {
+		sel.Trigger.Background(p.cardHover).Border(1, p.border)
+	}
+
+	sel.Popup(func(panel ui.Element) {
+		panel.Column().Gap(2).MinWidth(148).
+			AttachTo(sel.Trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
+			Margin(4, 0, 0, 0).
+			Padding(4).Radius(dsRadiusLG).
+			Background(p.card).Border(1, p.border).
+			Shadow(p.popoverShadow())
+		for _, item := range options {
+			selected := item.key == activeKey
+			opt := sel.Item(item.key).
+				Label("btn-nodes-sort-" + item.key).
+				FillWidth().Height(28).PaddingX(10).Radius(6).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8)
+			if opt.Highlighted() {
+				opt.Background(p.elevated)
+			}
+			opt.Children(func() {
+				fg := p.textMuted
+				if selected || opt.Highlighted() {
+					fg = p.text
+				}
+				ui.Text(c, item.label).FontSize(12).FontWeight(500).TextColor(fg).NoWrap()
+				if selected {
+					statusDot(c, p.accent)
+				}
+			})
+		}
+	})
+
+	if sel.Trigger.Changed() {
+		a.setNodeSortMode(a.state.NodeSortMode)
+	}
 }
 
 func filterTagChip(c *ui.Context, p palette, label string, count int, active bool) ui.Element {
@@ -366,16 +474,16 @@ func (a *app) renderServiceList(c *ui.Context, p palette) {
 	services := a.filteredServices()
 	cat := a.catalog()
 
-	ui.Scroll(c.Key("service-scroll")).
-		Grow(1).Fill().MinHeight(0).
-		Padding(14, 18, 18, 18).
-		Gap(8).
-		Children(func() {
-			if len(a.state.Services) == 0 {
-				a.renderEmptyState(c, p)
-				return
-			}
-			if len(services) == 0 {
+	if len(a.state.Services) == 0 || len(services) == 0 {
+		ui.Scroll(c.Key("service-scroll")).
+			Grow(1).Fill().MinHeight(0).
+			Padding(14, 18, 18, 18).
+			Gap(8).
+			Children(func() {
+				if len(a.state.Services) == 0 {
+					a.renderEmptyState(c, p)
+					return
+				}
 				emptyMsg := cat.EmptyFilteredNodes()
 				if a.activeTagFilter != "" && strings.TrimSpace(a.searchQuery) == "" && !a.onlyRunningFilter {
 					emptyMsg = cat.EmptyNodesWithTag(a.activeTagFilter)
@@ -401,13 +509,148 @@ func (a *app) renderServiceList(c *ui.Context, p palette) {
 							a.onlyRunningFilter = false
 						}
 					})
-				return
-			}
-			for i := range services {
-				svc := services[i]
-				a.renderServiceCard(c.Key(svc.ID), p, svc)
+			})
+		return
+	}
+
+	visible := services
+	a.registerNodeListShortcuts(c, visible)
+
+	if a.nodeSortMode() == nodeSortLatency && len(visible) > 1 && a.countServicesWithLatency(visible) == 0 {
+		ui.Row(c.Key("nodes-latency-empty-hint")).
+			AlignItems(ui.Center).Gap(6).
+			Padding(6, 18, 6, 18).
+			Background(p.surface).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).
+			Children(func() {
+				ui.Icon(c, iconInfo).Size(12, 12).TextColor(p.textDim).Shrink(0)
+				ui.Text(c, cat.NodesSortLatencyNoData()).FontSize(11).TextColor(p.textMuted)
+			})
+	}
+
+	canDragReorder := a.canDragReorderNodes(len(visible))
+	pinnedCount := 0
+	for _, s := range visible {
+		if s.Pinned {
+			pinnedCount++
+		}
+	}
+
+	a.serviceListState.Key = func(i int) any { return visible[i].ID }
+	a.serviceListState.KeepOffset = true
+	a.serviceListState.MoveAnimation = &nodeListMoveAnim
+	if canDragReorder {
+		a.serviceListState.Reorder = func(rows []int, to int) {
+			a.reorderVisibleServices(visible, rows, to)
+		}
+	} else {
+		a.serviceListState.Reorder = nil
+	}
+
+	ui.List(c.Key("service-list"), &a.serviceListState, len(visible), func(i int) {
+		isLastPinned := visible[i].Pinned && pinnedCount < len(visible) && i == pinnedCount-1
+		ui.Column(c).FillWidth().Children(func() {
+			a.renderServiceCard(c, p, visible[i], canDragReorder)
+			if isLastPinned {
+				ui.Row(c.Key("pinned-section-divider")).
+					FillWidth().Padding(8, 6, 0, 6).
+					Children(func() {
+						ui.Box(c).Grow(1).Height(1).Background(p.border)
+					})
 			}
 		})
+	}).
+		Grow(1).Fill().MinHeight(0).
+		Padding(14, 18, 18, 18).
+		Gap(8)
+}
+
+func (a *app) hasNodeListOverlayOpen() bool {
+	return a.editor.open || a.importDlg.open || a.deleteDlg.open ||
+		a.activeNodeDrawerID != "" || a.activeLogDrawerID != "" || a.activeRuleDrawerID != ""
+}
+
+func (a *app) registerNodeListShortcuts(c *ui.Context, visible []config.Service) {
+	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+		if a.hasNodeListOverlayOpen() || len(a.state.Services) == 0 {
+			return
+		}
+		a.nodeSearchHandle.Focus(c)
+	})
+
+	navEnabled := func() bool {
+		return !a.hasNodeListOverlayOpen() && !a.nodeSearchHandle.Focused(c) && len(visible) > 0
+	}
+
+	selectedIndex := func() int {
+		for i := range visible {
+			if visible[i].ID == a.selectedNodeID {
+				return i
+			}
+		}
+		return -1
+	}
+
+	c.OnShortcut(0, ui.KeyDown, func() {
+		if !navEnabled() {
+			return
+		}
+		idx := selectedIndex()
+		if idx < 0 {
+			idx = 0
+		} else if idx+1 < len(visible) {
+			idx++
+		}
+		a.selectedNodeID = visible[idx].ID
+		a.serviceListState.ScrollIntoView(idx)
+	})
+
+	c.OnShortcut(0, ui.KeyUp, func() {
+		if !navEnabled() {
+			return
+		}
+		idx := selectedIndex()
+		if idx < 0 {
+			idx = len(visible) - 1
+		} else if idx > 0 {
+			idx--
+		}
+		a.selectedNodeID = visible[idx].ID
+		a.serviceListState.ScrollIntoView(idx)
+	})
+
+	c.OnShortcut(ui.Alt, ui.KeyUp, func() {
+		if !navEnabled() || a.selectedNodeID == "" {
+			return
+		}
+		a.moveServiceBy(a.selectedNodeID, -1)
+	})
+
+	c.OnShortcut(ui.Alt, ui.KeyDown, func() {
+		if !navEnabled() || a.selectedNodeID == "" {
+			return
+		}
+		a.moveServiceBy(a.selectedNodeID, 1)
+	})
+
+	c.OnShortcut(0, ui.KeyP, func() {
+		if !navEnabled() || a.selectedNodeID == "" {
+			return
+		}
+		a.togglePinService(a.selectedNodeID)
+	})
+
+	c.OnShortcut(0, ui.KeyEnter, func() {
+		if !navEnabled() || a.selectedNodeID == "" {
+			return
+		}
+		if selectedIndex() >= 0 {
+			a.openNodeMenuID = ""
+			a.openBatchMenu = false
+			a.activeLogDrawerID = ""
+			a.activeNodeDrawerID = a.selectedNodeID
+		}
+	})
 }
 
 func (a *app) renderEmptyState(c *ui.Context, p palette) {
@@ -435,49 +678,95 @@ func (a *app) renderEmptyState(c *ui.Context, p palette) {
 		})
 }
 
-func (a *app) renderServiceCard(c *ui.Context, p palette, svc config.Service) {
+func (a *app) renderServiceCard(c *ui.Context, p palette, svc config.Service, canDragReorder bool) {
 	cat := a.catalog()
 	rt := a.mgr.StatusOf(svc.ID)
 	unhealthy := a.isNodeUnhealthy(svc, rt)
 	isRunning := rt.State == runner.StateRunning || rt.State == runner.StateStarting
 
-	card := ui.Column(c).
-		Padding(12, 16, 12, 16).Gap(10).
-		Radius(12).Background(p.card).
-		Border(1, p.borderSubtle)
-	if card.Hovered() || a.openNodeMenuID == svc.ID {
-		card.Background(p.cardHover).Border(1, p.border)
+	isSelected := a.selectedNodeID == svc.ID
+	padLeft := float32(16)
+	if canDragReorder {
+		padLeft = 10
+	}
+	borderColor := p.borderSubtle
+	hoverBorderColor := p.border
+	if svc.Pinned {
+		borderColor = p.accent.Alpha(0.24)
+		hoverBorderColor = p.accent.Alpha(0.45)
+	}
+	if isSelected {
+		borderColor = p.accent
+		hoverBorderColor = p.accent
 	}
 
+	card := ui.Column(c).
+		FillWidth().
+		Padding(12, 16, 12, padLeft).Gap(10).
+		Radius(12).Background(p.card).
+		Border(1, borderColor)
+	hovered := card.Hovered() || a.openNodeMenuID == svc.ID
+	if hovered {
+		card.Background(p.cardHover).Border(1, hoverBorderColor)
+	}
+
+	canTest := rt.State == runner.StateRunning
+	card.ContextMenu(func(m *ui.Menu) {
+		a.buildNodeContextMenu(m, svc, rt, canTest)
+	})
+
 	card.Children(func() {
-		// Upper row: Left (Status dot + Name + Neutral Tags + Clean Metadata) | Right (Telemetry + Actions + Switch)
+		// Upper row: Left (Optional Grip + Status dot + Name + Pin/Neutral Tags + Clean Metadata) | Right (Telemetry + Actions + Switch)
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(16).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-				// Line 1: 7px Status dot + Node Name + 0~2 Neutral Pills
-				ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
-					renderServiceStatusDot(c, p, rt, unhealthy)
-
-					titleColor := p.textMuted
-					if isRunning || rt.LastError != "" || rt.State == runner.StateError {
-						titleColor = p.text
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				if canDragReorder {
+					gripColor := p.textDim.Alpha(0.55)
+					if hovered || isSelected {
+						gripColor = p.textMuted
 					}
-					ui.Text(c, svc.Name).FontSize(14).FontWeight(600).TextColor(titleColor).
-						SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					ui.Row(c.Key("drag-handle-" + svc.ID)).
+						Label("drag-node-" + svc.ID).
+						Size(14, 28).
+						AlignItems(ui.Center).Justify(ui.Center).
+						Cursor(ui.CursorGrab).
+						Tooltip(cat.NodeDragReorderTooltip()).
+						Shrink(0).
+						Children(func() {
+							ui.Icon(c, iconGripVertical).Size(12, 12).TextColor(gripColor)
+						})
+				}
 
-					renderServiceNeutralPills(c, p, svc, cat)
-				})
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+					// Line 1: 7px Status dot + Node Name + Pinned Indicator + 0~2 Neutral Pills
+					ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
+						renderServiceStatusDot(c, p, rt, unhealthy)
 
-				// Line 2: Clean Metadata (Protocol · Engine · compact endpoint with WARP transport)
-				displaySvc := resolveRuntimeService(svc, rt)
-				metaText, compactRemote := a.formatNodeListMetaAndRemote(displaySvc, svc)
-				ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(0, 0, 0, 15).MinWidth(0).Children(func() {
-					ui.Text(c, metaText).FontSize(12).FontWeight(500).TextColor(p.textMuted).NoWrap().Shrink(0)
-					if compactRemote != "" {
-						ui.Text(c, "·").FontSize(12).TextColor(p.textDim).NoWrap().Shrink(0)
-						ui.Text(c, compactRemote).Font("monospace").FontSize(11).TextColor(p.textDim).
-							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).
-							Tooltip(svc.RedactedProxy())
-					}
+						titleColor := p.textMuted
+						if isRunning || rt.LastError != "" || rt.State == runner.StateError {
+							titleColor = p.text
+						}
+						ui.Text(c, svc.Name).FontSize(14).FontWeight(600).TextColor(titleColor).
+							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+
+						if svc.Pinned {
+							ui.Icon(c, iconPin).Size(11, 11).TextColor(p.accentText).Shrink(0)
+						}
+
+						renderServiceNeutralPills(c, p, svc, cat)
+					})
+
+					// Line 2: Clean Metadata (Protocol · Engine · compact endpoint with WARP transport)
+					displaySvc := resolveRuntimeService(svc, rt)
+					metaText, compactRemote := a.formatNodeListMetaAndRemote(displaySvc, svc)
+					ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(0, 0, 0, 15).MinWidth(0).Children(func() {
+						ui.Text(c, metaText).FontSize(12).FontWeight(500).TextColor(p.textMuted).NoWrap().Shrink(0)
+						if compactRemote != "" {
+							ui.Text(c, "·").FontSize(12).TextColor(p.textDim).NoWrap().Shrink(0)
+							ui.Text(c, compactRemote).Font("monospace").FontSize(11).TextColor(p.textDim).
+								SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).
+								Tooltip(svc.RedactedProxy())
+						}
+					})
 				})
 			})
 
@@ -485,8 +774,41 @@ func (a *app) renderServiceCard(c *ui.Context, p palette, svc config.Service) {
 			ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
 				a.renderServiceTelemetryColumn(c, p, svc, rt, isRunning)
 
-				canTest := rt.State == runner.StateRunning
 				ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
+					pinBtnLabel := "pin-node-" + svc.ID
+					pinBtnTip := cat.ActionPinNode()
+					pinBg := ui.Transparent
+					pinIconColor := ui.Transparent
+					if svc.Pinned {
+						pinBtnLabel = "unpin-node-" + svc.ID
+						pinBtnTip = cat.NodePinnedBadgeTooltip()
+						pinBg = p.accentBg
+						pinIconColor = p.accentText
+					} else if hovered || isSelected {
+						pinIconColor = p.textMuted
+					}
+					pinBtn := ui.ButtonBase(c.Key("pin-btn")).
+						Label(pinBtnLabel).
+						Size(28, 28).Radius(7).
+						AlignItems(ui.Center).Justify(ui.Center).
+						Background(pinBg).
+						Cursor(ui.CursorPointer).
+						Tooltip(pinBtnTip)
+					if pinBtn.Hovered() {
+						if svc.Pinned {
+							pinBtn.Background(p.accent.Alpha(0.22))
+						} else {
+							pinBtn.Background(p.elevated)
+							pinIconColor = p.text
+						}
+					}
+					pinBtn.Children(func() {
+						ui.Icon(c, iconPin).Size(13, 13).TextColor(pinIconColor)
+					})
+					if pinBtn.Clicked() {
+						a.togglePinService(svc.ID)
+					}
+
 					manualProbing := rt.Probing && !rt.AutoProbing
 					probeTip := cat.ActionLatency()
 					if manualProbing {
@@ -756,6 +1078,33 @@ func (a *app) renderNodeOverflowMenu(c *ui.Context, panel, anchor ui.Element, p 
 
 		ui.Box(c).Height(1).Margin(4, 6, 4, 6).Background(p.borderSubtle)
 
+		pinLabel := cat.ActionPinNode()
+		if svc.Pinned {
+			pinLabel = cat.ActionUnpinNode()
+		}
+		if popoverMenuItem(c.Key("menu-pin"), p, pinLabel, p.text, false, false).Clicked() {
+			a.togglePinService(svc.ID)
+		}
+
+		if len(a.state.Services) > 1 {
+			canMoveTop := a.canMoveServiceToTop(svc)
+			if popoverMenuItem(c.Key("menu-move-top"), p, cat.ActionMoveNodeToTop(), p.text, !canMoveTop, false).Clicked() && canMoveTop {
+				a.moveServiceToTop(svc.ID)
+			}
+			if a.nodeSortMode() == nodeSortCustom && !a.hasActiveNodeFilters() {
+				canUp := a.canMoveServiceBy(svc, -1)
+				if popoverMenuItem(c.Key("menu-move-up"), p, cat.ActionMoveNodeUp(), p.text, !canUp, false).Clicked() && canUp {
+					a.moveServiceBy(svc.ID, -1)
+				}
+				canDown := a.canMoveServiceBy(svc, 1)
+				if popoverMenuItem(c.Key("menu-move-down"), p, cat.ActionMoveNodeDown(), p.text, !canDown, false).Clicked() && canDown {
+					a.moveServiceBy(svc.ID, 1)
+				}
+			}
+		}
+
+		ui.Box(c).Height(1).Margin(4, 6, 4, 6).Background(p.borderSubtle)
+
 		shareTip := svc.ShareURI()
 		if shareTip == "" {
 			shareTip = cat.NoRemoteConfigured()
@@ -791,6 +1140,80 @@ func (a *app) renderNodeOverflowMenu(c *ui.Context, panel, anchor ui.Element, p 
 			}
 		}
 	})
+}
+
+func (a *app) buildNodeContextMenu(m *ui.Menu, svc config.Service, rt runner.Status, canTest bool) {
+	cat := a.catalog()
+	if m.Item(cat.ActionDetailsTelemetry()).Shortcut(0, ui.KeyEnter).Chosen() {
+		a.openNodeMenuID = ""
+		a.activeLogDrawerID = ""
+		a.activeNodeDrawerID = svc.ID
+	}
+	if m.Item(cat.NodeDrawerLogs()).Chosen() {
+		a.openNodeMenuID = ""
+		a.activeNodeDrawerID = ""
+		a.activeLogDrawerID = svc.ID
+	}
+	if m.Item(cat.ActionDownload()).Disabled(!canTest || rt.SpeedTesting).Chosen() {
+		a.openNodeMenuID = ""
+		if !rt.SpeedTesting {
+			a.triggerServiceDownloadTest(svc)
+		}
+	}
+	if svc.IsNaiveHTTP2Sidecar() {
+		if m.Item(cat.ActionRestartNode()).Disabled(!canTest).Chosen() {
+			a.openNodeMenuID = ""
+			a.restartService(svc)
+		}
+	}
+
+	m.Separator()
+
+	pinLabel := cat.ActionPinNode()
+	if svc.Pinned {
+		pinLabel = cat.ActionUnpinNode()
+	}
+	if m.Item(pinLabel).Shortcut(0, ui.KeyP).Chosen() {
+		a.togglePinService(svc.ID)
+	}
+	if len(a.state.Services) > 1 {
+		if m.Item(cat.ActionMoveNodeToTop()).Disabled(!a.canMoveServiceToTop(svc)).Chosen() {
+			a.moveServiceToTop(svc.ID)
+		}
+		if a.nodeSortMode() == nodeSortCustom && !a.hasActiveNodeFilters() {
+			if m.Item(cat.ActionMoveNodeUp()).Shortcut(ui.Alt, ui.KeyUp).Disabled(!a.canMoveServiceBy(svc, -1)).Chosen() {
+				a.moveServiceBy(svc.ID, -1)
+			}
+			if m.Item(cat.ActionMoveNodeDown()).Shortcut(ui.Alt, ui.KeyDown).Disabled(!a.canMoveServiceBy(svc, 1)).Chosen() {
+				a.moveServiceBy(svc.ID, 1)
+			}
+		}
+	}
+
+	m.Separator()
+
+	if m.Item(cat.ActionCopyNaive()).Chosen() {
+		a.openNodeMenuID = ""
+		a.copyShareLink(svc)
+	}
+	if svc.EffectiveEngine() == config.EngineSidecar {
+		displaySvc := resolveRuntimeService(svc, rt)
+		if m.Item(cat.ActionCopyV2rayN()).Chosen() {
+			a.openNodeMenuID = ""
+			a.copyV2rayNLink(displaySvc)
+		}
+	}
+	if m.Item(cat.ActionClone()).Chosen() {
+		a.openNodeMenuID = ""
+		a.cloneServiceNode(svc)
+	}
+
+	m.Separator()
+
+	if m.Item(cat.ActionDeleteNode()).Disabled(svc.IsBuiltinWarp()).Chosen() {
+		a.openNodeMenuID = ""
+		a.openDeleteServiceDialog(svc)
+	}
 }
 
 func (a *app) renderServiceErrorStrip(c *ui.Context, p palette, svc config.Service, rt runner.Status) {

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -34,6 +35,10 @@ const (
 	defaultProbeURL     = "https://cp.cloudflare.com/generate_204"
 	defaultWarpProbeURL = "http://connect.rom.miui.com/generate_204"
 	defaultDownloadURL  = "https://speed.cloudflare.com/__down?bytes=10000000"
+
+	nodeSortCustom  = "custom"
+	nodeSortLatency = "latency"
+	nodeSortName    = "name"
 )
 
 // PersistedState holds the client settings and configured NaiveProxy services.
@@ -105,6 +110,20 @@ type PersistedState struct {
 
 	// Engine diagnostic log level ("debug", "info", "warn", "error")
 	LogLevel string `json:"logLevel,omitempty"`
+
+	// Node list display sort mode ("custom", "latency", "name")
+	NodeSortMode string `json:"nodeSortMode,omitempty"`
+}
+
+func normalizeNodeSortMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case nodeSortLatency:
+		return nodeSortLatency
+	case nodeSortName:
+		return nodeSortName
+	default:
+		return nodeSortCustom
+	}
 }
 
 func normalizeLogLevel(lvl string) string {
@@ -186,6 +205,7 @@ func defaultPersistedState() PersistedState {
 			},
 		},
 		LogLevel:                "warn",
+		NodeSortMode:            nodeSortCustom,
 	}
 }
 
@@ -440,6 +460,7 @@ func (a *app) loadState() {
 		st.TrafficMode = "port"
 	}
 	st.LogLevel = normalizeLogLevel(st.LogLevel)
+	st.NodeSortMode = normalizeNodeSortMode(st.NodeSortMode)
 	if len(st.RoutingRules) == 0 {
 		st.RoutingRules = routing.DefaultPresets()
 	} else {
@@ -810,6 +831,8 @@ func (a *app) nextAvailableListenPort() int {
 	return 1080
 }
 
+var serviceIDSeq atomic.Uint64
+
 func (a *app) generateServiceID() string {
-	return fmt.Sprintf("svc-%d-%d", time.Now().UnixNano(), len(a.state.Services)+1)
+	return fmt.Sprintf("svc-%d-%d", time.Now().UnixNano(), serviceIDSeq.Add(1))
 }

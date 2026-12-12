@@ -1219,5 +1219,31 @@
     "placeholders": {
       "name": { "type": "String" }
     }
-  }
+  },
+  "nodesSortLabel": "Sort",
+  "nodesSortCustom": "Custom",
+  "nodesSortLatency": "Lowest Latency",
+  "nodesSortName": "Name (A–Z)",
+  "nodesSortLatencyNoData": "Start or probe nodes to sort by latency",
+  "nodesSortRefreshOrder": "Re-sort by latest latency",
+  "actionPinNode": "Pin to Top",
+  "actionUnpinNode": "Unpin",
+  "actionMoveNodeToTop": "Move to Top",
+  "actionMoveNodeUp": "Move Up",
+  "actionMoveNodeDown": "Move Down",
+  "nodePinnedBadgeTooltip": "Pinned · Click to unpin",
+  "nodeDragReorderTooltip": "Drag to reorder",
+  "toastNodePinned": "Pinned {name}",
+  "@toastNodePinned": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "toastNodeUnpinned": "Unpinned {name}",
+  "@toastNodeUnpinned": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "toastSwitchedToCustomOrder": "Switched to Custom order"
 }

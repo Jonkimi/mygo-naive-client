@@ -9127,3 +9127,163 @@ func DashboardEwmaProbeTooltip(name string) string {
 func (msgs Messages) DashboardEwmaProbeTooltip(name string) string {
 	return Catalog.Format(msgs.locale, "dashboardEwmaProbeTooltip", map[string]any{"name": name})
 }
+
+// NodesSortLabel says "Sort"
+// in the language the app shows.
+func NodesSortLabel() string { return In(i18n.Locale()).NodesSortLabel() }
+
+// NodesSortLabel says "Sort"
+// in the language of msgs.
+func (msgs Messages) NodesSortLabel() string {
+	return Catalog.Format(msgs.locale, "nodesSortLabel", nil)
+}
+
+// NodesSortCustom says "Custom"
+// in the language the app shows.
+func NodesSortCustom() string { return In(i18n.Locale()).NodesSortCustom() }
+
+// NodesSortCustom says "Custom"
+// in the language of msgs.
+func (msgs Messages) NodesSortCustom() string {
+	return Catalog.Format(msgs.locale, "nodesSortCustom", nil)
+}
+
+// NodesSortLatency says "Lowest Latency"
+// in the language the app shows.
+func NodesSortLatency() string { return In(i18n.Locale()).NodesSortLatency() }
+
+// NodesSortLatency says "Lowest Latency"
+// in the language of msgs.
+func (msgs Messages) NodesSortLatency() string {
+	return Catalog.Format(msgs.locale, "nodesSortLatency", nil)
+}
+
+// NodesSortName says "Name (A–Z)"
+// in the language the app shows.
+func NodesSortName() string { return In(i18n.Locale()).NodesSortName() }
+
+// NodesSortName says "Name (A–Z)"
+// in the language of msgs.
+func (msgs Messages) NodesSortName() string {
+	return Catalog.Format(msgs.locale, "nodesSortName", nil)
+}
+
+// NodesSortLatencyNoData says "Start or probe nodes to sort by latency"
+// in the language the app shows.
+func NodesSortLatencyNoData() string { return In(i18n.Locale()).NodesSortLatencyNoData() }
+
+// NodesSortLatencyNoData says "Start or probe nodes to sort by latency"
+// in the language of msgs.
+func (msgs Messages) NodesSortLatencyNoData() string {
+	return Catalog.Format(msgs.locale, "nodesSortLatencyNoData", nil)
+}
+
+// NodesSortRefreshOrder says "Re-sort by latest latency"
+// in the language the app shows.
+func NodesSortRefreshOrder() string { return In(i18n.Locale()).NodesSortRefreshOrder() }
+
+// NodesSortRefreshOrder says "Re-sort by latest latency"
+// in the language of msgs.
+func (msgs Messages) NodesSortRefreshOrder() string {
+	return Catalog.Format(msgs.locale, "nodesSortRefreshOrder", nil)
+}
+
+// ActionPinNode says "Pin to Top"
+// in the language the app shows.
+func ActionPinNode() string { return In(i18n.Locale()).ActionPinNode() }
+
+// ActionPinNode says "Pin to Top"
+// in the language of msgs.
+func (msgs Messages) ActionPinNode() string {
+	return Catalog.Format(msgs.locale, "actionPinNode", nil)
+}
+
+// ActionUnpinNode says "Unpin"
+// in the language the app shows.
+func ActionUnpinNode() string { return In(i18n.Locale()).ActionUnpinNode() }
+
+// ActionUnpinNode says "Unpin"
+// in the language of msgs.
+func (msgs Messages) ActionUnpinNode() string {
+	return Catalog.Format(msgs.locale, "actionUnpinNode", nil)
+}
+
+// ActionMoveNodeToTop says "Move to Top"
+// in the language the app shows.
+func ActionMoveNodeToTop() string { return In(i18n.Locale()).ActionMoveNodeToTop() }
+
+// ActionMoveNodeToTop says "Move to Top"
+// in the language of msgs.
+func (msgs Messages) ActionMoveNodeToTop() string {
+	return Catalog.Format(msgs.locale, "actionMoveNodeToTop", nil)
+}
+
+// ActionMoveNodeUp says "Move Up"
+// in the language the app shows.
+func ActionMoveNodeUp() string { return In(i18n.Locale()).ActionMoveNodeUp() }
+
+// ActionMoveNodeUp says "Move Up"
+// in the language of msgs.
+func (msgs Messages) ActionMoveNodeUp() string {
+	return Catalog.Format(msgs.locale, "actionMoveNodeUp", nil)
+}
+
+// ActionMoveNodeDown says "Move Down"
+// in the language the app shows.
+func ActionMoveNodeDown() string { return In(i18n.Locale()).ActionMoveNodeDown() }
+
+// ActionMoveNodeDown says "Move Down"
+// in the language of msgs.
+func (msgs Messages) ActionMoveNodeDown() string {
+	return Catalog.Format(msgs.locale, "actionMoveNodeDown", nil)
+}
+
+// NodePinnedBadgeTooltip says "Pinned · Click to unpin"
+// in the language the app shows.
+func NodePinnedBadgeTooltip() string { return In(i18n.Locale()).NodePinnedBadgeTooltip() }
+
+// NodePinnedBadgeTooltip says "Pinned · Click to unpin"
+// in the language of msgs.
+func (msgs Messages) NodePinnedBadgeTooltip() string {
+	return Catalog.Format(msgs.locale, "nodePinnedBadgeTooltip", nil)
+}
+
+// NodeDragReorderTooltip says "Drag to reorder"
+// in the language the app shows.
+func NodeDragReorderTooltip() string { return In(i18n.Locale()).NodeDragReorderTooltip() }
+
+// NodeDragReorderTooltip says "Drag to reorder"
+// in the language of msgs.
+func (msgs Messages) NodeDragReorderTooltip() string {
+	return Catalog.Format(msgs.locale, "nodeDragReorderTooltip", nil)
+}
+
+// ToastNodePinned says "Pinned {name}"
+// in the language the app shows.
+func ToastNodePinned(name string) string { return In(i18n.Locale()).ToastNodePinned(name) }
+
+// ToastNodePinned says "Pinned {name}"
+// in the language of msgs.
+func (msgs Messages) ToastNodePinned(name string) string {
+	return Catalog.Format(msgs.locale, "toastNodePinned", map[string]any{"name": name})
+}
+
+// ToastNodeUnpinned says "Unpinned {name}"
+// in the language the app shows.
+func ToastNodeUnpinned(name string) string { return In(i18n.Locale()).ToastNodeUnpinned(name) }
+
+// ToastNodeUnpinned says "Unpinned {name}"
+// in the language of msgs.
+func (msgs Messages) ToastNodeUnpinned(name string) string {
+	return Catalog.Format(msgs.locale, "toastNodeUnpinned", map[string]any{"name": name})
+}
+
+// ToastSwitchedToCustomOrder says "Switched to Custom order"
+// in the language the app shows.
+func ToastSwitchedToCustomOrder() string { return In(i18n.Locale()).ToastSwitchedToCustomOrder() }
+
+// ToastSwitchedToCustomOrder says "Switched to Custom order"
+// in the language of msgs.
+func (msgs Messages) ToastSwitchedToCustomOrder() string {
+	return Catalog.Format(msgs.locale, "toastSwitchedToCustomOrder", nil)
+}
