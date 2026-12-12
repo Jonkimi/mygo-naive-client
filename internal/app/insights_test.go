@@ -18,7 +18,7 @@ import (
 	"naive-client/locales"
 )
 
-// Tests that pressing Cmd+3 navigates to TabInsights and displays the Pi-hole dashboard.
+// Tests that pressing Cmd+4 navigates to TabInsights and displays the Pi-hole dashboard.
 func TestInsights_NavigationAndMetricsDashboard(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 

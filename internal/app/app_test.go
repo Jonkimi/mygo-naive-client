@@ -1405,7 +1405,7 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 	}
 
 	// Verify platform-appropriate shortcut is rendered for Routing in the enabled sidebar
-	expectedRoutingShortcut := primaryShortcutLabel("2")
+	expectedRoutingShortcut := primaryShortcutLabel("3")
 	if !tt.HasText(expectedRoutingShortcut) {
 		t.Fatalf("expected shortcut %q for enabled routing nav item", expectedRoutingShortcut)
 	}
@@ -2142,7 +2142,7 @@ func TestGateway_RoutingRulesDispatching(t *testing.T) {
 	}
 }
 
-// Tests that pressing Cmd+2 switches to TabRouting and toggling rules updates router state.
+// Tests that pressing Cmd+3 switches to TabRouting and toggling rules updates router state.
 func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
