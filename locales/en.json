@@ -1087,6 +1087,38 @@
       "total": { "type": "String" }
     }
   },
+  "dashboardHeaderPool": "Pool {online}/{total}",
+  "@dashboardHeaderPool": {
+    "placeholders": {
+      "online": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "dashboardHeaderBlocked": "24h Blocked {count}",
+  "@dashboardHeaderBlocked": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  },
+  "dashboardFailureAlertPill": "{count} anomalies",
+  "@dashboardFailureAlertPill": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "dashboardFailureDismissAll": "Dismiss All",
+  "dashboardFailureOpenInsights": "Open Insights →",
+  "dashboardSpeedDownload": "Download",
+  "dashboardSpeedUpload": "Upload",
+  "dashboardSpeedPeak": "Peak {peak}",
+  "@dashboardSpeedPeak": {
+    "placeholders": {
+      "peak": { "type": "String" }
+    }
+  },
+  "dashboardEwmaHelpTitle": "EWMA Scheduling Formula",
+  "dashboardEwmaHelpDesc": "Lower score wins. Latency uses exponential weighted moving average (EWMA), penalized quadratically when dial success rate drops or a circuit trips.",
+  "dashboardAppsColTraffic": "Traffic",
   "dashboardTopologyTitle": "Concurrent Routing Topology",
   "dashboardTopologyHint": "Click a lane to highlight apps & nodes · Low-activity rules stack below",
   "dashboardClearFilter": "Clear Filter",

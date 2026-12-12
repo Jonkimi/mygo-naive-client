@@ -8420,6 +8420,122 @@ func (msgs Messages) DashboardHeaderSummary(conns int, total string) string {
 	return Catalog.Format(msgs.locale, "dashboardHeaderSummary", map[string]any{"conns": conns, "total": total})
 }
 
+// DashboardHeaderPool says "Pool {online}/{total}"
+// in the language the app shows.
+func DashboardHeaderPool(online int, total int) string {
+	return In(i18n.Locale()).DashboardHeaderPool(online, total)
+}
+
+// DashboardHeaderPool says "Pool {online}/{total}"
+// in the language of msgs.
+func (msgs Messages) DashboardHeaderPool(online int, total int) string {
+	return Catalog.Format(msgs.locale, "dashboardHeaderPool", map[string]any{"online": online, "total": total})
+}
+
+// DashboardHeaderBlocked says "24h Blocked {count}"
+// in the language the app shows.
+func DashboardHeaderBlocked(count string) string {
+	return In(i18n.Locale()).DashboardHeaderBlocked(count)
+}
+
+// DashboardHeaderBlocked says "24h Blocked {count}"
+// in the language of msgs.
+func (msgs Messages) DashboardHeaderBlocked(count string) string {
+	return Catalog.Format(msgs.locale, "dashboardHeaderBlocked", map[string]any{"count": count})
+}
+
+// DashboardFailureAlertPill says "{count} anomalies"
+// in the language the app shows.
+func DashboardFailureAlertPill(count int) string {
+	return In(i18n.Locale()).DashboardFailureAlertPill(count)
+}
+
+// DashboardFailureAlertPill says "{count} anomalies"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureAlertPill(count int) string {
+	return Catalog.Format(msgs.locale, "dashboardFailureAlertPill", map[string]any{"count": count})
+}
+
+// DashboardFailureDismissAll says "Dismiss All"
+// in the language the app shows.
+func DashboardFailureDismissAll() string { return In(i18n.Locale()).DashboardFailureDismissAll() }
+
+// DashboardFailureDismissAll says "Dismiss All"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureDismissAll() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureDismissAll", nil)
+}
+
+// DashboardFailureOpenInsights says "Open Insights →"
+// in the language the app shows.
+func DashboardFailureOpenInsights() string { return In(i18n.Locale()).DashboardFailureOpenInsights() }
+
+// DashboardFailureOpenInsights says "Open Insights →"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureOpenInsights() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureOpenInsights", nil)
+}
+
+// DashboardSpeedDownload says "Download"
+// in the language the app shows.
+func DashboardSpeedDownload() string { return In(i18n.Locale()).DashboardSpeedDownload() }
+
+// DashboardSpeedDownload says "Download"
+// in the language of msgs.
+func (msgs Messages) DashboardSpeedDownload() string {
+	return Catalog.Format(msgs.locale, "dashboardSpeedDownload", nil)
+}
+
+// DashboardSpeedUpload says "Upload"
+// in the language the app shows.
+func DashboardSpeedUpload() string { return In(i18n.Locale()).DashboardSpeedUpload() }
+
+// DashboardSpeedUpload says "Upload"
+// in the language of msgs.
+func (msgs Messages) DashboardSpeedUpload() string {
+	return Catalog.Format(msgs.locale, "dashboardSpeedUpload", nil)
+}
+
+// DashboardSpeedPeak says "Peak {peak}"
+// in the language the app shows.
+func DashboardSpeedPeak(peak string) string { return In(i18n.Locale()).DashboardSpeedPeak(peak) }
+
+// DashboardSpeedPeak says "Peak {peak}"
+// in the language of msgs.
+func (msgs Messages) DashboardSpeedPeak(peak string) string {
+	return Catalog.Format(msgs.locale, "dashboardSpeedPeak", map[string]any{"peak": peak})
+}
+
+// DashboardEwmaHelpTitle says "EWMA Scheduling Formula"
+// in the language the app shows.
+func DashboardEwmaHelpTitle() string { return In(i18n.Locale()).DashboardEwmaHelpTitle() }
+
+// DashboardEwmaHelpTitle says "EWMA Scheduling Formula"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaHelpTitle() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaHelpTitle", nil)
+}
+
+// DashboardEwmaHelpDesc says "Lower score wins. Latency uses exponential weighted moving average (EWMA), penalized quadratically when dial success …"
+// in the language the app shows.
+func DashboardEwmaHelpDesc() string { return In(i18n.Locale()).DashboardEwmaHelpDesc() }
+
+// DashboardEwmaHelpDesc says "Lower score wins. Latency uses exponential weighted moving average (EWMA), penalized quadratically when dial success …"
+// in the language of msgs.
+func (msgs Messages) DashboardEwmaHelpDesc() string {
+	return Catalog.Format(msgs.locale, "dashboardEwmaHelpDesc", nil)
+}
+
+// DashboardAppsColTraffic says "Traffic"
+// in the language the app shows.
+func DashboardAppsColTraffic() string { return In(i18n.Locale()).DashboardAppsColTraffic() }
+
+// DashboardAppsColTraffic says "Traffic"
+// in the language of msgs.
+func (msgs Messages) DashboardAppsColTraffic() string {
+	return Catalog.Format(msgs.locale, "dashboardAppsColTraffic", nil)
+}
+
 // DashboardTopologyTitle says "Concurrent Routing Topology"
 // in the language the app shows.
 func DashboardTopologyTitle() string { return In(i18n.Locale()).DashboardTopologyTitle() }

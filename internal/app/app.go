@@ -205,13 +205,16 @@ type app struct {
 	ipv6Probing            map[string]bool
 	ipv6ProbeURLs          []string
 
-	activeTab              TabID
-	dashboardSelectedLane   string
-	dashboardLanesExpanded  bool
-	dashboardAppRange       int // 0: today, 1: 7d, 2: 30d
-	dashboardExpandedScroll ui.ScrollState
-	dashboardAppsScroll     ui.ScrollState
-	dashboardEwmaScroll     ui.ScrollState
+	activeTab                  TabID
+	dashboardSelectedLane      string
+	dashboardLanesExpanded     bool
+	dashboardFailureDrawerOpen bool
+	dashboardEwmaHelpOpen      bool
+	dashboardAppRange          int // 0: today, 1: 7d, 2: 30d
+	dashboardExpandedScroll    ui.ScrollState
+	dashboardAppsScroll        ui.ScrollState
+	dashboardEwmaScroll        ui.ScrollState
+	dashboardFailureScroll     ui.ScrollState
 	activeLogDrawerID      string
 	logDrawerLastID        string
 	logDrawerSearch        string

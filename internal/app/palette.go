@@ -158,6 +158,20 @@ func (p palette) navActiveColor() ui.Color {
 	return p.accentText
 }
 
+func (p palette) cardBorder() ui.Color {
+	if p.dark {
+		return p.borderSubtle
+	}
+	return p.borderSubtle.Alpha(0.72)
+}
+
+func (p palette) cardShadow() (float32, float32, float32, float32, ui.Color) {
+	if p.dark {
+		return 0, 0, 0, 0, ui.Transparent
+	}
+	return 0, 1, 4, 0, ui.RGBA(15, 23, 42, 0.05)
+}
+
 func (p palette) popoverShadow() (float32, float32, float32, float32, ui.Color) {
 	if p.dark {
 		return 0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.52)

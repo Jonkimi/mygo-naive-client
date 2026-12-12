@@ -157,9 +157,17 @@ func TestDashboard_AppTrafficRangeSwitching(t *testing.T) {
 	}
 }
 
-// Clicking a FailureMonitor quick-fix chip on Dashboard switches to TabRouting with the target prefilled in the rule editor.
+// FailureMonitor surfaces an on-demand header anomaly pill when failures exist, opens a drawer with quick-fix actions, and hides cleanly when all failures are dismissed.
 func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
+	a.activeTab = TabDashboard
+	tt.Frame()
+
+	// Zero unresolved failures: header anomaly pill stays absent.
+	if err := tt.Click("btn-dash-open-failures"); err == nil {
+		t.Fatalf("expected failure anomaly pill to be hidden when unresolved count is 0")
+	}
+
 	a.failureMonitor.Record(telemetry.FailureEvent{
 		Category:       telemetry.FailureDirect,
 		Target:         "registry.npmjs.org",
@@ -168,12 +176,20 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 		OriginalRule:   "大陆直连",
 		Error:          errors.New("connection reset by peer"),
 	})
-
-	a.activeTab = TabDashboard
 	tt.Frame()
 
+	// Clicking the header anomaly pill slides open the on-demand failure drawer.
+	if err := tt.Click("btn-dash-open-failures"); err != nil {
+		t.Fatalf("click failure anomaly pill: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if !a.dashboardFailureDrawerOpen {
+		t.Fatalf("expected dashboardFailureDrawerOpen = true after clicking anomaly pill")
+	}
 	if !tt.HasText("registry.npmjs.org:443") {
-		t.Fatalf("expected failure target registry.npmjs.org:443 on dashboard")
+		t.Fatalf("expected failure target registry.npmjs.org:443 inside failure drawer")
 	}
 	if err := tt.Click("btn-dash-fm-fix-registry.npmjs.org"); err != nil {
 		t.Fatalf("click failure quick-fix chip: %v", err)
@@ -181,9 +197,40 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
+	if a.dashboardFailureDrawerOpen {
+		t.Fatalf("expected quick-fix click to close failure drawer")
+	}
 	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "registry.npmjs.org" {
 		t.Fatalf("expected quick-fix to open Routing rule editor for registry.npmjs.org, got tab=%v open=%v domains=%q",
 			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput)
+	}
+
+	// Returning to Dashboard and clicking Dismiss All resolves all anomalies and removes the pill.
+	a.ruleEditor.open = false
+	a.activeTab = TabDashboard
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if err := tt.Click("btn-dash-open-failures"); err != nil {
+		t.Fatalf("re-open failure drawer: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if err := tt.Click("btn-dash-fm-dismiss-all"); err != nil {
+		t.Fatalf("click dismiss all failures: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if a.dashboardFailureDrawerOpen {
+		t.Fatalf("expected Dismiss All to close failure drawer")
+	}
+	if got := len(a.failureMonitor.ListUnresolved()); got != 0 {
+		t.Fatalf("expected 0 unresolved failures after Dismiss All, got %d", got)
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle Dashboard after dismissing failure drawer not to request extra frames")
 	}
 }
 
@@ -239,8 +286,8 @@ func TestDashboard_Formatters(t *testing.T) {
 // Regression: Expanded topology fan-out curves previously divided viewport height evenly by N,
 // misaligning curves from top-aligned scrollable rows and ignoring scroll offset.
 func TestDashboard_FanoutTargetYAlignment(t *testing.T) {
-	// 1. Collapsed mode: 4 rows (30px) + 1 stacked deck (37px total, button center 15.5px) in 185px body.
-	// contentH = 120 + 37 = 157, remaining = 28 across 4 gaps => gap = 7px.
+	// 1. Collapsed mode: 4 rows (32px) + 1 stacked deck (37px total, button center 15.5px) in 185px body.
+	// contentH = 128 + 37 = 165, remaining = 20 across 4 gaps => gap = 5px.
 	collapsed := computeFanoutTargetYs(fanoutLayoutSpec{
 		Expanded:     false,
 		VisibleCount: 4,
@@ -250,7 +297,7 @@ func TestDashboard_FanoutTargetYAlignment(t *testing.T) {
 		DeckTotalH:   dashDeckTotalH,
 		DeckCenterY:  dashDeckBtnH * 0.5,
 	}, 185)
-	wantCollapsed := []float32{15, 52, 89, 126, 163.5}
+	wantCollapsed := []float32{16, 53, 90, 127, 163.5}
 	if len(collapsed) != len(wantCollapsed) {
 		t.Fatalf("expected %d collapsed targets, got %d", len(wantCollapsed), len(collapsed))
 	}
@@ -467,6 +514,95 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected idle Nodes list with inline WARP protocols not to request extra frames")
+	}
+}
+
+// Sankey fan-out branches scale stroke weight and opacity by live throughput, while latency colors stay neutral within healthy trans-oceanic ranges.
+func TestDashboard_SankeyBranchVisualsAndLatencySemantics(t *testing.T) {
+	p := lightPalette
+	high := dashboardLaneItem{ID: "ai", DownloadBps: 500 * 1024, Status: laneStatusHealthy}
+	low := dashboardLaneItem{ID: "direct", DownloadBps: 20 * 1024, IsDirect: true, Status: laneStatusHealthy}
+	idle := dashboardLaneItem{ID: "idle", DownloadBps: 0, UploadBps: 0, Status: laneStatusHealthy}
+
+	vHigh := computeFanoutBranchVisual(high, 500*1024, "", p)
+	vLow := computeFanoutBranchVisual(low, 500*1024, "", p)
+	vIdle := computeFanoutBranchVisual(idle, 500*1024, "", p)
+
+	if !vHigh.Active || !vLow.Active || vIdle.Active {
+		t.Fatalf("expected active flags (true, true, false), got (%v, %v, %v)", vHigh.Active, vLow.Active, vIdle.Active)
+	}
+	if !(vHigh.Width > vLow.Width && vLow.Width > vIdle.Width) {
+		t.Fatalf("expected strictly decreasing widths high > low > idle, got %.2f, %.2f, %.2f", vHigh.Width, vLow.Width, vIdle.Width)
+	}
+	if !(vHigh.Alpha > vLow.Alpha && vLow.Alpha > vIdle.Alpha) {
+		t.Fatalf("expected strictly decreasing alphas high > low > idle, got %.2f, %.2f, %.2f", vHigh.Alpha, vLow.Alpha, vIdle.Alpha)
+	}
+
+	// Selecting a lane highlights it and dims unselected lanes.
+	vSel := computeFanoutBranchVisual(low, 500*1024, "direct", p)
+	vDim := computeFanoutBranchVisual(high, 500*1024, "direct", p)
+	if !(vSel.Alpha > vLow.Alpha && vDim.Alpha < vHigh.Alpha) {
+		t.Fatalf("expected selection to boost selected branch and dim unselected branch")
+	}
+
+	// Latency color scale avoids red/green conflict on normal 491 ms trans-oceanic hops.
+	if got := dashboardLatencyColor(491, p); got != p.text {
+		t.Fatalf("expected 491ms latency to use neutral p.text, got %v", got)
+	}
+	if got := dashboardLatencyColor(750, p); got != p.amberText {
+		t.Fatalf("expected 750ms latency to use amberText, got %v", got)
+	}
+	if got := dashboardLatencyColor(1500, p); got != p.redText {
+		t.Fatalf("expected 1500ms latency to use redText, got %v", got)
+	}
+}
+
+// EWMA formula help popover toggles from the compact '?' trigger, and healthy pool rows omit redundant 'Healthy' labels while surfacing tripped circuits.
+func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-ok", Name: "JP-Healthy", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
+		{ID: "svc-trip", Name: "US-Tripped", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "us.example.com", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-ok", runner.Status{State: runner.StateRunning, Latency: 420 * time.Millisecond})
+	a.mgr.SetStatusForTest("svc-trip", runner.Status{State: runner.StateRunning, Latency: 900 * time.Millisecond})
+	a.tracker.RecordDial("svc-ok", "example.com", 420*time.Millisecond, nil)
+	for i := 0; i < 5; i++ {
+		a.tracker.RecordDial("svc-trip", "example.com", 0, errors.New("timeout"))
+	}
+
+	a.activeTab = TabDashboard
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	cat := a.catalog()
+	if tt.HasText(cat.DashboardEwmaCircuitNormal()) {
+		t.Fatalf("expected healthy pool rows to hide redundant %q circuit label", cat.DashboardEwmaCircuitNormal())
+	}
+	if !tt.HasText(cat.DashboardEwmaCircuitOpen()) {
+		t.Fatalf("expected tripped pool row to show %q circuit badge", cat.DashboardEwmaCircuitOpen())
+	}
+	if tt.HasText(cat.DashboardEwmaFormula()) {
+		t.Fatalf("expected EWMA formula to stay tucked inside help popover until clicked")
+	}
+
+	if err := tt.Click("btn-dash-ewma-help"); err != nil {
+		t.Fatalf("click EWMA help button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !a.dashboardEwmaHelpOpen || !tt.HasText(cat.DashboardEwmaFormula()) {
+		t.Fatalf("expected EWMA formula popover to open on '?' click, open=%v", a.dashboardEwmaHelpOpen)
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if a.dashboardEwmaHelpOpen {
+		t.Fatalf("expected Escape to dismiss EWMA help popover")
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected idle Dashboard after closing EWMA help popover not to request extra frames")
 	}
 }
 
