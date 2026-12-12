@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"sort"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -641,6 +642,28 @@ func mapArcControlPoint(p0, p1 [2]float32, curveDir float32) [2]float32 {
 }
 
 func mapArcControlPointScaled(p0, p1 [2]float32, curveDir, liftFrac float32) [2]float32 {
+	return mapArcControlPointBounded(p0, p1, curveDir, liftFrac, 78)
+}
+
+func mapArcMaxLiftForBounds(dist float32, bounds ui.Rect) float32 {
+	maxLift := dist * 0.62
+	if bounds.H > 12 {
+		byBounds := bounds.H * 0.65
+		if byBounds > maxLift {
+			byBounds = maxLift
+		}
+		if byBounds < 78 {
+			byBounds = 78
+		}
+		return byBounds
+	}
+	if maxLift < 78 {
+		return 78
+	}
+	return maxLift
+}
+
+func mapArcControlPointBounded(p0, p1 [2]float32, curveDir, liftFrac, maxLift float32) [2]float32 {
 	mx := (p0[0] + p1[0]) * 0.5
 	my := (p0[1] + p1[1]) * 0.5
 	dx := p1[0] - p0[0]
@@ -656,10 +679,15 @@ func mapArcControlPointScaled(p0, p1 [2]float32, curveDir, liftFrac float32) [2]
 		nx, ny = -nx, -ny
 	}
 	lift := dist * liftFrac
-	if lift < 10 {
-		lift = 10
-	} else if lift > 78 {
-		lift = 78
+	minLift := float32(4.0)
+	if dist < 12 {
+		minLift = dist * 0.25
+	}
+	if lift < minLift {
+		lift = minLift
+	}
+	if maxLift > 0 && lift > maxLift {
+		lift = maxLift
 	}
 	if curveDir < 0 {
 		return [2]float32{mx - nx*lift, my - ny*lift}
@@ -674,9 +702,9 @@ func quadMinObstacleClearance(p0, cp, p1 [2]float32, obstacles [][2]float32) flo
 		return 1e6
 	}
 	minDist := float32(1e6)
-	const samples = 15
+	const samples = 21
 	for s := 1; s <= samples; s++ {
-		t := 0.08 + 0.84*float32(s-1)/float32(samples-1)
+		t := 0.06 + 0.88*float32(s-1)/float32(samples-1)
 		pt := evalQuadBezier(p0, cp, p1, t)
 		for _, ob := range obstacles {
 			d := float32(math.Hypot(float64(pt[0]-ob[0]), float64(pt[1]-ob[1])))
@@ -706,26 +734,157 @@ func quadInsideBounds(p0, cp, p1 [2]float32, bounds ui.Rect) bool {
 	return true
 }
 
-// mapArcControlPointAvoiding chooses a quadratic Bézier control point that routes cleanly around
-// intermediate node anchors (e.g. preventing CN -> US arcs from slicing across an intermediate JP dot)
-// while keeping the arc inside bounds with minimal unnecessary curvature.
-func mapArcControlPointAvoiding(p0, p1 [2]float32, defaultDir float32, obstacles [][2]float32, bounds ui.Rect) [2]float32 {
-	const safeClearance float32 = 18.0
-	baseCP := mapArcControlPointScaled(p0, p1, defaultDir, 0.22)
-	if len(obstacles) == 0 {
-		if quadInsideBounds(p0, baseCP, p1, bounds) {
-			return baseCP
+const mapArcPolySamples = 16
+
+// mapArcSpec describes one visible trajectory arc to be laid out jointly with all other arcs.
+type mapArcSpec struct {
+	P0         [2]float32
+	P1         [2]float32
+	DefaultDir float32
+}
+
+type mapPlacedArc struct {
+	p0, cp, p1 [2]float32
+	pts        [mapArcPolySamples + 1][2]float32
+	minX, maxX float32
+	minY, maxY float32
+}
+
+func newMapPlacedArc(p0, cp, p1 [2]float32) mapPlacedArc {
+	a := mapPlacedArc{
+		p0:   p0,
+		cp:   cp,
+		p1:   p1,
+		minX: p0[0],
+		maxX: p0[0],
+		minY: p0[1],
+		maxY: p0[1],
+	}
+	for i := 0; i <= mapArcPolySamples; i++ {
+		t := float32(i) / float32(mapArcPolySamples)
+		pt := evalQuadBezier(p0, cp, p1, t)
+		a.pts[i] = pt
+		if pt[0] < a.minX {
+			a.minX = pt[0]
 		}
-		altCP := mapArcControlPointScaled(p0, p1, -defaultDir, 0.22)
-		if quadInsideBounds(p0, altCP, p1, bounds) {
-			return altCP
+		if pt[0] > a.maxX {
+			a.maxX = pt[0]
 		}
-		return baseCP
+		if pt[1] < a.minY {
+			a.minY = pt[1]
+		}
+		if pt[1] > a.maxY {
+			a.maxY = pt[1]
+		}
+	}
+	return a
+}
+
+// segmentsIntersect reports whether segments (a0, a1) and (b0, b1) intersect and returns the intersection point.
+func segmentsIntersect(a0, a1, b0, b1 [2]float32) ([2]float32, bool) {
+	if max(a0[0], a1[0]) < min(b0[0], b1[0]) || max(b0[0], b1[0]) < min(a0[0], a1[0]) ||
+		max(a0[1], a1[1]) < min(b0[1], b1[1]) || max(b0[1], b1[1]) < min(a0[1], a1[1]) {
+		return [2]float32{}, false
+	}
+	rx, ry := a1[0]-a0[0], a1[1]-a0[1]
+	sx, sy := b1[0]-b0[0], b1[1]-b0[1]
+	denom := rx*sy - ry*sx
+	if math.Abs(float64(denom)) < 1e-6 {
+		return [2]float32{}, false
+	}
+	qpx, qpy := b0[0]-a0[0], b0[1]-a0[1]
+	t := (qpx*sy - qpy*sx) / denom
+	u := (qpx*ry - qpy*rx) / denom
+	if t >= 0 && t <= 1 && u >= 0 && u <= 1 {
+		return [2]float32{a0[0] + t*rx, a0[1] + t*ry}, true
+	}
+	return [2]float32{}, false
+}
+
+// quadArcsCrossingsAndGap counts non-endpoint crossings between two quadratic Bézier arcs
+// and returns the minimum mid-span distance between them so co-located arcs separate cleanly.
+func quadArcsCrossingsAndGap(a, b mapPlacedArc) (int, float32) {
+	const bboxPad float32 = 10.0
+	if a.maxX+bboxPad < b.minX || b.maxX+bboxPad < a.minX ||
+		a.maxY+bboxPad < b.minY || b.maxY+bboxPad < a.minY {
+		return 0, 1e6
 	}
 
-	if quadInsideBounds(p0, baseCP, p1, bounds) && quadMinObstacleClearance(p0, baseCP, p1, obstacles) >= safeClearance {
-		return baseCP
+	var shared [4][2]float32
+	nShared := 0
+	aEnds := [2][2]float32{a.p0, a.p1}
+	bEnds := [2][2]float32{b.p0, b.p1}
+	for _, ae := range aEnds {
+		for _, be := range bEnds {
+			if math.Hypot(float64(ae[0]-be[0]), float64(ae[1]-be[1])) < 4.5 {
+				shared[nShared] = [2]float32{(ae[0] + be[0]) * 0.5, (ae[1] + be[1]) * 0.5}
+				nShared++
+			}
+		}
 	}
+	nearShared := func(pt [2]float32, radius float64) bool {
+		for k := 0; k < nShared; k++ {
+			if math.Hypot(float64(pt[0]-shared[k][0]), float64(pt[1]-shared[k][1])) < radius {
+				return true
+			}
+		}
+		return false
+	}
+
+	crossings := 0
+	for i := 0; i < mapArcPolySamples; i++ {
+		a0, a1 := a.pts[i], a.pts[i+1]
+		for j := 0; j < mapArcPolySamples; j++ {
+			ix, ok := segmentsIntersect(a0, a1, b.pts[j], b.pts[j+1])
+			if ok && !nearShared(ix, 5.5) {
+				crossings++
+			}
+		}
+	}
+
+	minGap := float32(1e6)
+	startIdx := mapArcPolySamples / 4
+	endIdx := mapArcPolySamples - startIdx
+	for i := startIdx; i <= endIdx; i++ {
+		pa := a.pts[i]
+		if nearShared(pa, 10.0) {
+			continue
+		}
+		for j := startIdx; j <= endIdx; j++ {
+			pb := b.pts[j]
+			if nearShared(pb, 10.0) {
+				continue
+			}
+			d := float32(math.Hypot(float64(pa[0]-pb[0]), float64(pa[1]-pb[1])))
+			if d < minGap {
+				minGap = d
+			}
+		}
+	}
+	return crossings, minGap
+}
+
+func evaluateArcAgainstPlaced(cand mapPlacedArc, placed []mapPlacedArc) (int, float32) {
+	totalCrossings := 0
+	minGap := float32(1e6)
+	for i := range placed {
+		c, g := quadArcsCrossingsAndGap(cand, placed[i])
+		totalCrossings += c
+		if g < minGap {
+			minGap = g
+		}
+	}
+	return totalCrossings, minGap
+}
+
+func chooseMapArcControlPoint(p0, p1 [2]float32, defaultDir float32, obstacles [][2]float32, placed []mapPlacedArc, bounds ui.Rect) ([2]float32, int, float32) {
+	const (
+		safeClearance    float32 = 18.0
+		maxClearanceGain float32 = 26.0
+		safeArcGap       float32 = 10.0
+	)
+	dist := float32(math.Hypot(float64(p1[0]-p0[0]), float64(p1[1]-p0[1])))
+	maxLift := mapArcMaxLiftForBounds(dist, bounds)
 
 	type arcCandidate struct {
 		dir      float32
@@ -733,34 +892,165 @@ func mapArcControlPointAvoiding(p0, p1 [2]float32, defaultDir float32, obstacles
 		penalty  float32
 	}
 	candidates := []arcCandidate{
-		{defaultDir, 0.22, 0},
-		{-defaultDir, 0.22, 1.0},
-		{defaultDir, 0.36, 2.0},
-		{-defaultDir, 0.34, 2.5},
-		{defaultDir, 0.50, 4.0},
-		{-defaultDir, 0.48, 4.5},
-		{defaultDir, 0.09, 3.0},
+		{defaultDir, 0.22, 0.0},
+		{defaultDir, 0.14, 0.8},
+		{defaultDir, 0.34, 1.4},
+		{-defaultDir, 0.22, 1.8},
+		{defaultDir, 0.46, 2.6},
+		{-defaultDir, 0.14, 2.8},
+		{-defaultDir, 0.34, 3.2},
+		{defaultDir, 0.07, 3.4},
+		{-defaultDir, 0.07, 4.0},
+		{-defaultDir, 0.46, 4.2},
+		{defaultDir, 0.58, 5.0},
+		{-defaultDir, 0.58, 5.6},
 	}
 
-	bestCP := baseCP
+	bestCP := mapArcControlPointBounded(p0, p1, defaultDir, 0.22, maxLift)
+	bestCross := 1 << 20
 	bestScore := float32(-1e9)
-	for _, cand := range candidates {
-		cp := mapArcControlPointScaled(p0, p1, cand.dir, cand.liftFrac)
+
+	for idx, cand := range candidates {
+		cp := mapArcControlPointBounded(p0, p1, cand.dir, cand.liftFrac, maxLift)
+		inside := quadInsideBounds(p0, cp, p1, bounds)
 		clear := quadMinObstacleClearance(p0, cp, p1, obstacles)
+
+		crossings := 0
+		minGap := float32(1e6)
+		if len(placed) > 0 {
+			crossings, minGap = evaluateArcAgainstPlaced(newMapPlacedArc(p0, cp, p1), placed)
+		}
+
 		cappedClear := clear
-		if cappedClear > 26 {
-			cappedClear = 26
+		if cappedClear > maxClearanceGain {
+			cappedClear = maxClearanceGain
 		}
 		score := cappedClear - cand.penalty
-		if !quadInsideBounds(p0, cp, p1, bounds) {
-			score -= 100
+		if clear < safeClearance {
+			score -= (safeClearance - clear) * 1.5
+		}
+		if crossings > 0 {
+			score -= float32(crossings) * 140.0
+		}
+		if minGap < safeArcGap {
+			score -= (safeArcGap - minGap) * 4.5
+		}
+		if !inside {
+			score -= 200.0
+		}
+
+		if idx == 0 && inside && clear >= safeClearance && crossings == 0 && minGap >= safeArcGap {
+			return cp, 0, score
 		}
 		if score > bestScore {
 			bestScore = score
+			bestCross = crossings
 			bestCP = cp
 		}
 	}
-	return bestCP
+	return bestCP, bestCross, bestScore
+}
+
+// layoutMapArcs computes obstacle- and crossing-avoiding quadratic Bézier control points
+// for all visible trajectory arcs jointly (shorter arcs placed first, followed by a relaxation pass).
+func layoutMapArcs(arcs []mapArcSpec, anchors [][2]float32, bounds ui.Rect) [][2]float32 {
+	n := len(arcs)
+	if n == 0 {
+		return nil
+	}
+	cps := make([][2]float32, n)
+	dists := make([]float32, n)
+	obstacles := make([][][2]float32, n)
+	order := make([]int, n)
+
+	for i, spec := range arcs {
+		order[i] = i
+		dists[i] = float32(math.Hypot(float64(spec.P1[0]-spec.P0[0]), float64(spec.P1[1]-spec.P0[1])))
+		if dists[i] < 4 {
+			cps[i] = [2]float32{(spec.P0[0] + spec.P1[0]) * 0.5, (spec.P0[1] + spec.P1[1]) * 0.5}
+			continue
+		}
+		obs := make([][2]float32, 0, len(anchors))
+		for _, a := range anchors {
+			if math.Hypot(float64(a[0]-spec.P0[0]), float64(a[1]-spec.P0[1])) < 6 ||
+				math.Hypot(float64(a[0]-spec.P1[0]), float64(a[1]-spec.P1[1])) < 6 {
+				continue
+			}
+			dup := false
+			for _, prev := range obs {
+				if math.Hypot(float64(a[0]-prev[0]), float64(a[1]-prev[1])) < 2 {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				obs = append(obs, a)
+			}
+		}
+		obstacles[i] = obs
+	}
+
+	// Place shorter arcs first so inner corridors stay tight and longer arcs arch cleanly around them.
+	sort.SliceStable(order, func(i, j int) bool {
+		return dists[order[i]] < dists[order[j]]
+	})
+
+	placed := make([]mapPlacedArc, n)
+	isPlaced := make([]bool, n)
+	scratch := make([]mapPlacedArc, 0, n)
+
+	// Pass 1: greedy shortest-first placement.
+	for _, idx := range order {
+		if dists[idx] < 4 {
+			continue
+		}
+		scratch = scratch[:0]
+		for j := 0; j < n; j++ {
+			if isPlaced[j] {
+				scratch = append(scratch, placed[j])
+			}
+		}
+		cp, _, _ := chooseMapArcControlPoint(arcs[idx].P0, arcs[idx].P1, arcs[idx].DefaultDir, obstacles[idx], scratch, bounds)
+		cps[idx] = cp
+		placed[idx] = newMapPlacedArc(arcs[idx].P0, cp, arcs[idx].P1)
+		isPlaced[idx] = true
+	}
+
+	// Pass 2: single relaxation pass so earlier arcs can flip or adjust if they blocked a later arc.
+	if n >= 2 {
+		for _, idx := range order {
+			if !isPlaced[idx] {
+				continue
+			}
+			scratch = scratch[:0]
+			for j := 0; j < n; j++ {
+				if j != idx && isPlaced[j] {
+					scratch = append(scratch, placed[j])
+				}
+			}
+			curCross, curGap := evaluateArcAgainstPlaced(placed[idx], scratch)
+			if curCross == 0 && curGap >= 10.0 {
+				continue
+			}
+			newCP, newCross, _ := chooseMapArcControlPoint(arcs[idx].P0, arcs[idx].P1, arcs[idx].DefaultDir, obstacles[idx], scratch, bounds)
+			newPlaced := newMapPlacedArc(arcs[idx].P0, newCP, arcs[idx].P1)
+			_, newGap := evaluateArcAgainstPlaced(newPlaced, scratch)
+			if newCross < curCross || (newCross == curCross && newGap > curGap+1.0) {
+				cps[idx] = newCP
+				placed[idx] = newPlaced
+			}
+		}
+	}
+
+	return cps
+}
+
+// mapArcControlPointAvoiding chooses a quadratic Bézier control point that routes cleanly around
+// intermediate node anchors (e.g. preventing CN -> US arcs from slicing across an intermediate JP dot)
+// while keeping the arc inside bounds with minimal unnecessary curvature.
+func mapArcControlPointAvoiding(p0, p1 [2]float32, defaultDir float32, obstacles [][2]float32, bounds ui.Rect) [2]float32 {
+	cp, _, _ := chooseMapArcControlPoint(p0, p1, defaultDir, obstacles, nil, bounds)
+	return cp
 }
 
 // evalQuadBezier evaluates a quadratic Bézier curve at t in [0, 1].

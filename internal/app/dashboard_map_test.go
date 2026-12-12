@@ -153,6 +153,100 @@ func TestMapArcObstacleAvoidance_ClearsIntermediateNode(t *testing.T) {
 	}
 }
 
+// Regression: joint arc layout prevents CN->US and 2-hop relay arcs from crossing other trajectories or getting stuck at a 78px lift cap on large maps.
+func TestLayoutMapArcs_AvoidsArcToArcCrossingsAndRelayObstacles(t *testing.T) {
+	cnPt, _ := telemetry.LookupCountryCoord("CN")
+	jpPt, _ := telemetry.LookupCountryCoord("JP")
+	hkPt, _ := telemetry.LookupCountryCoord("HK")
+	sgPt, _ := telemetry.LookupCountryCoord("SG")
+	usPt, _ := telemetry.LookupColoCoord("SJC")
+	dePt, _ := telemetry.LookupCountryCoord("DE")
+
+	bounds := ui.Rect{X: 0, Y: 0, W: 620, H: 420}
+	scene := dashboardMapScene{
+		Origin: cnPt,
+		Clusters: []dashboardMapCluster{
+			{Key: "JP-Tokyo", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "HK-Hong-Kong", Lat: hkPt.Lat, Lon: hkPt.Lon},
+			{Key: "SG-Singapore", Lat: sgPt.Lat, Lon: sgPt.Lon},
+			{Key: "US-San-Jose", Lat: usPt.Lat, Lon: usPt.Lon, HasRelay: true, RelayGeo: hkPt},
+			{Key: "DE-Frankfurt", Lat: dePt.Lat, Lon: dePt.Lon},
+		},
+	}
+	vp, win := resolveMapViewportAndWindow(bounds, scene, true, nil)
+	proj := func(g telemetry.GeoPoint) [2]float32 {
+		x, y := projectInWindow(g.Lon, g.Lat, win, vp)
+		return [2]float32{x, y}
+	}
+
+	pOrigin := proj(cnPt)
+	pJP := proj(jpPt)
+	pHK := proj(hkPt)
+	pSG := proj(sgPt)
+	pUS := proj(usPt)
+	pDE := proj(dePt)
+
+	defaultDir := func(p0, p1 [2]float32) float32 {
+		if p1[1] > p0[1]+18 {
+			return -1.0
+		}
+		return 1.0
+	}
+
+	anchors := [][2]float32{pOrigin, pJP, pHK, pSG, pUS, pDE}
+	specs := []mapArcSpec{
+		{P0: pOrigin, P1: pJP, DefaultDir: defaultDir(pOrigin, pJP)},
+		{P0: pOrigin, P1: pHK, DefaultDir: defaultDir(pOrigin, pHK)},
+		{P0: pOrigin, P1: pSG, DefaultDir: defaultDir(pOrigin, pSG)},
+		{P0: pOrigin, P1: pUS, DefaultDir: defaultDir(pOrigin, pUS)},
+		{P0: pOrigin, P1: pDE, DefaultDir: defaultDir(pOrigin, pDE)},
+		{P0: pHK, P1: pUS, DefaultDir: defaultDir(pHK, pUS)}, // 2-hop relay leg2 (HK -> SJC)
+	}
+
+	cps := layoutMapArcs(specs, anchors, bounds)
+	if len(cps) != len(specs) {
+		t.Fatalf("expected %d control points, got %d", len(specs), len(cps))
+	}
+
+	placed := make([]mapPlacedArc, len(specs))
+	for i, s := range specs {
+		if !quadInsideBounds(s.P0, cps[i], s.P1, bounds) {
+			t.Fatalf("arc %d went out of bounds %+v: p0=%v cp=%v p1=%v", i, bounds, s.P0, cps[i], s.P1)
+		}
+		placed[i] = newMapPlacedArc(s.P0, cps[i], s.P1)
+	}
+
+	for i := 0; i < len(placed); i++ {
+		for j := i + 1; j < len(placed); j++ {
+			crossings, _ := quadArcsCrossingsAndGap(placed[i], placed[j])
+			if crossings > 0 {
+				t.Fatalf("expected zero crossings between arc %d and arc %d, got %d", i, j, crossings)
+			}
+		}
+	}
+}
+
+// Regression: co-located same-city trajectories (e.g. Proxy HK and WARP HK) separate cleanly instead of overlapping with zero gap.
+func TestLayoutMapArcs_SeparatesCoLocatedSameCityClusters(t *testing.T) {
+	bounds := ui.Rect{X: 0, Y: 0, W: 410, H: 186}
+	pOrigin := [2]float32{160, 70}
+	pHK := [2]float32{150, 120}
+	specs := []mapArcSpec{
+		{P0: pOrigin, P1: pHK, DefaultDir: -1.0},
+		{P0: pOrigin, P1: pHK, DefaultDir: -1.0},
+	}
+	cps := layoutMapArcs(specs, [][2]float32{pOrigin, pHK}, bounds)
+	a := newMapPlacedArc(specs[0].P0, cps[0], specs[0].P1)
+	b := newMapPlacedArc(specs[1].P0, cps[1], specs[1].P1)
+	crossings, gap := quadArcsCrossingsAndGap(a, b)
+	if crossings > 0 {
+		t.Fatalf("expected co-located arcs not to cross, got %d crossings", crossings)
+	}
+	if gap < 8.0 {
+		t.Fatalf("expected co-located arcs to separate by >= 8px mid-span, got %.1fpx (cp0=%v cp1=%v)", gap, cps[0], cps[1])
+	}
+}
+
 // Trajectory flow direction defaults to inbound download, applies 1.25x hysteresis before flipping to upload, and enables a quiet reverse pulse only during substantial full-duplex traffic.
 func TestMapArcFlowMode_DirectionHysteresisAndDuplex(t *testing.T) {
 	// Download-dominant: inbound (PrimaryUpload=false), no reverse clutter when upload is small.

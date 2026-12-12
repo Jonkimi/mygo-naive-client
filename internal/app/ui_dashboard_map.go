@@ -1219,35 +1219,69 @@ func (a *app) renderDashboardTrajectoryMap(
 					relayPts[i] = [2]float32{rx, ry}
 				}
 			}
+			allAnchors := make([][2]float32, 0, 1+len(localScene.Clusters)*2)
+			allAnchors = append(allAnchors, originPt)
 			for i, ptCoord := range clusterPts {
-				obstacles := make([][2]float32, 0, len(clusterPts))
-				for j, other := range clusterPts {
-					if i == j {
-						continue
-					}
-					if math.Hypot(float64(other[0]-ox), float64(other[1]-oy)) < 6 ||
-						math.Hypot(float64(other[0]-ptCoord[0]), float64(other[1]-ptCoord[1])) < 6 {
-						continue
-					}
-					obstacles = append(obstacles, other)
+				allAnchors = append(allAnchors, ptCoord)
+				if clusterHasRelay[i] {
+					allAnchors = append(allAnchors, relayPts[i])
 				}
-				curveDir := float32(1.0)
-				if ptCoord[1] > oy+18 {
-					curveDir = -1.0
+			}
+
+			type arcRef struct {
+				clusterIdx int
+				kind       uint8 // 0: direct, 1: relay leg1, 2: relay leg2
+			}
+			arcSpecs := make([]mapArcSpec, 0, len(localScene.Clusters)*3)
+			arcRefs := make([]arcRef, 0, len(localScene.Clusters)*3)
+			defaultCurveDir := func(p0, p1 [2]float32) float32 {
+				if p1[1] > p0[1]+18 {
+					return -1.0
 				}
-				directCPs[i] = mapArcControlPointAvoiding(originPt, ptCoord, curveDir, obstacles, bounds)
+				return 1.0
+			}
+			for i, cl := range localScene.Clusters {
+				ptCoord := clusterPts[i]
+				var activeSelNode *dashboardMapExitNode
+				if selectedKey != "" && selectedKey == cl.Key && selectedNode != nil && selectedNode.ClusterKey == cl.Key {
+					activeSelNode = selectedNode
+				}
+				directFocused := selectedKey != "" && selectedKey == cl.Key && (activeSelNode == nil || !activeSelNode.PlotRelay)
+				if cl.HasDirectHop || directFocused {
+					arcSpecs = append(arcSpecs, mapArcSpec{
+						P0:         originPt,
+						P1:         ptCoord,
+						DefaultDir: defaultCurveDir(originPt, ptCoord),
+					})
+					arcRefs = append(arcRefs, arcRef{clusterIdx: i, kind: 0})
+				} else {
+					directCPs[i] = mapArcControlPoint(originPt, ptCoord, defaultCurveDir(originPt, ptCoord))
+				}
 				if clusterHasRelay[i] {
 					rPt := relayPts[i]
-					dir1 := float32(1.0)
-					if rPt[1] > oy+18 {
-						dir1 = -1.0
-					}
-					dir2 := float32(1.0)
-					if ptCoord[1] > rPt[1]+18 {
-						dir2 = -1.0
-					}
-					relayCP1s[i] = mapArcControlPointAvoiding(originPt, rPt, dir1, obstacles, bounds)
-					relayCP2s[i] = mapArcControlPointAvoiding(rPt, ptCoord, dir2, obstacles, bounds)
+					arcSpecs = append(arcSpecs, mapArcSpec{
+						P0:         originPt,
+						P1:         rPt,
+						DefaultDir: defaultCurveDir(originPt, rPt),
+					})
+					arcRefs = append(arcRefs, arcRef{clusterIdx: i, kind: 1})
+					arcSpecs = append(arcSpecs, mapArcSpec{
+						P0:         rPt,
+						P1:         ptCoord,
+						DefaultDir: defaultCurveDir(rPt, ptCoord),
+					})
+					arcRefs = append(arcRefs, arcRef{clusterIdx: i, kind: 2})
+				}
+			}
+			laidOutCPs := layoutMapArcs(arcSpecs, allAnchors, bounds)
+			for k, ref := range arcRefs {
+				switch ref.kind {
+				case 0:
+					directCPs[ref.clusterIdx] = laidOutCPs[k]
+				case 1:
+					relayCP1s[ref.clusterIdx] = laidOutCPs[k]
+				case 2:
+					relayCP2s[ref.clusterIdx] = laidOutCPs[k]
 				}
 			}
 
