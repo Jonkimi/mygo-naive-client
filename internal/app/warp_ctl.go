@@ -144,7 +144,7 @@ func (a *app) resetWarpNodesHealth(reprobe bool) {
 		}
 		if a.mgr != nil {
 			a.mgr.ClearErrors(svc.ID)
-			if reprobe && !a.headless && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
+			if reprobe && a.desktop().BackgroundEnabled() && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 				a.mgr.ProbeService(svc, a.probeURLForService(svc))
 			}
 		}

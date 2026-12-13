@@ -224,15 +224,15 @@ func (t *TrafficStats) LaneName(laneID string) string {
 	return t.laneNames[id]
 }
 
-// SetNowFuncForTest overrides the clock used by TrafficStats in unit tests.
-func (t *TrafficStats) SetNowFuncForTest(fn func() time.Time) {
+// SetClock sets the clock source used by TrafficStats. Passing nil restores time.Now.
+func (t *TrafficStats) SetClock(now func() time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if fn == nil {
+	if now == nil {
 		t.nowFn = time.Now
 		return
 	}
-	t.nowFn = fn
+	t.nowFn = now
 }
 
 func (t *TrafficStats) nowLocked() time.Time {

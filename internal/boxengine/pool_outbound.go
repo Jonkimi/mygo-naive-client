@@ -91,16 +91,20 @@ type poolDialAttempt struct {
 
 // PoolOutboundOptions defines configuration for a PoolOutbound instance.
 type PoolOutboundOptions struct {
-	Tag               string
-	PoolTag           string
-	Targets           []routing.TargetRef
-	DispatchPolicy    string
-	FallbackToPool    bool
-	Tracker           *telemetry.Tracker
-	FailureMonitor    *telemetry.FailureMonitor
-	NodeProvider      NodeProvider
-	OnTelemetryUpdate func()
-	Blocker           *blocker.Engine
+	Tag                      string
+	PoolTag                  string
+	Targets                  []routing.TargetRef
+	DispatchPolicy           string
+	FallbackToPool           bool
+	Tracker                  *telemetry.Tracker
+	FailureMonitor           *telemetry.FailureMonitor
+	NodeProvider             NodeProvider
+	OnTelemetryUpdate        func()
+	Blocker                  *blocker.Engine
+	FirstPacketTimeout       time.Duration
+	FirstPacketStall         time.Duration
+	NonTLSFirstPacketTimeout time.Duration
+	Now                      func() time.Time
 }
 
 // PoolOutbound implements sing-box adapter.Outbound to dynamically route traffic across node pools.
@@ -115,6 +119,8 @@ type PoolOutbound struct {
 	provider          NodeProvider
 	onTelemetryUpdate func()
 	blocker           *blocker.Engine
+	firstRTTCfg       firstRTTConfig
+	nowFn             func() time.Time
 	mu                sync.RWMutex
 }
 
@@ -123,6 +129,20 @@ func NewPoolOutbound(opts PoolOutboundOptions) *PoolOutbound {
 	policy := routing.DispatchSmart
 	if strings.EqualFold(strings.TrimSpace(opts.DispatchPolicy), routing.DispatchOrder) {
 		policy = routing.DispatchOrder
+	}
+	cfg := defaultFirstRTTConfig()
+	if opts.FirstPacketTimeout > 0 {
+		cfg.tlsTimeout = opts.FirstPacketTimeout
+	}
+	if opts.FirstPacketStall > 0 {
+		cfg.tlsStall = opts.FirstPacketStall
+	}
+	if opts.NonTLSFirstPacketTimeout > 0 {
+		cfg.nonTLSTimeout = opts.NonTLSFirstPacketTimeout
+	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
 	}
 	return &PoolOutbound{
 		tag:               opts.Tag,
@@ -135,6 +155,8 @@ func NewPoolOutbound(opts PoolOutboundOptions) *PoolOutbound {
 		provider:          opts.NodeProvider,
 		onTelemetryUpdate: opts.OnTelemetryUpdate,
 		blocker:           opts.Blocker,
+		firstRTTCfg:       cfg,
+		nowFn:             nowFn,
 	}
 }
 
@@ -655,7 +677,7 @@ func (p *PoolOutbound) dialAttempt(
 			attemptV6Host = attemptDest.Addr.String()
 		}
 		var stalledPenalized atomic.Bool
-		wrapped := wrapFirstRTTConn(conn, func(realRTT time.Duration, isTLS bool, firstErr error) {
+		wrapped := wrapFirstRTTConnWithConfig(conn, p.firstRTTCfg, func(realRTT time.Duration, isTLS bool, firstErr error) {
 			skipPenalty := firstErr != nil && attemptIsV6 && telemetry.IsIPv6UnsupportedError(firstErr)
 			if skipPenalty {
 				if !forcedCap && p.tracker != nil {
@@ -909,7 +931,7 @@ func (p *PoolOutbound) listenPacketAttempt(
 		if conn != nil && p.tracker != nil && !attempt.forcedUDPCap {
 			candID := attempt.candID
 			hostForUDP := targetHost
-			conn = wrapUDPCapabilityPacketConn(conn,
+			conn = wrapUDPCapabilityPacketConn(conn, p.nowFn,
 				func() {
 					p.tracker.RecordPassiveUDPSuccess(candID)
 					if p.onTelemetryUpdate != nil {
@@ -1048,21 +1070,33 @@ func (p *PoolOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr
 }
 
 const (
-	minValidFirstRTT = 2 * time.Millisecond
-	maxValidFirstRTT = 10 * time.Second
+	minValidFirstRTT                = 2 * time.Millisecond
+	maxValidFirstRTT                = 10 * time.Second
+	defaultFirstPacketTimeout       = 8 * time.Second
+	defaultFirstPacketStall         = 3500 * time.Millisecond
+	defaultNonTLSFirstPacketTimeout = 60 * time.Second
 )
 
-var (
-	firstPacketTimeout       = 8 * time.Second
-	firstPacketStall         = 3500 * time.Millisecond
-	nonTLSFirstPacketTimeout = 60 * time.Second
-)
+type firstRTTConfig struct {
+	tlsTimeout    time.Duration
+	tlsStall      time.Duration
+	nonTLSTimeout time.Duration
+}
+
+func defaultFirstRTTConfig() firstRTTConfig {
+	return firstRTTConfig{
+		tlsTimeout:    defaultFirstPacketTimeout,
+		tlsStall:      defaultFirstPacketStall,
+		nonTLSTimeout: defaultNonTLSFirstPacketTimeout,
+	}
+}
 
 var errFirstPacketAborted = errors.New("connection closed before receiving first response byte")
 var errPreWriteAborted = errors.New("connection closed before sending request data")
 
 type firstRTTConn struct {
 	net.Conn
+	cfg        firstRTTConfig
 	dialCtx    context.Context
 	onResult   func(rtt time.Duration, isTLS bool, err error)
 	onStall    func()
@@ -1085,6 +1119,10 @@ func isTLSClientHello(b []byte) bool {
 }
 
 func wrapFirstRTTConn(conn net.Conn, onResult func(rtt time.Duration, isTLS bool, err error), onStall ...func()) net.Conn {
+	return wrapFirstRTTConnWithConfig(conn, defaultFirstRTTConfig(), onResult, onStall...)
+}
+
+func wrapFirstRTTConnWithConfig(conn net.Conn, cfg firstRTTConfig, onResult func(rtt time.Duration, isTLS bool, err error), onStall ...func()) net.Conn {
 	if conn == nil {
 		return nil
 	}
@@ -1094,6 +1132,7 @@ func wrapFirstRTTConn(conn net.Conn, onResult func(rtt time.Duration, isTLS bool
 	}
 	return &firstRTTConn{
 		Conn:     conn,
+		cfg:      cfg,
 		onResult: onResult,
 		onStall:  stallFn,
 	}
@@ -1107,11 +1146,11 @@ func (c *firstRTTConn) Write(b []byte) (int, error) {
 			c.isTLS = isTLSClientHello(b)
 			c.writeTime = time.Now()
 			if c.isTLS {
-				if firstPacketTimeout > 0 {
-					_ = c.Conn.SetReadDeadline(time.Now().Add(firstPacketTimeout))
+				if c.cfg.tlsTimeout > 0 {
+					_ = c.Conn.SetReadDeadline(time.Now().Add(c.cfg.tlsTimeout))
 				}
-				if c.onStall != nil && firstPacketStall > 0 {
-					c.stallTimer = time.AfterFunc(firstPacketStall, func() {
+				if c.onStall != nil && c.cfg.tlsStall > 0 {
+					c.stallTimer = time.AfterFunc(c.cfg.tlsStall, func() {
 						c.mu.Lock()
 						if !c.done && c.hasWritten && !c.stalled {
 							c.stalled = true
@@ -1129,8 +1168,8 @@ func (c *firstRTTConn) Write(b []byte) (int, error) {
 				// Response latency includes server application computation time (e.g. AI inference, slow search).
 				// 1. Do not arm aggressive 3.5s in-flight stall timer to avoid false degradation / affinity eviction.
 				// 2. Apply relaxed deadline (default 60s) instead of 8s to prevent aborting slow endpoints.
-				if nonTLSFirstPacketTimeout > 0 {
-					_ = c.Conn.SetReadDeadline(time.Now().Add(nonTLSFirstPacketTimeout))
+				if c.cfg.nonTLSTimeout > 0 {
+					_ = c.Conn.SetReadDeadline(time.Now().Add(c.cfg.nonTLSTimeout))
 				}
 			}
 		}
@@ -1274,16 +1313,14 @@ func (c *ipv6FirstReadConn) CloseWrite() error {
 	return nil
 }
 
-var (
-	udpBlackholeMinDuration = 2 * time.Second
-	udpClockNow             = time.Now
-)
+const udpBlackholeMinDuration = 2 * time.Second
 
 // udpCapabilityPacketConn wraps a PacketConn (implementing both net.PacketConn and
 // sing's N.NetPacketConn to preserve FQDN destinations and headroom) to passively
 // observe whether outbound UDP packets receive replies or silently blackhole.
 type udpCapabilityPacketConn struct {
 	N.NetPacketConn
+	nowFn       func() time.Time
 	onReply     func()
 	onBlackhole func()
 	onError     func(err error)
@@ -1295,12 +1332,16 @@ type udpCapabilityPacketConn struct {
 
 var _ N.NetPacketConn = (*udpCapabilityPacketConn)(nil)
 
-func wrapUDPCapabilityPacketConn(conn net.PacketConn, onReply, onBlackhole func(), onError func(error)) net.PacketConn {
+func wrapUDPCapabilityPacketConn(conn net.PacketConn, nowFn func() time.Time, onReply, onBlackhole func(), onError func(error)) net.PacketConn {
 	if conn == nil {
 		return nil
 	}
+	if nowFn == nil {
+		nowFn = time.Now
+	}
 	return &udpCapabilityPacketConn{
 		NetPacketConn: bufio.NewPacketConn(conn),
+		nowFn:         nowFn,
 		onReply:       onReply,
 		onBlackhole:   onBlackhole,
 		onError:       onError,
@@ -1321,7 +1362,7 @@ func (c *udpCapabilityPacketConn) WriterReplaceable() bool {
 
 func (c *udpCapabilityPacketConn) recordWrite() {
 	if c.firstWrite.Load() == 0 {
-		c.firstWrite.CompareAndSwap(0, udpClockNow().UnixNano())
+		c.firstWrite.CompareAndSwap(0, c.nowFn().UnixNano())
 	}
 	c.wrote.Store(true)
 }
@@ -1386,7 +1427,7 @@ func (c *udpCapabilityPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, e
 func (c *udpCapabilityPacketConn) Close() error {
 	if c.wrote.Load() && !c.replied.Load() {
 		if startNano := c.firstWrite.Load(); startNano > 0 {
-			elapsed := udpClockNow().Sub(time.Unix(0, startNano))
+			elapsed := c.nowFn().Sub(time.Unix(0, startNano))
 			if elapsed >= udpBlackholeMinDuration && c.reported.CompareAndSwap(false, true) && c.onBlackhole != nil {
 				c.onBlackhole()
 			}

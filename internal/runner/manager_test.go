@@ -613,7 +613,7 @@ func TestManager_ProbeParentDeadlineNotTreatedAsCancelAndPreservesErrorWhileProb
 		failedCount++
 	}
 
-	mgr.SetStatusForTest(svc.ID, Status{
+	mgr.SetStatus(svc.ID, Status{
 		State:      StateRunning,
 		Latency:    42 * time.Millisecond,
 		ProbeError: "previous failure",
@@ -646,7 +646,7 @@ func TestManager_DownloadTestFailureDecoupledFromProbeFailure(t *testing.T) {
 		Engine:   config.EngineSingBox,
 		Server:   "127.0.0.1",
 	}
-	mgr.SetStatusForTest(svc.ID, Status{State: StateRunning})
+	mgr.SetStatus(svc.ID, Status{State: StateRunning})
 	mgr.ServiceDialer = func(ctx context.Context, s config.Service, network, addr string) (net.Conn, error) {
 		return nil, errors.New("speed endpoint throttled")
 	}
@@ -699,7 +699,7 @@ func TestManager_ProbeServiceAutoCtxInvokesAutoCallback(t *testing.T) {
 		Engine:   config.EngineSingBox,
 		Server:   "127.0.0.1",
 	}
-	mgr.SetStatusForTest(svc.ID, Status{State: StateRunning})
+	mgr.SetStatus(svc.ID, Status{State: StateRunning})
 	mgr.ServiceDialer = func(ctx context.Context, s config.Service, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())
 	}
@@ -756,7 +756,7 @@ func TestManager_ManualProbePreemptsAutoProbeAndSetsAutoFlag(t *testing.T) {
 		Engine:   config.EngineSingBox,
 		Server:   "127.0.0.1",
 	}
-	mgr.SetStatusForTest(svc.ID, Status{State: StateRunning})
+	mgr.SetStatus(svc.ID, Status{State: StateRunning})
 
 	autoDialEntered := make(chan struct{})
 	var dialMu sync.Mutex

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -50,10 +49,13 @@ type darwinRouteRunner func(args ...string) error
 
 type darwinRouteManager struct {
 	mu               sync.Mutex
+	cmd              cmdRunner
 	run              darwinRouteRunner
 	getGW4           func() (string, string)
 	getGW6           func() (string, string)
 	hasScopedDefault func(iface string, isV6 bool) bool
+	resolvConfPath   string
+	resolverDir      string
 	excludeIPs       []string
 	v4GW             string
 	v4Iface          string
@@ -63,20 +65,29 @@ type darwinRouteManager struct {
 	v6ScopedOwned    bool
 }
 
-func defaultDarwinRouteRunner(args ...string) error {
-	if len(args) == 0 {
-		return nil
-	}
-	return exec.Command(args[0], args[1:]...).Run()
+func newDarwinRouteManager() *darwinRouteManager {
+	return newDarwinRouteManagerWithRunner(osCmdRunner{})
 }
 
-func newDarwinRouteManager() *darwinRouteManager {
-	return &darwinRouteManager{
-		run:              defaultDarwinRouteRunner,
-		getGW4:           getDefaultGateway,
-		getGW6:           getDefaultGatewayV6,
-		hasScopedDefault: hasDarwinScopedDefaultRoute,
+func newDarwinRouteManagerWithRunner(runner cmdRunner) *darwinRouteManager {
+	if runner == nil {
+		runner = osCmdRunner{}
 	}
+	m := &darwinRouteManager{
+		cmd:            runner,
+		resolvConfPath: "/etc/resolv.conf",
+		resolverDir:    "/etc/resolver",
+	}
+	m.run = func(args ...string) error {
+		if len(args) == 0 {
+			return nil
+		}
+		return m.cmd.Run(args[0], args[1:]...)
+	}
+	m.getGW4 = func() (string, string) { return getDefaultGatewayWithRunner(m.cmd) }
+	m.getGW6 = func() (string, string) { return getDefaultGatewayV6WithRunner(m.cmd) }
+	m.hasScopedDefault = func(iface string, isV6 bool) bool { return hasDarwinScopedDefaultRouteWithRunner(m.cmd, iface, isV6) }
+	return m
 }
 
 var activeDarwinRoutes = newDarwinRouteManager()
@@ -111,16 +122,20 @@ func OpenPlatformTUN() (int, string, error) {
 		return 0, "", fmt.Errorf("getsockopt utun_opt_ifname: %w", err)
 	}
 
-	// Configure utun interface with IP addresses and aligned MTU while running with root privileges
-	cmd := exec.Command("ifconfig", name, TunIPv4, TunIPv4Peer, "netmask", TunIPv4Netmask, "mtu", fmt.Sprintf("%d", DefaultTunMTU), "up")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if err := configureDarwinUtunInterface(osCmdRunner{}, name); err != nil {
 		_ = unix.Close(tunFd)
-		return 0, "", fmt.Errorf("configure utun ipv4 (%s): %w: %s", name, err, string(out))
+		return 0, "", err
 	}
-	cmd6 := exec.Command("ifconfig", name, "inet6", TunIPv6, "prefixlen", "126", "up")
-	_ = cmd6.Run()
 
 	return tunFd, name, nil
+}
+
+func configureDarwinUtunInterface(runner cmdRunner, name string) error {
+	if out, err := runner.CombinedOutput("ifconfig", name, TunIPv4, TunIPv4Peer, "netmask", TunIPv4Netmask, "mtu", fmt.Sprintf("%d", DefaultTunMTU), "up"); err != nil {
+		return fmt.Errorf("configure utun ipv4 (%s): %w: %s", name, err, string(out))
+	}
+	_ = runner.Run("ifconfig", name, "inet6", TunIPv6, "prefixlen", "126", "up")
+	return nil
 }
 
 func isBypassSafe(ip net.IP) bool {
@@ -161,16 +176,30 @@ func SetupRoutes(name string, excludeIPs []string) error {
 // SetupRoutesWithOptions configures system routes on macOS with optional forced IPv6 capture routes
 // (for IPv6-over-IPv4 tunneling when the host lacks a native IPv6 default route).
 func SetupRoutesWithOptions(name string, excludeIPs []string, forceIPv6Route bool) error {
-	_ = teardownRoutesInternal(name, excludeIPs, false)
+	return activeDarwinRoutes.setupAll(name, excludeIPs, forceIPv6Route)
+}
 
-	installIPv6 := activeDarwinRoutes.setup(name, excludeIPs, forceIPv6Route)
+func (m *darwinRouteManager) runner() cmdRunner {
+	if m.cmd != nil {
+		return m.cmd
+	}
+	return osCmdRunner{}
+}
+
+func (m *darwinRouteManager) setupAll(name string, excludeIPs []string, forceIPv6Route bool) error {
+	_ = m.teardownAll(name, excludeIPs, false)
+
+	installIPv6 := m.setup(name, excludeIPs, forceIPv6Route)
 
 	// Configure macOS DynamicStore DNS so utun intercepts all DNS requests with highest priority
-	setupDarwinDNS(name, installIPv6)
-
-	_ = exec.Command("dscacheutil", "-flushcache").Run()
-	_ = exec.Command("killall", "-HUP", "mDNSResponder").Run()
+	setupDarwinDNSWithRunner(m.runner(), name, installIPv6, m.resolvConfPath, m.resolverDir)
+	flushDarwinDNSCache(m.runner())
 	return nil
+}
+
+func flushDarwinDNSCache(runner cmdRunner) {
+	_ = runner.Run("dscacheutil", "-flushcache")
+	_ = runner.Run("killall", "-HUP", "mDNSResponder")
 }
 
 func (m *darwinRouteManager) setup(name string, excludeIPs []string, forceIPv6Route bool) bool {
@@ -493,18 +522,22 @@ func TeardownRoutes(name string, excludeIPs []string) error {
 }
 
 func teardownRoutesInternal(name string, excludeIPs []string, flushDNS bool) error {
+	return activeDarwinRoutes.teardownAll(name, excludeIPs, flushDNS)
+}
+
+func (m *darwinRouteManager) teardownAll(name string, excludeIPs []string, flushDNS bool) error {
+	r := m.runner()
 	if name != "" && flushDNS {
-		teardownDarwinDNS(name)
+		teardownDarwinDNSWithRunner(r, name)
 	}
 	if flushDNS {
-		cleanupStaleDarwinDNS()
+		cleanupStaleDarwinDNSWithRunner(r)
 	}
 
-	activeDarwinRoutes.teardown(name, excludeIPs)
+	m.teardown(name, excludeIPs)
 
 	if flushDNS {
-		_ = exec.Command("dscacheutil", "-flushcache").Run()
-		_ = exec.Command("killall", "-HUP", "mDNSResponder").Run()
+		flushDarwinDNSCache(r)
 	}
 	return nil
 }
@@ -586,11 +619,13 @@ func startRouteWatcher() func() {
 }
 
 func setupDarwinDNS(ifName string, includeIPv6 bool) {
-	cleanupStaleDarwinDNS()
-	searchDomains := collectDarwinSearchDomains("/etc/resolv.conf", "/etc/resolver")
-	cmd := exec.Command("scutil")
-	cmd.Stdin = strings.NewReader(buildDarwinDNSCommands(ifName, searchDomains, includeIPv6))
-	_ = cmd.Run()
+	setupDarwinDNSWithRunner(osCmdRunner{}, ifName, includeIPv6, "/etc/resolv.conf", "/etc/resolver")
+}
+
+func setupDarwinDNSWithRunner(runner cmdRunner, ifName string, includeIPv6 bool, resolvConfPath, resolverDir string) {
+	cleanupStaleDarwinDNSWithRunner(runner)
+	searchDomains := collectDarwinSearchDomains(resolvConfPath, resolverDir)
+	_, _ = runner.RunWithStdin(buildDarwinDNSCommands(ifName, searchDomains, includeIPv6), "scutil")
 }
 
 func buildDarwinDNSCommands(ifName string, searchDomains []string, includeIPv6 ...bool) string {
@@ -636,9 +671,11 @@ func buildDarwinDNSCommands(ifName string, searchDomains []string, includeIPv6 .
 // address of a dead interface and breaks system-wide DNS. Only entries whose ServerAddresses
 // contain DNSAddress are touched, so DNS entries owned by other VPNs are left alone.
 func cleanupStaleDarwinDNS() {
-	list := exec.Command("scutil")
-	list.Stdin = strings.NewReader("list State:/Network/Service/.*DNS\nquit\n")
-	out, err := list.Output()
+	cleanupStaleDarwinDNSWithRunner(osCmdRunner{})
+}
+
+func cleanupStaleDarwinDNSWithRunner(runner cmdRunner) {
+	out, err := runner.RunWithStdin("list State:/Network/Service/.*DNS\nquit\n", "scutil")
 	if err != nil {
 		return
 	}
@@ -653,9 +690,7 @@ func cleanupStaleDarwinDNS() {
 	}
 	sb.WriteString("quit\n")
 
-	show := exec.Command("scutil")
-	show.Stdin = strings.NewReader(sb.String())
-	showOut, err := show.Output()
+	showOut, err := runner.RunWithStdin(sb.String(), "scutil")
 	if err != nil {
 		return
 	}
@@ -680,9 +715,7 @@ func cleanupStaleDarwinDNS() {
 
 	if hasRemovals {
 		rmSb.WriteString("quit\n")
-		rm := exec.Command("scutil")
-		rm.Stdin = strings.NewReader(rmSb.String())
-		_ = rm.Run()
+		_, _ = runner.RunWithStdin(rmSb.String(), "scutil")
 	}
 }
 
@@ -699,9 +732,11 @@ func parseScutilKeys(out string) []string {
 }
 
 func teardownDarwinDNS(ifName string) {
-	cmd := exec.Command("scutil")
-	cmd.Stdin = strings.NewReader(fmt.Sprintf("remove State:/Network/Service/%s/DNS\nquit\n", ifName))
-	_ = cmd.Run()
+	teardownDarwinDNSWithRunner(osCmdRunner{}, ifName)
+}
+
+func teardownDarwinDNSWithRunner(runner cmdRunner, ifName string) {
+	_, _ = runner.RunWithStdin(fmt.Sprintf("remove State:/Network/Service/%s/DNS\nquit\n", ifName), "scutil")
 }
 
 func collectDarwinSearchDomains(resolvConfPath, resolverDir string) []string {
@@ -775,7 +810,11 @@ func checkDarwinIPv6() bool {
 }
 
 func getDefaultGateway() (string, string) {
-	out, err := exec.Command("route", "-n", "get", "default").Output()
+	return getDefaultGatewayWithRunner(osCmdRunner{})
+}
+
+func getDefaultGatewayWithRunner(runner cmdRunner) (string, string) {
+	out, err := runner.Output("route", "-n", "get", "default")
 	if err != nil {
 		return "", ""
 	}
@@ -783,7 +822,11 @@ func getDefaultGateway() (string, string) {
 }
 
 func getDefaultGatewayV6() (string, string) {
-	out, err := exec.Command("route", "-n", "get", "-inet6", "default").Output()
+	return getDefaultGatewayV6WithRunner(osCmdRunner{})
+}
+
+func getDefaultGatewayV6WithRunner(runner cmdRunner) (string, string) {
+	out, err := runner.Output("route", "-n", "get", "-inet6", "default")
 	if err != nil {
 		return "", ""
 	}
@@ -813,6 +856,10 @@ func parseDarwinRouteOutput(out string) (string, string) {
 }
 
 func hasDarwinScopedDefaultRoute(iface string, isV6 bool) bool {
+	return hasDarwinScopedDefaultRouteWithRunner(osCmdRunner{}, iface, isV6)
+}
+
+func hasDarwinScopedDefaultRouteWithRunner(runner cmdRunner, iface string, isV6 bool) bool {
 	iface = strings.TrimSpace(iface)
 	if iface == "" {
 		return false
@@ -822,7 +869,7 @@ func hasDarwinScopedDefaultRoute(iface string, isV6 bool) bool {
 		args = append(args, "-inet6")
 	}
 	args = append(args, "-ifscope", iface, "default")
-	out, err := exec.Command("route", args...).Output()
+	out, err := runner.Output("route", args...)
 	if err != nil {
 		return false
 	}

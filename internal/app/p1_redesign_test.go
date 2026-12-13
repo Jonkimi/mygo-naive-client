@@ -239,8 +239,8 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 		t.Fatalf("click btn-copy-warp-device-id: %v", err)
 	}
 	tt.Frame()
-	if a.clipboardMem != "dev-html-123" {
-		t.Fatalf("expected clipboard = dev-html-123, got %q", a.clipboardMem)
+	if got := a.readClipboard(); got != "dev-html-123" {
+		t.Fatalf("expected clipboard = dev-html-123, got %q", got)
 	}
 	if !tt.HasText(cat.CloudflareWarpToastCopiedDeviceID()) {
 		t.Fatalf("expected copied toast %q", cat.CloudflareWarpToastCopiedDeviceID())
@@ -321,11 +321,11 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 	a.setCnDirectWarpEnabled(true)
 
 	// Mark built-in WARP running with timeout error, and chained node healthy at 48ms.
-	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{
+	a.mgr.SetStatus(config.BuiltinWarpServiceID, runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	})
-	a.mgr.SetStatusForTest(chainedSvc.ID, runner.Status{
+	a.mgr.SetStatus(chainedSvc.ID, runner.Status{
 		State:   runner.StateRunning,
 		Latency: 48 * time.Millisecond,
 	})

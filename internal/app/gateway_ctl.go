@@ -291,6 +291,16 @@ func (a *app) collectNodeServerIPs() []string {
 	return ips
 }
 
+func defaultLookupTailnetHostIPs(host string) []net.IP {
+	if ips := lookupDNSServer(host, "100.100.100.100:53", 800*time.Millisecond); len(ips) > 0 {
+		return ips
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1000*time.Millisecond)
+	defer cancel()
+	ips, _ := net.DefaultResolver.LookupIP(ctx, "ip", host)
+	return ips
+}
+
 func defaultLookupHostIPs(host string) []net.IP {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
@@ -323,13 +333,11 @@ func (a *app) resolveNodeHostIPs(host string) []net.IP {
 			if sfx := tailnet.NormalizeHost(st.MagicDNSSuffix); sfx != "" && !strings.Contains(norm, ".") {
 				lookupTarget = norm + "." + sfx
 			}
-			if ips := lookupDNSServer(lookupTarget, "100.100.100.100:53", 800*time.Millisecond); len(ips) > 0 {
-				return ips
+			lookupTailnet := defaultLookupTailnetHostIPs
+			if a.lookupTailnetHostIPs != nil {
+				lookupTailnet = a.lookupTailnetHostIPs
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 1000*time.Millisecond)
-			ips, _ := net.DefaultResolver.LookupIP(ctx, "ip", host)
-			cancel()
-			return ips
+			return lookupTailnet(lookupTarget)
 		}
 	}
 

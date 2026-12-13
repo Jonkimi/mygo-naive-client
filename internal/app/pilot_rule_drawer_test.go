@@ -17,7 +17,7 @@ func newPilotTestApp(t *testing.T, services []config.Service) (*app, *ui.Tester)
 	t.Helper()
 	dir := t.TempDir()
 	a := newApp(dir)
-	a.headless = true
+	a.shell = newFakeDesktopShell()
 	a.setUIQueueEnabled(true)
 	a.state.Language = locales.LangZhHans
 	a.state.Appearance = appearanceLight

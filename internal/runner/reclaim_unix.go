@@ -14,14 +14,31 @@ import (
 // reclaimSidecarOnPort attempts to find and terminate any stale naive or xray process
 // holding the specified port. Returns true if a process was found and killed.
 func reclaimSidecarOnPort(port int) bool {
+	return reclaimSidecarOnPortWith(
+		port,
+		func(name string, args ...string) ([]byte, error) {
+			return exec.Command(name, args...).Output()
+		},
+		os.Getpid(),
+		killStalePID,
+		time.Sleep,
+	)
+}
+
+func reclaimSidecarOnPortWith(
+	port int,
+	runOutput func(name string, args ...string) ([]byte, error),
+	myPid int,
+	killFn func(int),
+	sleepFn func(time.Duration),
+) bool {
 	if port <= 0 {
 		return false
 	}
-	out, err := exec.Command("lsof", "-n", "-P", fmt.Sprintf("-iTCP:%d", port), "-sTCP:LISTEN").Output()
+	out, err := runOutput("lsof", "-n", "-P", fmt.Sprintf("-iTCP:%d", port), "-sTCP:LISTEN")
 	if err != nil {
 		return false
 	}
-	myPid := os.Getpid()
 	lines := strings.Split(string(out), "\n")
 	killedAny := false
 
@@ -42,13 +59,13 @@ func reclaimSidecarOnPort(port int) bool {
 		if err != nil || pid <= 1 || pid == myPid {
 			continue
 		}
-		killStalePID(pid)
+		killFn(pid)
 		killedAny = true
 	}
 
-	if killedAny {
+	if killedAny && sleepFn != nil {
 		// Brief pause for OS to release the socket
-		time.Sleep(100 * time.Millisecond)
+		sleepFn(100 * time.Millisecond)
 	}
 	return killedAny
 }

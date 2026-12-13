@@ -509,7 +509,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
 	cur := day0
-	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+	a.traffic.SetClock(func() time.Time { return cur })
 
 	// 15 days ago: ArchiveApp / archive.example.org only visible in 30d.
 	cur = day0.AddDate(0, 0, -15)
@@ -652,7 +652,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 	base := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
 	cur := base
-	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+	a.traffic.SetClock(func() time.Time { return cur })
 	a.traffic.Sample(cur)
 
 	var idTCP, idUDP, idLate uint64
@@ -803,7 +803,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 func TestInsights_TelemetryTickReusesTrafficAndConnRows(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.AddBytesWithTarget("Chrome", "preset-gfw", "example.com", 3*1024*1024, 512*1024)
 	id := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
 		Network:       "tcp",

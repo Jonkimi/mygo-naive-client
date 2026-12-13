@@ -47,9 +47,9 @@ func TestNodeOrder_SortModesLatencySnapshotAndNewInsert(t *testing.T) {
 		t.Fatalf("name order = %v, want [svc-b svc-a svc-c svc-d]", got)
 	}
 
-	a.mgr.SetStatusForTest("svc-d", runner.Status{State: runner.StateRunning, Latency: 120 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-a", runner.Status{State: runner.StateRunning, Latency: 45 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-c", runner.Status{State: runner.StateError, LastError: "dial failed"})
+	a.mgr.SetStatus("svc-d", runner.Status{State: runner.StateRunning, Latency: 120 * time.Millisecond})
+	a.mgr.SetStatus("svc-a", runner.Status{State: runner.StateRunning, Latency: 45 * time.Millisecond})
+	a.mgr.SetStatus("svc-c", runner.Status{State: runner.StateError, LastError: "dial failed"})
 	a.tracker = telemetry.NewTracker()
 	a.tracker.RecordDial("svc-d", "example.com", 30*time.Millisecond, nil)
 	a.setNodeSortMode(nodeSortLatency)

@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os/exec"
-	"runtime"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -201,7 +199,7 @@ func (a *app) renderTailnetAuthBanner(stateMemo *ui.Memo[tailnetPageViewState]) 
 					s.Background(pal.accent),
 				).
 				OnClick(func() {
-					openBrowserURL(stateMemo.Peek().st.AuthURL)
+					a.desktop().OpenURL(stateMemo.Peek().st.AuthURL)
 				}).
 				Children(func() {
 					ui.Text(locales.TailnetLoginBtn).
@@ -638,19 +636,4 @@ func (a *app) restartGatewayIfRunning() {
 	}
 }
 
-func openBrowserURL(rawURL string) {
-	rawURL = strings.TrimSpace(rawURL)
-	if rawURL == "" {
-		return
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", rawURL)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
-	default:
-		cmd = exec.Command("xdg-open", rawURL)
-	}
-	_ = cmd.Start()
-}
+

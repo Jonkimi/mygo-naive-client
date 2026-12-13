@@ -5,7 +5,6 @@ package tunhelper
 import (
 	"fmt"
 	"net"
-	"os/exec"
 	"strings"
 	"unsafe"
 
@@ -32,12 +31,15 @@ func OpenPlatformTUN() (int, string, error) {
 
 	name := unix.ByteSliceToString(ifr[:16])
 
-	// Configure IP addresses and aligned MTU
-	_ = exec.Command("ip", "addr", "add", TunIPv4Prefix, "dev", name).Run()
-	_ = exec.Command("ip", "link", "set", "dev", name, "mtu", fmt.Sprintf("%d", DefaultTunMTU), "up").Run()
-	_ = exec.Command("ip", "-6", "addr", "add", TunIPv6Prefix, "dev", name).Run()
+	configureLinuxTunInterface(osCmdRunner{}, name)
 
 	return fd, name, nil
+}
+
+func configureLinuxTunInterface(runner cmdRunner, name string) {
+	_ = runner.Run("ip", "addr", "add", TunIPv4Prefix, "dev", name)
+	_ = runner.Run("ip", "link", "set", "dev", name, "mtu", fmt.Sprintf("%d", DefaultTunMTU), "up")
+	_ = runner.Run("ip", "-6", "addr", "add", TunIPv6Prefix, "dev", name)
 }
 
 func isBypassSafe(ip net.IP) bool {
@@ -74,18 +76,22 @@ func SetupRoutes(name string, excludeIPs []string) error {
 
 // SetupRoutesWithOptions installs default routes on Linux with optional forced IPv6 TUN capture routes.
 func SetupRoutesWithOptions(name string, excludeIPs []string, forceIPv6Route bool) error {
-	_ = TeardownRoutes(name, excludeIPs)
+	return setupLinuxRoutesWithRunner(osCmdRunner{}, name, excludeIPs, forceIPv6Route)
+}
 
-	gw4, dev4 := getDefaultGatewayV4()
-	gw6, dev6 := getDefaultGatewayV6()
+func setupLinuxRoutesWithRunner(runner cmdRunner, name string, excludeIPs []string, forceIPv6Route bool) error {
+	_ = teardownLinuxRoutesWithRunner(runner, name, excludeIPs)
+
+	gw4, dev4 := getDefaultGatewayV4WithRunner(runner)
+	gw6, dev6 := getDefaultGatewayV6WithRunner(runner)
 
 	for _, r := range buildLinuxExcludeRouteCommands(excludeIPs, gw4, dev4, gw6, dev6) {
-		_ = exec.Command(r[0], r[1:]...).Run()
+		_ = runner.Run(r[0], r[1:]...)
 	}
 
 	installIPv6 := forceIPv6Route || gw6 != "" || dev6 != ""
 	for _, r := range buildLinuxDefaultRouteCommands(name, installIPv6) {
-		_ = exec.Command(r[0], r[1:]...).Run()
+		_ = runner.Run(r[0], r[1:]...)
 	}
 	return nil
 }
@@ -119,16 +125,16 @@ func parseLinuxDefaultRoute(out string) (gw, dev string) {
 	return "", ""
 }
 
-func getDefaultGatewayV4() (string, string) {
-	out, err := exec.Command("ip", "route", "show", "default").Output()
+func getDefaultGatewayV4WithRunner(runner cmdRunner) (string, string) {
+	out, err := runner.Output("ip", "route", "show", "default")
 	if err != nil {
 		return "", ""
 	}
 	return parseLinuxDefaultRoute(string(out))
 }
 
-func getDefaultGatewayV6() (string, string) {
-	out, err := exec.Command("ip", "-6", "route", "show", "default").Output()
+func getDefaultGatewayV6WithRunner(runner cmdRunner) (string, string) {
+	out, err := runner.Output("ip", "-6", "route", "show", "default")
 	if err != nil {
 		return "", ""
 	}
@@ -207,6 +213,10 @@ func buildLinuxDefaultRouteCommands(name string, installIPv6 bool) [][]string {
 
 // TeardownRoutes removes default 0/1 and 128/1 routes and host/subnet routes on Linux.
 func TeardownRoutes(name string, excludeIPs []string) error {
+	return teardownLinuxRoutesWithRunner(osCmdRunner{}, name, excludeIPs)
+}
+
+func teardownLinuxRoutesWithRunner(runner cmdRunner, name string, excludeIPs []string) error {
 	for _, entry := range excludeIPs {
 		trimmed := strings.TrimSpace(entry)
 		if trimmed == "" {
@@ -218,9 +228,9 @@ func TeardownRoutes(name string, excludeIPs []string) error {
 				continue
 			}
 			if ipNet.IP.To4() != nil {
-				_ = exec.Command("ip", "route", "del", ipNet.String()).Run()
+				_ = runner.Run("ip", "route", "del", ipNet.String())
 			} else {
-				_ = exec.Command("ip", "-6", "route", "del", ipNet.String()).Run()
+				_ = runner.Run("ip", "-6", "route", "del", ipNet.String())
 			}
 			continue
 		}
@@ -229,9 +239,9 @@ func TeardownRoutes(name string, excludeIPs []string) error {
 			continue
 		}
 		if ip.To4() != nil {
-			_ = exec.Command("ip", "route", "del", ip.String()+"/32").Run()
+			_ = runner.Run("ip", "route", "del", ip.String()+"/32")
 		} else {
-			_ = exec.Command("ip", "-6", "route", "del", ip.String()+"/128").Run()
+			_ = runner.Run("ip", "-6", "route", "del", ip.String()+"/128")
 		}
 	}
 
@@ -251,7 +261,7 @@ func TeardownRoutes(name string, excludeIPs []string) error {
 		[]string{"ip", "-6", "route", "del", "8000::/1"},
 	)
 	for _, r := range routes {
-		_ = exec.Command(r[0], r[1:]...).Run()
+		_ = runner.Run(r[0], r[1:]...)
 	}
 	return nil
 }

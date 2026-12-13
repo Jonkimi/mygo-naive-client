@@ -209,5 +209,24 @@ func TestConvertIPNStatus_PrefersConfiguredNodeNameOverOSHostName(t *testing.T) 
 	}
 }
 
+// Tests that macOS MagicDNS route lookup selects utun interfaces and ignores non-utun physical interfaces.
+func TestDetectDarwinTailscaleRouteInterface(t *testing.T) {
+	t.Parallel()
+
+	run := func(name string, args ...string) ([]byte, error) {
+		if name == "route" && len(args) == 3 && args[2] == "100.100.100.100" {
+			return []byte("   route to: 100.100.100.100\n  interface: en0\n"), nil
+		}
+		if name == "route" && len(args) == 4 && args[3] == "fd7a:115c:a1e0::53" {
+			return []byte("   route to: fd7a:115c:a1e0::53\n  interface: utun8\n"), nil
+		}
+		return nil, errors.New("not found")
+	}
+
+	if got := detectDarwinTailscaleRouteInterface(run); got != "utun8" {
+		t.Fatalf("detectDarwinTailscaleRouteInterface = %q, want utun8", got)
+	}
+}
+
 
 

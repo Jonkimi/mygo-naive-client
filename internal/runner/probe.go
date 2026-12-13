@@ -273,7 +273,7 @@ const (
 	UDPProbeUnsupportedSoft
 )
 
-var udpProbeAttemptTimeout = 4 * time.Second
+const defaultUDPProbeAttemptTimeout = 4 * time.Second
 
 func isUDPProbeInconclusiveError(err error) bool {
 	if err == nil {
@@ -341,6 +341,14 @@ func probeSingleUDPTarget(ctx context.Context, listenFn func(context.Context, st
 // ProbeUDPDetailed verifies upstream UDP forwarding by racing DNS-over-UDP probes in parallel
 // and classifying explicit rejection vs silent timeout vs local gateway unavailability.
 func ProbeUDPDetailed(ctx context.Context, listenFn func(context.Context, string) (net.PacketConn, error), targets []string) UDPProbeOutcome {
+	return ProbeUDPDetailedWithTimeout(ctx, listenFn, targets, defaultUDPProbeAttemptTimeout)
+}
+
+// ProbeUDPDetailedWithTimeout behaves like ProbeUDPDetailed with an explicit per-target attempt timeout.
+func ProbeUDPDetailedWithTimeout(ctx context.Context, listenFn func(context.Context, string) (net.PacketConn, error), targets []string, attemptTimeout time.Duration) UDPProbeOutcome {
+	if attemptTimeout <= 0 {
+		attemptTimeout = defaultUDPProbeAttemptTimeout
+	}
 	if len(targets) == 0 {
 		targets = DefaultUDPProbeAddrs
 	}
@@ -367,7 +375,7 @@ func ProbeUDPDetailed(ctx context.Context, listenFn func(context.Context, string
 		txid := uint16(0x4a00 + (i+1)*17 + int(time.Now().UnixNano()&0xff))
 		go func(addr string, id uint16) {
 			defer wg.Done()
-			attemptCtx, cancelAttempt := context.WithTimeout(raceCtx, udpProbeAttemptTimeout)
+			attemptCtx, cancelAttempt := context.WithTimeout(raceCtx, attemptTimeout)
 			err := probeSingleUDPTarget(attemptCtx, listenFn, addr, id)
 			cancelAttempt()
 			if err == nil {

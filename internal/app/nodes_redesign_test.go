@@ -47,8 +47,8 @@ func TestNodesRedesign_SearchRunningOnlyAndResetFilters(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-hk", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 88 * time.Millisecond})
+	a.mgr.SetStatus("svc-hk", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 88 * time.Millisecond})
 	tt.Frame()
 
 	cat := a.catalog()
@@ -243,10 +243,10 @@ func TestNodesRedesign_ContextualLogsOnErrorAndUnhealthyStrips(t *testing.T) {
 		t.Fatalf("expected log drawer to open for 'svc-err', got %q", a.logs.drawerID.Peek())
 	}
 	a.dismissLogDrawer()
-	a.mgr.SetStatusForTest("svc-err", runner.Status{State: runner.StateStopped})
+	a.mgr.SetStatus("svc-err", runner.Status{State: runner.StateStopped})
 	tt.Advance(300 * time.Millisecond)
 
-	a.mgr.SetStatusForTest("svc-unhealthy", runner.Status{
+	a.mgr.SetStatus("svc-unhealthy", runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "timeout reaching probe target",
 	})
@@ -283,7 +283,7 @@ func TestNodesRedesign_EffectiveLatencyPriorityAndTooltip(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.mgr.SetStatusForTest(svc.ID, runner.Status{
+	a.mgr.SetStatus(svc.ID, runner.Status{
 		State:   runner.StateRunning,
 		Latency: 95 * time.Millisecond,
 	})
@@ -342,7 +342,7 @@ func TestNodeDetailsDrawer_TelemetryHelpCollapsibleJSONAndHeaderSwitch(t *testin
 	if err := a.mgr.Start(svc); err != nil {
 		t.Fatalf("start sing-box service: %v", err)
 	}
-	a.mgr.SetStatusForTest(svc.ID, runner.Status{State: runner.StateRunning, Latency: 95 * time.Millisecond})
+	a.mgr.SetStatus(svc.ID, runner.Status{State: runner.StateRunning, Latency: 95 * time.Millisecond})
 	a.tracker.RecordDial(svc.ID, "example.com", 48*time.Millisecond, nil)
 	a.bumpTelemetrySignals()
 	tt.Frame()
@@ -600,8 +600,8 @@ func TestLogDrawer_MouseSelectionAndCopyAcrossLines(t *testing.T) {
 		t.Fatalf("click header Copy button: %v", err)
 	}
 	tt.Frame()
-	if !strings.Contains(a.clipboardMem, lineC) || !strings.Contains(a.clipboardMem, "background heartbeat ok") {
-		t.Fatalf("expected header Copy button to copy full log stream, got %q", a.clipboardMem)
+	if got := a.readClipboard(); !strings.Contains(got, lineC) || !strings.Contains(got, "background heartbeat ok") {
+		t.Fatalf("expected header Copy button to copy full log stream, got %q", got)
 	}
 	assertGraphHealthy(t, tt)
 }

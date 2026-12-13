@@ -36,7 +36,7 @@ func removePIDFile(workDir, svcID string, expectedPID int) {
 	_ = os.Remove(pPath)
 }
 
-func cleanServicePID(workDir, svcID string) {
+func cleanServicePID(workDir, svcID string, killFn func(int)) {
 	if workDir == "" || svcID == "" {
 		return
 	}
@@ -50,10 +50,12 @@ func cleanServicePID(workDir, svcID string) {
 	if err != nil || pid <= 1 {
 		return
 	}
-	killStalePID(pid)
+	if killFn != nil {
+		killFn(pid)
+	}
 }
 
-func cleanPIDFiles(workDir string) {
+func cleanPIDFiles(workDir string, killFn func(int)) {
 	if workDir == "" {
 		return
 	}
@@ -75,6 +77,8 @@ func cleanPIDFiles(workDir string) {
 		if err != nil || pid <= 1 {
 			continue
 		}
-		killStalePID(pid)
+		if killFn != nil {
+			killFn(pid)
+		}
 	}
 }

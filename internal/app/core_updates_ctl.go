@@ -102,11 +102,15 @@ func (a *app) triggerCheckUpdate(manual bool) {
 	a.updateError = ""
 	a.syncBinaryPathAndVersion()
 	opts := a.buildUpdaterHTTPOptions(20 * time.Second)
+	apiURL := a.naiveReleaseAPI
+	if apiURL == "" {
+		apiURL = updater.LatestReleaseAPI
+	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		rel, err := updater.CheckLatest(ctx, opts)
+		rel, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingUpdate = false
@@ -162,6 +166,10 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 	binPath := a.resolveBinaryPath()
 	mirror := a.state.GitHubMirror
 	opts := a.buildUpdaterHTTPOptions(15 * time.Minute)
+	apiURL := a.naiveReleaseAPI
+	if apiURL == "" {
+		apiURL = updater.LatestReleaseAPI
+	}
 	rel := a.latestRelease
 
 	go func() {
@@ -169,7 +177,7 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 		defer cancel()
 
 		if rel == nil {
-			fetched, err := updater.CheckLatest(ctx, opts)
+			fetched, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
 			if err != nil {
 				a.dispatchUI(func() {
 					a.updatingCore = false
@@ -250,11 +258,15 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 	a.updateXrayError = ""
 	a.syncXrayBinaryPathAndVersion()
 	opts := a.buildUpdaterHTTPOptions(20 * time.Second)
+	apiURL := a.xrayReleaseAPI
+	if apiURL == "" {
+		apiURL = updater.LatestXrayReleaseAPI
+	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		rel, err := updater.CheckLatestXray(ctx, opts)
+		rel, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingXrayUpdate = false
@@ -306,6 +318,10 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 	binPath := a.resolveXrayBinaryPath()
 	mirror := a.state.GitHubMirror
 	opts := a.buildUpdaterHTTPOptions(15 * time.Minute)
+	apiURL := a.xrayReleaseAPI
+	if apiURL == "" {
+		apiURL = updater.LatestXrayReleaseAPI
+	}
 	rel := a.latestXrayRelease
 
 	go func() {
@@ -313,7 +329,7 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 		defer cancel()
 
 		if rel == nil {
-			fetched, err := updater.CheckLatestXray(ctx, opts)
+			fetched, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
 			if err != nil {
 				a.dispatchUI(func() {
 					a.updatingXrayCore = false

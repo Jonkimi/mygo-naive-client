@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sagernet/sing-box/constant"
@@ -395,9 +394,7 @@ func (a *app) renderSettingsGeneralTab() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		switchRow("page-set-open-login", locales.AutoStartLabel, a.settingsUI.openAtLogin, func() {
-			if !a.headless {
-				_ = mygo.App.SetOpenAtLogin(a.settingsUI.openAtLogin.Peek())
-			}
+			_ = a.desktop().SetOpenAtLogin(a.settingsUI.openAtLogin.Peek())
 		})
 	})
 
@@ -1397,7 +1394,7 @@ func (a *app) renderSettingsTelemetryTab() {
 			on := a.settingsUI.autoProbePeriodic.Peek()
 			a.state.AutoProbePeriodic = on
 			if a.tracker != nil {
-				a.tracker.SetActiveRecoveryProbe(!a.headless && on)
+				a.tracker.SetActiveRecoveryProbe(a.desktop().BackgroundEnabled() && on)
 			}
 			a.saveState()
 		})

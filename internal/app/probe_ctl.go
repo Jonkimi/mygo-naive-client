@@ -64,16 +64,11 @@ func (a *app) resolveServiceEntryIP(svc config.Service) net.IP {
 			return ip
 		}
 	}
-	if a.headless {
-		return nil
+	lookup := defaultLookupHostIPs
+	if a.lookupHostIPs != nil {
+		lookup = a.lookupHostIPs
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	lookedUp, err := net.DefaultResolver.LookupIP(ctx, "ip", h)
-	if err != nil {
-		return nil
-	}
-	for _, ip := range lookedUp {
+	for _, ip := range lookup(h) {
 		if ip != nil && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsUnspecified() {
 			return ip
 		}
@@ -88,7 +83,7 @@ func (a *app) probeServiceEntryGeo(svc config.Service) {
 	a.geoProbeMu.Lock()
 	urlFn := a.entryGeoProbeURLFn
 	a.geoProbeMu.Unlock()
-	if a.headless && urlFn == nil {
+	if !a.desktop().BackgroundEnabled() && urlFn == nil {
 		return
 	}
 
@@ -199,10 +194,11 @@ func (a *app) startPeriodicProbe() {
 		case <-a.quitCh:
 			return
 		case <-ticker.C:
+			bg := a.desktop().BackgroundEnabled()
 			if a.tracker != nil {
-				a.tracker.SetActiveRecoveryProbe(!a.headless && a.state.AutoProbePeriodic)
+				a.tracker.SetActiveRecoveryProbe(bg && a.state.AutoProbePeriodic)
 			}
-			if a.headless || !a.state.AutoProbePeriodic {
+			if !bg || !a.state.AutoProbePeriodic {
 				continue
 			}
 			intervalMin := a.state.AutoProbeInterval
@@ -242,9 +238,10 @@ func (a *app) probeAllRunningServicesSilent() {
 	a.probeServicesListSilent(running)
 }
 
-var halfOpenProbeGap = 300 * time.Millisecond
-
-const halfOpenProbeAttempts = 3
+const (
+	defaultHalfOpenProbeGap = 300 * time.Millisecond
+	halfOpenProbeAttempts   = 3
+)
 
 // probeDegradedServicesSilent runs expedited silent verification probes for nodes in Half-Open
 // recovery, nodes with nascent probe/dial failures, or WARP nodes with tunnel errors.
@@ -337,8 +334,8 @@ func (a *app) probeHalfOpenService(svc config.Service) {
 			if a.tracker.GetScore(svc.ID).CircuitState != telemetry.CircuitHalfOpen {
 				return
 			}
-			if i+1 < halfOpenProbeAttempts && halfOpenProbeGap > 0 {
-				timer := time.NewTimer(halfOpenProbeGap)
+			if i+1 < halfOpenProbeAttempts && a.halfOpenProbeGap > 0 {
+				timer := time.NewTimer(a.halfOpenProbeGap)
 				select {
 				case <-a.quitCh:
 					timer.Stop()
@@ -425,9 +422,10 @@ func (a *app) scheduleCooldownWakeup(nodeID string, delay time.Duration) {
 	a.recoveryProbeMu.Unlock()
 }
 
-const ipv6ProbeTTL = 30 * time.Minute
-
-var ipv6ProbeRetryDelay = 1 * time.Second
+const (
+	ipv6ProbeTTL               = 30 * time.Minute
+	defaultIPv6ProbeRetryDelay = 1 * time.Second
+)
 
 func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 	if a.mgr == nil || svcID == "" {
@@ -466,7 +464,7 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 			return
 		}
 	}
-	if a.headless && len(a.ipv6ProbeURLs) == 0 {
+	if !a.desktop().BackgroundEnabled() && len(a.ipv6ProbeURLs) == 0 {
 		return
 	}
 
@@ -495,8 +493,8 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 			// Confirm soft failure (proxy EOF/RST/SOCKS5 code 1 or timeout) once after a short
 			// pause so transient jitter never misclassifies a dual-stack node as IPv4-only,
 			// while IPv4-only VLESS/VMess/Trojan/SS/NaiveProxy nodes still resolve cleanly.
-			if ipv6ProbeRetryDelay > 0 {
-				timer := time.NewTimer(ipv6ProbeRetryDelay)
+			if a.ipv6ProbeRetryDelay > 0 {
+				timer := time.NewTimer(a.ipv6ProbeRetryDelay)
 				select {
 				case <-a.quitCh:
 					timer.Stop()
@@ -531,9 +529,10 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 	}()
 }
 
-const udpProbeTTL = 30 * time.Minute
-
-var udpProbeRetryDelay = 1 * time.Second
+const (
+	udpProbeTTL               = 30 * time.Minute
+	defaultUDPProbeRetryDelay = 1 * time.Second
+)
 
 func (a *app) maybeProbeServiceUDP(svcID string, force bool) {
 	if a.mgr == nil || svcID == "" {
@@ -563,7 +562,7 @@ func (a *app) maybeProbeServiceUDP(svcID string, force bool) {
 			return
 		}
 	}
-	if a.headless && len(a.udpProbeAddrs) == 0 {
+	if !a.desktop().BackgroundEnabled() && len(a.udpProbeAddrs) == 0 {
 		return
 	}
 
@@ -589,8 +588,8 @@ func (a *app) maybeProbeServiceUDP(svcID string, force bool) {
 		defer cancel()
 		outcome := a.mgr.ProbeServiceUDPOutcomeCtx(ctx, target, probeAddrs)
 		if outcome == runner.UDPProbeUnsupportedSoft {
-			if udpProbeRetryDelay > 0 {
-				timer := time.NewTimer(udpProbeRetryDelay)
+			if a.udpProbeRetryDelay > 0 {
+				timer := time.NewTimer(a.udpProbeRetryDelay)
 				select {
 				case <-a.quitCh:
 					timer.Stop()
@@ -662,7 +661,7 @@ func (a *app) maybeProbeServiceGeo(svcID string, force bool) {
 		return
 	}
 	a.geoProbeMu.Lock()
-	if a.headless && len(a.geoProbeURLs) == 0 {
+	if !a.desktop().BackgroundEnabled() && len(a.geoProbeURLs) == 0 {
 		a.geoProbeMu.Unlock()
 		return
 	}

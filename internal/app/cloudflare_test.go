@@ -415,7 +415,7 @@ func TestDirectWARP_UnhealthyStatusAndDiagnostics(t *testing.T) {
 		State:   runner.StateRunning,
 		Latency: 80 * time.Millisecond,
 	}
-	a.mgr.SetStatusForTest(warpSvc.ID, stNormal)
+	a.mgr.SetStatus(warpSvc.ID, stNormal)
 	if a.isNodeUnhealthy(*warpSvc, stNormal) {
 		t.Errorf("expected normal node to be healthy")
 	}
@@ -425,7 +425,7 @@ func TestDirectWARP_UnhealthyStatusAndDiagnostics(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: dial tcp 162.159.198.2:443: i/o timeout",
 	}
-	a.mgr.SetStatusForTest(warpSvc.ID, stUnhealthy)
+	a.mgr.SetStatus(warpSvc.ID, stUnhealthy)
 	if !a.isNodeUnhealthy(*warpSvc, stUnhealthy) {
 		t.Fatalf("expected node to be marked unhealthy on probe failure")
 	}
@@ -497,7 +497,7 @@ func TestNodeDrawer_UnhealthyReflected(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: connection refused",
 	}
-	a.mgr.SetStatusForTest(warpSvc.ID, stUnhealthy)
+	a.mgr.SetStatus(warpSvc.ID, stUnhealthy)
 
 	// Open node drawer
 	a.setActiveNodeDrawerID(warpSvc.ID)
@@ -537,7 +537,7 @@ func TestDownloadSpeedFailure_DoesNotTriggerUnhealthy(t *testing.T) {
 		State:      runner.StateRunning,
 		SpeedError: "download test failed: context deadline exceeded",
 	}
-	a.mgr.SetStatusForTest(svc.ID, stSpeedErr)
+	a.mgr.SetStatus(svc.ID, stSpeedErr)
 
 	if a.isNodeUnhealthy(svc, stSpeedErr) {
 		t.Errorf("expected service not to be marked unhealthy from download SpeedError alone")
@@ -578,7 +578,7 @@ func TestCloudflarePage_AttachedNodesHealth(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: timeout",
 	}
-	a.mgr.SetStatusForTest(warpSvc.ID, stUnhealthy)
+	a.mgr.SetStatus(warpSvc.ID, stUnhealthy)
 
 	// Switch to Cloudflare tab
 	a.setActiveTab(TabCloudflare)
@@ -687,11 +687,11 @@ func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "Get \"https://www.gstatic.com/generate_204\": context deadline exceeded",
 	}
-	a.mgr.SetStatusForTest(chainedSvc.ID, stTransientProbe)
+	a.mgr.SetStatus(chainedSvc.ID, stTransientProbe)
 	if a.isNodeUnhealthy(chainedSvc, stTransientProbe) {
 		t.Errorf("expected chained WARP node to remain healthy on transient probe timeout")
 	}
-	a.mgr.SetStatusForTest(directWarp.ID, stTransientProbe)
+	a.mgr.SetStatus(directWarp.ID, stTransientProbe)
 	if a.isNodeUnhealthy(directWarp, stTransientProbe) {
 		t.Errorf("expected direct WARP node to remain healthy on transient probe timeout")
 	}
@@ -953,7 +953,7 @@ func TestCloudflareTunnelView_GatewayHintPasteAndIdleBudget(t *testing.T) {
 	}
 
 	// 2. Paste Tunnel Token from clipboard
-	a.clipboardMem = "tok-paste-987654"
+	a.testShell().WriteClipboard("tok-paste-987654")
 	if err := tt.Click(cat.CloudflareTunnelPasteToken()); err != nil {
 		t.Fatalf("click paste tunnel token: %v", err)
 	}
@@ -1239,7 +1239,7 @@ func TestSidecar_StartGatewayLockedPreservesBuiltPortsForSig(t *testing.T) {
 	}
 
 	// Simulate sidecar reaching StateRunning with an allocated port.
-	a.mgr.SetStatusForTest(naiveSvc.ID, runner.Status{
+	a.mgr.SetStatus(naiveSvc.ID, runner.Status{
 		State:         runner.StateRunning,
 		AllocatedPort: freeLocalPort(t),
 	})

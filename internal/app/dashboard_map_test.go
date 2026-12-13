@@ -24,7 +24,7 @@ func TestDashboardMap_CompactBasemapRendersContinentsAcrossFrames(t *testing.T) 
 		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 	a.syncRuntimeSignals()
 	a.setDashboardTopologyView(dashboardTopologyViewMap)
 	a.setActiveTab(TabDashboard)
@@ -298,8 +298,8 @@ func TestDashboardMap_RuntimeNodeCityProbeSeparatesSameCountryNodes(t *testing.T
 		{ID: "svc-us2", Name: "US-02", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "b.example.com", ServerPort: 443},
 	}
 	a, _, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-us1", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-us2", runner.Status{State: runner.StateRunning, Latency: 215 * time.Millisecond})
+	a.mgr.SetStatus("svc-us1", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
+	a.mgr.SetStatus("svc-us2", runner.Status{State: runner.StateRunning, Latency: 215 * time.Millisecond})
 
 	// Route each service's probe dial to its respective local mock geo server.
 	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
@@ -361,8 +361,8 @@ func TestDashboardMap_EntryToExitRelayHopAndAnycastGuard(t *testing.T) {
 	}
 	a, _, _ := newTestApp(t, svcs)
 	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
-	a.mgr.SetStatusForTest("svc-relay", runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-cdn", runner.Status{State: runner.StateRunning, Latency: 92 * time.Millisecond})
+	a.mgr.SetStatus("svc-relay", runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
+	a.mgr.SetStatus("svc-cdn", runner.Status{State: runner.StateRunning, Latency: 92 * time.Millisecond})
 
 	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", srvExitJP.Listener.Addr().String())
@@ -449,10 +449,10 @@ func TestDashboardMap_ClusterAggregationAndChainedWarp(t *testing.T) {
 		{ID: "svc-use", Name: "US-New York-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
 	}
 	a, _, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp1", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-jp2", runner.Status{State: runner.StateRunning, Latency: 65 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-usw", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-use", runner.Status{State: runner.StateRunning, Latency: 210 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp1", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp2", runner.Status{State: runner.StateRunning, Latency: 65 * time.Millisecond})
+	a.mgr.SetStatus("svc-usw", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
+	a.mgr.SetStatus("svc-use", runner.Status{State: runner.StateRunning, Latency: 210 * time.Millisecond})
 	a.tracker.RecordProbe("svc-jp1", 42*time.Millisecond)
 	a.tracker.RecordProbe("svc-jp2", 65*time.Millisecond)
 
@@ -528,8 +528,8 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 		{ID: "svc-sg", Name: "SG-Singapore-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "sg.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 44 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-sg", runner.Status{State: runner.StateRunning, Latency: 72 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 44 * time.Millisecond})
+	a.mgr.SetStatus("svc-sg", runner.Status{State: runner.StateRunning, Latency: 72 * time.Millisecond})
 	a.syncRuntimeSignals()
 	a.setActiveTab(TabDashboard)
 	tt.Frame()
@@ -595,7 +595,7 @@ func TestDashboardMap_ExpandedPanoramicOverlayAndEscape(t *testing.T) {
 		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
 	a.syncRuntimeSignals()
 	a.setDashboardTopologyView(dashboardTopologyViewMap)
 	a.setActiveTab(TabDashboard)
@@ -643,9 +643,9 @@ func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
 	a.regions.SetEntryGeo("svc-us-relay", telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Lat: 22.32, Lon: 114.17, IP: "203.0.113.20", Valid: true})
 	a.regions.SetRuntimeGeo("svc-jp", telemetry.GeoPoint{CountryCode: "JP", City: "Tokyo", Colo: "NRT", Lat: 35.68, Lon: 139.65, IP: "192.0.2.30", Valid: true})
 
-	a.mgr.SetStatusForTest("svc-us-direct", runner.Status{State: runner.StateRunning, Latency: 140 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-us-relay", runner.Status{State: runner.StateRunning, Latency: 165 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
+	a.mgr.SetStatus("svc-us-direct", runner.Status{State: runner.StateRunning, Latency: 140 * time.Millisecond})
+	a.mgr.SetStatus("svc-us-relay", runner.Status{State: runner.StateRunning, Latency: 165 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
 
 	a.syncRuntimeSignals()
 	a.setDashboardTopologyView(dashboardTopologyViewMap)
@@ -725,7 +725,7 @@ func TestDashboardMap_IdleAndReduceMotionFrameBudget(t *testing.T) {
 		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "jp.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 	a.syncRuntimeSignals()
 	a.setDashboardTopologyView(dashboardTopologyViewMap)
 	a.setActiveTab(TabDashboard)
@@ -739,7 +739,7 @@ func TestDashboardMap_IdleAndReduceMotionFrameBudget(t *testing.T) {
 
 	// 2. Active outbound traffic schedules 30 fps telemetry pulse frames.
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.Sample(now)
 	connID := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
 		Network:        "tcp",
@@ -884,8 +884,8 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
 	a.regions.SetRuntimeGeo("svc-de", telemetry.GeoPoint{CountryCode: "DE", City: "Frankfurt", Colo: "FRA", Lat: 50.11, Lon: 8.68, Valid: true})
 	a.regions.SetRuntimeGeo("svc-us", telemetry.GeoPoint{CountryCode: "US", City: "Los Angeles", Colo: "LAX", Lat: 33.94, Lon: -118.41, Valid: true})
-	a.mgr.SetStatusForTest("svc-de", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-us", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
+	a.mgr.SetStatus("svc-de", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
+	a.mgr.SetStatus("svc-us", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
 
 	a.syncRuntimeSignals()
 	a.setDashboardTopologyView(dashboardTopologyViewMap)
@@ -976,7 +976,7 @@ func TestDashboardMap_DirectWarpDoesNotDuplicateLocalDirect(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
 	a.regions.SetRuntimeGeo(config.BuiltinWarpServiceID, telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Colo: "HKG", Lat: 22.32, Lon: 114.17, Valid: true})
-	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
+	a.mgr.SetStatus(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
 	a.tracker.RecordProbe(config.BuiltinWarpServiceID, 38*time.Millisecond)
 
 	lanes := []dashboardLaneItem{
@@ -1051,11 +1051,11 @@ func TestDashboardMap_SelectedRouteNodesRenderOnTopOfSameCityPeers(t *testing.T)
 	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
 	a.regions.SetRuntimeGeo("svc-hk", hkGeo)
 	a.regions.SetRuntimeGeo(config.BuiltinWarpServiceID, hkGeo)
-	a.mgr.SetStatusForTest("svc-hk", runner.Status{State: runner.StateRunning, Latency: 35 * time.Millisecond})
-	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-hk", runner.Status{State: runner.StateRunning, Latency: 35 * time.Millisecond})
+	a.mgr.SetStatus(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.Sample(now)
 	c1 := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
 		Network: "tcp", AppName: "Browser", Target: "example.com", Port: 443,
@@ -1128,12 +1128,12 @@ func TestDashboardMap_ActiveTrajectoryRendersAboveInactiveNodes(t *testing.T) {
 	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
 	a.regions.SetRuntimeGeo("svc-hk-idle", hkGeo)
 	a.regions.SetRuntimeGeo(config.BuiltinWarpServiceID, hkGeo)
-	a.mgr.SetStatusForTest("svc-hk-idle", runner.Status{State: runner.StateRunning, Latency: 35 * time.Millisecond})
-	a.mgr.SetStatusForTest(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-hk-idle", runner.Status{State: runner.StateRunning, Latency: 35 * time.Millisecond})
+	a.mgr.SetStatus(config.BuiltinWarpServiceID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 
 	// Only Cloudflare WARP (amber) has active traffic; HK-Idle proxy has 0 B/s.
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.Sample(now)
 	connID := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
 		Network: "tcp", AppName: "Browser", Target: "example.com", Port: 443,

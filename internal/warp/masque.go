@@ -53,12 +53,20 @@ func (f closerFunc) Close() error {
 	return f()
 }
 
+type netIPResolver interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
+
 type domainUDPAddr string
 
 func (a domainUDPAddr) Network() string { return "udp" }
 func (a domainUDPAddr) String() string  { return string(a) }
 
 func resolveMASQUEUDPAddr(ctx context.Context, dialer Dialer, pConn net.PacketConn, endpoint string) (net.Addr, error) {
+	return resolveMASQUEUDPAddrWithResolver(ctx, dialer, pConn, endpoint, nil)
+}
+
+func resolveMASQUEUDPAddrWithResolver(ctx context.Context, dialer Dialer, pConn net.PacketConn, endpoint string, resolver netIPResolver) (net.Addr, error) {
 	if ap, err := netip.ParseAddrPort(endpoint); err == nil {
 		return net.UDPAddrFromAddrPort(ap), nil
 	}
@@ -79,7 +87,14 @@ func resolveMASQUEUDPAddr(ctx context.Context, dialer Dialer, pConn net.PacketCo
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if resolver == nil {
+		if r, ok := dialer.(netIPResolver); ok {
+			resolver = r
+		} else {
+			resolver = net.DefaultResolver
+		}
+	}
+	ips, err := resolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return nil, err
 	}

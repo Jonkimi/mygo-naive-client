@@ -33,27 +33,13 @@ type clientUpdaterOps struct {
 }
 
 func (a *app) initClientUpdater() {
-	if a.headless {
-		return
-	}
-	mygo.Use(updater.New(updater.Options{
-		Language: "zh-Hans",
-	}))
-	a.clientUpdater = &clientUpdaterOps{
-		checkForUpdates:       checkForClientUpdates,
-		automaticChecks:       clientUpdateChecks,
-		setAutomaticChecks:    setClientUpdateChecks,
-		automaticDownloads:    clientUpdateDownloads,
-		setAutomaticDownloads: setClientUpdateDownloads,
-		lastCheck:             lastClientUpdateCheck,
-		availableVersion:      clientUpdateAvailable,
-		appVersion:            clientAppVersion,
-	}
-	a.clientUpdaterUnsub = onClientUpdateChange(func() {
+	ops, unsub := a.desktop().InitClientUpdater(func() {
 		a.dispatchUI(func() {
 			a.syncClientUpdaterState()
 		})
 	})
+	a.clientUpdater = ops
+	a.clientUpdaterUnsub = unsub
 }
 
 func (a *app) syncClientUpdaterState() {
@@ -84,9 +70,7 @@ func (a *app) triggerCheckClientUpdates() {
 		a.clientUpdater.checkForUpdates()
 		return
 	}
-	if !a.headless {
-		checkForClientUpdates()
-	}
+	a.desktop().CheckClientUpdates()
 }
 
 func (a *app) applyClientAutoCheckUpdates(on bool) {

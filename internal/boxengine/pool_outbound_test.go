@@ -735,14 +735,7 @@ func TestPoolOutbound_RecordsDurationOnLogEntry(t *testing.T) {
 // firstPacketTimeout, annotates the query log with elapsed duration and "连接超时",
 // and records the dial failure in the tracker instead of hanging for 30s-120s.
 func TestPoolOutbound_FirstPacketTimeout_FastFail(t *testing.T) {
-	origTimeout := firstPacketTimeout
-	origStall := firstPacketStall
-	firstPacketTimeout = 60 * time.Millisecond
-	firstPacketStall = 30 * time.Millisecond
-	defer func() {
-		firstPacketTimeout = origTimeout
-		firstPacketStall = origStall
-	}()
+	t.Parallel()
 
 	bl := blocker.NewEngine(blocker.Options{})
 	bl.Logger().SetDedupWindow(0)
@@ -777,10 +770,12 @@ func TestPoolOutbound_FirstPacketTimeout_FastFail(t *testing.T) {
 	}
 
 	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:          "PROXY_POOL",
-		NodeProvider: provider,
-		Tracker:      tr,
-		Blocker:      bl,
+		Tag:                "PROXY_POOL",
+		NodeProvider:       provider,
+		Tracker:            tr,
+		Blocker:            bl,
+		FirstPacketTimeout: 60 * time.Millisecond,
+		FirstPacketStall:   30 * time.Millisecond,
 	})
 
 	inboundCtx := &adapter.InboundContext{
@@ -829,14 +824,7 @@ func TestPoolOutbound_FirstPacketTimeout_FastFail(t *testing.T) {
 // RecordStall immediately evicts domain affinity so subsequent requests do not
 // continue being funneled into the blackholed node while waiting for full timeout.
 func TestPoolOutbound_InFlightStallEvictsAffinity(t *testing.T) {
-	origTimeout := firstPacketTimeout
-	origStall := firstPacketStall
-	firstPacketTimeout = 200 * time.Millisecond
-	firstPacketStall = 30 * time.Millisecond
-	defer func() {
-		firstPacketTimeout = origTimeout
-		firstPacketStall = origStall
-	}()
+	t.Parallel()
 
 	tr := telemetry.NewTracker()
 	// Pre-seed affinity for target domain to node-bad
@@ -872,9 +860,11 @@ func TestPoolOutbound_InFlightStallEvictsAffinity(t *testing.T) {
 	}
 
 	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:          "PROXY_POOL",
-		NodeProvider: provider,
-		Tracker:      tr,
+		Tag:                "PROXY_POOL",
+		NodeProvider:       provider,
+		Tracker:            tr,
+		FirstPacketTimeout: 200 * time.Millisecond,
+		FirstPacketStall:   30 * time.Millisecond,
 	})
 
 	ctx := context.Background()
@@ -908,14 +898,7 @@ func TestPoolOutbound_InFlightStallEvictsAffinity(t *testing.T) {
 // Regression test: when client aborts/closes the connection before receiving the first response byte,
 // firstRTTConn must record the elapsed duration instead of 0, correctly annotating "首包未响应中断".
 func TestPoolOutbound_ClientPrematureCloseRecordsDurationAndError(t *testing.T) {
-	origTimeout := firstPacketTimeout
-	origStall := firstPacketStall
-	firstPacketTimeout = 500 * time.Millisecond
-	firstPacketStall = 500 * time.Millisecond
-	defer func() {
-		firstPacketTimeout = origTimeout
-		firstPacketStall = origStall
-	}()
+	t.Parallel()
 
 	bl := blocker.NewEngine(blocker.Options{})
 	bl.Logger().SetDedupWindow(0)
@@ -948,10 +931,12 @@ func TestPoolOutbound_ClientPrematureCloseRecordsDurationAndError(t *testing.T) 
 	}
 
 	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:          "PROXY_POOL",
-		NodeProvider: provider,
-		Tracker:      tr,
-		Blocker:      bl,
+		Tag:                "PROXY_POOL",
+		NodeProvider:       provider,
+		Tracker:            tr,
+		Blocker:            bl,
+		FirstPacketTimeout: 500 * time.Millisecond,
+		FirstPacketStall:   500 * time.Millisecond,
 	})
 
 	inboundCtx := &adapter.InboundContext{
@@ -1011,17 +996,7 @@ func TestPoolOutbound_TLSClientHelloSniffing(t *testing.T) {
 // does not trigger 3.5s in-flight stall penalties or evict domain affinity,
 // and does not pollute network PassiveEWMA or trip packet-loss circuit breaker when response is slow.
 func TestPoolOutbound_NonTLS_SlowAI_NoStallAndCleanEWMA(t *testing.T) {
-	origTimeout := firstPacketTimeout
-	origStall := firstPacketStall
-	origNonTLSTimeout := nonTLSFirstPacketTimeout
-	firstPacketTimeout = 200 * time.Millisecond
-	firstPacketStall = 30 * time.Millisecond
-	nonTLSFirstPacketTimeout = 300 * time.Millisecond
-	defer func() {
-		firstPacketTimeout = origTimeout
-		firstPacketStall = origStall
-		nonTLSFirstPacketTimeout = origNonTLSTimeout
-	}()
+	t.Parallel()
 
 	tr := telemetry.NewTracker()
 	// Initial healthy probe baseline so node has low EWMA (e.g. 30ms)
@@ -1062,9 +1037,12 @@ func TestPoolOutbound_NonTLS_SlowAI_NoStallAndCleanEWMA(t *testing.T) {
 	}
 
 	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:          "PROXY_POOL",
-		NodeProvider: provider,
-		Tracker:      tr,
+		Tag:                      "PROXY_POOL",
+		NodeProvider:             provider,
+		Tracker:                  tr,
+		FirstPacketTimeout:       200 * time.Millisecond,
+		FirstPacketStall:         30 * time.Millisecond,
+		NonTLSFirstPacketTimeout: 300 * time.Millisecond,
 	})
 
 	ctx := context.Background()
@@ -1109,14 +1087,7 @@ func TestPoolOutbound_NonTLS_SlowAI_NoStallAndCleanEWMA(t *testing.T) {
 
 // Tests that non-TLS traffic uses relaxed nonTLSFirstPacketTimeout instead of firstPacketTimeout.
 func TestPoolOutbound_NonTLS_RelaxedTimeout(t *testing.T) {
-	origTimeout := firstPacketTimeout
-	origNonTLSTimeout := nonTLSFirstPacketTimeout
-	firstPacketTimeout = 30 * time.Millisecond
-	nonTLSFirstPacketTimeout = 200 * time.Millisecond
-	defer func() {
-		firstPacketTimeout = origTimeout
-		nonTLSFirstPacketTimeout = origNonTLSTimeout
-	}()
+	t.Parallel()
 
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
@@ -1146,8 +1117,10 @@ func TestPoolOutbound_NonTLS_RelaxedTimeout(t *testing.T) {
 	}
 
 	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:          "PROXY_POOL",
-		NodeProvider: provider,
+		Tag:                      "PROXY_POOL",
+		NodeProvider:             provider,
+		FirstPacketTimeout:       30 * time.Millisecond,
+		NonTLSFirstPacketTimeout: 200 * time.Millisecond,
 	})
 
 	conn, err := poolOb.DialContext(context.Background(), "tcp", M.ParseSocksaddr("slow-api.org:80"))
@@ -1539,14 +1512,7 @@ func TestPoolOutbound_UnifiedTargetsOrderFailoverAndIsolation(t *testing.T) {
 // Regression: a single slow TLS domain triggering firstPacketStall before eventually returning
 // a response must NOT double-penalize ConsecutiveFailures or pollute MaxProbeRTT.
 func TestPoolOutbound_SidecarSingleSlowTLSNoDoublePenaltyOrProbePollution(t *testing.T) {
-	origTimeout := firstPacketTimeout
-	origStall := firstPacketStall
-	firstPacketTimeout = 300 * time.Millisecond
-	firstPacketStall = 25 * time.Millisecond
-	defer func() {
-		firstPacketTimeout = origTimeout
-		firstPacketStall = origStall
-	}()
+	t.Parallel()
 
 	tr := telemetry.NewTracker()
 	clientConn, serverConn := net.Pipe()
@@ -1566,9 +1532,11 @@ func TestPoolOutbound_SidecarSingleSlowTLSNoDoublePenaltyOrProbePollution(t *tes
 		sidecars:   map[string]bool{"node-slow-tls": true},
 	}
 	pool := NewPoolOutbound(PoolOutboundOptions{
-		Tag:          "PROXY_POOL",
-		NodeProvider: provider,
-		Tracker:      tr,
+		Tag:                "PROXY_POOL",
+		NodeProvider:       provider,
+		Tracker:            tr,
+		FirstPacketTimeout: 300 * time.Millisecond,
+		FirstPacketStall:   25 * time.Millisecond,
 	})
 
 	conn, err := pool.DialContext(context.Background(), "tcp", M.ParseSocksaddr("slow-cold-forum.org:443"))
@@ -1977,13 +1945,10 @@ func (c *fakeUDPPacketConn) SetWriteDeadline(t time.Time) error { return nil }
 // Tests that PoolOutbound skips TCP-only/Naive nodes for UDP without penalizing their TCP score,
 // respects manual UDP overrides, and passively detects silent UDP blackholes and real UDP replies.
 func TestPoolOutbound_UDPFilteringAndPassiveBlackhole(t *testing.T) {
+	t.Parallel()
 	tr := telemetry.NewTracker()
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	tr.SetNowFuncForTest(func() time.Time { return now })
-
-	origClock := udpClockNow
-	udpClockNow = func() time.Time { return now }
-	defer func() { udpClockNow = origClock }()
+	tr.SetClock(func() time.Time { return now })
 
 	// Give NaiveProxy node the best TCP RTT and domain affinity so naive would win if not filtered.
 	tr.RecordDial("node-naive", "cloudflare-quic.com", 10*time.Millisecond, nil)
@@ -2017,6 +1982,7 @@ func TestPoolOutbound_UDPFilteringAndPassiveBlackhole(t *testing.T) {
 		Tag:          "PROXY_POOL",
 		NodeProvider: provider,
 		Tracker:      tr,
+		Now:          func() time.Time { return now },
 	})
 
 	// 1. Static TCP-only node is skipped for UDP; UDP goes straight to node-vless and reply confirms UDPSupported.
@@ -2105,6 +2071,7 @@ func TestPoolOutbound_UDPFilteringAndPassiveBlackhole(t *testing.T) {
 			},
 		},
 		Tracker: tr3,
+		Now:     func() time.Time { return now },
 	})
 	for _, host := range []string{"alpha.com:443", "beta.org:443"} {
 		c, err := pool3.ListenPacket(context.Background(), M.ParseSocksaddr(host))

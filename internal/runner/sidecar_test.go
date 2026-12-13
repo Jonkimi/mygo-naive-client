@@ -555,16 +555,14 @@ func TestProbeUDPDetailed_Classification(t *testing.T) {
 	}
 	defer blackholePC.Close()
 
-	origTimeout := udpProbeAttemptTimeout
-	udpProbeAttemptTimeout = 150 * time.Millisecond
-	defer func() { udpProbeAttemptTimeout = origTimeout }()
+	const attemptTimeout = 150 * time.Millisecond
 
 	directListen := func(ctx context.Context, addr string) (net.PacketConn, error) {
 		return net.ListenPacket("udp4", "127.0.0.1:0")
 	}
 
 	// 1. Parallel race: one blackhole + one valid DNS responder -> UDPProbeSupported.
-	if got := ProbeUDPDetailed(context.Background(), directListen, []string{blackholePC.LocalAddr().String(), dnsPC.LocalAddr().String()}); got != UDPProbeSupported {
+	if got := ProbeUDPDetailedWithTimeout(context.Background(), directListen, []string{blackholePC.LocalAddr().String(), dnsPC.LocalAddr().String()}, attemptTimeout); got != UDPProbeSupported {
 		t.Fatalf("expected UDPProbeSupported when at least one DNS responder replies, got %v", got)
 	}
 
@@ -572,7 +570,7 @@ func TestProbeUDPDetailed_Classification(t *testing.T) {
 	gwDown := func(ctx context.Context, addr string) (net.PacketConn, error) {
 		return nil, fmt.Errorf("%w: gateway engine is not running", ErrUDPProbeInconclusive)
 	}
-	if got := ProbeUDPDetailed(context.Background(), gwDown, []string{"1.1.1.1:53", "8.8.8.8:53"}); got != UDPProbeInconclusive {
+	if got := ProbeUDPDetailedWithTimeout(context.Background(), gwDown, []string{"1.1.1.1:53", "8.8.8.8:53"}, attemptTimeout); got != UDPProbeInconclusive {
 		t.Fatalf("expected UDPProbeInconclusive when gateway is down, got %v", got)
 	}
 
@@ -580,12 +578,12 @@ func TestProbeUDPDetailed_Classification(t *testing.T) {
 	explicitReject := func(ctx context.Context, addr string) (net.PacketConn, error) {
 		return nil, errors.New("socks5: command not supported")
 	}
-	if got := ProbeUDPDetailed(context.Background(), explicitReject, []string{"1.1.1.1:53", "8.8.8.8:53"}); got != UDPProbeUnsupportedDefinite {
+	if got := ProbeUDPDetailedWithTimeout(context.Background(), explicitReject, []string{"1.1.1.1:53", "8.8.8.8:53"}, attemptTimeout); got != UDPProbeUnsupportedDefinite {
 		t.Fatalf("expected UDPProbeUnsupportedDefinite for explicit rejection, got %v", got)
 	}
 
 	// 4. All targets silently dropping packets -> UDPProbeUnsupportedSoft.
-	if got := ProbeUDPDetailed(context.Background(), directListen, []string{blackholePC.LocalAddr().String()}); got != UDPProbeUnsupportedSoft {
+	if got := ProbeUDPDetailedWithTimeout(context.Background(), directListen, []string{blackholePC.LocalAddr().String()}, attemptTimeout); got != UDPProbeUnsupportedSoft {
 		t.Fatalf("expected UDPProbeUnsupportedSoft on silent UDP blackhole, got %v", got)
 	}
 }

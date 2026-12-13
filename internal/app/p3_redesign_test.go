@@ -77,8 +77,8 @@ func TestP3Redesign_TailnetCopyAddressAndPeerStatus(t *testing.T) {
 		t.Fatalf("click btn-copy-tailnet-addr: %v", err)
 	}
 	tt.Frame()
-	if a.clipboardMem != "100.64.0.10" {
-		t.Fatalf("expected clipboard = 100.64.0.10, got %q", a.clipboardMem)
+	if got := a.readClipboard(); got != "100.64.0.10" {
+		t.Fatalf("expected clipboard = 100.64.0.10, got %q", got)
 	}
 	if !tt.HasText(cat.TailnetAddressCopied()) {
 		t.Fatalf("expected toast %q after copying address, got texts: %v", cat.TailnetAddressCopied(), tt.Texts())

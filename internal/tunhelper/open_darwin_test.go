@@ -337,3 +337,146 @@ func TestParseDarwinRouteOutput_IgnoresVirtualGatewayAndV6DNS(t *testing.T) {
 		t.Fatalf("expected IPv4-only ServerAddresses when includeIPv6=false, got:\n%s", cmdsV4Only)
 	}
 }
+
+type fakeCmdCall struct {
+	kind  string
+	name  string
+	args  []string
+	stdin string
+}
+
+type fakeCmdRunner struct {
+	calls []fakeCmdCall
+	fn    func(call fakeCmdCall) ([]byte, error)
+}
+
+func (f *fakeCmdRunner) record(kind, stdin, name string, args ...string) ([]byte, error) {
+	call := fakeCmdCall{
+		kind:  kind,
+		name:  name,
+		args:  append([]string(nil), args...),
+		stdin: stdin,
+	}
+	f.calls = append(f.calls, call)
+	if f.fn != nil {
+		return f.fn(call)
+	}
+	return nil, nil
+}
+
+func (f *fakeCmdRunner) Run(name string, args ...string) error {
+	_, err := f.record("run", "", name, args...)
+	return err
+}
+
+func (f *fakeCmdRunner) Output(name string, args ...string) ([]byte, error) {
+	return f.record("output", "", name, args...)
+}
+
+func (f *fakeCmdRunner) CombinedOutput(name string, args ...string) ([]byte, error) {
+	return f.record("combined", "", name, args...)
+}
+
+func (f *fakeCmdRunner) RunWithStdin(stdin string, name string, args ...string) ([]byte, error) {
+	return f.record("stdin", stdin, name, args...)
+}
+
+// Tests that cleanupStaleDarwinDNSWithRunner removes only stale DynamicStore DNS entries matching our TUN DNS addresses.
+func TestCleanupStaleDarwinDNSWithRunner(t *testing.T) {
+	t.Parallel()
+	runner := &fakeCmdRunner{
+		fn: func(c fakeCmdCall) ([]byte, error) {
+			if c.name != "scutil" {
+				return nil, nil
+			}
+			if strings.HasPrefix(c.stdin, "list ") {
+				return []byte("  subKey [0] = State:/Network/Service/utun5/DNS\n  subKey [1] = State:/Network/Service/utun9/DNS\n"), nil
+			}
+			if strings.HasPrefix(c.stdin, "show ") {
+				return []byte(
+					"subKey [0] = <dictionary> {\n  ServerAddresses : <array> {\n    0 : " + DNSAddress + "\n  }\n}\n" +
+						"subKey [1] = <dictionary> {\n  ServerAddresses : <array> {\n    0 : 100.100.100.100\n  }\n}\n",
+				), nil
+			}
+			return nil, nil
+		},
+	}
+
+	cleanupStaleDarwinDNSWithRunner(runner)
+
+	if len(runner.calls) != 3 {
+		t.Fatalf("expected 3 scutil calls (list, show, remove), got %d: %+v", len(runner.calls), runner.calls)
+	}
+	rmStdin := runner.calls[2].stdin
+	if !strings.Contains(rmStdin, "remove State:/Network/Service/utun5/DNS\n") {
+		t.Fatalf("expected stale utun5 entry to be removed, got:\n%s", rmStdin)
+	}
+	if strings.Contains(rmStdin, "utun9") {
+		t.Fatalf("must not remove unrelated VPN DNS entry utun9, got:\n%s", rmStdin)
+	}
+}
+
+// Tests that darwinRouteManager.setupAll and teardownAll orchestrate routes, scutil DNS, and cache flushes via cmdRunner.
+func TestDarwinRouteManager_SetupAllAndTeardownAllWithRunner(t *testing.T) {
+	t.Parallel()
+	runner := &fakeCmdRunner{
+		fn: func(c fakeCmdCall) ([]byte, error) {
+			if c.name == "route" && len(c.args) >= 3 && c.args[0] == "-n" && c.args[1] == "get" {
+				if c.args[2] == "default" {
+					return []byte("    gateway: 192.168.1.1\n  interface: en0\n"), nil
+				}
+				if c.args[2] == "-inet6" {
+					return nil, errors.New("no v6 default")
+				}
+			}
+			if c.name == "scutil" && strings.HasPrefix(c.stdin, "list ") {
+				return []byte("  No keys found\n"), nil
+			}
+			return nil, nil
+		},
+	}
+
+	mgr := newDarwinRouteManagerWithRunner(runner)
+	mgr.resolvConfPath = ""
+	mgr.resolverDir = ""
+
+	if err := mgr.setupAll("utun7", []string{"1.1.1.1"}, false); err != nil {
+		t.Fatalf("setupAll failed: %v", err)
+	}
+
+	var sawDNSWrite, sawFlush, sawKillall, sawIfscope bool
+	for _, c := range runner.calls {
+		if c.name == "scutil" && strings.Contains(c.stdin, "set State:/Network/Service/utun7/DNS") {
+			sawDNSWrite = true
+		}
+		if c.name == "dscacheutil" && reflect.DeepEqual(c.args, []string{"-flushcache"}) {
+			sawFlush = true
+		}
+		if c.name == "killall" && reflect.DeepEqual(c.args, []string{"-HUP", "mDNSResponder"}) {
+			sawKillall = true
+		}
+		if c.name == "route" && reflect.DeepEqual(c.args, []string{"-q", "-n", "add", "-ifscope", "en0", "default", "192.168.1.1"}) {
+			sawIfscope = true
+		}
+	}
+	if !sawDNSWrite || !sawFlush || !sawKillall || !sawIfscope {
+		t.Fatalf("missing expected setupAll commands: dns=%v flush=%v killall=%v ifscope=%v", sawDNSWrite, sawFlush, sawKillall, sawIfscope)
+	}
+
+	runner.calls = nil
+	if err := mgr.teardownAll("utun7", []string{"1.1.1.1"}, true); err != nil {
+		t.Fatalf("teardownAll failed: %v", err)
+	}
+	var sawDNSRemove, sawTeardownFlush bool
+	for _, c := range runner.calls {
+		if c.name == "scutil" && strings.Contains(c.stdin, "remove State:/Network/Service/utun7/DNS") {
+			sawDNSRemove = true
+		}
+		if c.name == "dscacheutil" {
+			sawTeardownFlush = true
+		}
+	}
+	if !sawDNSRemove || !sawTeardownFlush {
+		t.Fatalf("missing expected teardownAll commands: dnsRemove=%v flush=%v", sawDNSRemove, sawTeardownFlush)
+	}
+}

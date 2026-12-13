@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -82,7 +81,7 @@ type instance struct {
 	probeDone       chan struct{}
 	speedCancel     context.CancelFunc
 	speedDone       chan struct{}
-	cmd             *exec.Cmd
+	proc       Process
 	stopping   bool
 	configPath string
 	done       chan struct{}
@@ -114,23 +113,45 @@ type Manager struct {
 	IPv6Dialer       ServiceDialerFunc
 	UDPDialer        ServicePacketDialerFunc
 	PreStartChecker  PreStartCheckerFunc
-	BackoffMin     time.Duration // overridable in tests
+	BackoffMin       time.Duration
+	spawner          ProcessSpawner
 }
 
 // NewManager creates a process manager storing generated configs in workDir.
 func NewManager(binPath, workDir string, onChange func()) *Manager {
+	return NewManagerWithOptions(binPath, workDir, onChange, ManagerOptions{})
+}
+
+// NewManagerWithOptions creates a process manager with explicit lifecycle options.
+func NewManagerWithOptions(binPath, workDir string, onChange func(), opts ManagerOptions) *Manager {
 	if onChange == nil {
 		onChange = func() {}
 	}
-	cleanupOrphanProcesses(workDir)
-	cleanPIDFiles(workDir)
+	spawner := opts.Spawner
+	if spawner == nil {
+		spawner = osProcessSpawner{}
+	}
+	backoff := opts.BackoffMin
+	if backoff <= 0 {
+		backoff = 600 * time.Millisecond
+	}
+	spawner.CleanupOrphans(workDir)
+	cleanPIDFiles(workDir, spawner.KillStalePID)
 	return &Manager{
 		binPath:    binPath,
 		workDir:    workDir,
 		instances:  make(map[string]*instance),
 		onChange:   onChange,
-		BackoffMin: 600 * time.Millisecond,
+		BackoffMin: backoff,
+		spawner:    spawner,
 	}
+}
+
+func (m *Manager) processSpawner() ProcessSpawner {
+	if m != nil && m.spawner != nil {
+		return m.spawner
+	}
+	return osProcessSpawner{}
 }
 
 // BinaryPath returns the current naive binary path.
@@ -254,8 +275,8 @@ func (m *Manager) ensureInstanceLocked(id string) *instance {
 	return inst
 }
 
-// SetStatusForTest overrides the status of a service for testing purposes.
-func (m *Manager) SetStatusForTest(id string, st Status) {
+// SetStatus updates the recorded runtime status snapshot for service id and notifies listeners.
+func (m *Manager) SetStatus(id string, st Status) {
 	m.mu.Lock()
 	inst := m.ensureInstanceLocked(id)
 	inst.status = st
@@ -319,6 +340,10 @@ func AllocateFreePort() (int, error) {
 // CheckPortsAvailable verifies that all TCP ports in svc.Listens can be bound locally.
 // If a port is occupied by a stale sidecar process, it attempts reclamation before failing.
 func CheckPortsAvailable(svc config.Service) error {
+	return checkPortsAvailableWith(svc, reclaimSidecarOnPort)
+}
+
+func checkPortsAvailableWith(svc config.Service, reclaimFn func(port int) bool) error {
 	for _, raw := range svc.Listens {
 		ep, err := config.ParseListenURI(raw)
 		if err != nil {
@@ -329,7 +354,7 @@ func CheckPortsAvailable(svc config.Service) error {
 		}
 		ln, err := net.Listen("tcp", ep.ListenAddr())
 		if err != nil {
-			if reclaimSidecarOnPort(ep.Port) {
+			if reclaimFn != nil && reclaimFn(ep.Port) {
 				ln2, err2 := net.Listen("tcp", ep.ListenAddr())
 				if err2 == nil {
 					_ = ln2.Close()
@@ -363,9 +388,10 @@ func (m *Manager) Start(svc config.Service) error {
 			return err
 		}
 	}
+	spawner := m.processSpawner()
 	// Stop existing run of this service if any
 	_ = m.stopLocked(svc.ID, inst)
-	cleanServicePID(m.workDir, svc.ID)
+	cleanServicePID(m.workDir, svc.ID, spawner.KillStalePID)
 
 	if svc.EffectiveKind() == config.KindExternalProxy || svc.EffectiveEngine() == config.EngineSingBox {
 		m.mu.Lock()
@@ -373,7 +399,7 @@ func (m *Manager) Start(svc config.Service) error {
 		inst.stopping = false
 		inst.cancel = nil
 		inst.done = nil
-		inst.cmd = nil
+		inst.proc = nil
 		inst.status = Status{
 			State:     StateRunning,
 			StartedAt: time.Now(),
@@ -492,9 +518,9 @@ func (m *Manager) Start(svc config.Service) error {
 		cmdArgs = []string{cfgPath}
 	}
 
-	cleanupOrphansForConfig(cfgPath)
+	spawner.CleanupOrphansForConfig(cfgPath)
 
-	if err := CheckPortsAvailable(svc); err != nil {
+	if err := checkPortsAvailableWith(svc, spawner.ReclaimPort); err != nil {
 		m.setError(svc.ID, err.Error())
 		return err
 	}
@@ -574,13 +600,8 @@ func (m *Manager) supervise(ctx context.Context, inst *instance, bin string, arg
 			return
 		}
 
-		cmd := exec.Command(bin, args...)
-		cmd.Env = sanitizedSidecarEnv(os.Environ())
-		cmd.Stdout = inst.logs
-		cmd.Stderr = inst.logs
-		prepareProcess(cmd)
-
-		if err := cmd.Start(); err != nil {
+		proc, err := m.processSpawner().Start(bin, args, sanitizedSidecarEnv(os.Environ()), inst.logs)
+		if err != nil {
 			m.mu.Lock()
 			if !inst.stopping {
 				inst.status.State = StateError
@@ -593,12 +614,11 @@ func (m *Manager) supervise(ctx context.Context, inst *instance, bin string, arg
 			return
 		}
 
-		pid := cmd.Process.Pid
-		attachProcess(cmd.Process)
+		pid := proc.PID()
 		writePIDFile(m.workDir, inst.svc.ID, pid)
 		startedAt := time.Now()
 		m.mu.Lock()
-		inst.cmd = cmd
+		inst.proc = proc
 		inst.status.State = StateRunning
 		inst.status.PID = pid
 		inst.status.StartedAt = startedAt
@@ -614,17 +634,17 @@ func (m *Manager) supervise(ctx context.Context, inst *instance, bin string, arg
 
 		waitDone := make(chan error, 1)
 		go func() {
-			waitDone <- cmd.Wait()
+			waitDone <- proc.Wait()
 		}()
 
 		var waitErr error
 		select {
 		case <-ctx.Done():
-			terminateProcess(cmd)
+			proc.Terminate()
 			select {
 			case waitErr = <-waitDone:
 			case <-time.After(300 * time.Millisecond):
-				killProcessGroup(cmd)
+				proc.Kill()
 				select {
 				case waitErr = <-waitDone:
 				case <-time.After(300 * time.Millisecond):
@@ -637,8 +657,8 @@ func (m *Manager) supervise(ctx context.Context, inst *instance, bin string, arg
 
 		m.mu.Lock()
 		stopping := inst.stopping || ctx.Err() != nil
-		if inst.cmd == cmd {
-			inst.cmd = nil
+		if inst.proc == proc {
+			inst.proc = nil
 			inst.status.PID = 0
 		}
 		m.mu.Unlock()
@@ -751,7 +771,7 @@ func (m *Manager) stopLocked(id string, inst *instance) error {
 	probeCancel := inst.probeCancel
 	speedCancel := inst.speedCancel
 	done := inst.done
-	cmd := inst.cmd
+	proc := inst.proc
 	m.mu.Unlock()
 
 	if probeCancel != nil {
@@ -768,13 +788,13 @@ func (m *Manager) stopLocked(id string, inst *instance) error {
 		case <-done:
 		case <-time.After(1 * time.Second):
 			m.mu.Lock()
-			activeCmd := inst.cmd
-			if activeCmd == nil {
-				activeCmd = cmd
+			activeProc := inst.proc
+			if activeProc == nil {
+				activeProc = proc
 			}
 			m.mu.Unlock()
-			if activeCmd != nil {
-				killProcessGroup(activeCmd)
+			if activeProc != nil {
+				activeProc.Kill()
 			}
 			select {
 			case <-done:

@@ -21,7 +21,7 @@ import (
 )
 
 // LatestXrayReleaseAPI is the GitHub API endpoint for XTLS/Xray-core releases.
-var LatestXrayReleaseAPI = "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
+const LatestXrayReleaseAPI = "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
 
 // XrayBinaryFilename returns the platform-specific executable name ("xray" or "xray.exe").
 func XrayBinaryFilename(goos string) string {

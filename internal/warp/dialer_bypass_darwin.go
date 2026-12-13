@@ -28,8 +28,27 @@ func bindSocketToInterface(network string, ifIndex int, c syscall.RawConn) error
 	return opErr
 }
 
+type routeCmdOutput func(name string, args ...string) ([]byte, error)
+
+func defaultRouteCmdOutput(name string, args ...string) ([]byte, error) {
+	return exec.Command(name, args...).Output()
+}
+
 func defaultPhysicalRouteInterfaceV4() string {
-	out, err := exec.Command("route", "-n", "get", "default").Output()
+	return defaultPhysicalRouteInterfaceV4With(defaultRouteCmdOutput, interfaceExists)
+}
+
+func defaultPhysicalRouteInterfaceV6() string {
+	return defaultPhysicalRouteInterfaceV6With(defaultRouteCmdOutput, interfaceExists)
+}
+
+func interfaceExists(name string) bool {
+	_, err := net.InterfaceByName(name)
+	return err == nil
+}
+
+func defaultPhysicalRouteInterfaceV4With(run routeCmdOutput, exists func(string) bool) string {
+	out, err := run("route", "-n", "get", "default")
 	if err != nil {
 		return ""
 	}
@@ -43,7 +62,7 @@ func defaultPhysicalRouteInterfaceV4() string {
 		}
 	}
 	// If default route is currently utun, inspect routing table for default gateway on physical interface.
-	out2, err := exec.Command("netstat", "-rn", "-f", "inet").Output()
+	out2, err := run("netstat", "-rn", "-f", "inet")
 	if err != nil {
 		return ""
 	}
@@ -51,18 +70,16 @@ func defaultPhysicalRouteInterfaceV4() string {
 		fields := strings.Fields(line)
 		if len(fields) >= 4 && fields[0] == "default" {
 			cand := fields[3]
-			if !isVirtualTunInterface(cand) {
-				if _, err := net.InterfaceByName(cand); err == nil {
-					return cand
-				}
+			if !isVirtualTunInterface(cand) && exists(cand) {
+				return cand
 			}
 		}
 	}
 	return ""
 }
 
-func defaultPhysicalRouteInterfaceV6() string {
-	out, err := exec.Command("route", "-n", "get", "-inet6", "default").Output()
+func defaultPhysicalRouteInterfaceV6With(run routeCmdOutput, exists func(string) bool) string {
+	out, err := run("route", "-n", "get", "-inet6", "default")
 	if err == nil {
 		for _, line := range strings.Split(string(out), "\n") {
 			fields := strings.Fields(line)
@@ -74,7 +91,7 @@ func defaultPhysicalRouteInterfaceV6() string {
 			}
 		}
 	}
-	out2, err := exec.Command("netstat", "-rn", "-f", "inet6").Output()
+	out2, err := run("netstat", "-rn", "-f", "inet6")
 	if err != nil {
 		return ""
 	}
@@ -82,10 +99,8 @@ func defaultPhysicalRouteInterfaceV6() string {
 		fields := strings.Fields(line)
 		if len(fields) >= 4 && fields[0] == "default" {
 			cand := fields[3]
-			if !isVirtualTunInterface(cand) {
-				if _, err := net.InterfaceByName(cand); err == nil {
-					return cand
-				}
+			if !isVirtualTunInterface(cand) && exists(cand) {
+				return cand
 			}
 		}
 	}

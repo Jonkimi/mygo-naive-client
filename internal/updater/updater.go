@@ -26,7 +26,7 @@ import (
 )
 
 // LatestReleaseAPI is the GitHub API endpoint for klzgrad/naiveproxy releases.
-var LatestReleaseAPI = "https://api.github.com/repos/klzgrad/naiveproxy/releases/latest"
+const LatestReleaseAPI = "https://api.github.com/repos/klzgrad/naiveproxy/releases/latest"
 
 // Asset represents a downloadable release asset on GitHub.
 type Asset struct {

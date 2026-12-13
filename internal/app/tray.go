@@ -10,18 +10,15 @@ import (
 )
 
 func (a *app) applyAppIconPolicy() {
-	if a.headless {
-		return
-	}
 	mode := a.state.AppIcon
 	showDock := mode != appIconMenubar
 	showTray := mode != appIconDock
 
 	if runtime.GOOS == "darwin" {
 		if showDock {
-			mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+			a.desktop().SetActivationPolicy(mygo.ActivationPolicyRegular)
 		} else {
-			mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+			a.desktop().SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		}
 	}
 
@@ -33,15 +30,12 @@ func (a *app) applyAppIconPolicy() {
 }
 
 func (a *app) ensureTray() {
-	if a.headless {
-		return
-	}
 	if a.tray != nil {
 		a.rebuildTrayMenu()
 		return
 	}
 	isTemplate := runtime.GOOS == "darwin"
-	t, err := mygo.NewTray(mygo.TrayOptions{
+	t, err := a.desktop().NewTray(mygo.TrayOptions{
 		ID:             "naive-client.tray",
 		Icon:           trayIconBytes(isTemplate),
 		IconIsTemplate: isTemplate,

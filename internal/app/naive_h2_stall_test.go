@@ -47,7 +47,7 @@ func TestNaiveH2_SlowDownloadDoesNotTriggerUnhealthy(t *testing.T) {
 	}
 
 	for _, svc := range []config.Service{h2Svc, quicSvc, h2WarpSvc} {
-		a.mgr.SetStatusForTest(svc.ID, slowNormalStatus)
+		a.mgr.SetStatus(svc.ID, slowNormalStatus)
 		if a.isNodeUnhealthy(svc, slowNormalStatus) {
 			t.Errorf("expected %s not to be marked unhealthy from slow download speed alone", svc.ID)
 		}
@@ -90,7 +90,7 @@ func TestNaiveH2_CardOverflowMenuRestartAndQuicExclusion(t *testing.T) {
 
 	a, tt, _ := newTestApp(t, []config.Service{h2Svc, quicSvc, quicChainSvc})
 	for _, svc := range []config.Service{h2Svc, quicSvc, quicChainSvc} {
-		a.mgr.SetStatusForTest(svc.ID, runner.Status{
+		a.mgr.SetStatus(svc.ID, runner.Status{
 			State:         runner.StateRunning,
 			Latency:       80 * time.Millisecond,
 			DownloadSpeed: 52 * 1024,
@@ -158,7 +158,7 @@ func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{h2Svc, quicSvc})
 	cat := a.catalog()
 
-	a.mgr.SetStatusForTest(quicSvc.ID, runner.Status{
+	a.mgr.SetStatus(quicSvc.ID, runner.Status{
 		State:         runner.StateRunning,
 		Latency:       138 * time.Millisecond,
 		DownloadSpeed: 52 * 1024,
@@ -183,7 +183,7 @@ func TestNaiveH2_DrawerHintAndRestartAndQuicExclusion(t *testing.T) {
 		t.Fatalf("expected stopped node restart button to be disabled")
 	}
 
-	a.mgr.SetStatusForTest(h2Svc.ID, runner.Status{
+	a.mgr.SetStatus(h2Svc.ID, runner.Status{
 		State:         runner.StateRunning,
 		Latency:       138 * time.Millisecond,
 		DownloadSpeed: 52 * 1024,

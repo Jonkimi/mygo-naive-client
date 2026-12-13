@@ -73,14 +73,19 @@ func cleanupOrphansForConfig(cfgPath string) {
 }
 
 func cleanupOrphansMatching(needle string) {
-	out, err := exec.Command("ps", "-ww", "-eo", "pid,command").Output()
+	cleanupOrphansMatchingWith(needle, func(name string, args ...string) ([]byte, error) {
+		return exec.Command(name, args...).Output()
+	}, os.Getpid(), killStalePID)
+}
+
+func cleanupOrphansMatchingWith(needle string, runOutput func(name string, args ...string) ([]byte, error), myPid int, killFn func(int)) {
+	out, err := runOutput("ps", "-ww", "-eo", "pid,command")
 	if err != nil {
-		out, err = exec.Command("ps", "-eo", "pid,command").Output()
+		out, err = runOutput("ps", "-eo", "pid,command")
 		if err != nil {
 			return
 		}
 	}
-	myPid := os.Getpid()
 	lines := strings.Split(string(out), "\n")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
@@ -98,6 +103,6 @@ func cleanupOrphansMatching(needle string) {
 		if err != nil || pid <= 1 || pid == myPid {
 			continue
 		}
-		killStalePID(pid)
+		killFn(pid)
 	}
 }

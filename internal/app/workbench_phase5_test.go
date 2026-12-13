@@ -378,8 +378,8 @@ func TestNodes_AutoLoopbackSidecarDisplaysAllocatedPort(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{xraySvc, naiveSvc})
 	xrayPort := freeLocalPort(t)
 	naivePort := freeLocalPort(t)
-	a.mgr.SetStatusForTest(xraySvc.ID, runner.Status{State: runner.StateRunning, PID: 2001, AllocatedPort: xrayPort})
-	a.mgr.SetStatusForTest(naiveSvc.ID, runner.Status{State: runner.StateRunning, PID: 2002, AllocatedPort: naivePort})
+	a.mgr.SetStatus(xraySvc.ID, runner.Status{State: runner.StateRunning, PID: 2001, AllocatedPort: xrayPort})
+	a.mgr.SetStatus(naiveSvc.ID, runner.Status{State: runner.StateRunning, PID: 2002, AllocatedPort: naivePort})
 	a.syncRuntimeSignals()
 
 	a.setActiveTab(TabNodes)

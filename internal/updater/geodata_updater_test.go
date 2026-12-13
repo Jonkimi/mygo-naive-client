@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// Tests that CheckLatestGeodata queries the release API and parses the release metadata.
+// Tests that CheckLatestFromURL queries a geodata release API endpoint and parses the release metadata.
 func TestCheckLatestGeodata(t *testing.T) {
+	t.Parallel()
 	const mockTag = "202611062204"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -17,13 +18,9 @@ func TestCheckLatestGeodata(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	origAPI := LatestGeodataReleaseAPI
-	LatestGeodataReleaseAPI = srv.URL
-	defer func() { LatestGeodataReleaseAPI = origAPI }()
-
-	rel, err := CheckLatestGeodata(context.Background(), HTTPClientOptions{})
+	rel, err := CheckLatestFromURL(context.Background(), srv.URL, HTTPClientOptions{})
 	if err != nil {
-		t.Fatalf("CheckLatestGeodata failed: %v", err)
+		t.Fatalf("CheckLatestFromURL failed: %v", err)
 	}
 	if rel == nil || rel.TagName != mockTag {
 		t.Fatalf("expected release tag %q, got %+v", mockTag, rel)

@@ -32,8 +32,22 @@ func bindSocketToInterface(network string, ifIndex int, c syscall.RawConn) error
 	return opErr
 }
 
+type routeCmdOutput func(name string, args ...string) ([]byte, error)
+
+func defaultRouteCmdOutput(name string, args ...string) ([]byte, error) {
+	return exec.Command(name, args...).Output()
+}
+
 func defaultPhysicalRouteInterfaceV4() string {
-	out, err := exec.Command("ip", "route", "show", "default").Output()
+	return defaultPhysicalRouteInterfaceV4With(defaultRouteCmdOutput)
+}
+
+func defaultPhysicalRouteInterfaceV6() string {
+	return defaultPhysicalRouteInterfaceV6With(defaultRouteCmdOutput)
+}
+
+func defaultPhysicalRouteInterfaceV4With(run routeCmdOutput) string {
+	out, err := run("ip", "route", "show", "default")
 	if err != nil {
 		return ""
 	}
@@ -48,8 +62,8 @@ func defaultPhysicalRouteInterfaceV4() string {
 	return ""
 }
 
-func defaultPhysicalRouteInterfaceV6() string {
-	out, err := exec.Command("ip", "-6", "route", "show", "default").Output()
+func defaultPhysicalRouteInterfaceV6With(run routeCmdOutput) string {
+	out, err := run("ip", "-6", "route", "show", "default")
 	if err != nil {
 		return ""
 	}

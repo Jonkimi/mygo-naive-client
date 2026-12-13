@@ -195,21 +195,8 @@ func DetectHostInterfaceForIPs(preferredIPs ...string) string {
 	// Pass 3: on macOS, route lookup for MagicDNS VIP (IPv4 or IPv6) disambiguates multiple utun
 	// interfaces and avoids matching ISP CGNAT on physical NICs (e.g., en0).
 	if runtime.GOOS == "darwin" {
-		for _, args := range [][]string{
-			{"-n", "get", "100.100.100.100"},
-			{"-n", "get", "-inet6", "fd7a:115c:a1e0::53"},
-		} {
-			if out, err := exec.Command("route", args...).Output(); err == nil {
-				for _, line := range strings.Split(string(out), "\n") {
-					fields := strings.Fields(line)
-					if len(fields) >= 2 && fields[0] == "interface:" {
-						iface := fields[1]
-						if strings.HasPrefix(iface, "utun") {
-							return iface
-						}
-					}
-				}
-			}
+		if iface := detectDarwinTailscaleRouteInterface(defaultRouteOutput); iface != "" {
+			return iface
 		}
 	}
 
@@ -222,6 +209,32 @@ func DetectHostInterfaceForIPs(preferredIPs ...string) string {
 			for _, ip := range interfaceIPs(iface) {
 				if IsTailnetIP(ip) {
 					return iface.Name
+				}
+			}
+		}
+	}
+	return ""
+}
+
+type routeCmdOutput func(name string, args ...string) ([]byte, error)
+
+func defaultRouteOutput(name string, args ...string) ([]byte, error) {
+	return exec.Command(name, args...).Output()
+}
+
+func detectDarwinTailscaleRouteInterface(run routeCmdOutput) string {
+	for _, args := range [][]string{
+		{"-n", "get", "100.100.100.100"},
+		{"-n", "get", "-inet6", "fd7a:115c:a1e0::53"},
+	} {
+		if out, err := run("route", args...); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) >= 2 && fields[0] == "interface:" {
+					iface := fields[1]
+					if strings.HasPrefix(iface, "utun") {
+						return iface
+					}
 				}
 			}
 		}

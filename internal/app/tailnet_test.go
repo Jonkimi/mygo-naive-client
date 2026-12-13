@@ -535,8 +535,8 @@ func TestTailnetErrorBanner_CopyError(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.clipboardMem != testErr {
-		t.Fatalf("expected clipboard = %q, got %q", testErr, a.clipboardMem)
+	if got := a.readClipboard(); got != testErr {
+		t.Fatalf("expected clipboard = %q, got %q", testErr, got)
 	}
 	if !tt.HasText(a.catalog().ToastErrorCopied()) {
 		t.Fatalf("expected toast %q, got texts: %v", a.catalog().ToastErrorCopied(), tt.Texts())

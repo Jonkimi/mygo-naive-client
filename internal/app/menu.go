@@ -7,11 +7,8 @@ import (
 )
 
 func (a *app) installAppMenu() {
-	if a.headless {
-		return
-	}
 	if runtime.GOOS != "darwin" {
-		mygo.App.SetMenu(nil)
+		a.desktop().SetMenu(nil)
 		return
 	}
 	var top []*mygo.MenuItem
@@ -133,5 +130,5 @@ func (a *app) installAppMenu() {
 		},
 	})
 
-	mygo.App.SetMenu(mygo.NewMenu(top))
+	a.desktop().SetMenu(top)
 }

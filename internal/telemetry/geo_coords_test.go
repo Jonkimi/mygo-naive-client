@@ -103,7 +103,7 @@ func TestRelayHopDetection_FilteringAndAnycast(t *testing.T) {
 func TestTrafficStats_OutboundTrafficSnapshot(t *testing.T) {
 	ts := NewTrafficStats()
 	t0 := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
-	ts.SetNowFuncForTest(func() time.Time { return t0 })
+	ts.SetClock(func() time.Time { return t0 })
 	ts.Sample(t0)
 
 	id1 := ts.OpenTrackedConn(ActiveConnMeta{

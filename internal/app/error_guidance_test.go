@@ -54,7 +54,7 @@ func TestServiceCard_ErrorBannerCopyAndMissingCoreGuidance(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.clipboardMem == "" {
+	if a.readClipboard() == "" {
 		t.Fatalf("expected error message to be copied to clipboard")
 	}
 	if !tt.HasText(cat.ToastErrorCopied()) {
@@ -99,7 +99,7 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	}
-	a.mgr.SetStatusForTest(svc.ID, stUnhealthy)
+	a.mgr.SetStatus(svc.ID, stUnhealthy)
 	tt.Frame()
 
 	catZh := a.catalog()

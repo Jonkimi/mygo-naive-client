@@ -71,7 +71,7 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 	a.tracker.RecordProbe("svc-sg", 68*time.Millisecond)
 
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.Sample(now)
 	a.traffic.AddBytes("Cursor", "preset-ai-services", 4*1024*1024, 512*1024)
 	a.traffic.AddBytes("Spotify", "preset-streaming", 2*1024*1024, 128*1024)
@@ -123,10 +123,10 @@ func TestDashboard_AppTrafficShowsTodayOnly(t *testing.T) {
 		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Tags: []string{"AI"}, Server: "jp.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
 	cur := day0
-	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+	a.traffic.SetClock(func() time.Time { return cur })
 
 	// 15 days ago and 3 days ago: must not appear in Overview's today-only card.
 	cur = day0.AddDate(0, 0, -15)
@@ -350,7 +350,7 @@ func TestDashboard_IdleFrameBudget(t *testing.T) {
 	a, tt, _ := newTestApp(t, svcs)
 	a.tracker.RecordDial("svc-jp", "api.openai.com", 45*time.Millisecond, nil)
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.Sample(now)
 	a.traffic.AddBytes("Cursor", "preset-ai-services", 1024*1024, 128*1024)
 	a.traffic.Sample(now.Add(1 * time.Second))
@@ -464,7 +464,7 @@ func TestDashboard_DeletedRulePreservesHistoricalLaneName(t *testing.T) {
 	a.refreshGatewaySnapshot()
 
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
-	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.SetClock(func() time.Time { return now })
 	a.traffic.AddBytes("git", "rule-99", 8*1024*1024, 2*1024*1024)
 
 	// Delete the custom rule from active routing rules.
@@ -524,7 +524,7 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 
 	a, tt, _ := newTestApp(t, svcs)
 	for _, s := range svcs {
-		a.mgr.SetStatusForTest(s.ID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
+		a.mgr.SetStatus(s.ID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 	}
 	a.tracker.RecordProbe("svc-naive-warp", 38*time.Millisecond)
 	a.tracker.RecordProbe("svc-vless-warp", 55*time.Millisecond)
@@ -679,8 +679,8 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 		{ID: "svc-stopped", Name: "SG-Stopped", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "sg.example.com", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-ok", runner.Status{State: runner.StateRunning, Latency: 420 * time.Millisecond})
-	a.mgr.SetStatusForTest("svc-trip", runner.Status{State: runner.StateRunning, Latency: 900 * time.Millisecond})
+	a.mgr.SetStatus("svc-ok", runner.Status{State: runner.StateRunning, Latency: 420 * time.Millisecond})
+	a.mgr.SetStatus("svc-trip", runner.Status{State: runner.StateRunning, Latency: 900 * time.Millisecond})
 	a.tracker.RecordDial("svc-ok", "example.com", 420*time.Millisecond, nil)
 	for i := 0; i < 5; i++ {
 		a.tracker.RecordDial("svc-trip", "example.com", 0, errors.New("timeout"))
@@ -726,8 +726,8 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	}
 
 	// Stopping all nodes switches the pool table to the distinct 'no active nodes running' state with a Nodes shortcut.
-	a.mgr.SetStatusForTest("svc-ok", runner.Status{State: runner.StateStopped})
-	a.mgr.SetStatusForTest("svc-trip", runner.Status{State: runner.StateStopped})
+	a.mgr.SetStatus("svc-ok", runner.Status{State: runner.StateStopped})
+	a.mgr.SetStatus("svc-trip", runner.Status{State: runner.StateStopped})
 	a.syncRuntimeSignals()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -745,7 +745,7 @@ func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	day0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
 	cur := day0
-	a.traffic.SetNowFuncForTest(func() time.Time { return cur })
+	a.traffic.SetClock(func() time.Time { return cur })
 
 	// 4 days ago: WeeklyOnlyApp appears only in 7d/30d.
 	cur = day0.AddDate(0, 0, -4)
@@ -797,8 +797,8 @@ func TestDashboard_TelemetryTickReusesRowsWithoutRemake(t *testing.T) {
 		{ID: "svc-sg", Name: "Singapore-01", Protocol: config.ProtoNaive, Engine: config.EngineSingBox, Server: "198.51.100.2", ServerPort: 443},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning})
-	a.mgr.SetStatusForTest("svc-sg", runner.Status{State: runner.StateRunning})
+	a.mgr.SetStatus("svc-jp", runner.Status{State: runner.StateRunning})
+	a.mgr.SetStatus("svc-sg", runner.Status{State: runner.StateRunning})
 	a.tracker.RecordProbe("svc-jp", 42*time.Millisecond)
 	a.tracker.RecordProbe("svc-sg", 88*time.Millisecond)
 	a.traffic.AddBytesWithTarget("Chrome", "preset-gfw", "example.com", 2*1024*1024, 256*1024)

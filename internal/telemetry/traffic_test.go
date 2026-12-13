@@ -11,7 +11,7 @@ import (
 func TestTrafficStats_ActiveConnections(t *testing.T) {
 	ts := NewTrafficStats()
 	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local)
-	ts.SetNowFuncForTest(func() time.Time { return now })
+	ts.SetClock(func() time.Time { return now })
 
 	ts.OpenConn("Cursor", "preset-ai-services")
 	ts.OpenConn("Cursor", "preset-ai-services")
@@ -50,7 +50,7 @@ func TestTrafficStats_SpeedRingBufferAndPerLaneRates(t *testing.T) {
 	ts := NewTrafficStats()
 	base := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local)
 	cur := base
-	ts.SetNowFuncForTest(func() time.Time { return cur })
+	ts.SetClock(func() time.Time { return cur })
 
 	// Establish baseline sample at t=0.
 	ts.Sample(cur)
@@ -109,7 +109,7 @@ func TestTrafficStats_AppHistoryRangesAndPrimaryLane(t *testing.T) {
 	ts := NewTrafficStats()
 	day0 := time.Date(2026, 11, 29, 14, 0, 0, 0, time.Local)
 	cur := day0
-	ts.SetNowFuncForTest(func() time.Time { return cur })
+	ts.SetClock(func() time.Time { return cur })
 
 	// Day -35 (beyond 30-day retention): should be pruned.
 	cur = day0.AddDate(0, 0, -35)
@@ -174,7 +174,7 @@ func TestTrafficStats_PersistenceRoundTrip(t *testing.T) {
 
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
 	ts1 := NewTrafficStats()
-	ts1.SetNowFuncForTest(func() time.Time { return now })
+	ts1.SetClock(func() time.Time { return now })
 
 	// Clean stats should not create a file.
 	if saved, err := ts1.SaveIfDirty(path); err != nil || saved {
@@ -194,7 +194,7 @@ func TestTrafficStats_PersistenceRoundTrip(t *testing.T) {
 	}
 
 	ts2 := NewTrafficStats()
-	ts2.SetNowFuncForTest(func() time.Time { return now })
+	ts2.SetClock(func() time.Time { return now })
 	if err := ts2.Load(path); err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestTrafficStats_LaneNamesPersistence(t *testing.T) {
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
 
 	ts1 := NewTrafficStats()
-	ts1.SetNowFuncForTest(func() time.Time { return now })
+	ts1.SetClock(func() time.Time { return now })
 	ts1.SetLaneName("custom-git", "内网 Git")
 	ts1.AddBytes("git", "custom-git", 2048, 512)
 
@@ -233,7 +233,7 @@ func TestTrafficStats_LaneNamesPersistence(t *testing.T) {
 	}
 
 	ts2 := NewTrafficStats()
-	ts2.SetNowFuncForTest(func() time.Time { return now })
+	ts2.SetClock(func() time.Time { return now })
 	if err := ts2.Load(path); err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestTrafficStats_DomainHistoryRangesAndNormalization(t *testing.T) {
 	ts := NewTrafficStats()
 	day0 := time.Date(2026, 11, 29, 14, 0, 0, 0, time.Local)
 	cur := day0
-	ts.SetNowFuncForTest(func() time.Time { return cur })
+	ts.SetClock(func() time.Time { return cur })
 
 	// Day -15 (in 30d, outside 7d)
 	cur = day0.AddDate(0, 0, -15)
@@ -305,7 +305,7 @@ func TestTrafficStats_DomainHistoryRangesAndNormalization(t *testing.T) {
 		t.Fatalf("write legacy json: %v", err)
 	}
 	legacyTS := NewTrafficStats()
-	legacyTS.SetNowFuncForTest(func() time.Time { return day0 })
+	legacyTS.SetClock(func() time.Time { return day0 })
 	if err := legacyTS.Load(legacyPath); err != nil {
 		t.Fatalf("Load legacy json failed: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestTrafficStats_DomainTop200PruningAndPersistence(t *testing.T) {
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
 
 	ts1 := NewTrafficStats()
-	ts1.SetNowFuncForTest(func() time.Time { return now })
+	ts1.SetClock(func() time.Time { return now })
 
 	// Record 260 distinct domains with strictly increasing bytes so top 200 are 61..260.
 	for i := 1; i <= 260; i++ {
@@ -348,7 +348,7 @@ func TestTrafficStats_DomainTop200PruningAndPersistence(t *testing.T) {
 
 	// Reload into a fresh TrafficStats and verify persistence round-trip preserves exact Top 200.
 	ts2 := NewTrafficStats()
-	ts2.SetNowFuncForTest(func() time.Time { return now })
+	ts2.SetClock(func() time.Time { return now })
 	if err := ts2.Load(path); err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestTrafficStats_ActiveConnsTrackingRatesAndClose(t *testing.T) {
 	ts := NewTrafficStats()
 	base := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local)
 	cur := base
-	ts.SetNowFuncForTest(func() time.Time { return cur })
+	ts.SetClock(func() time.Time { return cur })
 
 	ts.Sample(cur)
 

@@ -475,15 +475,15 @@ func (t *Tracker) nowLocked() time.Time {
 	return time.Now()
 }
 
-// SetNowFuncForTest overrides the clock used by Tracker in tests.
-func (t *Tracker) SetNowFuncForTest(fn func() time.Time) {
+// SetClock sets the clock source used by Tracker. Passing nil restores time.Now.
+func (t *Tracker) SetClock(now func() time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if fn == nil {
+	if now == nil {
 		t.nowFn = time.Now
 		return
 	}
-	t.nowFn = fn
+	t.nowFn = now
 }
 
 // SetActiveRecoveryProbe configures whether Half-Open nodes await an active probe before

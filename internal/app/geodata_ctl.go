@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -94,10 +93,7 @@ func isCategoryAdsBlockRule(r routing.Rule) bool {
 }
 
 func (a *app) releaseUnusedMemory() {
-	if a.headless {
-		return
-	}
-	debug.FreeOSMemory()
+	a.desktop().FreeOSMemory()
 }
 
 func (a *app) loadGeoDataIfPresent() {
@@ -224,11 +220,15 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 	a.checkingGeodataUpdate = true
 	bumpRev(a.sig.coreVersionsRev)
 	opts := a.buildUpdaterHTTPOptions(20 * time.Second)
+	apiURL := a.geodataReleaseAPI
+	if apiURL == "" {
+		apiURL = updater.LatestGeodataReleaseAPI
+	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		rel, err := updater.CheckLatestGeodata(ctx, opts)
+		rel, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingGeodataUpdate = false

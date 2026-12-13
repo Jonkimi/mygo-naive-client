@@ -301,10 +301,9 @@ func (a *app) cloudflareSecretFile(name string) string {
 }
 
 func (a *app) readSecretString(key string) string {
-	if !mygo.IsDev() && !a.headless {
-		val, err := mygo.Secrets.Get(key)
-		if err == nil && len(val) > 0 {
-			return string(val)
+	if val, ok, err := a.desktop().ReadSecret(key); ok {
+		if err == nil && val != "" {
+			return val
 		}
 		if errors.Is(err, mygo.ErrSecretNotFound) {
 			return ""
@@ -319,16 +318,11 @@ func (a *app) readSecretString(key string) string {
 
 func (a *app) writeSecretString(key, val string) {
 	val = strings.TrimSpace(val)
-	if !mygo.IsDev() && !a.headless {
-		if val == "" {
-			_ = mygo.Secrets.Delete(key)
-		} else {
-			err := mygo.Secrets.Set(key, []byte(val))
-			if err == nil {
-				_ = os.Remove(a.cloudflareSecretFile(key))
-				return
-			}
-		}
+	if val == "" {
+		_ = a.desktop().DeleteSecret(key)
+	} else if err := a.desktop().WriteSecret(key, val); err == nil {
+		_ = os.Remove(a.cloudflareSecretFile(key))
+		return
 	}
 	path := a.cloudflareSecretFile(key)
 	if val == "" {
@@ -358,10 +352,9 @@ func (a *app) writeCloudflareSecrets(cfg *warp.Config) {
 }
 
 func (a *app) readTailnetAuthKey() string {
-	if !mygo.IsDev() && !a.headless {
-		val, err := mygo.Secrets.Get(secretTailnetAuthKey)
-		if err == nil && len(val) > 0 {
-			return string(val)
+	if val, ok, err := a.desktop().ReadSecret(secretTailnetAuthKey); ok {
+		if err == nil && val != "" {
+			return val
 		}
 		if errors.Is(err, mygo.ErrSecretNotFound) {
 			return ""
@@ -376,16 +369,11 @@ func (a *app) readTailnetAuthKey() string {
 
 func (a *app) writeTailnetAuthKey(key string) {
 	key = strings.TrimSpace(key)
-	if !mygo.IsDev() && !a.headless {
-		if key == "" {
-			_ = mygo.Secrets.Delete(secretTailnetAuthKey)
-		} else {
-			err := mygo.Secrets.Set(secretTailnetAuthKey, []byte(key))
-			if err == nil {
-				_ = os.Remove(a.tailnetKeyFile())
-				return
-			}
-		}
+	if key == "" {
+		_ = a.desktop().DeleteSecret(secretTailnetAuthKey)
+	} else if err := a.desktop().WriteSecret(secretTailnetAuthKey, key); err == nil {
+		_ = os.Remove(a.tailnetKeyFile())
+		return
 	}
 	path := a.tailnetKeyFile()
 	if key == "" {

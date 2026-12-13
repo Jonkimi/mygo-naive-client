@@ -894,7 +894,7 @@ func TestTracker_IsSiteFaultIsolatesNoDNSRecords(t *testing.T) {
 func TestTracker_AutoProbeRequiresThreeSuccessesWhileManualTakesOne(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	tr := NewTracker()
-	tr.SetNowFuncForTest(func() time.Time { return now })
+	tr.SetClock(func() time.Time { return now })
 	tr.SetActiveRecoveryProbe(true)
 
 	node := "node-auto-vs-manual"
@@ -946,7 +946,7 @@ func TestTracker_AutoProbeRequiresThreeSuccessesWhileManualTakesOne(t *testing.T
 func TestTracker_IPv6CapabilityAndErrorClassifier(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	tr := NewTracker()
-	tr.SetNowFuncForTest(func() time.Time { return now })
+	tr.SetClock(func() time.Time { return now })
 
 	node := "node-v6-cap"
 	if cap, ts := tr.GetIPv6Capability(node); cap != IPv6Unknown || !ts.IsZero() {
@@ -1005,7 +1005,7 @@ func TestTracker_IPv6CapabilityAndErrorClassifier(t *testing.T) {
 func TestTracker_IPv6PassiveAndActiveHysteresis(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	tr := NewTracker()
-	tr.SetNowFuncForTest(func() time.Time { return now })
+	tr.SetClock(func() time.Time { return now })
 
 	// 1. Unknown node with node-wide ENETUNREACH transitions immediately.
 	if !tr.RecordPassiveIPv6Failure("node-unk-net", "2606:4700::1", errors.New("connect: network is unreachable")) {
@@ -1079,7 +1079,7 @@ func TestTracker_IPv6PassiveAndActiveHysteresis(t *testing.T) {
 func TestTracker_UDPCapabilityAndBlackholeLifecycle(t *testing.T) {
 	tr := NewTracker()
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	tr.SetNowFuncForTest(func() time.Time { return now })
+	tr.SetClock(func() time.Time { return now })
 
 	var capChanges []string
 	tr.SetOnCapabilityChange(func(nodeID string) {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/tailscale/ipn/ipnstate"
@@ -24,6 +25,119 @@ import (
 	"naive-client/internal/tunhelper"
 	"naive-client/locales"
 )
+
+type fakeDesktopShell struct {
+	mu                sync.Mutex
+	backgroundEnabled bool
+	clipboard         string
+	openAtLogin       bool
+	openedURLs        []string
+	localeSetter      func(string)
+	quitCalls         int
+}
+
+func newFakeDesktopShell() *fakeDesktopShell {
+	return &fakeDesktopShell{}
+}
+
+func (f *fakeDesktopShell) BackgroundEnabled() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.backgroundEnabled
+}
+
+func (f *fakeDesktopShell) setBackgroundEnabled(on bool) {
+	f.mu.Lock()
+	f.backgroundEnabled = on
+	f.mu.Unlock()
+}
+
+func (f *fakeDesktopShell) Quit() {
+	f.mu.Lock()
+	f.quitCalls++
+	f.mu.Unlock()
+}
+
+func (f *fakeDesktopShell) SetLocale(tag string) {
+	f.mu.Lock()
+	fn := f.localeSetter
+	f.mu.Unlock()
+	if fn != nil {
+		fn(tag)
+	}
+}
+
+func (f *fakeDesktopShell) OpenAtLogin() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.openAtLogin
+}
+
+func (f *fakeDesktopShell) SetOpenAtLogin(on bool) error {
+	f.mu.Lock()
+	f.openAtLogin = on
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeDesktopShell) ReadClipboard() string {
+	f.mu.Lock()
+	text := f.clipboard
+	f.mu.Unlock()
+	if text != "" {
+		return text
+	}
+	return os.Getenv("NAIVE_CLIENT_TEST_CLIPBOARD")
+}
+
+func (f *fakeDesktopShell) WriteClipboard(text string) {
+	f.mu.Lock()
+	f.clipboard = text
+	f.mu.Unlock()
+}
+
+func (f *fakeDesktopShell) OpenURL(rawURL string) {
+	f.mu.Lock()
+	f.openedURLs = append(f.openedURLs, strings.TrimSpace(rawURL))
+	f.mu.Unlock()
+}
+
+func (f *fakeDesktopShell) ReadSecret(string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (f *fakeDesktopShell) WriteSecret(string, string) error {
+	return errDesktopShellUnavailable
+}
+
+func (f *fakeDesktopShell) DeleteSecret(string) error {
+	return errDesktopShellUnavailable
+}
+
+func (f *fakeDesktopShell) SetMenu([]*mygo.MenuItem) {}
+
+func (f *fakeDesktopShell) SetActivationPolicy(mygo.ActivationPolicy) {}
+
+func (f *fakeDesktopShell) NewTray(mygo.TrayOptions) (*mygo.Tray, error) {
+	return nil, errDesktopShellUnavailable
+}
+
+func (f *fakeDesktopShell) InitClientUpdater(func()) (*clientUpdaterOps, func()) {
+	return nil, nil
+}
+
+func (f *fakeDesktopShell) CheckClientUpdates() {}
+
+func (f *fakeDesktopShell) FreeOSMemory() {}
+
+func (a *app) testShell() *fakeDesktopShell {
+	if s, ok := a.shell.(*fakeDesktopShell); ok {
+		return s
+	}
+	s := newFakeDesktopShell()
+	a.shell = s
+	return s
+}
 
 type noopTailnetClient struct{}
 
@@ -234,12 +348,13 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	installMockNaiveBinary(t, binPath)
 
 	a := newApp(tmpDir)
-	a.headless = true
+	a.shell = newFakeDesktopShell()
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.Close()
 	}
 	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(noopTailnetClient{}))
 	a.lookupHostIPs = func(string) []net.IP { return nil }
+	a.lookupTailnetHostIPs = func(string) []net.IP { return nil }
 	a.setActiveTab(TabNodes)
 	a.sysproxy = sysproxy.NewWithExecutor(func(name string, args ...string) ([]byte, error) {
 		if name == "networksetup" && len(args) > 0 && args[0] == "-listallnetworkservices" {
@@ -295,7 +410,8 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 
 func bindTesterLocale(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
-	a.localeSetter = func(tag string) {
+	sh := a.testShell()
+	sh.localeSetter = func(tag string) {
 		tt.SetLocale(tag)
 		lastBoundTesterLocale = tag
 	}
@@ -303,7 +419,7 @@ func bindTesterLocale(t *testing.T, a *app, tt *ui.Tester) {
 	if target != "" && lastBoundTesterLocale == target {
 		resetGlobalTesterLocale()
 	}
-	a.localeSetter(target)
+	sh.SetLocale(target)
 	t.Cleanup(resetGlobalTesterLocale)
 }
 

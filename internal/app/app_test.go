@@ -105,8 +105,8 @@ func TestMainPanel_MultiServiceStartStopAndExportV2rayN(t *testing.T) {
 	tt.Frame()
 
 	wantURI := fmt.Sprintf("socks://127.0.0.1:%d#HK-Primary", p1)
-	if a.clipboardMem != wantURI {
-		t.Fatalf("clipboard URI = %q, want %q", a.clipboardMem, wantURI)
+	if got := a.readClipboard(); got != wantURI {
+		t.Fatalf("clipboard URI = %q, want %q", got, wantURI)
 	}
 	if !tt.HasText("已复制本地链接") {
 		t.Fatalf("expected toast '已复制本地链接' after copy, got texts: %q", tt.Texts())
@@ -123,8 +123,8 @@ func TestMainPanel_MultiServiceStartStopAndExportV2rayN(t *testing.T) {
 	tt.Frame()
 
 	wantNaiveURI := "naive+https://alice:secret@hk.example.com:443#HK-Primary"
-	if a.clipboardMem != wantNaiveURI {
-		t.Fatalf("clipboard Naive URI = %q, want %q", a.clipboardMem, wantNaiveURI)
+	if got := a.readClipboard(); got != wantNaiveURI {
+		t.Fatalf("clipboard Naive URI = %q, want %q", got, wantNaiveURI)
 	}
 	if !tt.HasText("已复制配置链接") {
 		t.Fatalf("expected toast '已复制配置链接' after copy, got texts: %q", tt.Texts())
@@ -219,7 +219,7 @@ func TestServiceCard_CopyTooltips(t *testing.T) {
 func TestImportDialog_FromNaiveShareLink(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
-	a.clipboardMem = "https://alice:pass@hk.example.com#HK-Direct\nnaive+https://user1:pass1@1.2.3.4:443?security=tls&sni=sni.example.com&insecure-concurrency=3#US-West"
+	a.testShell().WriteClipboard("https://alice:pass@hk.example.com#HK-Direct\nnaive+https://user1:pass1@1.2.3.4:443?security=tls&sni=sni.example.com&insecure-concurrency=3#US-West")
 
 	if err := tt.Click(a.catalog().ActionImportShort()); err != nil {
 		t.Fatalf("click 导入: %v", err)
@@ -328,11 +328,7 @@ done
 	}))
 	defer srv.Close()
 
-	oldAPI := updater.LatestReleaseAPI
-	updater.LatestReleaseAPI = srv.URL + "/latest"
-	t.Cleanup(func() {
-		updater.LatestReleaseAPI = oldAPI
-	})
+	a.naiveReleaseAPI = srv.URL + "/latest"
 
 	a.latestRelease = &updater.Release{
 		TagName: "v154.0.8037.49-5",
@@ -703,11 +699,7 @@ func TestAutoCoreUpdateSilentHotSwap(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	oldAPI := updater.LatestReleaseAPI
-	updater.LatestReleaseAPI = srv.URL + "/latest"
-	t.Cleanup(func() {
-		updater.LatestReleaseAPI = oldAPI
-	})
+	a.naiveReleaseAPI = srv.URL + "/latest"
 
 	// Trigger automatic background update check
 	a.triggerCheckUpdate(false)
@@ -910,11 +902,7 @@ func TestAutoXrayUpdateSilentHotSwap(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	oldAPI := updater.LatestXrayReleaseAPI
-	updater.LatestXrayReleaseAPI = srv.URL + "/latest"
-	t.Cleanup(func() {
-		updater.LatestXrayReleaseAPI = oldAPI
-	})
+	a.xrayReleaseAPI = srv.URL + "/latest"
 
 	// Trigger automatic background update check for Xray
 	a.triggerCheckXrayUpdate(false)
@@ -3986,7 +3974,7 @@ func TestNodeHealth_RealTrafficRecoveryClearsProbeErrorAndExitsUnhealthy(t *test
 		Server:   "recover.example.com",
 	}
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.mgr.SetStatusForTest(svc.ID, runner.Status{State: runner.StateRunning})
+	a.mgr.SetStatus(svc.ID, runner.Status{State: runner.StateRunning})
 
 	// 1. Passive dial failures trip circuit breaker without ProbeError
 	a.tracker.RecordDial(svc.ID, "example.com", 0, errors.New("dial tcp: i/o timeout"))
@@ -4003,7 +3991,7 @@ func TestNodeHealth_RealTrafficRecoveryClearsProbeErrorAndExitsUnhealthy(t *test
 	}
 
 	// Inject stale ProbeError too, simulating an earlier failed probe
-	a.mgr.SetStatusForTest(svc.ID, runner.Status{
+	a.mgr.SetStatus(svc.ID, runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "stale probe timeout",
 	})
@@ -4045,7 +4033,7 @@ func TestNodeHealth_WarpConfigChangeResetsUnhealthyState(t *testing.T) {
 		t.Fatalf("expected builtin-warp service")
 	}
 
-	a.mgr.SetStatusForTest(warpSvc.ID, runner.Status{
+	a.mgr.SetStatus(warpSvc.ID, runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	})
@@ -4071,9 +4059,6 @@ func TestNodeHealth_WarpConfigChangeResetsUnhealthyState(t *testing.T) {
 // Regression: when a node's circuit cooldown elapses into CircuitHalfOpen, expedited recovery
 // probing verifies the node and transitions it cleanly back to CircuitClosed & healthy.
 func TestNodeHealth_HalfOpenExpeditedProbeRecovery(t *testing.T) {
-	origGap := halfOpenProbeGap
-	halfOpenProbeGap = 10 * time.Millisecond
-	defer func() { halfOpenProbeGap = origGap }()
 
 	probeLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -4109,18 +4094,19 @@ func TestNodeHealth_HalfOpenExpeditedProbeRecovery(t *testing.T) {
 		Server:   "halfopen.example.com",
 	}
 	a, _, _ := newTestApp(t, []config.Service{svc})
+	a.halfOpenProbeGap = 10 * time.Millisecond
 	a.state.ProbeURL = fmt.Sprintf("http://%s/generate_204", probeLn.Addr().String())
 
 	var nowMu sync.Mutex
 	now := time.Unix(1700000000, 0)
-	a.tracker.SetNowFuncForTest(func() time.Time {
+	a.tracker.SetClock(func() time.Time {
 		nowMu.Lock()
 		defer nowMu.Unlock()
 		return now
 	})
 	a.tracker.SetActiveRecoveryProbe(true)
 
-	a.mgr.SetStatusForTest(svc.ID, runner.Status{
+	a.mgr.SetStatus(svc.ID, runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "previous timeout",
 	})
@@ -4211,7 +4197,7 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 	}
 
 	// 1. Trip WARP node and inject WARP tunnel SpeedError
-	a.mgr.SetStatusForTest(warpSvc.ID, runner.Status{
+	a.mgr.SetStatus(warpSvc.ID, runner.Status{
 		State:      runner.StateRunning,
 		SpeedError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	})
@@ -4257,7 +4243,7 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 	}
 
 	// 4. Resetting WARP ProbeURL on Cloudflare advanced card clears stale unhealthy state
-	a.mgr.SetStatusForTest(warpSvc.ID, runner.Status{
+	a.mgr.SetStatus(warpSvc.ID, runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	})
@@ -4332,8 +4318,8 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	}
 
 	// 1. Cold-start AutoProbeOnStart routes through ProbeServiceAutoCtx ([自动探活] log + healthy latency).
-	a.headless = false
-	a.mgr.SetStatusForTest(svc.ID, runner.Status{State: runner.StateRunning})
+	a.testShell().setBackgroundEnabled(true)
+	a.mgr.SetStatus(svc.ID, runner.Status{State: runner.StateRunning})
 	a.mgr.OnServiceStarted(svc)
 	if !waitForUI(t, a, tt, 3*time.Second, func() bool {
 		return a.mgr.StatusOf(svc.ID).Latency > 0
@@ -4343,14 +4329,14 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	if !strings.Contains(a.mgr.LogsOf(svc.ID).Text(), "[自动探活]") {
 		t.Fatalf("expected AutoProbeOnStart to log [自动探活], got:\n%s", a.mgr.LogsOf(svc.ID).Text())
 	}
-	a.headless = true
+	a.testShell().setBackgroundEnabled(false)
 
 	// 2. While a tripped HalfOpen node is actively auto-probing, UI renders AutoProbingShort
 	//    (not LatencyTestingShort) and clicking the row probe button preempts it to recover in 1 click.
 	baseNow := time.Now()
 	var nowMu sync.Mutex
 	now := baseNow
-	a.tracker.SetNowFuncForTest(func() time.Time {
+	a.tracker.SetClock(func() time.Time {
 		nowMu.Lock()
 		defer nowMu.Unlock()
 		return now
@@ -4607,8 +4593,8 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 		t.Fatalf("click local proxy address %q: %v", copyTarget, err)
 	}
 	tt.Frame()
-	if a.clipboardMem != copyTarget {
-		t.Fatalf("expected clipboard %q, got %q", copyTarget, a.clipboardMem)
+	if got := a.readClipboard(); got != copyTarget {
+		t.Fatalf("expected clipboard %q, got %q", copyTarget, got)
 	}
 
 	// Toggle Allow LAN on via the switch role.
@@ -4663,8 +4649,8 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 		t.Fatalf("click LAN address %q: %v", wantV4Addr, err)
 	}
 	tt.Frame()
-	if a.clipboardMem != wantV4Addr {
-		t.Fatalf("expected clipboard %q, got %q", wantV4Addr, a.clipboardMem)
+	if got := a.readClipboard(); got != wantV4Addr {
+		t.Fatalf("expected clipboard %q, got %q", wantV4Addr, got)
 	}
 
 	// Verify sysproxy receives normalized 127.0.0.1 rather than wildcard 0.0.0.0 or ::.
@@ -4848,17 +4834,9 @@ func TestWindowActionShortcuts(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	oldNaiveAPI := updater.LatestReleaseAPI
-	oldXrayAPI := updater.LatestXrayReleaseAPI
-	oldGeoAPI := updater.LatestGeodataReleaseAPI
-	updater.LatestReleaseAPI = srv.URL
-	updater.LatestXrayReleaseAPI = srv.URL
-	updater.LatestGeodataReleaseAPI = srv.URL
-	t.Cleanup(func() {
-		updater.LatestReleaseAPI = oldNaiveAPI
-		updater.LatestXrayReleaseAPI = oldXrayAPI
-		updater.LatestGeodataReleaseAPI = oldGeoAPI
-	})
+	a.naiveReleaseAPI = srv.URL
+	a.xrayReleaseAPI = srv.URL
+	a.geodataReleaseAPI = srv.URL
 
 	// Cmd/Ctrl+N opens the new node editor drawer.
 	tt.Key(ui.Cmd, ui.KeyN)
@@ -4905,9 +4883,6 @@ func TestWindowActionShortcuts(t *testing.T) {
 // Regression: active IPv6 probes previously overwrote IPv6Supported with IPv6Unsupported on
 // inconclusive gateway/transient errors, single timeouts, or bandwidth contention during batch tests.
 func TestApp_IPv6ProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
-	oldRetryDelay := ipv6ProbeRetryDelay
-	ipv6ProbeRetryDelay = 0
-	defer func() { ipv6ProbeRetryDelay = oldRetryDelay }()
 
 	svcs := []config.Service{
 		{
@@ -4923,6 +4898,7 @@ func TestApp_IPv6ProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, svcs)
+	a.ipv6ProbeRetryDelay = 0
 	a.mgr.PreStartChecker = nil
 	if err := a.mgr.Start(svcs[0]); err != nil {
 		t.Fatalf("start sing-box service: %v", err)
@@ -5196,8 +5172,8 @@ func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
 	a.refreshServicesSnapshot()
 
 	// Mark naive-tcp-1 and vless-udp-1 as running via manager status injection.
-	a.mgr.SetStatusForTest("naive-tcp-1", runner.Status{State: runner.StateRunning, PID: 1001})
-	a.mgr.SetStatusForTest("vless-udp-1", runner.Status{State: runner.StateRunning, PID: 1002})
+	a.mgr.SetStatus("naive-tcp-1", runner.Status{State: runner.StateRunning, PID: 1001})
+	a.mgr.SetStatus("vless-udp-1", runner.Status{State: runner.StateRunning, PID: 1002})
 	a.syncRuntimeSignals()
 
 	a.state.RoutingRules = []routing.Rule{
@@ -5296,12 +5272,9 @@ func TestApp_UDPProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 		},
 	}
 
-	origRetryDelay := udpProbeRetryDelay
-	udpProbeRetryDelay = 5 * time.Millisecond
-	defer func() { udpProbeRetryDelay = origRetryDelay }()
-
 	a, tt, _ := newTestApp(t, svcs)
-	a.mgr.SetStatusForTest(svcs[0].ID, runner.Status{State: runner.StateRunning, Latency: 40 * time.Millisecond})
+	a.udpProbeRetryDelay = 5 * time.Millisecond
+	a.mgr.SetStatus(svcs[0].ID, runner.Status{State: runner.StateRunning, Latency: 40 * time.Millisecond})
 	a.udpProbeAddrs = []string{dnsPC.LocalAddr().String()}
 
 	var mode atomic.Int32 // 0: ok, 1: inconclusive, 2: timeout, 3: definite reject

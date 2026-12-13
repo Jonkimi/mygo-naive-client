@@ -49,7 +49,7 @@ const (
 type app struct {
 	win      *mygo.Window
 	tray     *mygo.Tray
-	headless bool
+	shell    desktopShell
 	quitting bool
 	dataDir  string
 
@@ -83,7 +83,8 @@ type app struct {
 	lanIPsCache        []string
 	lanIPsUpdatedAt    time.Time
 	listLANIPsFn       func() []string
-	lookupHostIPs      func(host string) []net.IP
+	lookupHostIPs        func(host string) []net.IP
+	lookupTailnetHostIPs func(host string) []net.IP
 	resolvedNodeIPs    map[string][]net.IP
 	resolvedNodeMu     sync.RWMutex
 	gatewayLifecycleMu sync.Mutex
@@ -98,6 +99,10 @@ type app struct {
 	uiQueueEnabled     bool
 	uiCtx              *ui.Context
 	sig                uiSignals
+
+	naiveReleaseAPI   string
+	xrayReleaseAPI    string
+	geodataReleaseAPI string
 
 	localVersion   string
 	latestRelease  *updater.Release
@@ -143,12 +148,15 @@ type app struct {
 	lastRecoveryProbeAt       map[string]time.Time
 	halfOpenProbing           map[string]bool
 	cooldownTimers            map[string]*time.Timer
+	halfOpenProbeGap          time.Duration
 	ipv6ProbeMu               sync.Mutex
 	ipv6Probing               map[string]bool
 	ipv6ProbeURLs             []string
+	ipv6ProbeRetryDelay       time.Duration
 	udpProbeMu                sync.Mutex
 	udpProbing                map[string]bool
 	udpProbeAddrs             []string
+	udpProbeRetryDelay        time.Duration
 	batchActiveRunID          atomic.Int64
 	geoProbeMu                sync.Mutex
 	geoProbing                map[string]bool
@@ -194,8 +202,6 @@ type app struct {
 	warpEndpointScanner func(context.Context, warp.ScanOptions) ([]warp.EndpointCandidateResult, error)
 
 	pendingToast string
-	clipboardMem string // fallback clipboard used in headless tests
-	localeSetter func(string)
 	quitCh       chan struct{}
 }
 
@@ -259,14 +265,7 @@ func (a *app) applyLanguagePolicy() {
 	if a.state.Language != locales.LangSystem && a.state.Language != "" {
 		tag = a.state.Language
 	}
-	if a.localeSetter != nil {
-		a.localeSetter(tag)
-		return
-	}
-	if a.headless {
-		return
-	}
-	mygo.App.SetLocale(tag)
+	a.desktop().SetLocale(tag)
 	a.rebuildTrayMenu()
 	a.installAppMenu()
 }
@@ -418,9 +417,7 @@ func (a *app) quitApp() {
 	if a.mgr != nil {
 		_ = a.mgr.StopAll()
 	}
-	if !a.headless {
-		mygo.App.Quit()
-	}
+	a.desktop().Quit()
 }
 
 func newApp(dataDir string) *app {
@@ -434,6 +431,7 @@ func newApp(dataDir string) *app {
 	tnCfg := st.tailnetConfig()
 	tnMgr := tailnet.NewManager(tnCfg, nil)
 	a := &app{
+		shell:          nativeDesktopShell{},
 		dataDir:        dataDir,
 		state:          st,
 		stateLoaded:    dataDir != "",
@@ -445,9 +443,16 @@ func newApp(dataDir string) *app {
 		sysproxy:       sysproxy.New(recPath),
 		router:         routing.NewRouter(st.RoutingRules, st.RoutingFinal),
 		blocker:        blk,
-		tailnetMgr:     tnMgr,
-		lookupHostIPs:  defaultLookupHostIPs,
-		editor:         newEditorState(),
+		tailnetMgr:          tnMgr,
+		lookupHostIPs:        defaultLookupHostIPs,
+		lookupTailnetHostIPs: defaultLookupTailnetHostIPs,
+		naiveReleaseAPI:     updater.LatestReleaseAPI,
+		xrayReleaseAPI:      updater.LatestXrayReleaseAPI,
+		geodataReleaseAPI:   updater.LatestGeodataReleaseAPI,
+		halfOpenProbeGap:    defaultHalfOpenProbeGap,
+		ipv6ProbeRetryDelay: defaultIPv6ProbeRetryDelay,
+		udpProbeRetryDelay:  defaultUDPProbeRetryDelay,
+		editor:              newEditorState(),
 		importDlg:      newImportDialogState(),
 		deleteDlg:      newDeleteDialogState(),
 		ruleEditor:     newRuleEditorState(),
@@ -485,7 +490,7 @@ func (a *app) initSubsystems() {
 		if a.state.AutoProbeInterval > 0 {
 			a.tracker.SetProbeInterval(time.Duration(a.state.AutoProbeInterval) * time.Minute)
 		}
-		a.tracker.SetActiveRecoveryProbe(!a.headless && a.state.AutoProbePeriodic)
+		a.tracker.SetActiveRecoveryProbe(a.desktop().BackgroundEnabled() && a.state.AutoProbePeriodic)
 		a.tracker.SetOnCapabilityChange(func(string) {
 			a.dispatchUI(func() {
 				bumpRev(a.sig.telemetryRev)
@@ -638,7 +643,7 @@ func (a *app) initSubsystems() {
 				_ = a.ensureGatewaySynced()
 			}()
 		}
-		if a.headless {
+		if !a.desktop().BackgroundEnabled() {
 			return
 		}
 		if !a.state.AutoProbeOnStart {
@@ -727,21 +732,19 @@ func (a *app) initSubsystems() {
 			}
 			a.scheduleTailnetGatewaySync()
 		})
-		if !a.headless {
+		if a.desktop().BackgroundEnabled() {
 			a.tailnetMgr.WarmHostDetection()
 		}
 	}
 }
 
 func (a *app) boot() {
-	if !a.headless {
-		openAtLogin := mygo.App.OpenAtLogin()
-		a.dispatchUI(func() {
-			if a.settingsUI != nil {
-				a.settingsUI.openAtLogin.Set(openAtLogin)
-			}
-		})
-	}
+	openAtLogin := a.desktop().OpenAtLogin()
+	a.dispatchUI(func() {
+		if a.settingsUI != nil {
+			a.settingsUI.openAtLogin.Set(openAtLogin)
+		}
+	})
 	if sp := a.sysproxy; sp != nil {
 		a.runSysproxyOpSync(func() { _ = sp.RecoverIfDirty() })
 	}
@@ -783,7 +786,7 @@ func (a *app) boot() {
 }
 
 func (a *app) refreshOriginTraceRegion() {
-	if a.headless || a.regions == nil {
+	if !a.desktop().BackgroundEnabled() || a.regions == nil {
 		return
 	}
 	// 1. Prefer city-level direct IP geolocation (ipwho.is -> ipinfo.io) so Origin lands on the user's real city.
@@ -820,7 +823,7 @@ func (a *app) refreshOriginTraceRegion() {
 }
 
 func (a *app) shouldRefreshTrafficUI() bool {
-	if a.headless {
+	if !a.desktop().BackgroundEnabled() {
 		return false
 	}
 	if a.activeTab == TabDashboard {
@@ -839,7 +842,7 @@ func (a *app) shouldRefreshTrafficUI() bool {
 }
 
 func (a *app) startTrafficSampler() {
-	if a.traffic == nil || a.headless {
+	if a.traffic == nil || !a.desktop().BackgroundEnabled() {
 		return
 	}
 	a.loadTrafficStats()
@@ -1116,25 +1119,14 @@ func (a *app) copyNaiveShareLink(svc config.Service) {
 }
 
 func (a *app) writeClipboard(text, toastMsg string) {
-	a.clipboardMem = text
-	if !a.headless {
-		mygo.Clipboard.WriteText(text)
-	}
+	a.desktop().WriteClipboard(text)
 	if toastMsg != "" {
 		a.toast(toastMsg)
 	}
 }
 
 func (a *app) readClipboard() string {
-	if !a.headless {
-		if text := mygo.Clipboard.ReadText(); text != "" {
-			return text
-		}
-	}
-	if a.clipboardMem != "" {
-		return a.clipboardMem
-	}
-	return os.Getenv("NAIVE_CLIENT_TEST_CLIPBOARD")
+	return a.desktop().ReadClipboard()
 }
 
 func cloneService(s config.Service) config.Service {
