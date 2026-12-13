@@ -10,6 +10,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
+	"naive-client/locales"
 )
 
 var (
@@ -192,7 +193,7 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 
 	descMemo := ui.NewMemo(func() string {
 		st := stateMemo.Get()
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		if st.isFinal {
 			return cat.RoutingFinalDesc()
 		}
@@ -209,10 +210,10 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 			// Left: eyebrow + dot & rule name
 			ui.Column().Style(styleRuleDrawerTitleCol).Children(func() {
 				dsDetailHeaderEyebrow(
-					func() string { return a.catalogTracked().RuleDrawerTitle() },
+					locales.RuleDrawerTitle,
 					func() string {
 						st := stateMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if st.isFinal {
 							return "FINAL"
 						}
@@ -243,7 +244,7 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 					})
 					ui.Text(func() string {
 						st := stateMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if st.isFinal {
 							return cat.RoutingFinalFallback()
 						}
@@ -254,10 +255,10 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 
 			// Right: Edit | Quick Switch (non-final) + Close
 			ui.Row().Style(styleRuleDrawerActionsRow).Children(func() {
-				subtleActionChip(iconEdit, func() string { return a.catalogTracked().ActionEdit() }, false).
+				subtleActionChip(iconEdit, locales.ActionEdit, false).
 					Key("btn-drawer-edit-rule").
-					Label(func() string { return a.catalogTracked().RuleDrawerEdit() }).
-					Tooltip(func() string { return a.catalogTracked().RuleDrawerEdit() }).
+					Label(locales.RuleDrawerEdit).
+					Tooltip(locales.RuleDrawerEdit).
 					OnClick(func() {
 						st := stateMemo.Peek()
 						if st.isFinal {
@@ -283,9 +284,9 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 						})
 				})
 
-				quietRowIconButton(iconClose, func() string { return a.catalogTracked().RuleDrawerClose() }, false, false).
+				quietRowIconButton(iconClose, locales.RuleDrawerClose, false, false).
 					Key("btn-drawer-close-rule").
-					Tooltip(func() string { return a.catalogTracked().RuleDrawerClose() }).
+					Tooltip(locales.RuleDrawerClose).
 					OnClick(func() { a.setActiveRuleDrawerID("") })
 			})
 		})
@@ -294,13 +295,13 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 		dsDetailBody("rule-drawer-scroll", nil, func() {
 			// 1. Basic Info Section
 			dsDetailCard(func() {
-				dsDetailSectionTitle(func() string { return a.catalogTracked().RuleDrawerBasic() })
+				dsDetailSectionTitle(locales.RuleDrawerBasic)
 				ui.Show(func() bool { return descMemo.Get() != "" }, func() {
 					ui.Text(descMemo).Style(styleRuleDrawerDesc)
 				})
 				dsDetailKvGroup(func() {
 					dsDetailKvRow(
-						func() string { return a.catalogTracked().RuleDrawerRuleID() },
+						locales.RuleDrawerRuleID,
 						func() string {
 							st := stateMemo.Get()
 							if st.isFinal {
@@ -322,7 +323,7 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 
 			// 2. Outbound Action & Scheduling Section
 			dsDetailCard(func() {
-				dsDetailSectionTitle(func() string { return a.catalogTracked().RuleDrawerAction() })
+				dsDetailSectionTitle(locales.RuleDrawerAction)
 
 				ui.DynamicOn(func() routing.ActionType {
 					return stateMemo.Get().rule.Action.Type
@@ -331,28 +332,28 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 					case routing.ActionBlock:
 						dsDetailKvGroup(func() {
 							dsDetailKvRow(
-								func() string { return a.catalogTracked().RuleActionLabel() },
-								func() string { return a.catalogTracked().RoutingBlock() },
+								locales.RuleActionLabel,
+								locales.RoutingBlock,
 								false, false, pal.redText,
 							)
 						})
-						ui.Text(func() string { return a.catalogTracked().RuleDrawerDescBlock() }).
+						ui.Text(locales.RuleDrawerDescBlock).
 							Style(styleRuleDrawerActionNote, s.TextColor(pal.textMuted))
 
 					case routing.ActionDirect:
 						dsDetailKvGroup(func() {
 							dsDetailKvRow(
-								func() string { return a.catalogTracked().RuleActionLabel() },
-								func() string { return a.catalogTracked().RoutingDirect() },
+								locales.RuleActionLabel,
+								locales.RoutingDirect,
 								false, false, pal.text,
 							)
 							dsDetailKvRow(
 								"DNS",
-								func() string { return a.catalogTracked().DnsDomesticBadge() },
+								locales.DnsDomesticBadge,
 								false, false, pal.textMuted,
 							)
 						})
-						ui.Text(func() string { return a.catalogTracked().RuleDrawerDescDirect() }).
+						ui.Text(locales.RuleDrawerDescDirect).
 							Style(styleRuleDrawerActionNote, s.TextColor(pal.textMuted))
 
 					default:
@@ -371,7 +372,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 	targetSummaryMemo := ui.NewMemo(func() string {
 		st := stateMemo.Get()
 		p := proxyInfoMemo.Get()
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		if len(p.targets) == 0 {
 			return ""
 		}
@@ -401,9 +402,9 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 
 	dsDetailKvGroup(func() {
 		dsDetailKvRow(
-			func() string { return a.catalogTracked().RuleActionLabel() },
+			locales.RuleActionLabel,
 			func() string {
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				if proxyInfoMemo.Get().isDirectWarp {
 					return cat.RoutingWarp()
 				}
@@ -416,7 +417,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 			"DNS",
 			func() string {
 				st := stateMemo.Get()
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				if !st.isFinal && isRuleDomesticDNS(st.rule) {
 					return cat.DnsDomesticBadge()
 				}
@@ -427,14 +428,14 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 
 		ui.Show(func() bool { return len(proxyInfoMemo.Get().targets) == 0 }, func() {
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().RuleDrawerTargetsTitle() },
-				func() string { return a.catalogTracked().RoutingProxyPool() },
+				locales.RuleDrawerTargetsTitle,
+				locales.RoutingProxyPool,
 				false, false, pal.text,
 			)
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().RuleDrawerActiveNodes() },
+				locales.RuleDrawerActiveNodes,
 				func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if n := proxyInfoMemo.Get().activeCount; n > 0 {
 						return cat.RuleDrawerNodesOnline(fmt.Sprint(n))
 					}
@@ -450,7 +451,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 			)
 		}, func() {
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().RuleDrawerTargetsTitle() },
+				locales.RuleDrawerTargetsTitle,
 				targetSummaryMemo,
 				false, false,
 				func() s.Color {
@@ -462,10 +463,10 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 				targetSummaryMemo.Get,
 			)
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().RuleDrawerDispatchTitle() },
+				locales.RuleDrawerDispatchTitle,
 				func() string {
 					st := stateMemo.Get()
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					dispatchLabel := cat.RuleDispatchSmart()
 					if st.rule.Action.EffectiveDispatchPolicy() == routing.DispatchOrder {
 						dispatchLabel = cat.RuleDispatchOrder()
@@ -480,9 +481,9 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 				false, false, pal.textMuted,
 			)
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().RuleDrawerActiveNodes() },
+				locales.RuleDrawerActiveNodes,
 				func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if n := proxyInfoMemo.Get().res.OnlineCount; n > 0 {
 						return cat.RuleDrawerNodesOnline(fmt.Sprint(n))
 					}
@@ -505,7 +506,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 	}, func() {
 		ui.Text(func() string {
 			p := proxyInfoMemo.Get()
-			cat := a.catalogTracked()
+			cat := locales.Current()
 			if len(p.targets) == 0 {
 				if p.hasOnline {
 					return cat.RuleDrawerDescProxyPool()
@@ -530,7 +531,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 		return !p.hasOnline && len(p.res.OfflineNodes) > 0
 	}, func() {
 		ui.Row().Style(s.Align(s.Center), s.Padding(4, 0, 0, 0)).Children(func() {
-			subtleActionChip(iconPlay, func() string { return a.catalogTracked().RuleDrawerStartTargetNodes() }, false).
+			subtleActionChip(iconPlay, locales.RuleDrawerStartTargetNodes, false).
 				Key("btn-drawer-start-rule-nodes").
 				OnClick(func() {
 					a.startServicesSubset(proxyInfoMemo.Peek().res.OfflineNodes)
@@ -554,7 +555,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 
 	ui.Show(func() bool { return len(onlineNodesMemo.Get()) > 0 }, func() {
 		ui.Column().Style(styleRuleDrawerCandidatesWrap).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().RuleDrawerCandidatesTitle() }).
+			ui.Text(locales.RuleDrawerCandidatesTitle).
 				Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
 			ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
 				ui.ForStore(onlineNodesMemo, func(svc config.Service) string { return svc.ID }, func(svcStore *ui.Store[config.Service]) {
@@ -587,10 +588,10 @@ func (a *app) renderRuleDrawerCriteriaCard(stateMemo *ui.Memo[ruleDrawerViewStat
 
 	dsDetailCard(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-			dsDetailSectionTitle(func() string { return a.catalogTracked().RuleDrawerCriteria() })
+			dsDetailSectionTitle(locales.RuleDrawerCriteria)
 			ui.Show(hasGeoCriteria.Get, func() {
 				ui.Text(func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if a.sig.geoDataReady.Get() {
 						return cat.GeodataStatusReady()
 					}
@@ -611,7 +612,7 @@ func (a *app) renderRuleDrawerCriteriaCard(stateMemo *ui.Memo[ruleDrawerViewStat
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			ui.Show(func() bool { return len(geoSiteMemo.Get()) > 0 }, func() {
 				ui.Column().Style(s.Gap(6)).Children(func() {
-					dsDetailSubTitle(func() string { return a.catalogTracked().RuleDrawerGeoSiteTitle() })
+					dsDetailSubTitle(locales.RuleDrawerGeoSiteTitle)
 					ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
 						ui.For(geoSiteMemo, func(gs string) string { return gs }, func(gs string) {
 							renderRuleCriteriaChip("geosite:"+gs, true)
@@ -622,7 +623,7 @@ func (a *app) renderRuleDrawerCriteriaCard(stateMemo *ui.Memo[ruleDrawerViewStat
 
 			ui.Show(func() bool { return len(geoIPMemo.Get()) > 0 }, func() {
 				ui.Column().Style(s.Gap(6)).Children(func() {
-					dsDetailSubTitle(func() string { return a.catalogTracked().RuleDrawerGeoIPTitle() })
+					dsDetailSubTitle(locales.RuleDrawerGeoIPTitle)
 					ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
 						ui.For(geoIPMemo, func(gi string) string { return gi }, func(gi string) {
 							renderRuleCriteriaChip("geoip:"+gi, true)
@@ -631,15 +632,15 @@ func (a *app) renderRuleDrawerCriteriaCard(stateMemo *ui.Memo[ruleDrawerViewStat
 				})
 			})
 
-			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerDomainFullTitle() }, domainFullMemo, "", "")
-			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerDomainSuffixTitle() }, domainSuffixMemo, "", "")
-			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerIPCidrTitle() }, ipCidrMemo, "", "")
-			renderRuleCriteriaGroup(func() string { return a.catalogTracked().RuleDrawerKeywordTitle() }, domainKeywordMemo, "*", "*")
+			renderRuleCriteriaGroup(locales.RuleDrawerDomainFullTitle, domainFullMemo, "", "")
+			renderRuleCriteriaGroup(locales.RuleDrawerDomainSuffixTitle, domainSuffixMemo, "", "")
+			renderRuleCriteriaGroup(locales.RuleDrawerIPCidrTitle, ipCidrMemo, "", "")
+			renderRuleCriteriaGroup(locales.RuleDrawerKeywordTitle, domainKeywordMemo, "*", "*")
 
 			ui.Show(func() bool { return !hasAnyCriteria.Get() }, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					renderRuleCriteriaChip("MATCH: *", true)
-					ui.Text(func() string { return a.catalogTracked().RuleDrawerNoCriteria() }).
+					ui.Text(locales.RuleDrawerNoCriteria).
 						Style(s.FontSize(11), s.TextColor(pal.textMuted), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 				})
 			})

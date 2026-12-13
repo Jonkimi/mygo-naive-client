@@ -160,7 +160,7 @@ func formatConnAge(d time.Duration) string {
 }
 
 func (a *app) buildActiveConnRows(snaps []telemetry.ActiveConnSnapshot, now time.Time) []activeConnRow {
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	rows := make([]activeConnRow, 0, len(snaps))
 	for _, snap := range snaps {
 		age := now.Sub(snap.StartedAt)
@@ -372,22 +372,22 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 		// 1. KPI Summary Strip
 		ui.Row().Key("insights-conns-kpi-row").Style(s.Gap(10), s.NoShrink(true)).Children(func() {
 			a.renderKPICardReactive(
-				func() string { return a.catalogTracked().InsightsConnsKpiActive() },
+				locales.InsightsConnsKpiActive,
 				func() string { return fmt.Sprintf("%d", viewMemo.Get().allCount) },
 				nil,
 			)
 			a.renderKPICardReactive(
-				func() string { return a.catalogTracked().InsightsConnsKpiDownloadRate() },
+				locales.InsightsConnsKpiDownloadRate,
 				func() string { return formatRateCompact(viewMemo.Get().totalDLBps) },
 				&pal.accent,
 			)
 			a.renderKPICardReactive(
-				func() string { return a.catalogTracked().InsightsConnsKpiUploadRate() },
+				locales.InsightsConnsKpiUploadRate,
 				func() string { return formatRateCompact(viewMemo.Get().totalULBps) },
 				&pal.green,
 			)
 			a.renderKPICardReactive(
-				func() string { return a.catalogTracked().InsightsConnsKpiVolume() },
+				locales.InsightsConnsKpiVolume,
 				func() string { return formatBytesCompact(viewMemo.Get().totalBytes) },
 				nil,
 			)
@@ -406,7 +406,7 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 			).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
 					netOpts := []segmentedOption{
-						{LabelFn: func() string { return a.catalogTracked().InsightsConnsNetAll() }, A11yLabel: "insights-conns-net-all"},
+						{LabelFn: locales.InsightsConnsNetAll, A11yLabel: "insights-conns-net-all"},
 						{Label: "TCP", A11yLabel: "insights-conns-net-tcp"},
 						{Label: "UDP", A11yLabel: "insights-conns-net-udp"},
 					}
@@ -419,7 +419,7 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 
 					ui.Text(func() string {
 						st := viewMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if a.sig.insightsConnsNetFilter.Get() != 0 || strings.TrimSpace(a.sig.insightsConnsSearch.Get()) != "" {
 							return cat.InsightsTrafficFilteredCount(st.filteredLen, st.allCount)
 						}
@@ -428,7 +428,7 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 				})
 
 				ui.SearchField(a.sig.insightsConnsSearch).
-					Placeholder(func() string { return a.catalogTracked().InsightsConnsSearchPlaceholder() }).
+					Placeholder(locales.InsightsConnsSearchPlaceholder).
 					Key("input-search-insights-conns").
 					Label("input-search-insights-conns").
 					Style(s.Width(238), s.Height(28), s.Radius(dsRadiusSM), s.FontSize(dsFontCaption), s.Background(pal.surface))
@@ -440,28 +440,28 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 				s.Background(pal.surface), s.Align(s.Center), s.Gap(6), s.NoShrink(true),
 			).Children(func() {
 				ui.Row().Style(s.Width(96), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-					a.renderConnsSortHeader("btn-conns-sort-app", func() string { return a.catalogTracked().InsightsConnsColApp() }, connsSortApp, false)
+					a.renderConnsSortHeader("btn-conns-sort-app", locales.InsightsConnsColApp, connsSortApp, false)
 				})
 				ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(105), s.Align(s.Center)).Children(func() {
-					a.renderConnsSortHeader("btn-conns-sort-target", func() string { return a.catalogTracked().InsightsConnsColTarget() }, connsSortTarget, false)
+					a.renderConnsSortHeader("btn-conns-sort-target", locales.InsightsConnsColTarget, connsSortTarget, false)
 				})
-				ui.Text(func() string { return a.catalogTracked().InsightsConnsColRoute() }).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(136), s.NoWrap(true))
+				ui.Text(locales.InsightsConnsColRoute).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(136), s.NoWrap(true))
 				ui.Row().Style(s.Width(78), s.NoShrink(true), s.Justify(s.End)).Children(func() {
-					a.renderConnsSortHeader("btn-conns-sort-rate", func() string { return a.catalogTracked().InsightsConnsColRate() }, connsSortRate, true)
+					a.renderConnsSortHeader("btn-conns-sort-rate", locales.InsightsConnsColRate, connsSortRate, true)
 				})
 				ui.Row().Style(s.Width(68), s.NoShrink(true), s.Justify(s.End)).Children(func() {
-					a.renderConnsSortHeader("btn-conns-sort-traffic", func() string { return a.catalogTracked().InsightsConnsColTraffic() }, connsSortTraffic, true)
+					a.renderConnsSortHeader("btn-conns-sort-traffic", locales.InsightsConnsColTraffic, connsSortTraffic, true)
 				})
 				ui.Row().Style(s.Width(44), s.NoShrink(true), s.Justify(s.End)).Children(func() {
-					a.renderConnsSortHeader("btn-conns-sort-duration", func() string { return a.catalogTracked().InsightsConnsColDuration() }, connsSortDuration, true)
+					a.renderConnsSortHeader("btn-conns-sort-duration", locales.InsightsConnsColDuration, connsSortDuration, true)
 				})
-				ui.Text(func() string { return a.catalogTracked().InsightsConnsColAction() }).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(60), s.TextAlign(s.End), s.NoWrap(true))
+				ui.Text(locales.InsightsConnsColAction).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(60), s.TextAlign(s.End), s.NoWrap(true))
 			})
 
 			// Empty / Search-Empty States
 			ui.Show(func() bool { return viewMemo.Get().allCount == 0 }, func() {
 				ui.Column().Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(36, 16, 36, 16)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().InsightsConnsEmpty() }).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
+					ui.Text(locales.InsightsConnsEmpty).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
 				})
 			})
 
@@ -470,8 +470,8 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 				return st.allCount > 0 && st.filteredLen == 0
 			}, func() {
 				ui.Column().Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(36, 16, 36, 16)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().InsightsConnsSearchEmpty() }).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
-					dashboardLinkButton("btn-conns-clear-search", func() string { return a.catalogTracked().InsightsTrafficClearSearch() }).
+					ui.Text(locales.InsightsConnsSearchEmpty).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
+					dashboardLinkButton("btn-conns-clear-search", locales.InsightsTrafficClearSearch).
 						Key("btn-conns-clear-search").
 						OnClick(func() {
 							a.insightsConnsSearch = ""
@@ -500,7 +500,7 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 6, 4, 6), s.NoShrink(true)).Children(func() {
 						ui.Text(func() string {
 							st := viewMemo.Get()
-							return a.catalogTracked().InsightsConnsOverflowHint(len(st.displayRows), st.filteredLen)
+							return locales.InsightsConnsOverflowHint(len(st.displayRows), st.filteredLen)
 						}).Style(s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 					})
 				})
@@ -681,7 +681,7 @@ func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], connID uin
 			hasTarget := initialRow.Target != ""
 			quietRowIconButton(iconNavRouting, "btn-conn-rule-"+idStr, !hasTarget, false).
 				Key("btn-conn-rule-" + idStr).
-				Tooltip(func() string { return a.catalogTracked().InsightsTrafficCreateRuleTooltip(initialRow.Target) }).
+				Tooltip(func() string { return locales.InsightsTrafficCreateRuleTooltip(initialRow.Target) }).
 				OnClick(func() {
 					if hasTarget {
 						a.openCreateRuleDialogWithTarget(initialRow.Target, "")
@@ -691,7 +691,7 @@ func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], connID uin
 			canCloseFn := func() bool { return !rowMemo.Get().row.CanClose }
 			quietRowIconButtonReactive(iconClose, "btn-conn-close-"+idStr, canCloseFn, nil).
 				Key("btn-conn-close-" + idStr).
-				Tooltip(func() string { return a.catalogTracked().InsightsConnsActionClose() }).
+				Tooltip(locales.InsightsConnsActionClose).
 				OnClick(func() {
 					if rowMemo.Peek().row.CanClose {
 						a.closeSingleActiveConnection(connID)

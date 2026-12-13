@@ -954,27 +954,6 @@ func (a *app) bumpTelemetrySignals() {
 	bumpRev(a.sig.serviceStatusRev)
 }
 
-// catalogTracked returns the locale catalog while subscribing the current
-// binding/memo/effect to both app language changes and system locale changes.
-// Call this only inside bindings, memos, or effects — never directly in a view body.
-func (a *app) catalogTracked() locales.Messages {
-	lang := a.state.Language
-	if a.sig.language != nil {
-		lang = a.sig.language.Get()
-	}
-	if lang == locales.LangSystem || lang == "" {
-		a.uiQueueMu.Lock()
-		c := a.uiCtx
-		a.uiQueueMu.Unlock()
-		if c != nil {
-			if loc := c.Locale(); loc != "" {
-				return locales.In(loc)
-			}
-		}
-	}
-	return locales.In(locales.ResolveLocale(lang))
-}
-
 func localizedRuleNameWith(cat locales.Messages, rule routing.Rule) string {
 	switch rule.ID {
 	case "preset-block-ads":

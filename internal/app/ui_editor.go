@@ -12,6 +12,7 @@ import (
 	"naive-client/internal/runner"
 	"naive-client/internal/telemetry"
 	"naive-client/internal/warp"
+	"naive-client/locales"
 )
 
 var editorProtocols = []config.Protocol{
@@ -805,13 +806,13 @@ func (a *app) renderEditorDrawer() {
 							m := metaMemo.Get()
 							return m.returnToDrawer && !m.isNew
 						}, func() {
-							quietRowIconButton(iconArrowLeft, func() string { return a.catalogTracked().EditorBackToDetails() }, false, false).
+							quietRowIconButton(iconArrowLeft, locales.EditorBackToDetails, false, false).
 								Key("editor-back-header").
-								Tooltip(func() string { return a.catalogTracked().EditorBackToDetails() }).
+								Tooltip(locales.EditorBackToDetails).
 								OnClick(func() { a.dismissEditorDrawer(true) })
 						})
 						ui.Text(func() string {
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if metaMemo.Get().isNew {
 								return cat.NewNodeTitle()
 							}
@@ -824,17 +825,17 @@ func (a *app) renderEditorDrawer() {
 				}, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
 						segmentedOptions(a.sig.editorTab, []segmentedOption{
-							{LabelFn: func() string { return a.catalogTracked().EditorTabBasic() }},
-							{LabelFn: func() string { return a.catalogTracked().EditorTabAdvanced() }},
-							{LabelFn: func() string { return a.catalogTracked().EditorTabPreview() }},
+							{LabelFn: locales.EditorTabBasic},
+							{LabelFn: locales.EditorTabAdvanced},
+							{LabelFn: locales.EditorTabPreview},
 						}, func() {
 							a.editor.tab = a.sig.editorTab.Peek()
 							bumpRev(a.sig.editorRev)
 						}).Key("editor-tabs")
 
-						quietRowIconButton(iconClose, func() string { return a.catalogTracked().NodeDrawerClose() }, false, false).
+						quietRowIconButton(iconClose, locales.NodeDrawerClose, false, false).
 							Key("editor-close").
-							Tooltip(func() string { return a.catalogTracked().NodeDrawerClose() }).
+							Tooltip(locales.NodeDrawerClose).
 							OnClick(func() { a.dismissEditorDrawer(false) })
 					})
 				})
@@ -842,8 +843,8 @@ func (a *app) renderEditorDrawer() {
 				dsDrawerErrorBanner(
 					"editor-error-row", "btn-copy-editor-error",
 					a.sig.editorErr.Get,
-					func() string { return a.catalogTracked().BtnCopy() },
-					func() string { return a.catalogTracked().ActionCopyError() },
+					locales.BtnCopy,
+					locales.ActionCopyError,
 					func() { a.writeClipboard(a.sig.editorErr.Peek(), a.catalog().ToastErrorCopied()) },
 				)
 
@@ -865,17 +866,17 @@ func (a *app) renderEditorDrawer() {
 						m := metaMemo.Get()
 						return m.returnToDrawer && !m.isNew
 					}, func() {
-						subtleActionChip(iconArrowLeft, func() string { return a.catalogTracked().EditorBackToDetails() }, false).
+						subtleActionChip(iconArrowLeft, locales.EditorBackToDetails, false).
 							Key("editor-back-to-details").
 							OnClick(func() { a.dismissEditorDrawer(true) })
 					})
 				}, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceMD), s.NoShrink(true)).Children(func() {
-						ui.Button(func() string { return a.catalogTracked().Cancel() }).
+						ui.Button(locales.Cancel).
 							Key("editor-cancel").
 							OnClick(func() { a.dismissEditorDrawer(false) })
 						ui.PrimaryButton(func() string {
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if metaMemo.Get().isNew {
 								return cat.EditorSaveCreate()
 							}
@@ -932,12 +933,12 @@ func (a *app) syncEditorFieldsForProtocolSwitch(oldProto, newProto config.Protoc
 func (a *app) renderALPNField(key string) {
 	inp := labeledCombobox(
 		key,
-		func() string { return a.catalogTracked().AlpnLabel() },
-		func() string { return a.catalogTracked().AlpnDropdownLabel() },
+		locales.AlpnLabel,
+		locales.AlpnDropdownLabel,
 		a.sig.editorALPN,
-		func() string { return a.catalogTracked().AlpnPlaceholder() },
+		locales.AlpnPlaceholder,
 		func() []comboboxOption {
-			cat := a.catalogTracked()
+			cat := locales.Current()
 			return []comboboxOption{
 				{Value: "", Label: cat.AlpnAutoOption()},
 				{Value: "http/1.1", Label: "http/1.1"},
@@ -973,10 +974,10 @@ func (a *app) renderFingerprintField(key string) {
 	}
 	inp := labeledCombobox(
 		key,
-		func() string { return a.catalogTracked().FingerprintLabel() },
-		func() string { return a.catalogTracked().FingerprintDropdownLabel() },
+		locales.FingerprintLabel,
+		locales.FingerprintDropdownLabel,
 		a.sig.editorFingerprint,
-		func() string { return a.catalogTracked().FingerprintPlaceholder() },
+		locales.FingerprintPlaceholder,
 		func() []comboboxOption { return opts },
 		func(val string) {
 			a.editor.fingerprint = val
@@ -991,9 +992,9 @@ func (a *app) renderFingerprintField(key string) {
 
 func (a *app) renderEditorServerPortRow(keyPrefix, portPlaceholder string) {
 	ui.Box().Key("editor-srv-port-"+keyPrefix).Style(s.Columns(s.Tracks(s.Fr(3), s.Fr(1))), s.Gap(10)).Children(func() {
-		labeledInput("inp-"+keyPrefix+"-server", func() string { return a.catalogTracked().ServerLabel() }, a.sig.editorServer, "example.com").
+		labeledInput("inp-"+keyPrefix+"-server", locales.ServerLabel, a.sig.editorServer, "example.com").
 			OnChange(func() { a.editor.server = a.sig.editorServer.Peek() })
-		labeledInput("inp-"+keyPrefix+"-port", func() string { return a.catalogTracked().ServerPortLabel() }, a.sig.editorServerPort, portPlaceholder).
+		labeledInput("inp-"+keyPrefix+"-port", locales.ServerPortLabel, a.sig.editorServerPort, portPlaceholder).
 			OnChange(func() { a.editor.serverPort = a.sig.editorServerPort.Peek() })
 	})
 }
@@ -1014,13 +1015,13 @@ func (a *app) renderEditorBasicTab(protoFn func() config.Protocol) {
 func (a *app) renderEditorIdentityCard() {
 	editorSectionCard(func() {
 		ui.Box().Key("editor-identity-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-			labeledInput("inp-name", func() string { return a.catalogTracked().NodeNameLabel() }, a.sig.editorName, "HK-01").
+			labeledInput("inp-name", locales.NodeNameLabel, a.sig.editorName, "HK-01").
 				OnChange(func() { a.editor.name = a.sig.editorName.Peek() })
-			labeledInput("inp-tags", func() string { return a.catalogTracked().TagsLabel() }, a.sig.editorTags, func() string { return a.catalogTracked().TagsHint() }).
+			labeledInput("inp-tags", locales.TagsLabel, a.sig.editorTags, locales.TagsHint).
 				OnChange(func() { a.editor.tagsInput = a.sig.editorTags.Peek() })
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-			switchRow("editor-autostart", func() string { return a.catalogTracked().EditorAutoStartDesc() }, a.sig.editorAutoStart, func() {
+			switchRow("editor-autostart", locales.EditorAutoStartDesc, a.sig.editorAutoStart, func() {
 				a.editor.autoStart = a.sig.editorAutoStart.Peek()
 			})
 		})
@@ -1031,11 +1032,11 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 	editorSectionCard(func() {
 		// Protocol Type
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().ProtocolLabel() }).
+			ui.Text(locales.ProtocolLabel).
 				Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 			ui.Select(a.sig.editorProtoName, editorProtocolNames).
 				Key("inp-proto-select").
-				Label(func() string { return a.catalogTracked().ProtocolLabel() }).
+				Label(locales.ProtocolLabel).
 				Style(s.Width(220)).
 				OnChange(func() {
 					chosen := a.sig.editorProtoName.Peek()
@@ -1058,10 +1059,10 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 		// Execution Engine
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 			ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().EngineLabel() }).
+				ui.Text(locales.EngineLabel).
 					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 				ui.Text(func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					switch protoFn() {
 					case config.ProtoNaive:
 						return cat.CoreNaiveDesc()
@@ -1080,19 +1081,19 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 			ui.DynamicOn(protoFn, func(proto config.Protocol) {
 				switch proto {
 				case config.ProtoNaive:
-					tagPill(func() string { return a.catalogTracked().EngineSidecarNaive() }, pal.textMuted, pal.elevated)
+					tagPill(locales.EngineSidecarNaive, pal.textMuted, pal.elevated)
 				case config.ProtoVLESS, config.ProtoVMess, config.ProtoTrojan, config.ProtoShadowsocks:
 					compactSegmentedOptions(a.sig.editorEngineIdx, []segmentedOption{
-						{LabelFn: func() string { return a.catalogTracked().EngineSingBox() }},
-						{LabelFn: func() string { return a.catalogTracked().EngineSidecarXray() }},
+						{LabelFn: locales.EngineSingBox},
+						{LabelFn: locales.EngineSidecarXray},
 					}, func() {
 						a.editor.engineIndex = a.sig.editorEngineIdx.Peek()
 						bumpRev(a.sig.editorRev)
 					}).Key("editor-xray-engine")
 				case config.ProtoHysteria2, config.ProtoTUIC, config.ProtoWARP:
-					tagPill(func() string { return a.catalogTracked().EngineSingBoxOnly() }, pal.textMuted, pal.elevated)
+					tagPill(locales.EngineSingBoxOnly, pal.textMuted, pal.elevated)
 				case config.ProtoSOCKS5, config.ProtoHTTP:
-					tagPill(func() string { return a.catalogTracked().NodeKindExternal() }, pal.textMuted, pal.elevated)
+					tagPill(locales.NodeKindExternal, pal.textMuted, pal.elevated)
 				}
 			})
 		})
@@ -1107,13 +1108,13 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 				s.Gap(6), s.Padding(10, 0, 0, 0),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle),
 			).Children(func() {
-				switchRow("inp-auto-loopback", func() string { return a.catalogTracked().AutoLoopbackPortLabel() }, a.sig.editorAutoLoopback, func() {
+				switchRow("inp-auto-loopback", locales.AutoLoopbackPortLabel, a.sig.editorAutoLoopback, func() {
 					a.editor.autoLoopback = a.sig.editorAutoLoopback.Peek()
 				})
-				ui.Text(func() string { return a.catalogTracked().AutoLoopbackPortShortDesc() }).
+				ui.Text(locales.AutoLoopbackPortShortDesc).
 					Style(s.FontSize(11), s.TextColor(pal.textDim))
 				ui.Show(func() bool { return !a.sig.editorAutoLoopback.Get() }, func() {
-					labeledInput("inp-listen", func() string { return a.catalogTracked().ListenPortLabel() }, a.sig.editorListen, "socks://127.0.0.1:1080").
+					labeledInput("inp-listen", locales.ListenPortLabel, a.sig.editorListen, "socks://127.0.0.1:1080").
 						OnChange(func() { a.editor.listenInput = a.sig.editorListen.Peek() })
 				})
 			})
@@ -1124,7 +1125,7 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 	editorSectionCard(func() {
 		ui.Text(func() string {
-			cat := a.catalogTracked()
+			cat := locales.Current()
 			if proto == config.ProtoWARP {
 				return cat.EditorGroupWarpTransport()
 			}
@@ -1134,43 +1135,43 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 		switch proto {
 		case config.ProtoNaive:
 			ui.Column().Style(s.Gap(4)).Children(func() {
-				labeledInput("inp-proxy", func() string { return a.catalogTracked().ProxyURILabel() }, a.sig.editorProxy, func() string { return a.catalogTracked().ProxyURIHint() }).
+				labeledInput("inp-proxy", locales.ProxyURILabel, a.sig.editorProxy, locales.ProxyURIHint).
 					OnChange(func() { a.editor.proxyInput = a.sig.editorProxy.Peek() })
-				ui.Text(func() string { return a.catalogTracked().EditorProxyHintFull() }).
+				ui.Text(locales.EditorProxyHintFull).
 					Style(s.FontSize(11), s.TextColor(pal.textDim))
 			})
-			labeledInput("inp-concurrency-basic", func() string { return a.catalogTracked().EditorConcurrencyLabel() }, a.sig.editorConcurrency, "1").
+			labeledInput("inp-concurrency-basic", locales.EditorConcurrencyLabel, a.sig.editorConcurrency, "1").
 				OnChange(func() { a.editor.concurrencyStr = a.sig.editorConcurrency.Peek() })
-			switchRow("inp-nopq-basic", func() string { return a.catalogTracked().EditorNoPQLabel() }, a.sig.editorNoPQ, func() {
+			switchRow("inp-nopq-basic", locales.EditorNoPQLabel, a.sig.editorNoPQ, func() {
 				a.editor.noPostQuantum = a.sig.editorNoPQ.Peek()
 			})
 
 		case config.ProtoVLESS:
 			a.renderEditorServerPortRow("vless", "443")
-			labeledInput("inp-vless-uuid", func() string { return a.catalogTracked().UuidLabel() }, a.sig.editorUUID, "a1b2c3d4-e5f6-7890-abcd-ef1234567890").
+			labeledInput("inp-vless-uuid", locales.UuidLabel, a.sig.editorUUID, "a1b2c3d4-e5f6-7890-abcd-ef1234567890").
 				OnChange(func() { a.editor.uuid = a.sig.editorUUID.Peek() })
 
 			ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().SecurityLabel() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Text(locales.SecurityLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedControl(a.sig.editorSecIdx, []string{"TLS", "REALITY", "None"}, func() {
 						a.editor.securityIndex = a.sig.editorSecIdx.Peek()
 					}).Key("inp-vless-sec")
 				})
 
 				ui.Show(func() bool { return a.sig.editorSecIdx.Get() == 1 }, func() {
-					labeledInput("inp-vless-pbk", func() string { return a.catalogTracked().PublicKeyLabel() }, a.sig.editorPublicKey, "publicKey...").
+					labeledInput("inp-vless-pbk", locales.PublicKeyLabel, a.sig.editorPublicKey, "publicKey...").
 						OnChange(func() { a.editor.publicKey = a.sig.editorPublicKey.Peek() })
 					ui.Box().Key("editor-vless-reality-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vless-sid", func() string { return a.catalogTracked().ShortIDLabel() }, a.sig.editorShortID, "shortId").
+						labeledInput("inp-vless-sid", locales.ShortIDLabel, a.sig.editorShortID, "shortId").
 							OnChange(func() { a.editor.shortID = a.sig.editorShortID.Peek() })
-						labeledInput("inp-vless-spx", func() string { return a.catalogTracked().SpiderXLabel() }, a.sig.editorSpiderX, "/").
+						labeledInput("inp-vless-spx", locales.SpiderXLabel, a.sig.editorSpiderX, "/").
 							OnChange(func() { a.editor.spiderX = a.sig.editorSpiderX.Peek() })
 					})
 				})
 
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().FlowLabel() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Text(locales.FlowLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedControl(a.sig.editorFlowIdx, []string{"xtls-rprx-vision", "None"}, func() {
 						a.editor.flowIndex = a.sig.editorFlowIdx.Peek()
 					}).Key("inp-vless-flow")
@@ -1178,7 +1179,7 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 
 				ui.Show(func() bool { return a.sig.editorSecIdx.Get() != 2 }, func() {
 					ui.Box().Key("editor-vless-tls-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vless-sni", func() string { return a.catalogTracked().SniLabel() }, a.sig.editorSNI, "domain.com").
+						labeledInput("inp-vless-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
 							OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
 						a.renderFingerprintField("inp-vless-fp")
 					})
@@ -1188,7 +1189,7 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 				})
 
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().NetworkLabel() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Text(locales.NetworkLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedControl(a.sig.editorNetIdx, []string{"tcp", "ws", "grpc", "xhttp"}, func() {
 						a.editor.networkIndex = a.sig.editorNetIdx.Peek()
 					}).Key("inp-vless-net")
@@ -1199,34 +1200,34 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 					return n == 1 || n == 3
 				}, func() {
 					ui.Box().Key("editor-vless-ws-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vless-path", func() string { return a.catalogTracked().PathLabel() }, a.sig.editorPath, "/").
+						labeledInput("inp-vless-path", locales.PathLabel, a.sig.editorPath, "/").
 							OnChange(func() { a.editor.path = a.sig.editorPath.Peek() })
-						labeledInput("inp-vless-host", func() string { return a.catalogTracked().HostHeaderLabel() }, a.sig.editorHost, "").
+						labeledInput("inp-vless-host", locales.HostHeaderLabel, a.sig.editorHost, "").
 							OnChange(func() { a.editor.host = a.sig.editorHost.Peek() })
 					})
 				})
 				ui.Show(func() bool { return a.sig.editorNetIdx.Get() == 2 }, func() {
-					labeledInput("inp-vless-service", func() string { return a.catalogTracked().ServiceNameLabel() }, a.sig.editorServiceName, "GunService").
+					labeledInput("inp-vless-service", locales.ServiceNameLabel, a.sig.editorServiceName, "GunService").
 						OnChange(func() { a.editor.serviceName = a.sig.editorServiceName.Peek() })
 				})
 			})
 
 		case config.ProtoVMess:
 			a.renderEditorServerPortRow("vmess", "443")
-			labeledInput("inp-vmess-uuid", func() string { return a.catalogTracked().UuidLabel() }, a.sig.editorUUID, "a1b2c3d4-e5f6-7890-abcd-ef1234567890").
+			labeledInput("inp-vmess-uuid", locales.UuidLabel, a.sig.editorUUID, "a1b2c3d4-e5f6-7890-abcd-ef1234567890").
 				OnChange(func() { a.editor.uuid = a.sig.editorUUID.Peek() })
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().VmessMethodLabel() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.NoWrap(true))
+				ui.Text(locales.VmessMethodLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.NoWrap(true))
 				ui.Select(a.sig.editorVMessMethod, vmessCipherOptions).
 					Key("inp-vmess-method").
-					Label(func() string { return a.catalogTracked().VmessMethodLabel() }).
+					Label(locales.VmessMethodLabel).
 					Style(s.Width(220)).
 					OnChange(func() { a.editor.vmessMethod = a.sig.editorVMessMethod.Peek() })
 			})
 
 			ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().SecurityLabel() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Text(locales.SecurityLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedControl(a.sig.editorVMessSecIdx, []string{"TLS", "None"}, func() {
 						a.editor.vmessSecIndex = a.sig.editorVMessSecIdx.Peek()
 						if a.editor.vmessSecIndex == 0 && strings.TrimSpace(a.editor.fingerprint) == "" {
@@ -1237,28 +1238,28 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 				})
 				ui.Show(func() bool { return a.sig.editorVMessSecIdx.Get() == 0 }, func() {
 					ui.Box().Key("editor-vmess-tls-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vmess-sni", func() string { return a.catalogTracked().SniLabel() }, a.sig.editorSNI, "domain.com").
+						labeledInput("inp-vmess-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
 							OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
 						a.renderFingerprintField("inp-vmess-fp")
 					})
 					a.renderALPNField("inp-vmess-alpn")
 				})
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().NetworkLabel() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Text(locales.NetworkLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedControl(a.sig.editorNetIdx, []string{"tcp", "ws", "grpc"}, func() {
 						a.editor.networkIndex = a.sig.editorNetIdx.Peek()
 					}).Key("inp-vmess-net")
 				})
 				ui.Show(func() bool { return a.sig.editorNetIdx.Get() == 1 }, func() {
 					ui.Box().Key("editor-vmess-ws-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vmess-path", func() string { return a.catalogTracked().PathLabel() }, a.sig.editorPath, "/").
+						labeledInput("inp-vmess-path", locales.PathLabel, a.sig.editorPath, "/").
 							OnChange(func() { a.editor.path = a.sig.editorPath.Peek() })
-						labeledInput("inp-vmess-host", func() string { return a.catalogTracked().HostHeaderLabel() }, a.sig.editorHost, "").
+						labeledInput("inp-vmess-host", locales.HostHeaderLabel, a.sig.editorHost, "").
 							OnChange(func() { a.editor.host = a.sig.editorHost.Peek() })
 					})
 				})
 				ui.Show(func() bool { return a.sig.editorNetIdx.Get() == 2 }, func() {
-					labeledInput("inp-vmess-service", func() string { return a.catalogTracked().ServiceNameLabel() }, a.sig.editorServiceName, "").
+					labeledInput("inp-vmess-service", locales.ServiceNameLabel, a.sig.editorServiceName, "").
 						OnChange(func() { a.editor.serviceName = a.sig.editorServiceName.Peek() })
 				})
 			})
@@ -1266,9 +1267,9 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 		case config.ProtoTrojan:
 			a.renderEditorServerPortRow("trojan", "443")
 			ui.Box().Key("editor-trojan-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-trojan-password", func() string { return a.catalogTracked().PasswordLabel() }, a.sig.editorPassword, "password").
+				labeledInput("inp-trojan-password", locales.PasswordLabel, a.sig.editorPassword, "password").
 					OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
-				labeledInput("inp-trojan-sni", func() string { return a.catalogTracked().SniLabel() }, a.sig.editorSNI, "domain.com").
+				labeledInput("inp-trojan-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
 					OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
 			})
 			a.renderALPNField("inp-trojan-alpn")
@@ -1276,51 +1277,51 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 		case config.ProtoShadowsocks:
 			a.renderEditorServerPortRow("ss", "8388")
 			ui.Box().Key("editor-ss-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-ss-password", func() string { return a.catalogTracked().PasswordLabel() }, a.sig.editorPassword, "password").
+				labeledInput("inp-ss-password", locales.PasswordLabel, a.sig.editorPassword, "password").
 					OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
-				labeledInput("inp-ss-method", func() string { return a.catalogTracked().SsMethodLabel() }, a.sig.editorMethod, "2022-blake3-aes-128-gcm").
+				labeledInput("inp-ss-method", locales.SsMethodLabel, a.sig.editorMethod, "2022-blake3-aes-128-gcm").
 					OnChange(func() { a.editor.method = a.sig.editorMethod.Peek() })
 			})
 
 		case config.ProtoHysteria2:
 			a.renderEditorServerPortRow("hy2", "443")
-			labeledInput("inp-hy2-password", func() string { return a.catalogTracked().PasswordLabel() }, a.sig.editorPassword, "password / user:password").
+			labeledInput("inp-hy2-password", locales.PasswordLabel, a.sig.editorPassword, "password / user:password").
 				OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
 			ui.Box().Key("editor-hy2-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-hy2-sni", func() string { return a.catalogTracked().SniLabel() }, a.sig.editorSNI, "domain.com").
+				labeledInput("inp-hy2-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
 					OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
-				labeledInput("inp-hy2-cc", func() string { return a.catalogTracked().CongestionCtlLabel() }, a.sig.editorCongestionCtl, "bbr").
+				labeledInput("inp-hy2-cc", locales.CongestionCtlLabel, a.sig.editorCongestionCtl, "bbr").
 					OnChange(func() { a.editor.congestionCtl = a.sig.editorCongestionCtl.Peek() })
 			})
 			ui.Box().Key("editor-hy2-bw-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-hy2-down-mbps", func() string { return a.catalogTracked().DownMbpsLabel() }, a.sig.editorDownMbps, "Mbps").
+				labeledInput("inp-hy2-down-mbps", locales.DownMbpsLabel, a.sig.editorDownMbps, "Mbps").
 					OnChange(func() { a.editor.downMbps = a.sig.editorDownMbps.Peek() })
-				labeledInput("inp-hy2-up-mbps", func() string { return a.catalogTracked().UpMbpsLabel() }, a.sig.editorUpMbps, "Mbps").
+				labeledInput("inp-hy2-up-mbps", locales.UpMbpsLabel, a.sig.editorUpMbps, "Mbps").
 					OnChange(func() { a.editor.upMbps = a.sig.editorUpMbps.Peek() })
 			})
 
 		case config.ProtoTUIC:
 			a.renderEditorServerPortRow("tuic", "443")
-			labeledInput("inp-tuic-uuid", func() string { return a.catalogTracked().UuidLabel() }, a.sig.editorUUID, "uuid").
+			labeledInput("inp-tuic-uuid", locales.UuidLabel, a.sig.editorUUID, "uuid").
 				OnChange(func() { a.editor.uuid = a.sig.editorUUID.Peek() })
 			ui.Box().Key("editor-tuic-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-tuic-password", func() string { return a.catalogTracked().PasswordLabel() }, a.sig.editorPassword, "password").
+				labeledInput("inp-tuic-password", locales.PasswordLabel, a.sig.editorPassword, "password").
 					OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
-				labeledInput("inp-tuic-sni", func() string { return a.catalogTracked().SniLabel() }, a.sig.editorSNI, "domain.com").
+				labeledInput("inp-tuic-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
 					OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
 			})
-			switchRow("inp-tuic-zerortt", func() string { return a.catalogTracked().ZeroRTTLabel() }, a.sig.editorZeroRTT, func() {
+			switchRow("inp-tuic-zerortt", locales.ZeroRTTLabel, a.sig.editorZeroRTT, func() {
 				a.editor.zeroRTT = a.sig.editorZeroRTT.Peek()
 			})
 
 		case config.ProtoSOCKS5, config.ProtoHTTP:
-			labeledInput("inp-external-uri", func() string { return a.catalogTracked().ExternalURILabel() }, a.sig.editorExternalURI, func() string { return a.catalogTracked().ExternalURIHint() }).
+			labeledInput("inp-external-uri", locales.ExternalURILabel, a.sig.editorExternalURI, locales.ExternalURIHint).
 				OnChange(func() { a.editor.externalURI = a.sig.editorExternalURI.Peek() })
 
 		case config.ProtoWARP:
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpTransport() }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Text(locales.CloudflareWarpTransport).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedControl(a.sig.editorWarpModeIdx, []string{"MASQUE", "WireGuard"}, func() {
 						a.editor.warpModeIndex = a.sig.editorWarpModeIdx.Peek()
 					}).Key("inp-warp-direct-transport")
@@ -1329,13 +1330,13 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 			})
 			ui.Show(func() bool { return a.sig.editorWarpModeIdx.Get() == 0 }, func() {
 				ui.Column().Style(s.Gap(4), s.Padding(10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
-					switchRow("inp-warp-direct-prefer-h2", func() string { return a.catalogTracked().CloudflareWarpPreferH2() }, a.sig.editorWarpMasqueH2, func() {
+					switchRow("inp-warp-direct-prefer-h2", locales.CloudflareWarpPreferH2, a.sig.editorWarpMasqueH2, func() {
 						a.editor.warpMasquePreferH2 = a.sig.editorWarpMasqueH2.Peek()
 					})
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpPreferH2Desc() }).Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
+					ui.Text(locales.CloudflareWarpPreferH2Desc).Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
 				})
 			})
-			labeledInput("inp-warp-direct-endpoint", func() string { return a.catalogTracked().CloudflareWarpCleanEndpoint() }, a.sig.editorWarpEndpoint, func() string { return a.catalogTracked().CloudflareWarpCleanEndpointPlaceholder() }).
+			labeledInput("inp-warp-direct-endpoint", locales.CloudflareWarpCleanEndpoint, a.sig.editorWarpEndpoint, locales.CloudflareWarpCleanEndpointPlaceholder).
 				OnChange(func() { a.editor.warpEndpoint = a.sig.editorWarpEndpoint.Peek() })
 		}
 	})
@@ -1343,7 +1344,7 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 
 func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 	editorSectionCard(func() {
-		switchRow("inp-enable-warp-toggle", func() string { return a.catalogTracked().NodeEditorEnableWarp() }, a.sig.editorEnableWARP, func() {
+		switchRow("inp-enable-warp-toggle", locales.NodeEditorEnableWarp, a.sig.editorEnableWARP, func() {
 			on := a.sig.editorEnableWARP.Peek()
 			a.editor.enableWARP = on
 			if on {
@@ -1357,20 +1358,20 @@ func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 			}
 			bumpRev(a.sig.editorRev)
 		})
-		ui.Text(func() string { return a.catalogTracked().NodeEditorEnableWarpDesc() }).
+		ui.Text(locales.NodeEditorEnableWarpDesc).
 			Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
 
 		ui.Show(a.sig.editorEnableWARP.Get, func() {
 			ui.Column().Style(s.Gap(8), s.Padding(10, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 				if proto == config.ProtoNaive || proto == config.ProtoHTTP {
 					ui.Row().Style(s.Gap(6), s.Padding(8, 10, 8, 10), s.Radius(6), s.Background(pal.accentBg)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().NodeEditorWarpNaiveNotice() }).
+						ui.Text(locales.NodeEditorWarpNaiveNotice).
 							Style(s.FontSize(11), s.TextColor(pal.accentText), s.LineHeight(1.35))
 					})
 				} else {
 					ui.Column().Style(s.Gap(6)).Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-							ui.Text(func() string { return a.catalogTracked().CloudflareWarpChainedTransport() }).
+							ui.Text(locales.CloudflareWarpChainedTransport).
 								Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 							compactSegmentedControl(a.sig.editorWarpModeIdx, []string{"MASQUE", "WireGuard"}, func() {
 								a.editor.warpModeIndex = a.sig.editorWarpModeIdx.Peek()
@@ -1381,16 +1382,16 @@ func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 
 					ui.Show(func() bool { return a.sig.editorWarpModeIdx.Get() == 0 }, func() {
 						ui.Column().Style(s.Gap(4), s.Padding(10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
-							switchRow("inp-warp-chained-prefer-h2", func() string { return a.catalogTracked().CloudflareWarpPreferH2() }, a.sig.editorWarpMasqueH2, func() {
+							switchRow("inp-warp-chained-prefer-h2", locales.CloudflareWarpPreferH2, a.sig.editorWarpMasqueH2, func() {
 								a.editor.warpMasquePreferH2 = a.sig.editorWarpMasqueH2.Peek()
 							})
-							ui.Text(func() string { return a.catalogTracked().CloudflareWarpPreferH2Desc() }).
+							ui.Text(locales.CloudflareWarpPreferH2Desc).
 								Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
 						})
 					})
 				}
 
-				labeledInput("inp-warp-chained-endpoint", func() string { return a.catalogTracked().CloudflareWarpCleanEndpoint() }, a.sig.editorWarpEndpoint, func() string { return a.catalogTracked().CloudflareWarpChainedEndpointPlaceholder() }).
+				labeledInput("inp-warp-chained-endpoint", locales.CloudflareWarpCleanEndpoint, a.sig.editorWarpEndpoint, locales.CloudflareWarpChainedEndpointPlaceholder).
 					OnChange(func() { a.editor.warpEndpoint = a.sig.editorWarpEndpoint.Peek() })
 			})
 		})
@@ -1403,36 +1404,36 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 			return protoFn() == config.ProtoWARP || a.sig.editorEnableWARP.Get()
 		}, func() {
 			editorSectionCard(func() {
-				ui.Text(func() string { return a.catalogTracked().EditorGroupWarpTransport() }).
+				ui.Text(locales.EditorGroupWarpTransport).
 					Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
-				labeledInput("inp-warp-privkey-adv", func() string { return a.catalogTracked().WarpCustomPrivKeyLabel() }, a.sig.editorWarpPrivKey, func() string { return a.catalogTracked().WarpCustomPrivKeyHint() }).
+				labeledInput("inp-warp-privkey-adv", locales.WarpCustomPrivKeyLabel, a.sig.editorWarpPrivKey, locales.WarpCustomPrivKeyHint).
 					OnChange(func() { a.editor.warpPrivateKey = a.sig.editorWarpPrivKey.Peek() })
 				ui.Box().Key("editor-warp-ips-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-warp-ipv4-adv", func() string { return a.catalogTracked().WarpCustomIPv4Label() }, a.sig.editorWarpIPv4, "172.16.0.2/32").
+					labeledInput("inp-warp-ipv4-adv", locales.WarpCustomIPv4Label, a.sig.editorWarpIPv4, "172.16.0.2/32").
 						OnChange(func() { a.editor.warpIPv4 = a.sig.editorWarpIPv4.Peek() })
-					labeledInput("inp-warp-ipv6-adv", func() string { return a.catalogTracked().WarpCustomIPv6Label() }, a.sig.editorWarpIPv6, "2606:4700:110:8a36::2/128").
+					labeledInput("inp-warp-ipv6-adv", locales.WarpCustomIPv6Label, a.sig.editorWarpIPv6, "2606:4700:110:8a36::2/128").
 						OnChange(func() { a.editor.warpIPv6 = a.sig.editorWarpIPv6.Peek() })
 				})
 			})
 		})
 
 		editorSectionCard(func() {
-			ui.Text(func() string { return a.catalogTracked().EditorGroupAdvanced() }).
+			ui.Text(locales.EditorGroupAdvanced).
 				Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
 
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().NodeIPv6CapabilityLabel() }).
+					ui.Text(locales.NodeIPv6CapabilityLabel).
 						Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 					compactSegmentedOptions(a.sig.editorIPv6ModeIdx, []segmentedOption{
-						{LabelFn: func() string { return a.catalogTracked().NodeIPv6ModeAuto() }},
-						{LabelFn: func() string { return a.catalogTracked().NodeIPv6ModeSupported() }},
-						{LabelFn: func() string { return a.catalogTracked().NodeIPv6ModeUnsupported() }},
+						{LabelFn: locales.NodeIPv6ModeAuto},
+						{LabelFn: locales.NodeIPv6ModeSupported},
+						{LabelFn: locales.NodeIPv6ModeUnsupported},
 					}, func() {
 						a.editor.ipv6ModeIndex = a.sig.editorIPv6ModeIdx.Peek()
 					}).Key("inp-node-ipv6-mode")
 				})
-				ui.Text(func() string { return a.catalogTracked().NodeIPv6EditorHint() }).
+				ui.Text(locales.NodeIPv6EditorHint).
 					Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
 			})
 
@@ -1440,55 +1441,55 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 
 			ui.Show(func() bool { return protoFn() == config.ProtoNaive }, func() {
 				ui.Box().Key("editor-naive-timeouts-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-tunnel-timeout", func() string { return a.catalogTracked().EditorTunnelTimeoutLabel() }, a.sig.editorTunnelTimeout, "").
+					labeledInput("inp-tunnel-timeout", locales.EditorTunnelTimeoutLabel, a.sig.editorTunnelTimeout, "").
 						OnChange(func() { a.editor.tunnelTimeout = a.sig.editorTunnelTimeout.Peek() })
-					labeledInput("inp-idle-timeout", func() string { return a.catalogTracked().EditorIdleTimeoutLabel() }, a.sig.editorIdleTimeout, "").
+					labeledInput("inp-idle-timeout", locales.EditorIdleTimeoutLabel, a.sig.editorIdleTimeout, "").
 						OnChange(func() { a.editor.idleTimeout = a.sig.editorIdleTimeout.Peek() })
 				})
-				labeledInput("inp-extra-headers", func() string { return a.catalogTracked().EditorExtraHeadersLabel() }, a.sig.editorExtraHeaders, "Header1: Value1").
+				labeledInput("inp-extra-headers", locales.EditorExtraHeadersLabel, a.sig.editorExtraHeaders, "Header1: Value1").
 					OnChange(func() { a.editor.extraHeaders = a.sig.editorExtraHeaders.Peek() })
 				ui.Box().Key("editor-naive-rules-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-host-rules", func() string { return a.catalogTracked().EditorHostRulesLabel() }, a.sig.editorHostRules, "MAP example.com 1.2.3.4").
+					labeledInput("inp-host-rules", locales.EditorHostRulesLabel, a.sig.editorHostRules, "MAP example.com 1.2.3.4").
 						OnChange(func() { a.editor.hostRules = a.sig.editorHostRules.Peek() })
-					labeledInput("inp-resolver-range", func() string { return a.catalogTracked().EditorResolverRangeLabel() }, a.sig.editorResolverRange, "100.64.0.0/10").
+					labeledInput("inp-resolver-range", locales.EditorResolverRangeLabel, a.sig.editorResolverRange, "100.64.0.0/10").
 						OnChange(func() { a.editor.resolverRange = a.sig.editorResolverRange.Peek() })
 				})
-				switchRow("inp-enable-log", func() string { return a.catalogTracked().EditorEnableLogLabel() }, a.sig.editorEnableLog, func() {
+				switchRow("inp-enable-log", locales.EditorEnableLogLabel, a.sig.editorEnableLog, func() {
 					a.editor.enableLog = a.sig.editorEnableLog.Peek()
 				})
-				labeledInput("inp-log-file", func() string { return a.catalogTracked().EditorLogFileLabel() }, a.sig.editorLogFile, func() string { return a.catalogTracked().EditorLogFileHint() }).
+				labeledInput("inp-log-file", locales.EditorLogFileLabel, a.sig.editorLogFile, locales.EditorLogFileHint).
 					OnChange(func() { a.editor.logFile = a.sig.editorLogFile.Peek() })
 				ui.Box().Key("editor-naive-logs-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-net-log", func() string { return a.catalogTracked().EditorNetLogLabel() }, a.sig.editorLogNetLog, "").
+					labeledInput("inp-net-log", locales.EditorNetLogLabel, a.sig.editorLogNetLog, "").
 						OnChange(func() { a.editor.logNetLog = a.sig.editorLogNetLog.Peek() })
-					labeledInput("inp-ssl-key-log", func() string { return a.catalogTracked().EditorSSLKeyLogLabel() }, a.sig.editorSSLKeyLog, "").
+					labeledInput("inp-ssl-key-log", locales.EditorSSLKeyLogLabel, a.sig.editorSSLKeyLog, "").
 						OnChange(func() { a.editor.sslKeyLogFile = a.sig.editorSSLKeyLog.Peek() })
 				})
-				labeledInput("inp-extra-json", func() string { return a.catalogTracked().EditorExtraJSONLabel() }, a.sig.editorExtraJSON, `{"padding": true}`).
+				labeledInput("inp-extra-json", locales.EditorExtraJSONLabel, a.sig.editorExtraJSON, `{"padding": true}`).
 					OnChange(func() { a.editor.extraJSON = a.sig.editorExtraJSON.Peek() })
 			})
 
 			ui.Show(func() bool { return protoFn() != config.ProtoNaive }, func() {
-				labeledInput("inp-concurrency-adv", func() string { return a.catalogTracked().EditorConcurrencyLabel() }, a.sig.editorConcurrency, "1").
+				labeledInput("inp-concurrency-adv", locales.EditorConcurrencyLabel, a.sig.editorConcurrency, "1").
 					OnChange(func() { a.editor.concurrencyStr = a.sig.editorConcurrency.Peek() })
-				switchRow("inp-nopq-adv", func() string { return a.catalogTracked().EditorNoPQLabel() }, a.sig.editorNoPQ, func() {
+				switchRow("inp-nopq-adv", locales.EditorNoPQLabel, a.sig.editorNoPQ, func() {
 					a.editor.noPostQuantum = a.sig.editorNoPQ.Peek()
 				})
 
 				ui.Show(func() bool { return a.sig.editorEngineIdx.Get() == 1 }, func() {
 					ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-						switchRow("inp-enable-log", func() string { return a.catalogTracked().EditorEnableLogLabel() }, a.sig.editorEnableLog, func() {
+						switchRow("inp-enable-log", locales.EditorEnableLogLabel, a.sig.editorEnableLog, func() {
 							a.editor.enableLog = a.sig.editorEnableLog.Peek()
 						})
-						labeledInput("inp-log-file", func() string { return a.catalogTracked().EditorLogFileLabel() }, a.sig.editorLogFile, func() string { return a.catalogTracked().EditorLogFileHint() }).
+						labeledInput("inp-log-file", locales.EditorLogFileLabel, a.sig.editorLogFile, locales.EditorLogFileHint).
 							OnChange(func() { a.editor.logFile = a.sig.editorLogFile.Peek() })
 					})
 				})
 
 				ui.Column().Style(s.Gap(4), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-					labeledInput("inp-extra-json", func() string { return a.catalogTracked().EditorExtraJSONLabel() }, a.sig.editorExtraJSON, `{"mux": {"enabled": true}}`).
+					labeledInput("inp-extra-json", locales.EditorExtraJSONLabel, a.sig.editorExtraJSON, `{"mux": {"enabled": true}}`).
 						OnChange(func() { a.editor.extraJSON = a.sig.editorExtraJSON.Peek() })
-					ui.Text(func() string { return a.catalogTracked().EditorAdvancedCoreCustomDesc() }).
+					ui.Text(locales.EditorAdvancedCoreCustomDesc).
 						Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
 				})
 			})
@@ -1508,7 +1509,7 @@ func (a *app) renderEditorPreviewTab() {
 	}
 	previewMemo := ui.NewMemoFunc(func() previewState {
 		_ = a.sig.editorRev.Get()
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		svc, err := a.buildServiceFromEditor()
 		if err != nil {
 			return previewState{err: err}
@@ -1535,7 +1536,7 @@ func (a *app) renderEditorPreviewTab() {
 				if err == nil {
 					return ""
 				}
-				return a.catalogTracked().ConfigValidationFailed(err.Error())
+				return locales.ConfigValidationFailed(err.Error())
 			}).Style(s.FontSize(12), s.TextColor(pal.redText))
 		})
 	})
@@ -1545,9 +1546,9 @@ func (a *app) renderEditorPreviewTab() {
 			ui.Show(func() bool { return previewMemo.Get().isSidecar }, func() {
 				editorSectionCard(func() {
 					ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().PreviewLocalLink() }).
+						ui.Text(locales.PreviewLocalLink).
 							Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.textMuted))
-						subtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, false).
+						subtleActionChip(iconCopy, locales.BtnCopy, false).
 							Key("preview-copy-local").
 							OnClick(func() {
 								a.writeClipboard(previewMemo.Peek().v2rayURI, a.catalog().CopiedLocalLink())
@@ -1563,9 +1564,9 @@ func (a *app) renderEditorPreviewTab() {
 			ui.Show(func() bool { return previewMemo.Get().shareURI != "" }, func() {
 				editorSectionCard(func() {
 					ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().PreviewNaiveShareLink() }).
+						ui.Text(locales.PreviewNaiveShareLink).
 							Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.textMuted))
-						subtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, false).
+						subtleActionChip(iconCopy, locales.BtnCopy, false).
 							Key("preview-copy-share").
 							OnClick(func() {
 								a.writeClipboard(previewMemo.Peek().shareURI, a.catalog().CopiedNaiveShareLink())
@@ -1582,7 +1583,7 @@ func (a *app) renderEditorPreviewTab() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 					ui.Text(func() string { return previewMemo.Get().jsonTitle }).
 						Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-					subtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopyJSON() }, false).
+					subtleActionChip(iconCopy, locales.BtnCopyJSON, false).
 						Key("preview-copy-core-json").
 						OnClick(func() {
 							st := previewMemo.Peek()
@@ -1674,9 +1675,9 @@ func (a *app) renderImportDialog() {
 	})
 
 	dsModalDialog("import-dialog", a.sig.importDlgOpen, 540, func() {
-		ui.Text(func() string { return a.catalogTracked().ImportTitle() }).
+		ui.Text(locales.ImportTitle).
 			Style(s.FontSize(dsFontDialogTitle), s.FontWeight(s.Bold), s.TextColor(pal.text))
-		ui.Text(func() string { return a.catalogTracked().ImportDesc() }).
+		ui.Text(locales.ImportDesc).
 			Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted))
 
 		ui.Show(func() bool { return a.sig.importDlgErr.Get() != "" }, func() {
@@ -1689,7 +1690,7 @@ func (a *app) renderImportDialog() {
 				ui.ButtonBase().
 					Key("btn-copy-import-error").
 					Label("btn-copy-import-error").
-					Tooltip(func() string { return a.catalogTracked().ActionCopyError() }).
+					Tooltip(locales.ActionCopyError).
 					Style(
 						s.Padding(2, 6, 2, 6), s.Radius(dsRadiusXS),
 						s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
@@ -1698,7 +1699,7 @@ func (a *app) renderImportDialog() {
 						a.writeClipboard(a.sig.importDlgErr.Peek(), a.catalog().ToastErrorCopied())
 					}).
 					Children(func() {
-						ui.Text(func() string { return a.catalogTracked().BtnCopy() }).
+						ui.Text(locales.BtnCopy).
 							Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim))
 					})
 			})
@@ -1706,7 +1707,7 @@ func (a *app) renderImportDialog() {
 
 		labeledTextArea(
 			"import-raw-input",
-			func() string { return a.catalogTracked().ImportTitle() },
+			locales.ImportTitle,
 			a.sig.importDlgRawInput,
 			"https://user:pass@example.com#Node-1\nnaive+https://user:pass@example.com:443?security=tls&sni=sni.example.com#Node-2\nsocks5://1.2.3.4:1080",
 			5, 10,
@@ -1715,7 +1716,7 @@ func (a *app) renderImportDialog() {
 		})
 
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(6, 0, 0, 0)).Children(func() {
-			actionChip(iconPaste, func() string { return a.catalogTracked().ImportClipboard() }, false).
+			actionChip(iconPaste, locales.ImportClipboard, false).
 				Key("import-read-clip").
 				OnClick(func() {
 					clip := strings.TrimSpace(a.readClipboard())
@@ -1724,14 +1725,14 @@ func (a *app) renderImportDialog() {
 				})
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceMD)).Children(func() {
-				quietToolbarButton(nil, func() string { return a.catalogTracked().Cancel() }, false).
+				quietToolbarButton(nil, locales.Cancel, false).
 					Key("import-cancel").
 					OnClick(func() {
 						a.importDlg.open = false
 						a.importDlg.errText = ""
 						a.syncImportDialogSignals()
 					})
-				primaryPillButton(nil, func() string { return a.catalogTracked().ImportBtn() }, pal.accent, false).
+				primaryPillButton(nil, locales.ImportBtn, pal.accent, false).
 					Key("import-confirm").
 					OnClick(func() { a.confirmImportDialog() })
 			})
@@ -1804,11 +1805,11 @@ func (a *app) renderDeleteDialog() {
 	})
 
 	dsModalDialog("delete-dialog", a.sig.deleteDlgOpen, 400, func() {
-		ui.Text(func() string { return a.catalogTracked().DeleteTitle() }).
+		ui.Text(locales.DeleteTitle).
 			Style(s.FontSize(dsFontDialogTitle), s.FontWeight(s.Bold), s.TextColor(pal.text))
 		ui.Text(func() string {
 			_ = a.sig.deleteDlgRev.Get()
-			cat := a.catalogTracked()
+			cat := locales.Current()
 			if a.deleteDlg.svcName != "" {
 				return fmt.Sprintf("「%s」: %s", a.deleteDlg.svcName, cat.DeleteConfirmMsg())
 			}
@@ -1816,13 +1817,13 @@ func (a *app) renderDeleteDialog() {
 		}).Style(s.FontSize(dsFontSectionTitle), s.TextColor(pal.textMuted))
 
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.End), s.Gap(dsSpaceMD), s.Padding(6, 0, 0, 0)).Children(func() {
-			quietToolbarButton(nil, func() string { return a.catalogTracked().Cancel() }, false).
+			quietToolbarButton(nil, locales.Cancel, false).
 				Key("delete-cancel").
 				OnClick(func() {
 					a.deleteDlg.open = false
 					a.syncDeleteDialogSignals()
 				})
-			primaryPillButton(iconTrash, func() string { return a.catalogTracked().ActionDelete() }, pal.redFill, false).
+			primaryPillButton(iconTrash, locales.ActionDelete, pal.redFill, false).
 				Key("delete-confirm").
 				OnClick(func() { a.confirmDeleteService() })
 		})

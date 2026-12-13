@@ -9,10 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/telemetry"
+	"naive-client/locales"
 )
 
 func (a *app) dashboardLaneLabelByID(laneID string) string {
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	switch laneID {
 	case "", telemetry.LaneIDFinal:
 		return cat.DashboardLaneFallback()
@@ -33,7 +34,7 @@ func (a *app) dashboardLaneLabelByID(laneID string) string {
 }
 
 func (a *app) dashboardAppDisplayName(appName string) string {
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	switch appName {
 	case telemetry.AppNameSystem, "":
 		return cat.DashboardAppSystem()

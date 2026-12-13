@@ -9,6 +9,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
+	"naive-client/locales"
 )
 
 func (a *app) resetRoutingPresets() {
@@ -212,7 +213,7 @@ func (a *app) renderChipsTagInput(
 			inp := ui.TextInput(querySig).
 				Placeholder(func() string {
 					if isDisabledMemo.Get() {
-						return a.catalogTracked().GeodataStatusMissing()
+						return locales.GeodataStatusMissing()
 					}
 					return placeholderFn()
 				}).
@@ -256,7 +257,7 @@ func (a *app) renderChipsTagInput(
 						ui.Icon(iconDownload).Style(s.Width(11), s.Height(11), s.TextColor(pal.amberText))
 						ui.Text(func() string {
 							_ = a.sig.coreVersionsRev.Get()
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if a.updatingGeoData {
 								return cat.GeodataDownloading()
 							}
@@ -426,12 +427,12 @@ func (a *app) renderProxyTargetPicker() {
 		// Header row: Label + Mode Pill + Clear button
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().RuleTargetLabel() }).
+				ui.Text(locales.RuleTargetLabel).
 					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 				tagPill(func() string {
 					items := targetsMemo.Get()
 					if len(items) == 0 {
-						return a.catalogTracked().RoutingProxyPool()
+						return locales.RoutingProxyPool()
 					}
 					return fmt.Sprintf("%d", len(items))
 				}, pal.accentText, pal.accentBg)
@@ -439,7 +440,7 @@ func (a *app) renderProxyTargetPicker() {
 			ui.Show(func() bool { return len(targetsMemo.Get()) > 0 }, func() {
 				ui.ButtonBase().
 					Key("btn-clear-rule-targets").
-					Label(func() string { return a.catalogTracked().RuleTargetClearAll() }).
+					Label(locales.RuleTargetClearAll).
 					Style(
 						s.Radius(4), s.PaddingX(8), s.PaddingY(2),
 						s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
@@ -451,7 +452,7 @@ func (a *app) renderProxyTargetPicker() {
 						bumpRev(a.sig.ruleEditorRev)
 					}).
 					Children(func() {
-						ui.Text(func() string { return a.catalogTracked().RuleTargetClearAll() }).
+						ui.Text(locales.RuleTargetClearAll).
 							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 					})
 			})
@@ -530,7 +531,7 @@ func (a *app) renderProxyTargetPicker() {
 							tagPill("+WARP", pal.greenText, pal.greenBg)
 						}
 						if isNode && missing {
-							tagPill(func() string { return a.catalogTracked().RuleTargetMissingNode() }, pal.amberText, pal.amberBg)
+							tagPill(locales.RuleTargetMissingNode, pal.amberText, pal.amberBg)
 						}
 						ui.Show(canMoveLeftMemo, func() {
 							ui.ButtonBase().
@@ -565,7 +566,7 @@ func (a *app) renderProxyTargetPicker() {
 
 				targetInp := ui.TextInput(a.sig.ruleEditorTargetQuery).
 					Placeholder(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if len(targetsMemo.Get()) > 0 {
 							return cat.RuleTargetHintMore()
 						}
@@ -580,7 +581,7 @@ func (a *app) renderProxyTargetPicker() {
 						}
 					})
 				targetInp.Key("rule-set-target-input").
-					Label(func() string { return a.catalogTracked().RuleTargetLabel() }).
+					Label(locales.RuleTargetLabel).
 					Style(
 						s.Height(24), s.Radius(4), s.FontSize(11), s.Grow(1), s.MinWidth(160),
 						s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent),
@@ -602,7 +603,7 @@ func (a *app) renderProxyTargetPicker() {
 
 			// Group A: Direct Node Suggestions
 			ui.Column().Key("rule-pick-nodes-group").Style(s.Gap(5)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().RuleTargetNodesGroup() }).
+				ui.Text(locales.RuleTargetNodesGroup).
 					Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted))
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 					ui.ForStore(visibleNodesMemo, func(svc config.Service) string { return svc.ID }, func(svcStore *ui.Store[config.Service]) {
@@ -642,7 +643,7 @@ func (a *app) renderProxyTargetPicker() {
 									ui.Text(nameMemo).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.text))
 									ui.Text(protoMemo).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim))
 									ui.Show(isBuiltinMemo, func() {
-										tagPill(func() string { return a.catalogTracked().TagBuiltin() }, pal.greenText, pal.greenBg)
+										tagPill(locales.TagBuiltin, pal.greenText, pal.greenBg)
 									})
 									ui.Show(hasWarpMemo, func() {
 										tagPill("+WARP", pal.greenText, pal.greenBg)
@@ -656,7 +657,7 @@ func (a *app) renderProxyTargetPicker() {
 			// Group B: Tag Pool Suggestions
 			ui.Show(func() bool { return len(visibleTagsMemo.Get()) > 0 }, func() {
 				ui.Column().Key("rule-pick-tags-group").Style(s.Gap(5)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().RuleTargetTagsGroup() }).
+					ui.Text(locales.RuleTargetTagsGroup).
 						Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted))
 					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 						ui.For(visibleTagsMemo, func(t string) string { return t }, func(tagVal string) {
@@ -694,9 +695,9 @@ func (a *app) renderProxyTargetPicker() {
 		dsInsetBox("rule-policy-bar", func() {
 			dsSettingHeaderRow(
 				"",
-				func() string { return a.catalogTracked().RuleDispatchPolicyLabel() },
+				locales.RuleDispatchPolicyLabel,
 				func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if a.sig.ruleEditorDispatchIdx.Get() == 1 {
 						return cat.RuleDispatchOrderDesc()
 					}
@@ -705,8 +706,8 @@ func (a *app) renderProxyTargetPicker() {
 				true,
 				func() {
 					segmentedOptions(a.sig.ruleEditorDispatchIdx, []segmentedOption{
-						{LabelFn: func() string { return a.catalogTracked().RuleDispatchSmart() }},
-						{LabelFn: func() string { return a.catalogTracked().RuleDispatchOrder() }},
+						{LabelFn: locales.RuleDispatchSmart},
+						{LabelFn: locales.RuleDispatchOrder},
 					}, func() {
 						if a.sig.ruleEditorDispatchIdx.Peek() == 1 {
 							a.ruleEditor.dispatchPolicy = routing.DispatchOrder
@@ -723,9 +724,9 @@ func (a *app) renderProxyTargetPicker() {
 
 				dsSettingHeaderRow(
 					"rule-isolation-row",
-					func() string { return a.catalogTracked().RuleStrictIsolationLabel() },
+					locales.RuleStrictIsolationLabel,
 					func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if !a.sig.ruleEditorStrictIso.Get() {
 							return cat.RuleFallbackOpenDesc()
 						}
@@ -876,7 +877,7 @@ func (a *app) ruleMatchesSearch(rule routing.Rule, lowerQuery string) bool {
 	if lowerQuery == "" {
 		return true
 	}
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	if strings.Contains(strings.ToLower(localizedRuleNameWith(cat, rule)), lowerQuery) ||
 		strings.Contains(strings.ToLower(localizedRuleDescriptionWith(cat, rule)), lowerQuery) ||
 		strings.Contains(strings.ToLower(rule.ID), lowerQuery) {
@@ -903,7 +904,7 @@ func (a *app) finalRuleMatchesSearch(lowerQuery string) bool {
 	if lowerQuery == "" {
 		return true
 	}
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	return strings.Contains(strings.ToLower(cat.RoutingFinalFallback()), lowerQuery) ||
 		strings.Contains(strings.ToLower(cat.RoutingFinalDesc()), lowerQuery) ||
 		strings.Contains("final", lowerQuery)
@@ -941,7 +942,7 @@ type ruleRouteSummaryState struct {
 }
 
 func (a *app) computeRuleRouteSummary(rule routing.Rule, isFinal, hasGeo bool, runningIDs map[string]bool) ruleRouteSummaryState {
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	act := rule.Action
 	hasGeoCriteria := len(rule.GeoSite) > 0 || len(rule.GeoIP) > 0
 	hasOtherCriteria := len(rule.DomainSuffix) > 0 || len(rule.IPCidr) > 0 || len(rule.DomainKeyword) > 0 || len(rule.DomainFull) > 0
@@ -1162,7 +1163,7 @@ func (a *app) renderRuleCard(ruleStore *ui.Store[routing.Rule]) {
 					OnClick(func() { a.setActiveRuleDrawerID(ruleID) }).
 					Children(func() {
 						ui.Text(func() string {
-							return localizedRuleNameWith(a.catalogTracked(), cardMemo.Get().rule)
+							return localizedRuleNameWith(locales.Current(), cardMemo.Get().rule)
 						}).Style(
 							s.FontSize(13), s.FontWeight(s.Semibold),
 							s.TextColor(func() s.Color {
@@ -1177,21 +1178,21 @@ func (a *app) renderRuleCard(ruleStore *ui.Store[routing.Rule]) {
 			})
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
-				quietRowIconButton(iconList, func() string { return a.catalogTracked().RuleDrawerTitle() }, false, false).
+				quietRowIconButton(iconList, locales.RuleDrawerTitle, false, false).
 					Key("btn-detail-rule-" + ruleID).
-					Tooltip(func() string { return a.catalogTracked().RuleDrawerTitle() }).
+					Tooltip(locales.RuleDrawerTitle).
 					OnClick(func() { a.setActiveRuleDrawerID(ruleID) })
 
-				quietRowIconButton(iconEdit, func() string { return a.catalogTracked().ActionEdit() }, false, false).
+				quietRowIconButton(iconEdit, locales.ActionEdit, false, false).
 					Key("btn-edit-rule-" + ruleID).
-					Tooltip(func() string { return a.catalogTracked().ActionEdit() }).
+					Tooltip(locales.ActionEdit).
 					OnClick(func() { a.openEditRuleDialog(cardMemo.Peek().rule) })
 
 				if !isPreset {
 					dangerActionChip(iconTrash, "", false).
 						Key("btn-delete-rule-" + ruleID).
-						Label(func() string { return a.catalogTracked().ActionDelete() }).
-						Tooltip(func() string { return a.catalogTracked().ActionDelete() }).
+						Label(locales.ActionDelete).
+						Tooltip(locales.ActionDelete).
 						OnClick(func() { a.deleteRule(ruleID) })
 				}
 
@@ -1230,15 +1231,15 @@ func (a *app) renderRuleCard(ruleStore *ui.Store[routing.Rule]) {
 		// Line 2: Description (always render one line so cards stay uniform in height)
 		ui.Box().Style(s.Padding(0, 0, 0, 15)).Children(func() {
 			ui.Text(func() string {
-				desc := strings.TrimSpace(localizedRuleDescriptionWith(a.catalogTracked(), cardMemo.Get().rule))
+				desc := strings.TrimSpace(localizedRuleDescriptionWith(locales.Current(), cardMemo.Get().rule))
 				if desc == "" {
-					return a.catalogTracked().RuleCardDefaultDesc()
+					return locales.RuleCardDefaultDesc()
 				}
 				return desc
 			}).Style(
 				s.FontSize(11),
 				s.TextColor(func() s.Color {
-					if strings.TrimSpace(localizedRuleDescriptionWith(a.catalogTracked(), cardMemo.Get().rule)) == "" {
+					if strings.TrimSpace(localizedRuleDescriptionWith(locales.Current(), cardMemo.Get().rule)) == "" {
 						return pal.textDim
 					}
 					return pal.textMuted
@@ -1316,12 +1317,12 @@ func (a *app) renderRoutingPage() {
 		dsPageHeader("routing-header", false, func() {
 			// Left: Title + tabular summary + GeoData dot
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				dsPageTitle(func() string { return a.catalogTracked().RoutingTitle() })
+				dsPageTitle(locales.RoutingTitle)
 
 				ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
 					ui.Text(func() string {
 						st := pageMemo.Get()
-						return a.catalogTracked().RoutingEnabledSummary(st.enabledCount, st.totalCount)
+						return locales.RoutingEnabledSummary(st.enabledCount, st.totalCount)
 					}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 
 					ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
@@ -1334,7 +1335,7 @@ func (a *app) renderRoutingPage() {
 					})
 					ui.Text(func() string {
 						st := pageMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if st.hasGeo {
 							if st.geoVersion != "" {
 								return fmt.Sprintf("%s (%s)", cat.GeodataStatusReady(), st.geoVersion)
@@ -1357,44 +1358,44 @@ func (a *app) renderRoutingPage() {
 			// Right: Search + Strategy Help Popover + More Menu + New Rule CTA
 			ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
 				ui.SearchField(a.sig.routingSearch).
-					Placeholder(func() string { return a.catalogTracked().RoutingSearchPlaceholder() }).
+					Placeholder(locales.RoutingSearchPlaceholder).
 					Key("input-routing-search").
-					Label(func() string { return a.catalogTracked().RoutingSearchPlaceholder() }).
+					Label(locales.RoutingSearchPlaceholder).
 					Style(s.Width(156), s.Height(dsHeightControl), s.Radius(dsRadiusMD), s.FontSize(dsFontBody), s.Background(pal.card))
 
-				helpBtn := quietToolbarButton(iconInfo, func() string { return a.catalogTracked().RoutingStrategyHelpBtn() }, false).
+				helpBtn := quietToolbarButton(iconInfo, locales.RoutingStrategyHelpBtn, false).
 					Key("btn-routing-strategy-help").
-					Tooltip(func() string { return a.catalogTracked().RoutingStrategyHelpTooltip() }).
+					Tooltip(locales.RoutingStrategyHelpTooltip).
 					OnClick(func() {
 						a.sig.openRoutingMoreMenu.Set(false)
 						a.sig.showRoutingStrategyHelp.Set(!a.sig.showRoutingStrategyHelp.Peek())
 					})
 				dsHelpPopover(helpBtn, a.sig.showRoutingStrategyHelp, 380, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}, func() {
 					ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().RoutingMatchOrderTitle() }).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-						ui.Text(func() string { return a.catalogTracked().RoutingMatchOrderDesc() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
+						ui.Text(locales.RoutingMatchOrderTitle).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+						ui.Text(locales.RoutingMatchOrderDesc).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
 					})
 					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 					ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().RoutingDnsAlignmentTitle() }).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-						ui.Text(func() string { return a.catalogTracked().RoutingDnsAlignmentDesc() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
-						ui.Text(func() string { return a.catalogTracked().RoutingDnsDescDirect() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
-						ui.Text(func() string { return a.catalogTracked().RoutingDnsDescProxyPort() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
-						ui.Text(func() string { return a.catalogTracked().RoutingDnsDescTun() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
+						ui.Text(locales.RoutingDnsAlignmentTitle).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+						ui.Text(locales.RoutingDnsAlignmentDesc).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
+						ui.Text(locales.RoutingDnsDescDirect).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
+						ui.Text(locales.RoutingDnsDescProxyPort).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
+						ui.Text(locales.RoutingDnsDescTun).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
 					})
 					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 					ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().RoutingSmartPoolTitle() }).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-						ui.Text(func() string { return a.catalogTracked().RoutingSmartPoolDesc() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
-						ui.Text(func() string { return a.catalogTracked().RoutingSmartPoolDetailEWMA() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
-						ui.Text(func() string { return a.catalogTracked().RoutingSmartPoolDetailCircuit() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
-						ui.Text(func() string { return a.catalogTracked().RoutingSmartPoolDetailAffinity() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
+						ui.Text(locales.RoutingSmartPoolTitle).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+						ui.Text(locales.RoutingSmartPoolDesc).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
+						ui.Text(locales.RoutingSmartPoolDetailEWMA).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
+						ui.Text(locales.RoutingSmartPoolDetailCircuit).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
+						ui.Text(locales.RoutingSmartPoolDetailAffinity).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.LineHeight(1.4))
 					})
 				})
 
-				moreBtn := quietToolbarIconButtonReactive(iconMore, func() string { return a.catalogTracked().RoutingMoreActions() }, a.sig.openRoutingMoreMenu.Get).
+				moreBtn := quietToolbarIconButtonReactive(iconMore, locales.RoutingMoreActions, a.sig.openRoutingMoreMenu.Get).
 					Key("btn-routing-more").
-					Tooltip(func() string { return a.catalogTracked().RoutingMoreActions() }).
+					Tooltip(locales.RoutingMoreActions).
 					OnClick(func() {
 						a.sig.showRoutingStrategyHelp.Set(false)
 						a.sig.openRoutingMoreMenu.Set(!a.sig.openRoutingMoreMenu.Peek())
@@ -1407,7 +1408,7 @@ func (a *app) renderRoutingPage() {
 							return a.updatingGeoData
 						}
 						popoverMenuItem(func() string {
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if updatingFn() {
 								return cat.Updating()
 							}
@@ -1424,7 +1425,7 @@ func (a *app) renderRoutingPage() {
 								a.triggerUpdateGeoData()
 							})
 
-						popoverMenuItem(func() string { return a.catalogTracked().ResetPresets() }, pal.text, false, false).
+						popoverMenuItem(locales.ResetPresets, pal.text, false, false).
 							Key("btn-reset-presets").
 							OnClick(func() {
 								a.sig.openRoutingMoreMenu.Set(false)
@@ -1433,7 +1434,7 @@ func (a *app) renderRoutingPage() {
 					})
 				}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 
-				primaryPillButton(iconPlus, func() string { return a.catalogTracked().NewRule() }, pal.accent, false).
+				primaryPillButton(iconPlus, locales.NewRule, pal.accent, false).
 					Key("btn-new-rule").
 					OnClick(func() {
 						a.sig.openRoutingMoreMenu.Set(false)
@@ -1456,14 +1457,14 @@ func (a *app) renderRoutingPage() {
 				).Children(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
 						ui.Icon(iconAlert).Style(s.Width(14), s.Height(14), s.TextColor(pal.amberText), s.NoShrink(true))
-						ui.Text(func() string { return a.catalogTracked().RoutingGeodataBanner() }).
+						ui.Text(locales.RoutingGeodataBanner).
 							Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.amberText), s.SingleLine(true), s.Ellipsis("…"))
 					})
 					amberOutlineButton(
 						iconDownload,
 						func() string {
 							_ = a.sig.coreVersionsRev.Get()
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if a.updatingGeoData {
 								return cat.Updating()
 							}
@@ -1490,11 +1491,11 @@ func (a *app) renderRoutingPage() {
 					s.Padding(28, 20, 28, 20), s.Radius(10), s.Gap(10),
 					s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 				).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().RoutingEmptySearch() }).
+					ui.Text(locales.RoutingEmptySearch).
 						Style(s.FontSize(13), s.TextColor(pal.textMuted))
 					compactStripButton(
-						func() string { return a.catalogTracked().ResetFilters() },
-						func() string { return a.catalogTracked().ResetFilters() },
+						locales.ResetFilters,
+						locales.ResetFilters,
 						pal.accentText,
 					).Key("btn-routing-reset-search").OnClick(func() {
 						a.routingSearch = ""
@@ -1506,12 +1507,12 @@ func (a *app) renderRoutingPage() {
 			ui.Show(func() bool { return !isSearchEmpty() }, func() {
 				// Section 1: Custom Rules (Top Priority)
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().RoutingCustomSection() }).
+					ui.Text(locales.RoutingCustomSection).
 						Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(pal.text))
 					ui.Text(func() string { return fmt.Sprintf("%d", len(pageMemo.Get().customRules)) }).
 						Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 					ui.Text("·").Style(s.FontSize(11), s.TextColor(pal.textDim))
-					ui.Text(func() string { return a.catalogTracked().RoutingCustomPriorityHint() }).
+					ui.Text(locales.RoutingCustomPriorityHint).
 						Style(s.FontSize(11), s.TextColor(pal.textDim))
 				})
 
@@ -1531,7 +1532,7 @@ func (a *app) renderRoutingPage() {
 						s.Padding(14), s.Radius(10),
 						s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 					).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().RoutingCustomEmpty() }).
+						ui.Text(locales.RoutingCustomEmpty).
 							Style(s.FontSize(12), s.TextColor(pal.textMuted))
 					})
 				})
@@ -1543,7 +1544,7 @@ func (a *app) renderRoutingPage() {
 				}
 				ui.Show(hasPresetsSection, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().RoutingPresetsSection() }).
+						ui.Text(locales.RoutingPresetsSection).
 							Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(pal.text))
 						ui.Text(func() string {
 							st := pageMemo.Get()
@@ -1554,7 +1555,7 @@ func (a *app) renderRoutingPage() {
 							return fmt.Sprintf("%d", n)
 						}).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						ui.Text("·").Style(s.FontSize(11), s.TextColor(pal.textDim))
-						ui.Text(func() string { return a.catalogTracked().RoutingPresetsFallbackHint() }).
+						ui.Text(locales.RoutingPresetsFallbackHint).
 							Style(s.FontSize(11), s.TextColor(pal.textDim))
 					})
 
@@ -1595,31 +1596,31 @@ func (a *app) renderFinalFallbackCard() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				statusDot(pal.green)
-				ui.Text(func() string { return a.catalogTracked().RoutingFinalFallback() }).
+				ui.Text(locales.RoutingFinalFallback).
 					Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 				drawerInlineNeutralChip("FINAL")
 			})
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
-				quietRowIconButton(iconList, func() string { return a.catalogTracked().RuleDrawerTitle() }, false, false).
+				quietRowIconButton(iconList, locales.RuleDrawerTitle, false, false).
 					Key("btn-detail-final-rule").
-					Tooltip(func() string { return a.catalogTracked().RuleDrawerTitle() }).
+					Tooltip(locales.RuleDrawerTitle).
 					OnClick(func() { a.setActiveRuleDrawerID("final") })
 
-				quietRowIconButton(iconEdit, func() string { return a.catalogTracked().ActionEdit() }, false, false).
+				quietRowIconButton(iconEdit, locales.ActionEdit, false, false).
 					Key("btn-edit-final-rule").
-					Tooltip(func() string { return a.catalogTracked().ActionEdit() }).
+					Tooltip(locales.ActionEdit).
 					OnClick(func() { a.openEditFinalRuleDialog() })
 
 				ui.Box().Style(s.Size(1, 14), s.Background(pal.borderSubtle), s.Margin(0, 4, 0, 4), s.NoShrink(true))
-				ui.Text(func() string { return a.catalogTracked().RoutingFinalAlwaysActive() }).
+				ui.Text(locales.RoutingFinalAlwaysActive).
 					Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.NoWrap(true))
 			})
 		})
 
 		// Line 2: Description
 		ui.Box().Style(s.Padding(0, 0, 0, 15)).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().RoutingFinalDesc() }).
+			ui.Text(locales.RoutingFinalDesc).
 				Style(s.FontSize(11), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 
@@ -1667,14 +1668,14 @@ func (a *app) renderRuleEditorDrawer() {
 							m := metaMemo.Get()
 							return m.returnToDrawer && !m.isNew
 						}, func() {
-							quietRowIconButton(iconArrowLeft, func() string { return a.catalogTracked().EditorBackToDetails() }, false, false).
+							quietRowIconButton(iconArrowLeft, locales.EditorBackToDetails, false, false).
 								Key("rule-editor-back-header").
-								Tooltip(func() string { return a.catalogTracked().EditorBackToDetails() }).
+								Tooltip(locales.EditorBackToDetails).
 								OnClick(func() { a.dismissRuleEditorDrawer(true) })
 						})
 						ui.Text(func() string {
 							m := metaMemo.Get()
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if m.isFinal {
 								return cat.EditFinalRule()
 							}
@@ -1691,16 +1692,16 @@ func (a *app) renderRuleEditorDrawer() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
 						ui.Show(func() bool { return !metaMemo.Get().isFinal }, func() {
 							segmentedOptions(a.sig.ruleEditorTab, []segmentedOption{
-								{LabelFn: func() string { return a.catalogTracked().RuleTabGeoData() }},
-								{LabelFn: func() string { return a.catalogTracked().RuleTabCriteria() }},
+								{LabelFn: locales.RuleTabGeoData},
+								{LabelFn: locales.RuleTabCriteria},
 							}, func() {
 								a.ruleEditor.tab = a.sig.ruleEditorTab.Peek()
 							}).Key("rule-criteria-tabs")
 						})
-						quietRowIconButton(iconClose, func() string { return a.catalogTracked().RuleDrawerClose() }, false, false).
+						quietRowIconButton(iconClose, locales.RuleDrawerClose, false, false).
 							Key("btn-close-rule-editor").
 							Label("btn-close-rule-editor").
-							Tooltip(func() string { return a.catalogTracked().RuleDrawerClose() }).
+							Tooltip(locales.RuleDrawerClose).
 							OnClick(func() { a.dismissRuleEditorDrawer(false) })
 					})
 				})
@@ -1708,8 +1709,8 @@ func (a *app) renderRuleEditorDrawer() {
 				dsDrawerErrorBanner(
 					"rule-editor-error-row", "btn-copy-rule-error",
 					a.sig.ruleEditorErr.Get,
-					func() string { return a.catalogTracked().BtnCopy() },
-					func() string { return a.catalogTracked().ActionCopyError() },
+					locales.BtnCopy,
+					locales.ActionCopyError,
 					func() { a.writeClipboard(a.sig.ruleEditorErr.Peek(), a.catalog().ToastErrorCopied()) },
 				)
 
@@ -1718,14 +1719,14 @@ func (a *app) renderRuleEditorDrawer() {
 					dsCard(func() {
 						ui.Show(func() bool { return !metaMemo.Get().isFinal }, func() {
 							ui.Box().Key("rule-editor-identity-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-								labeledInput("rule-set-name", func() string { return a.catalogTracked().RuleNameLabel() }, a.sig.ruleEditorName, "规则名称").
+								labeledInput("rule-set-name", locales.RuleNameLabel, a.sig.ruleEditorName, "规则名称").
 									OnChange(func() { a.ruleEditor.name = a.sig.ruleEditorName.Peek() })
-								labeledInput("rule-set-desc", func() string { return a.catalogTracked().RuleDescLabel() }, a.sig.ruleEditorDesc, "可选说明").
+								labeledInput("rule-set-desc", locales.RuleDescLabel, a.sig.ruleEditorDesc, "可选说明").
 									OnChange(func() { a.ruleEditor.desc = a.sig.ruleEditorDesc.Peek() })
 							})
 						})
 						ui.Show(func() bool { return metaMemo.Get().isFinal }, func() {
-							ui.Text(func() string { return a.catalogTracked().RoutingFinalDesc() }).
+							ui.Text(locales.RoutingFinalDesc).
 								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.LineHeight(dsLineHeightBody))
 						})
 					})
@@ -1733,26 +1734,26 @@ func (a *app) renderRuleEditorDrawer() {
 					// Card 2: Outbound Action & Scheduling
 					dsCard(func() {
 						ui.Column().Style(s.Gap(dsSpaceSM)).Children(func() {
-							dsSectionLabel(func() string { return a.catalogTracked().RuleActionLabel() })
+							dsSectionLabel(locales.RuleActionLabel)
 							actionOpts := []segmentedOption{
-								{LabelFn: func() string { return a.catalogTracked().RoutingProxy() }, ActiveColor: pal.accentText},
-								{LabelFn: func() string { return a.catalogTracked().RoutingDirect() }, ActiveColor: pal.text},
-								{LabelFn: func() string { return a.catalogTracked().RoutingBlock() }, ActiveColor: pal.redText},
+								{LabelFn: locales.RoutingProxy, ActiveColor: pal.accentText},
+								{LabelFn: locales.RoutingDirect, ActiveColor: pal.text},
+								{LabelFn: locales.RoutingBlock, ActiveColor: pal.redText},
 							}
 							fullWidthSegmentedOptions(a.sig.ruleEditorActionIdx, actionOpts, func() {
 								a.ruleEditor.actionIndex = a.sig.ruleEditorActionIdx.Peek()
 							}).Key("rule-set-action")
 
 							ui.Show(func() bool { return a.sig.ruleEditorActionIdx.Get() == 0 }, func() {
-								dsHintText(func() string { return a.catalogTracked().RuleActionProxyHint() }, pal.textDim)
+								dsHintText(locales.RuleActionProxyHint, pal.textDim)
 							})
 							ui.Show(func() bool {
 								return a.sig.ruleEditorActionIdx.Get() == 1 && metaMemo.Get().ruleID == "preset-lan-direct"
 							}, func() {
-								dsHintText(func() string { return a.catalogTracked().RuleActionDirectHint() }, pal.textDim)
+								dsHintText(locales.RuleActionDirectHint, pal.textDim)
 							})
 							ui.Show(func() bool { return a.sig.ruleEditorActionIdx.Get() == 2 }, func() {
-								dsHintText(func() string { return a.catalogTracked().RuleDrawerDescBlock() }, pal.redText)
+								dsHintText(locales.RuleDrawerDescBlock, pal.redText)
 							})
 						})
 
@@ -1766,9 +1767,9 @@ func (a *app) renderRuleEditorDrawer() {
 								ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
 									ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(dsSpaceMD)).Children(func() {
 										ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.Grow(1)).Children(func() {
-											dsSectionLabel(func() string { return a.catalogTracked().RuleDirectWarpTitle() })
+											dsSectionLabel(locales.RuleDirectWarpTitle)
 											ui.Show(a.sig.ruleEditorDirectWarp.Get, func() {
-												tagPill(func() string { return a.catalogTracked().RoutingWarp() }, pal.greenText, pal.greenBg)
+												tagPill(locales.RoutingWarp, pal.greenText, pal.greenBg)
 											})
 										})
 										ui.Switch(a.sig.ruleEditorDirectWarp, "").
@@ -1778,12 +1779,12 @@ func (a *app) renderRuleEditorDrawer() {
 												a.ruleEditor.directWarp = a.sig.ruleEditorDirectWarp.Peek()
 											})
 									})
-									dsHintText(func() string { return a.catalogTracked().RuleDirectWarpDesc() }, pal.textMuted)
+									dsHintText(locales.RuleDirectWarpDesc, pal.textMuted)
 								})
 								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 								dsHintText(
 									func() string {
-										cat := a.catalogTracked()
+										cat := locales.Current()
 										if a.sig.ruleEditorDirectWarp.Get() {
 											return cat.RuleActionWarpHint()
 										}
@@ -1806,21 +1807,21 @@ func (a *app) renderRuleEditorDrawer() {
 							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() == 0 }, func() {
 								a.renderChipsTagInput(
 									"rule-set-geosite",
-									func() string { return a.catalogTracked().RuleGeoSiteLabel() },
+									locales.RuleGeoSiteLabel,
 									&a.ruleEditor.geosites,
 									a.sig.ruleEditorGeoSiteQuery,
 									&a.ruleEditor.geositeQuery,
-									func() string { return a.catalogTracked().RuleGeoSiteHint() },
+									locales.RuleGeoSiteHint,
 									a.availableGeoSiteTags,
 									true,
 								)
 								a.renderChipsTagInput(
 									"rule-set-geoip",
-									func() string { return a.catalogTracked().RuleGeoIPLabel() },
+									locales.RuleGeoIPLabel,
 									&a.ruleEditor.geoips,
 									a.sig.ruleEditorGeoIPQuery,
 									&a.ruleEditor.geoipQuery,
-									func() string { return a.catalogTracked().RuleGeoIPHint() },
+									locales.RuleGeoIPHint,
 									a.availableGeoIPTags,
 									true,
 								)
@@ -1828,33 +1829,33 @@ func (a *app) renderRuleEditorDrawer() {
 							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() != 0 }, func() {
 								labeledTextArea(
 									"rule-set-domains",
-									func() string { return a.catalogTracked().RuleDomainsLabel() },
+									locales.RuleDomainsLabel,
 									a.sig.ruleEditorDomains,
-									func() string { return a.catalogTracked().RuleDomainsHint() },
+									locales.RuleDomainsHint,
 									2, 4,
 								).OnChange(func() { a.ruleEditor.domainsInput = a.sig.ruleEditorDomains.Peek() })
 
 								labeledTextArea(
 									"rule-set-full-domains",
-									func() string { return a.catalogTracked().RuleFullDomainsLabel() },
+									locales.RuleFullDomainsLabel,
 									a.sig.ruleEditorFullDomains,
-									func() string { return a.catalogTracked().RuleFullDomainsHint() },
+									locales.RuleFullDomainsHint,
 									2, 3,
 								).OnChange(func() { a.ruleEditor.fullDomainsInput = a.sig.ruleEditorFullDomains.Peek() })
 
 								labeledTextArea(
 									"rule-set-cidrs",
-									func() string { return a.catalogTracked().RuleCIDRsLabel() },
+									locales.RuleCIDRsLabel,
 									a.sig.ruleEditorCIDRs,
-									func() string { return a.catalogTracked().RuleCIDRsHint() },
+									locales.RuleCIDRsHint,
 									2, 3,
 								).OnChange(func() { a.ruleEditor.cidrsInput = a.sig.ruleEditorCIDRs.Peek() })
 
 								labeledInput(
 									"rule-set-keywords",
-									func() string { return a.catalogTracked().RuleKeywordsLabel() },
+									locales.RuleKeywordsLabel,
 									a.sig.ruleEditorKeywords,
-									func() string { return a.catalogTracked().RuleKeywordsHint() },
+									locales.RuleKeywordsHint,
 								).OnChange(func() { a.ruleEditor.keywordsInput = a.sig.ruleEditorKeywords.Peek() })
 							})
 						})
@@ -1866,16 +1867,16 @@ func (a *app) renderRuleEditorDrawer() {
 						m := metaMemo.Get()
 						return m.returnToDrawer && !m.isNew
 					}, func() {
-						subtleActionChip(iconArrowLeft, func() string { return a.catalogTracked().EditorBackToDetails() }, false).
+						subtleActionChip(iconArrowLeft, locales.EditorBackToDetails, false).
 							Key("rule-editor-back-to-details").
 							OnClick(func() { a.dismissRuleEditorDrawer(true) })
 					})
 				}, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceMD), s.NoShrink(true)).Children(func() {
-						ui.Button(func() string { return a.catalogTracked().Cancel() }).
+						ui.Button(locales.Cancel).
 							Key("btn-cancel-rule-editor").
 							OnClick(func() { a.dismissRuleEditorDrawer(false) })
-						primaryPillButton(nil, func() string { return a.catalogTracked().Confirm() }, pal.accent, false).
+						primaryPillButton(nil, locales.Confirm, pal.accent, false).
 							Key("btn-save-rule-editor").
 							OnClick(func() { a.saveRuleEditor() })
 					})

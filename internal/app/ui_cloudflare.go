@@ -12,6 +12,7 @@ import (
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
 	"naive-client/internal/warp"
+	"naive-client/locales"
 )
 
 type cloudflareHeaderState struct {
@@ -52,7 +53,7 @@ func (a *app) renderCloudflarePage() {
 		// 1. Fixed Header row (single quiet status dot + summary, Segmented subtabs)
 		dsPageHeader("cloudflare-header", true, func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				dsPageTitle(func() string { return a.catalogTracked().NavCloudflare() })
+				dsPageTitle(locales.NavCloudflare)
 
 				ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
 					isHollow := func() bool {
@@ -79,7 +80,7 @@ func (a *app) renderCloudflarePage() {
 					})
 					ui.Text(func() string {
 						st := headerMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if st.subTab == 0 {
 							var statusParts []string
 							switch {
@@ -109,8 +110,8 @@ func (a *app) renderCloudflarePage() {
 		}, func() {
 			ui.Row().Style(s.NoShrink(true)).Children(func() {
 				segmentedOptions(a.sig.cloudflareSubTab, []segmentedOption{
-					{LabelFn: func() string { return a.catalogTracked().CloudflareSubtabWarp() }},
-					{LabelFn: func() string { return a.catalogTracked().CloudflareSubtabTunnel() }},
+					{LabelFn: locales.CloudflareSubtabWarp},
+					{LabelFn: locales.CloudflareSubtabTunnel},
 				}, func() {
 					a.cloudflareSubTab = a.sig.cloudflareSubTab.Peek()
 				}).Key("cloudflare-subtab-ctrl")
@@ -143,14 +144,14 @@ func (a *app) renderWarpTransportGuide(keyPrefix string, modeIdxFn func() int, c
 			s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 		).Children(func() {
 			ui.Text(func() string {
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				if modeIdxFn() == 1 {
 					return cat.CloudflareWarpTransportWireGuardShort()
 				}
 				return cat.CloudflareWarpTransportMasqueShort()
 			}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.accent))
 			ui.Text(func() string {
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				if modeIdxFn() == 1 {
 					return cat.CloudflareWarpTransportWireGuardDesc()
 				}
@@ -161,7 +162,7 @@ func (a *app) renderWarpTransportGuide(keyPrefix string, modeIdxFn func() int, c
 	}
 
 	ui.Text(func() string {
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		if modeIdxFn() == 1 {
 			return cat.CloudflareWarpTransportWireGuardSummary()
 		}
@@ -185,7 +186,7 @@ func warpScanProtocolLabel(proto string) string {
 }
 
 func (a *app) attachedWarpNodeMeta(svc config.Service) string {
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	if svc.EffectiveProtocol() == config.ProtoWARP {
 		epLabel := ""
 		if svc.WARPConfig != nil && strings.TrimSpace(svc.WARPConfig.Endpoint) != "" {
@@ -343,12 +344,12 @@ func (a *app) renderCloudflareWarpView() {
 	).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareWarpAccountTitle() }).
+				ui.Text(locales.CloudflareWarpAccountTitle).
 					Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 
 				ui.Show(func() bool { return warpMemo.Get().account.AccountType == "unlimited" }, func() {
 					ui.Box().Style(s.Padding(2, 6, 2, 6), s.Radius(4), s.Background(pal.accentBg)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().CloudflareWarpUnlimitedBadge() }).
+						ui.Text(locales.CloudflareWarpUnlimitedBadge).
 							Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText), s.NoWrap(true))
 					})
 				})
@@ -357,7 +358,7 @@ func (a *app) renderCloudflareWarpView() {
 					return st.account.AccountType != "unlimited" && st.registered
 				}, func() {
 					ui.Box().Style(s.Padding(2, 6, 2, 6), s.Radius(4), s.Background(pal.elevated)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().CloudflareWarpFreeTierBadge() }).
+						ui.Text(locales.CloudflareWarpFreeTierBadge).
 							Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
 					})
 				})
@@ -366,7 +367,7 @@ func (a *app) renderCloudflareWarpView() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 				ui.ButtonBase().
 					Key("btn-toggle-warp-license").
-					Label(func() string { return a.catalogTracked().CloudflareWarpLicenseToggleBtn() }).
+					Label(locales.CloudflareWarpLicenseToggleBtn).
 					Style(
 						s.Height(28), s.Padding(0, 10, 0, 10), s.Radius(6),
 						s.Background(s.Transparent),
@@ -378,13 +379,13 @@ func (a *app) renderCloudflareWarpView() {
 						a.sig.warpShowLicenseForm.Set(next)
 					}).
 					Children(func() {
-						ui.Text(func() string { return a.catalogTracked().CloudflareWarpLicenseToggleBtn() }).
+						ui.Text(locales.CloudflareWarpLicenseToggleBtn).
 							Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
 					})
 
 				regLabel := func() string {
 					st := warpMemo.Get()
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if st.registering {
 						return cat.CloudflareWarpAccountRegistering()
 					}
@@ -483,7 +484,7 @@ func (a *app) renderCloudflareWarpView() {
 					}).
 					Children(func() {
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Gap(3)).Children(func() {
-							ui.Text(func() string { return a.catalogTracked().CloudflareWarpMetricDeviceCopy() }).
+							ui.Text(locales.CloudflareWarpMetricDeviceCopy).
 								Style(s.FontSize(11), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 							ui.Text(func() string { return deviceIDOf(warpMemo.Get().account) }).
 								Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
@@ -492,7 +493,7 @@ func (a *app) renderCloudflareWarpView() {
 
 				// Col 2: Virtual IPv4
 				ui.Column().Style(s.MinWidth(0), s.Padding(2, 4, 2, 4), s.Gap(3)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpMetricIPv4() }).
+					ui.Text(locales.CloudflareWarpMetricIPv4).
 						Style(s.FontSize(11), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 					ui.Text(func() string { return ipv4Of(warpMemo.Get().account) }).
 						Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
@@ -500,7 +501,7 @@ func (a *app) renderCloudflareWarpView() {
 
 				// Col 3: Virtual IPv6
 				ui.Column().Style(s.MinWidth(0), s.Padding(2, 4, 2, 4), s.Gap(3)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpMetricIPv6() }).
+					ui.Text(locales.CloudflareWarpMetricIPv6).
 						Style(s.FontSize(11), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 					ui.Text(func() string { return ipv6Of(warpMemo.Get().account) }).
 						Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
@@ -512,7 +513,7 @@ func (a *app) renderCloudflareWarpView() {
 			ui.Row().Key("warp-unregistered-banner").Style(
 				s.Padding(8, 12, 8, 12), s.Radius(8), s.Background(pal.surface),
 			).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareWarpUnregisteredHint() }).
+				ui.Text(locales.CloudflareWarpUnregisteredHint).
 					Style(s.FontSize(12), s.TextColor(pal.textMuted), s.LineHeight(1.4))
 			})
 		})
@@ -523,9 +524,9 @@ func (a *app) renderCloudflareWarpView() {
 				s.Padding(8, 10, 8, 10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 			).Children(func() {
 				inp := ui.TextInput(a.sig.warpLicenseInput).
-					Placeholder(func() string { return a.catalogTracked().CloudflareWarpLicensePlaceholder() })
+					Placeholder(locales.CloudflareWarpLicensePlaceholder)
 				inp.Key("input-warp-license").
-					Label(func() string { return a.catalogTracked().CloudflareWarpLicenseTitle() }).
+					Label(locales.CloudflareWarpLicenseTitle).
 					Style(s.Background(pal.card), s.Grow(1)).
 					OnChange(func() {
 						a.warpLicenseInput = a.sig.warpLicenseInput.Peek()
@@ -534,7 +535,7 @@ func (a *app) renderCloudflareWarpView() {
 				actionChip(
 					nil,
 					func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if warpMemo.Get().bindingLicense {
 							return cat.CloudflareWarpLicenseBinding()
 						}
@@ -564,11 +565,11 @@ func (a *app) renderCloudflareWarpView() {
 					ui.Show(func() bool { return !cnWarpSig.Get() }, func() {
 						hollowStatusDot(pal.textDim.Alpha(0.5))
 					})
-					ui.Text(func() string { return a.catalogTracked().CloudflareDirectWarpTakeover() }).
+					ui.Text(locales.CloudflareDirectWarpTakeover).
 						Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 				})
 				ui.Box().Style(s.Padding(0, 0, 0, 15)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareDirectWarpTakeoverDesc() }).
+					ui.Text(locales.CloudflareDirectWarpTakeoverDesc).
 						Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.4))
 				})
 			})
@@ -587,18 +588,18 @@ func (a *app) renderCloudflareWarpView() {
 		ui.Row().Key("warp-transport-grid").Style(s.Gap(12), s.Wrap(true)).Children(func() {
 			a.renderWarpTransportTile(
 				"warp-direct-transport-tile",
-				func() string { return a.catalogTracked().CloudflareWarpTransport() },
+				locales.CloudflareWarpTransport,
 				func() warp.Mode { return warpMemo.Get().directMode },
 				func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if warpMemo.Get().directMode == warp.ModeWireGuard {
 						return cat.CloudflareWarpTransportWireGuardSummary()
 					}
 					return cat.CloudflareWarpTransportMasqueSummary()
 				},
 				[2]warpTransportSegOption{
-					{modeKey: warp.ModeMASQUE, a11yFn: func() string { return a.catalogTracked().CloudflareWarpTransportMasque() }, label: "MASQUE"},
-					{modeKey: warp.ModeWireGuard, a11yFn: func() string { return a.catalogTracked().CloudflareWarpTransportWireGuard() }, label: "WireGuard"},
+					{modeKey: warp.ModeMASQUE, a11yFn: locales.CloudflareWarpTransportMasque, label: "MASQUE"},
+					{modeKey: warp.ModeWireGuard, a11yFn: locales.CloudflareWarpTransportWireGuard, label: "WireGuard"},
 				},
 				func(mode warp.Mode) {
 					a.state.Cloudflare.DefaultMode = mode
@@ -609,10 +610,10 @@ func (a *app) renderCloudflareWarpView() {
 
 			a.renderWarpTransportTile(
 				"warp-chained-transport-tile",
-				func() string { return a.catalogTracked().CloudflareWarpChainedTransport() },
+				locales.CloudflareWarpChainedTransport,
 				func() warp.Mode { return warpMemo.Get().chainedMode },
 				func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if warpMemo.Get().chainedMode == warp.ModeMASQUE {
 						return cat.CloudflareWarpTransportMasqueSummary()
 					}
@@ -636,10 +637,10 @@ func (a *app) renderCloudflareWarpView() {
 			return st.directMode == warp.ModeMASQUE || st.chainedMode == warp.ModeMASQUE
 		}, func() {
 			ui.Box().Key("warp-prefer-h2-box").
-				Tooltip(func() string { return a.catalogTracked().CloudflareWarpPreferH2Desc() }).
+				Tooltip(locales.CloudflareWarpPreferH2Desc).
 				Style(s.Padding(6, 10, 6, 10), s.Radius(8), s.Background(pal.surface)).
 				Children(func() {
-					switchRow("toggle-warp-prefer-h2", func() string { return a.catalogTracked().CloudflareWarpPreferH2() }, a.sig.warpMasquePreferH2, func() {
+					switchRow("toggle-warp-prefer-h2", locales.CloudflareWarpPreferH2, a.sig.warpMasquePreferH2, func() {
 						a.state.Cloudflare.MasquePreferH2 = a.sig.warpMasquePreferH2.Peek()
 						a.saveState()
 						a.resetWarpNodesHealth(true)
@@ -651,10 +652,10 @@ func (a *app) renderCloudflareWarpView() {
 		ui.Column().Key("warp-clean-endpoint-section").Style(s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpCleanEndpoint() }).
+					ui.Text(locales.CloudflareWarpCleanEndpoint).
 						Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 					ui.Text(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if warpMemo.Get().hasCustomEp {
 							return cat.CloudflareWarpEndpointModeManual()
 						}
@@ -672,7 +673,7 @@ func (a *app) renderCloudflareWarpView() {
 
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 					scanLabel := func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if warpMemo.Get().scanning {
 							return cat.CloudflareWarpScanningBtn()
 						}
@@ -700,7 +701,7 @@ func (a *app) renderCloudflareWarpView() {
 					ui.Show(func() bool { return warpMemo.Get().hasCustomEp }, func() {
 						ui.ButtonBase().
 							Key("btn-warp-reset-auto").
-							Label(func() string { return a.catalogTracked().CloudflareWarpResetAutoBtn() }).
+							Label(locales.CloudflareWarpResetAutoBtn).
 							Style(
 								s.Padding(3, 6, 3, 6), s.Radius(6),
 								s.Background(s.Transparent),
@@ -711,7 +712,7 @@ func (a *app) renderCloudflareWarpView() {
 								a.resetWarpNodesHealth(true)
 							}).
 							Children(func() {
-								ui.Text(func() string { return a.catalogTracked().CloudflareWarpResetAutoBtn() }).
+								ui.Text(locales.CloudflareWarpResetAutoBtn).
 									Style(s.FontSize(11), s.TextColor(pal.textMuted), s.NoWrap(true))
 							})
 					})
@@ -719,10 +720,10 @@ func (a *app) renderCloudflareWarpView() {
 			})
 
 			epInp := ui.TextInput(a.sig.warpCleanEndpointInput).
-				Placeholder(func() string { return a.catalogTracked().CloudflareWarpCleanEndpointPlaceholder() })
+				Placeholder(locales.CloudflareWarpCleanEndpointPlaceholder)
 			epInp.Key("input-warp-clean-endpoint").
-				Label(func() string { return a.catalogTracked().CloudflareWarpCleanEndpoint() }).
-				Tooltip(func() string { return a.catalogTracked().CloudflareWarpCleanEndpointDesc() }).
+				Label(locales.CloudflareWarpCleanEndpoint).
+				Tooltip(locales.CloudflareWarpCleanEndpointDesc).
 				Style(s.Font("monospace"), s.FontSize(11), s.Height(30)).
 				OnChange(func() {
 					a.applyWarpCleanEndpoint(a.sig.warpCleanEndpointInput.Peek())
@@ -730,7 +731,7 @@ func (a *app) renderCloudflareWarpView() {
 
 			ui.Show(func() bool { return len(warpMemo.Get().scanResults) > 0 }, func() {
 				ui.Column().Key("warp-scan-results").Style(s.Gap(6)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpScanResultsTitle() }).
+					ui.Text(locales.CloudflareWarpScanResultsTitle).
 						Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.textDim))
 					ui.Column().Style(s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Overflow(s.Clip)).Children(func() {
 						type scanRowItem struct {
@@ -824,20 +825,20 @@ func (a *app) renderCloudflareWarpView() {
 	).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareWarpAttachedNodes() }).
+				ui.Text(locales.CloudflareWarpAttachedNodes).
 					Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 				ui.Text(func() string { return fmt.Sprintf("(%d)", len(attachedMemo.Get())) }).
 					Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 			})
 			ui.Show(func() bool { return len(attachedMemo.Get()) > 0 }, func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareAttachedNodesHint() }).
+				ui.Text(locales.CloudflareAttachedNodesHint).
 					Style(s.FontSize(11), s.TextColor(pal.textDim))
 			})
 		})
 
 		ui.Show(func() bool { return len(attachedMemo.Get()) == 0 }, func() {
 			ui.Row().Style(s.Justify(s.Center), s.Padding(12, 0, 12, 0)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareWarpNoAttachedNodes() }).
+				ui.Text(locales.CloudflareWarpNoAttachedNodes).
 					Style(s.FontSize(12), s.TextColor(pal.textDim))
 			})
 		})
@@ -865,7 +866,7 @@ func (a *app) renderCloudflareWarpView() {
 						}
 						unhealthy := a.isNodeUnhealthy(curSvc, rt)
 						isRunning := rt.State == runner.StateRunning || rt.State == runner.StateStarting
-						latText, latColor, latTip := a.serviceLatencyDisplay(curSvc, rt, isRunning, a.catalogTracked())
+						latText, latColor, latTip := a.serviceLatencyDisplay(curSvc, rt, isRunning, locales.Current())
 						return attachedWarpRowState{
 							svc:       curSvc,
 							rt:        rt,
@@ -908,7 +909,7 @@ func (a *app) renderCloudflareWarpView() {
 										}),
 									)
 									if svcStore.Peek().IsBuiltinWarp() {
-										drawerInlineNeutralChip(func() string { return a.catalogTracked().BuiltinTag() })
+										drawerInlineNeutralChip(locales.BuiltinTag)
 									}
 								})
 								ui.Box().Style(s.Padding(0, 0, 0, 15)).Children(func() {
@@ -922,11 +923,11 @@ func (a *app) renderCloudflareWarpView() {
 									st := rowMemo.Get()
 									return st.rt.State == runner.StateRunning && st.unhealthy
 								}, func() {
-									ui.Text(func() string { return a.catalogTracked().StatusUnhealthy() }).
+									ui.Text(locales.StatusUnhealthy).
 										Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.amberText), s.NoWrap(true))
 								})
 								ui.Show(func() bool { return rowMemo.Get().rt.State == runner.StateError }, func() {
-									ui.Text(func() string { return a.catalogTracked().StatusError() }).
+									ui.Text(locales.StatusError).
 										Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.redText), s.NoWrap(true))
 								})
 								ui.Text(func() string { return rowMemo.Get().latText }).
@@ -957,7 +958,7 @@ func (a *app) renderCloudflareWarpView() {
 	).Children(func() {
 		ui.ButtonBase().
 			Key("btn-toggle-warp-advanced").
-			Label(func() string { return a.catalogTracked().CloudflareWarpAdvancedTitle() }).
+			Label(locales.CloudflareWarpAdvancedTitle).
 			Style(
 				s.Width(s.Fill), s.Padding(2, 0, 2, 0),
 				s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
@@ -970,10 +971,10 @@ func (a *app) renderCloudflareWarpView() {
 			}).
 			Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().CloudflareWarpAdvancedTitle() }).
+					ui.Text(locales.CloudflareWarpAdvancedTitle).
 						Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 					ui.Show(func() bool { return warpMemo.Get().hasCustomProbe }, func() {
-						ui.Text(func() string { return a.catalogTracked().CloudflareWarpCustomizedBadge() }).
+						ui.Text(locales.CloudflareWarpCustomizedBadge).
 							Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
 					})
 				})
@@ -990,16 +991,16 @@ func (a *app) renderCloudflareWarpView() {
 				s.Gap(6), s.Padding(8, 0, 0, 0),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle),
 			).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareWarpProbeURL() }).
+				ui.Text(locales.CloudflareWarpProbeURL).
 					Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					fieldBox, probeInp := comboboxField(
 						"input-warp-probe-url",
-						func() string { return a.catalogTracked().CloudflareWarpProbeURL() },
-						func() string { return a.catalogTracked().ProbeURLDropdownLabel() },
+						locales.CloudflareWarpProbeURL,
+						locales.ProbeURLDropdownLabel,
 						a.sig.warpProbeURL,
-						func() string { return a.catalogTracked().CloudflareWarpProbeURLPlaceholder() },
-						func() []comboboxOption { return warpProbeURLPresetOptions(a.catalogTracked()) },
+						locales.CloudflareWarpProbeURLPlaceholder,
+						func() []comboboxOption { return warpProbeURLPresetOptions(locales.Current()) },
 						func(val string) {
 							a.state.Cloudflare.ProbeURL = val
 							a.saveState()
@@ -1014,7 +1015,7 @@ func (a *app) renderCloudflareWarpView() {
 					})
 
 					ui.Show(func() bool { return warpMemo.Get().hasCustomProbe }, func() {
-						subtleActionChip(nil, func() string { return a.catalogTracked().CloudflareWarpResetDefaultBtn() }, false).
+						subtleActionChip(nil, locales.CloudflareWarpResetDefaultBtn, false).
 							Key("btn-reset-warp-probe-url").
 							OnClick(func() {
 								a.state.Cloudflare.ProbeURL = ""
@@ -1091,12 +1092,12 @@ func (a *app) renderCloudflareTunnelView() {
 						return pal.amber
 					})
 				})
-				ui.Text(func() string { return a.catalogTracked().CloudflareTunnelTitle() }).
+				ui.Text(locales.CloudflareTunnelTitle).
 					Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 
 				ui.Text(func() string {
 					st := tunMemo.Get()
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if !st.enabled {
 						return cat.TailnetModeOff()
 					}
@@ -1121,7 +1122,7 @@ func (a *app) renderCloudflareTunnelView() {
 
 			ui.Switch(a.sig.tunnelEnabled, "").
 				Key("toggle-cf-tunnel-enabled").
-				Label(func() string { return a.catalogTracked().CloudflareTunnelEnable() }).
+				Label(locales.CloudflareTunnelEnable).
 				OnChange(func() {
 					a.state.Cloudflare.Tunnel.Enabled = a.sig.tunnelEnabled.Peek()
 					a.saveState()
@@ -1140,10 +1141,10 @@ func (a *app) renderCloudflareTunnelView() {
 			).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
 					ui.Icon(iconAlert).Style(s.Width(15), s.Height(15), s.TextColor(pal.amberText), s.NoShrink(true))
-					ui.Text(func() string { return a.catalogTracked().CloudflareTunnelNeedGatewayHint() }).
+					ui.Text(locales.CloudflareTunnelNeedGatewayHint).
 						Style(s.FontSize(12), s.TextColor(pal.amberText), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 				})
-				actionChip(iconPlay, func() string { return a.catalogTracked().CloudflareTunnelEnableGatewayBtn() }, false).
+				actionChip(iconPlay, locales.CloudflareTunnelEnableGatewayBtn, false).
 					Key("btn-tunnel-enable-gateway").
 					OnClick(func() {
 						a.state.GatewayEnabled = true
@@ -1166,7 +1167,7 @@ func (a *app) renderCloudflareTunnelView() {
 				s.Background(pal.amberBg), s.BorderWidth(1), s.BorderColor(pal.amber.Alpha(0.25)),
 			).Children(func() {
 				ui.Icon(iconAlert).Style(s.Width(15), s.Height(15), s.TextColor(pal.amberText), s.NoShrink(true))
-				ui.Text(func() string { return a.catalogTracked().CloudflareTunnelNeedTokenHint() }).
+				ui.Text(locales.CloudflareTunnelNeedTokenHint).
 					Style(s.FontSize(12), s.TextColor(pal.amberText), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 			})
 		})
@@ -1176,11 +1177,11 @@ func (a *app) renderCloudflareTunnelView() {
 		// Tunnel Token label row + Show/Paste accent-text buttons + monospace input
 		ui.Column().Style(s.Gap(6)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareTunnelToken() }).
+				ui.Text(locales.CloudflareTunnelToken).
 					Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.textMuted))
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 					visLabel := func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if a.sig.tunnelTokenVisible.Get() {
 							return cat.CloudflareTunnelHideToken()
 						}
@@ -1205,7 +1206,7 @@ func (a *app) renderCloudflareTunnelView() {
 
 					ui.ButtonBase().
 						Key("btn-paste-tunnel-token").
-						Label(func() string { return a.catalogTracked().CloudflareTunnelPasteToken() }).
+						Label(locales.CloudflareTunnelPasteToken).
 						Style(
 							s.Padding(2, 6, 2, 6), s.Radius(5),
 							s.Background(s.Transparent),
@@ -1223,17 +1224,17 @@ func (a *app) renderCloudflareTunnelView() {
 							}
 						}).
 						Children(func() {
-							ui.Text(func() string { return a.catalogTracked().CloudflareTunnelPasteToken() }).
+							ui.Text(locales.CloudflareTunnelPasteToken).
 								Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText), s.NoWrap(true))
 						})
 				})
 			})
 
 			tokenInp := ui.TextInput(a.sig.tunnelToken).
-				Placeholder(func() string { return a.catalogTracked().CloudflareTunnelTokenPlaceholder() }).
+				Placeholder(locales.CloudflareTunnelTokenPlaceholder).
 				Password(func() bool { return !a.sig.tunnelTokenVisible.Get() })
 			tokenInp.Key("input-cf-tunnel-token").
-				Label(func() string { return a.catalogTracked().CloudflareTunnelToken() }).
+				Label(locales.CloudflareTunnelToken).
 				Style(s.Font("monospace"), s.FontSize(12), s.Height(32), s.Background(pal.surface)).
 				OnChange(func() {
 					a.state.Cloudflare.Tunnel.Token = a.sig.tunnelToken.Peek()
@@ -1248,7 +1249,7 @@ func (a *app) renderCloudflareTunnelView() {
 				s.Padding(10, 12, 10, 12), s.Radius(8), s.Background(pal.surface),
 				s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
 			).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().CloudflareTunnelProtocol() }).
+				ui.Text(locales.CloudflareTunnelProtocol).
 					Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 
 				compactSegmentedControl(protoIdxSig, []string{"Auto", "QUIC", "HTTP/2"}, func() {
@@ -1265,7 +1266,7 @@ func (a *app) renderCloudflareTunnelView() {
 			})
 
 			ui.Row().
-				Tooltip(func() string { return a.catalogTracked().CloudflareTunnelPostQuantumDesc() }).
+				Tooltip(locales.CloudflareTunnelPostQuantumDesc).
 				Style(
 					s.Grow(1), s.MinWidth(220), s.MaxWidth(s.Percent(100)),
 					s.Padding(10, 12, 10, 12), s.Radius(8), s.Background(pal.surface),
@@ -1273,7 +1274,7 @@ func (a *app) renderCloudflareTunnelView() {
 				).
 				Children(func() {
 					ui.Box().Style(s.Width(s.Fill)).Children(func() {
-						switchRow("toggle-cf-tunnel-pq", func() string { return a.catalogTracked().CloudflareTunnelPostQuantum() }, a.sig.tunnelPostQuantum, func() {
+						switchRow("toggle-cf-tunnel-pq", locales.CloudflareTunnelPostQuantum, a.sig.tunnelPostQuantum, func() {
 							a.state.Cloudflare.Tunnel.PostQuantum = a.sig.tunnelPostQuantum.Peek()
 							a.saveState()
 						})

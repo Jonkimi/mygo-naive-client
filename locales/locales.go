@@ -34,6 +34,13 @@ func DetectSystemLang() string {
 	return LangEn
 }
 
+// Current returns the message catalog for the app's current locale (i18n.Locale).
+// Calling Current inside a MyGo UI binding, memo, or effect subscribes it to
+// locale changes natively.
+func Current() Messages {
+	return In(i18n.Locale())
+}
+
 // ResolveLocale resolves a language code ("system", "zh-Hans", "en", or "")
 // to a concrete BCP 47 language tag supported by the catalogs.
 func ResolveLocale(lang string) string {
@@ -43,10 +50,10 @@ func ResolveLocale(lang string) string {
 	case LangEn:
 		return LangEn
 	case LangSystem, "":
-		if l := mygo.App.Locale(); l != "" {
+		if l := i18n.Locale(); l != "" {
 			return l
 		}
-		if l := i18n.Locale(); l != "" {
+		if l := mygo.App.Locale(); l != "" {
 			return l
 		}
 		return DetectSystemLang()

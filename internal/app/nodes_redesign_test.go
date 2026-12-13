@@ -588,7 +588,7 @@ func TestLogDrawer_MouseSelectionAndCopyAcrossLines(t *testing.T) {
 	tt.SetClipboard("")
 	mid := ui.Point{X: rB.X + rB.W*0.25, Y: rB.Y + rB.H/2}
 	tt.RightClickAt(mid)
-	if err := tt.ChooseMenuItem("Copy"); err != nil {
+	if err := tt.ChooseMenuItem(a.catalog().BtnCopy()); err != nil {
 		t.Fatalf("right-click Copy on selected log text: %v (menu=%v)", err, tt.Menu())
 	}
 	if tt.Clipboard() != copied {

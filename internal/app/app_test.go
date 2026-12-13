@@ -1256,8 +1256,7 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 	}
 
 	// 5. Language switching: set language to English and verify catalog changes
-	a.state.Language = "en"
-	a.saveState()
+	a.setLanguage("en")
 	tt.Frame()
 	if a.catalog().Code() != "en" {
 		t.Fatalf("expected catalog code 'en', got %q", a.catalog().Code())
@@ -3172,6 +3171,7 @@ func TestApp_DnsSelectDropdownUI(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderSettingsPage()
 	}, 800, 2000)
+	bindTesterLocale(t, a, tt)
 
 	// 1. Select Domestic DNS from preset
 	if err := tt.Click("https://223.5.5.5/dns-query"); err != nil {
@@ -3230,6 +3230,7 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderSettingsPage()
 	}, 800, 2000)
+	bindTesterLocale(t, a, tt)
 
 	// 1. Open DNS strategy help popover via '?' and dismiss via Esc
 	if err := tt.Click(cat.DnsStrategyHelpButton()); err != nil {
@@ -4508,6 +4509,7 @@ func TestApp_SplitDNSStrategyUI(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderSettingsPage()
 	}, 800, 2200)
+	bindTesterLocale(t, a, tt)
 
 	// 1. Set Direct DNS Strategy to IPv4 Only (via PopUpButton accessibility role)
 	directSelect, ok := tt.AccessByRole(ui.RolePopUpButton, cat.DnsDirectStrategyLabel())
@@ -4586,6 +4588,7 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderSettingsPage()
 	}, 900, 1400)
+	bindTesterLocale(t, a, tt)
 	tt.Frame()
 
 	// Verify local proxy address pill(s) appear and clicking copies the address.

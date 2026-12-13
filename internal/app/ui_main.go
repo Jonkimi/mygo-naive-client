@@ -290,10 +290,10 @@ func (a *app) renderToolbar() {
 	dsPageHeader("nodes-header", false, func() {
 		// Left: Page title & quiet tabular running summary
 		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
-			dsPageTitle(func() string { return a.catalogTracked().NavNodes() })
+			dsPageTitle(locales.NavNodes)
 			ui.Show(func() bool { return totalCountMemo.Get() > 0 }, func() {
 				ui.Text(func() string {
-					return a.catalogTracked().NodesRunningSummary(a.sig.runningCount.Get(), totalCountMemo.Get())
+					return locales.NodesRunningSummary(a.sig.runningCount.Get(), totalCountMemo.Get())
 				}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 			})
 		})
@@ -301,10 +301,10 @@ func (a *app) renderToolbar() {
 		// Right: Search + quiet secondary actions + optional batch overflow + single primary CTA
 		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool { return totalCountMemo.Get() > 0 }, func() {
-				sf := ui.SearchField(a.sig.searchQuery).Placeholder(func() string { return a.catalogTracked().SearchPlaceholder() })
+				sf := ui.SearchField(a.sig.searchQuery).Placeholder(locales.SearchPlaceholder)
 				sf.Key("input-nodes-search").
 					Ref(&a.nodeSearchInput).
-					Label(func() string { return a.catalogTracked().SearchPlaceholder() }).
+					Label(locales.SearchPlaceholder).
 					Style(s.Width(164), s.Height(32), s.Radius(8), s.FontSize(12), s.Background(pal.card))
 
 				batchDimmed := func() bool {
@@ -318,13 +318,13 @@ func (a *app) renderToolbar() {
 								return stage
 							}
 						}
-						return a.catalogTracked().ActionBatchTestShort()
+						return locales.ActionBatchTestShort()
 					},
 					batchDimmed,
 				).
 					Key("btn-batch-test").
 					Tooltip(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if batchDimmed() {
 							return cat.TestRequiresRunning()
 						}
@@ -337,9 +337,9 @@ func (a *app) renderToolbar() {
 					})
 			})
 
-			quietToolbarButton(nil, func() string { return a.catalogTracked().ActionImportShort() }, false).
+			quietToolbarButton(nil, locales.ActionImportShort, false).
 				Key("btn-import-service").
-				Tooltip(func() string { return a.catalogTracked().ImportFromClipboard() }).
+				Tooltip(locales.ImportFromClipboard).
 				OnClick(func() {
 					a.setOpenNodeMenuID("")
 					a.setOpenBatchMenu(false)
@@ -349,11 +349,11 @@ func (a *app) renderToolbar() {
 			ui.Show(func() bool { return totalCountMemo.Get() > 1 }, func() {
 				batchMoreBtn := quietToolbarIconButtonReactive(
 					iconMore,
-					func() string { return a.catalogTracked().BatchActionsLabel() },
+					locales.BatchActionsLabel,
 					a.sig.openBatchMenu.Get,
 				).
 					Key("btn-batch-actions").
-					Tooltip(func() string { return a.catalogTracked().BatchActionsLabel() }).
+					Tooltip(locales.BatchActionsLabel).
 					OnClick(func() {
 						a.setOpenNodeMenuID("")
 						a.setOpenBatchMenu(!a.sig.openBatchMenu.Peek())
@@ -364,32 +364,32 @@ func (a *app) renderToolbar() {
 					panel.Children(func() {
 						allRunning := a.sig.runningCount.Peek() == totalCountMemo.Peek()
 						startAllItem := popoverMenuItem(
-							func() string { return a.catalogTracked().ActionStartAll() },
+							locales.ActionStartAll,
 							pal.text, allRunning, false,
 						).Key("menu-start-all").OnClick(func() {
 							a.setOpenBatchMenu(false)
 							a.startAllServices()
 						})
 						if allRunning {
-							startAllItem.Tooltip(func() string { return a.catalogTracked().AllRunningTip() })
+							startAllItem.Tooltip(locales.AllRunningTip)
 						}
 
 						allStopped := a.sig.runningCount.Peek() == 0
 						stopAllItem := popoverMenuItem(
-							func() string { return a.catalogTracked().ActionStopAll() },
+							locales.ActionStopAll,
 							pal.text, allStopped, false,
 						).Key("menu-stop-all").OnClick(func() {
 							a.setOpenBatchMenu(false)
 							a.stopAllServices()
 						})
 						if allStopped {
-							stopAllItem.Tooltip(func() string { return a.catalogTracked().AllStoppedTip() })
+							stopAllItem.Tooltip(locales.AllStoppedTip)
 						}
 					})
 				}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 			})
 
-			primaryPillButton(iconPlus, func() string { return a.catalogTracked().NewNode() }, pal.accent, false).
+			primaryPillButton(iconPlus, locales.NewNode, pal.accent, false).
 				Key("btn-new-service").
 				OnClick(func() {
 					a.setOpenNodeMenuID("")
@@ -492,7 +492,7 @@ func (a *app) renderTagFilterBar() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Wrap(true), s.Grow(1), s.MinWidth(0)).Children(func() {
 				filterTagChip(
 					"filter-tag-all",
-					func() string { return a.catalogTracked().TagFilterAll() },
+					locales.TagFilterAll,
 					func() int { return len(a.sig.services.Get()) },
 					func() bool { return a.sig.activeTagFilter.Get() == "" && !a.sig.onlyRunningFilter.Get() },
 					func() {
@@ -502,7 +502,7 @@ func (a *app) renderTagFilterBar() {
 				)
 				filterTagChip(
 					"filter-only-running",
-					func() string { return a.catalogTracked().FilterOnlyRunning() },
+					locales.FilterOnlyRunning,
 					a.sig.runningCount.Get,
 					a.sig.onlyRunningFilter.Get,
 					func() {
@@ -546,7 +546,7 @@ func (a *app) renderTagFilterBar() {
 						ui.ButtonBase().
 							Key("btn-nodes-sort-refresh").
 							Label("btn-nodes-sort-refresh").
-							Tooltip(func() string { return a.catalogTracked().NodesSortRefreshOrder() }).
+							Tooltip(locales.NodesSortRefreshOrder).
 							Style(
 								s.Width(26), s.Height(26), s.Radius(6),
 								s.Align(s.Center), s.Justify(s.Center),
@@ -571,23 +571,23 @@ func (a *app) renderNodeSortSelect() {
 		key   string
 		label func() string
 	}{
-		{nodeSortCustom, func() string { return a.catalogTracked().NodesSortCustom() }},
-		{nodeSortLatency, func() string { return a.catalogTracked().NodesSortLatency() }},
-		{nodeSortName, func() string { return a.catalogTracked().NodesSortName() }},
+		{nodeSortCustom, locales.NodesSortCustom},
+		{nodeSortLatency, locales.NodesSortLatency},
+		{nodeSortName, locales.NodesSortName},
 	}
 
 	sel := ui.SelectBase(a.sig.nodeSortMode)
 	sel.Trigger.
 		Key("select-nodes-sort").
 		Label("select-nodes-sort").
-		Tooltip(func() string { return a.catalogTracked().NodesSortLabel() }).
+		Tooltip(locales.NodesSortLabel).
 		Style(styleSortSelectTrigger).
 		OnChange(func() {
 			a.setNodeSortMode(a.sig.nodeSortMode.Peek())
 		}).
 		Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().NodesSortLabel() }).
+				ui.Text(locales.NodesSortLabel).
 					Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
 				ui.Text(func() string {
 					activeKey := normalizeNodeSortMode(a.sig.nodeSortMode.Get())
@@ -681,7 +681,7 @@ func (a *app) renderServiceList() {
 					s.Radius(12), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 				).Children(func() {
 					ui.Text(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						tag := a.sig.activeTagFilter.Get()
 						if tag != "" && strings.TrimSpace(a.sig.searchQuery.Get()) == "" && !a.sig.onlyRunningFilter.Get() {
 							return cat.EmptyNodesWithTag(tag)
@@ -702,7 +702,7 @@ func (a *app) renderServiceList() {
 							a.setOnlyRunningFilter(false)
 						}).
 						Children(func() {
-							ui.Text(func() string { return a.catalogTracked().ResetFilters() }).
+							ui.Text(locales.ResetFilters).
 								Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
 						})
 				})
@@ -722,7 +722,7 @@ func (a *app) renderServiceList() {
 				s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle),
 			).Children(func() {
 				ui.Icon(iconInfo).Style(s.Width(12), s.Height(12), s.TextColor(pal.textDim), s.NoShrink(true))
-				ui.Text(func() string { return a.catalogTracked().NodesSortLatencyNoData() }).
+				ui.Text(locales.NodesSortLatencyNoData).
 					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 			})
 		})
@@ -900,15 +900,15 @@ func (a *app) renderEmptyState() {
 		).Children(func() {
 			ui.Icon(iconShield).Style(s.Width(24), s.Height(24))
 		})
-		ui.Text(func() string { return a.catalogTracked().NoNodes() }).
+		ui.Text(locales.NoNodes).
 			Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-		ui.Text(func() string { return a.catalogTracked().NoNodesDesc() }).
+		ui.Text(locales.NoNodesDesc).
 			Style(s.FontSize(12), s.TextColor(pal.textMuted))
 		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Padding(8, 0, 0, 0)).Children(func() {
-			primaryPillButton(iconPlus, func() string { return a.catalogTracked().AddNode() }, pal.accent, false).
+			primaryPillButton(iconPlus, locales.AddNode, pal.accent, false).
 				Key("empty-new-btn").
 				OnClick(a.openCreateServiceDialog)
-			quietToolbarButton(iconPaste, func() string { return a.catalogTracked().ImportFromClipboard() }, false).
+			quietToolbarButton(iconPaste, locales.ImportFromClipboard, false).
 				Key("empty-import-btn").
 				OnClick(a.openImportDialog)
 		})
@@ -1022,7 +1022,7 @@ func (a *app) renderServiceCard(
 					ui.Row().
 						Key("drag-handle-"+svcID).
 						Label("drag-node-"+svcID).
-						Tooltip(func() string { return a.catalogTracked().NodeDragReorderTooltip() }).
+						Tooltip(locales.NodeDragReorderTooltip).
 						Style(
 							s.Width(14), s.Height(28),
 							s.Align(s.Center), s.Justify(s.Center),
@@ -1107,7 +1107,7 @@ func (a *app) renderServiceCard(
 							return "pin-node-" + svcID
 						}).
 						Tooltip(func() string {
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if rowMemo.Get().svc.Pinned {
 								return cat.NodePinnedBadgeTooltip()
 							}
@@ -1155,14 +1155,14 @@ func (a *app) renderServiceCard(
 					}
 					quietRowIconButtonReactive(
 						iconBolt,
-						func() string { return a.catalogTracked().ActionLatency() },
+						locales.ActionLatency,
 						probeDimmed,
 						nil,
 					).
 						Key("probe-btn").
 						Tooltip(func() string {
 							st := rowMemo.Get()
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if st.rt.Probing && !st.rt.AutoProbing {
 								return cat.LatencyTesting()
 							}
@@ -1190,12 +1190,12 @@ func (a *app) renderServiceCard(
 					}
 					quietRowIconButtonReactive(
 						iconEdit,
-						func() string { return a.catalogTracked().ActionEdit() },
+						locales.ActionEdit,
 						editDimmed,
 						nil,
 					).
 						Key("edit-btn").
-						Tooltip(func() string { return a.catalogTracked().ActionEdit() }).
+						Tooltip(locales.ActionEdit).
 						OnClick(func() {
 							st := rowMemo.Peek()
 							if st.svc.IsBuiltinWarp() && st.isRunning {
@@ -1208,12 +1208,12 @@ func (a *app) renderServiceCard(
 
 					moreBtn := quietRowIconButtonReactive(
 						iconMore,
-						func() string { return a.catalogTracked().MoreActionsForNode(rowMemo.Get().svc.Name) },
+						func() string { return locales.MoreActionsForNode(rowMemo.Get().svc.Name) },
 						nil,
 						func() bool { return openMenuSel.Is(svcID) },
 					).
 						Key("more-btn").
-						Tooltip(func() string { return a.catalogTracked().ActionMore() }).
+						Tooltip(locales.ActionMore).
 						OnClick(func() {
 							a.setOpenBatchMenu(false)
 							if a.sig.openNodeMenuID.Peek() == svcID {
@@ -1242,7 +1242,7 @@ func (a *app) renderServiceCard(
 					Key(toggleKey).
 					Label(toggleKey).
 					Tooltip(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if rowMemo.Get().isRunning {
 							return cat.ActionStopNode()
 						}
@@ -1310,7 +1310,7 @@ func (a *app) formatNodeListMetaAndRemote(displaySvc, svc config.Service) (strin
 func (a *app) renderServiceNeutralPills(rowMemo *ui.Memo[serviceCardState]) {
 	pillsMemo := ui.NewMemoFunc(func() []string {
 		svc := rowMemo.Get().svc
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		var pills []string
 		if svc.IsBuiltinWarp() {
 			pills = append(pills, cat.BuiltinTag())
@@ -1349,7 +1349,7 @@ func (a *app) renderServiceTelemetryColumn(rowMemo *ui.Memo[serviceCardState]) {
 		tip   string
 	}) {
 		st := rowMemo.Get()
-		out.text, out.color, out.tip = a.serviceLatencyDisplay(st.svc, st.rt, st.isRunning, a.catalogTracked())
+		out.text, out.color, out.tip = a.serviceLatencyDisplay(st.svc, st.rt, st.isRunning, locales.Current())
 		return out
 	}, nil)
 
@@ -1364,7 +1364,7 @@ func (a *app) renderServiceTelemetryColumn(rowMemo *ui.Memo[serviceCardState]) {
 		if !st.isRunning {
 			return out
 		}
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		switch {
 		case st.rt.SpeedTesting:
 			out.show = true
@@ -1698,7 +1698,7 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 	}) {
 		st := rowMemo.Get()
 		_ = a.sig.coreVersionsRev.Get()
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		out.svcID = st.svc.ID
 		out.rawErr = st.rt.LastError
 
@@ -1745,7 +1745,7 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 				ui.ButtonBase().
 					Key("btn-install-core-"+svcID).
 					Label("btn-install-core-"+svcID).
-					Tooltip(func() string { return a.catalogTracked().EngineStatusPillHint() }).
+					Tooltip(locales.EngineStatusPillHint).
 					Style(s.Padding(4, 8, 4, 8), s.Radius(6), s.Background(pal.accent)).
 					OnClick(func() {
 						info := errInfoMemo.Peek()
@@ -1760,7 +1760,7 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 					}).
 					Children(func() {
 						ui.Text(func() string {
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if errInfoMemo.Get().isUpdating {
 								return cat.CoreDownloading()
 							}
@@ -1770,11 +1770,11 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 
 				compactStripButton(
 					"btn-goto-settings-"+svcID,
-					func() string { return a.catalogTracked().ActionGoToSettings() },
+					locales.ActionGoToSettings,
 					pal.text,
 				).
 					Key("btn-goto-settings-" + svcID).
-					Tooltip(func() string { return a.catalogTracked().ActionGoToSettings() }).
+					Tooltip(locales.ActionGoToSettings).
 					OnClick(func() {
 						a.setActiveTab(TabSettings)
 						a.setSettingsSubTab(2)
@@ -1783,7 +1783,7 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 
 			compactStripButton(
 				"btn-error-logs-"+svcID,
-				func() string { return a.catalogTracked().ActionLogs() },
+				locales.ActionLogs,
 				pal.text,
 			).
 				Key("btn-error-logs-" + svcID).
@@ -1796,7 +1796,7 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 			ui.ButtonBase().
 				Key("btn-copy-error-"+svcID).
 				Label("btn-copy-error-"+svcID).
-				Tooltip(func() string { return a.catalogTracked().ActionCopyError() }).
+				Tooltip(locales.ActionCopyError).
 				Style(
 					s.Width(24), s.Height(24), s.Radius(6),
 					s.Align(s.Center), s.Justify(s.Center),
@@ -1824,7 +1824,7 @@ func (a *app) renderServiceUnhealthyStrip(rowMemo *ui.Memo[serviceCardState]) {
 		isWarp bool
 	}) {
 		st := rowMemo.Get()
-		_ = a.catalogTracked()
+		_ = locales.Current()
 		out.hint, out.isWarp, _ = a.diagnoseNodeUnhealthy(st.svc, st.rt)
 		return out
 	}, nil)
@@ -1833,10 +1833,10 @@ func (a *app) renderServiceUnhealthyStrip(rowMemo *ui.Memo[serviceCardState]) {
 	ui.Row().Key("unhealthy-banner-" + svcID).Style(styleServiceStrip).OnClick(func() {}).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 			ui.Icon(iconAlert).Style(s.Width(13), s.Height(13), s.TextColor(pal.amberText), s.NoShrink(true))
-			ui.Text(func() string { return a.catalogTracked().StatusUnhealthy() }).
+			ui.Text(locales.StatusUnhealthy).
 				Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.amberText), s.NoWrap(true), s.NoShrink(true))
 			ui.Text("·").Style(s.FontSize(11), s.TextColor(pal.amberText.Alpha(0.6)), s.NoWrap(true), s.NoShrink(true))
-			ui.Text(func() string { return a.catalogTracked().NodeUnhealthyDiagnosticTitle() }).
+			ui.Text(locales.NodeUnhealthyDiagnosticTitle).
 				Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.amberText), s.NoWrap(true), s.NoShrink(true))
 			ui.Text(func() string { return diagMemo.Get().hint }).
 				Tooltip(func() string { return diagMemo.Get().hint }).
@@ -1846,7 +1846,7 @@ func (a *app) renderServiceUnhealthyStrip(rowMemo *ui.Memo[serviceCardState]) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 			compactStripButton(
 				"btn-unhealthy-logs-"+svcID,
-				func() string { return a.catalogTracked().ActionLogs() },
+				locales.ActionLogs,
 				pal.textMuted,
 			).
 				Key("btn-unhealthy-logs-" + svcID).
@@ -1859,11 +1859,11 @@ func (a *app) renderServiceUnhealthyStrip(rowMemo *ui.Memo[serviceCardState]) {
 			ui.Show(func() bool { return diagMemo.Get().isWarp }, func() {
 				compactStripButton(
 					"btn-goto-cloudflare-"+svcID,
-					func() string { return a.catalogTracked().ActionGoToCloudflare() },
+					locales.ActionGoToCloudflare,
 					pal.text,
 				).
 					Key("btn-goto-cloudflare-" + svcID).
-					Tooltip(func() string { return a.catalogTracked().ActionGoToCloudflare() }).
+					Tooltip(locales.ActionGoToCloudflare).
 					OnClick(func() { a.setActiveTab(TabCloudflare) })
 			})
 		})

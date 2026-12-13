@@ -15,6 +15,7 @@ import (
 	"naive-client/internal/runner"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/telemetry"
+	"naive-client/locales"
 )
 
 const dashboardVisibleLanes = 4
@@ -498,7 +499,7 @@ func (a *app) renderDashboardPage() {
 		_ = a.sig.gatewayStatusRev.Get()
 		_ = a.sig.trafficMode.Get()
 		_ = a.sig.tailnetRev.Get()
-		_ = a.sig.language.Get()
+		_ = locales.Current()
 		topoView := a.sig.dashboardTopologyView.Get()
 		mapExp := a.sig.dashboardMapExpanded.Get()
 		selMapKey := a.sig.dashboardSelectedMapKey.Get()
@@ -607,7 +608,7 @@ func (a *app) renderDashboardPage() {
 
 	selFilterMemo := ui.NewMemoFunc(func() *dashboardSelectionFilter {
 		snap := dashMemo.Get()
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		selLaneID := a.sig.dashboardSelectedLane.Get()
 		selMapKey := a.sig.dashboardSelectedMapKey.Get()
 		selMapNodeID := a.sig.dashboardSelectedMapNodeID.Get()
@@ -687,12 +688,12 @@ func (a *app) renderDashboardPage() {
 		// Page Header: Title + lightweight global summary | on-demand anomaly capsule when failures exist
 		dsPageHeader("dashboard-header", false, func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				dsPageTitle(func() string { return a.catalogTracked().NavDashboard() })
+				dsPageTitle(locales.NavDashboard)
 				ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
 					ui.ButtonBase().
 						Key("btn-dash-open-active-conns").
 						Label("btn-dash-open-active-conns").
-						Tooltip(func() string { return a.catalogTracked().DashboardHeaderActiveConnsTooltip() }).
+						Tooltip(locales.DashboardHeaderActiveConnsTooltip).
 						Style(
 							s.Padding(2, 6, 2, 6), s.Radius(dsRadiusXS),
 							s.Background(s.Transparent), s.TextColor(pal.textMuted),
@@ -713,14 +714,14 @@ func (a *app) renderDashboardPage() {
 						}).
 						Children(func() {
 							ui.Text(func() string {
-								return a.catalogTracked().DashboardHeaderActiveConns(int(dashMemo.Get().speedSnap.ActiveConns))
+								return locales.DashboardHeaderActiveConns(int(dashMemo.Get().speedSnap.ActiveConns))
 							}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.NoWrap(true))
 						})
 
 					ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
 					ui.Text(func() string {
 						snap := dashMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						return cat.DashboardHeaderTodayTotal(formatBytesCompact(snap.todayDL+snap.todayUL)) +
 							" · " + cat.DashboardHeaderPool(snap.poolOnline, snap.poolTotal)
 					}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
@@ -744,7 +745,7 @@ func (a *app) renderDashboardPage() {
 					Children(func() {
 						ui.Icon(iconAlert).Style(s.Width(12), s.Height(12), s.TextColor(pal.redText))
 						ui.Text(func() string {
-							return a.catalogTracked().DashboardFailureAlertPill(dashMemo.Get().unresolvedFailures)
+							return locales.DashboardFailureAlertPill(dashMemo.Get().unresolvedFailures)
 						}).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.redText), s.NoWrap(true))
 					})
 			})
@@ -886,8 +887,8 @@ func (a *app) renderDashboardTopologyCard(
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
 				if expanded {
-					ui.Text(func() string { return a.catalogTracked().DashboardTopologyTitle() }).
-						Tooltip(func() string { return a.catalogTracked().DashboardTopologyHint() }).
+					ui.Text(locales.DashboardTopologyTitle).
+						Tooltip(locales.DashboardTopologyHint).
 						Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 				} else {
 					ui.Row().Key("dash-topology-view-toggle").Style(
@@ -932,14 +933,14 @@ func (a *app) renderDashboardTopologyCard(
 						}
 						renderViewOpt(
 							"dash-view-lanes", "btn-dash-view-lanes",
-							func() string { return a.catalogTracked().DashboardTopologyViewLanes() },
-							func() string { return a.catalogTracked().DashboardTopologyHint() },
+							locales.DashboardTopologyViewLanes,
+							locales.DashboardTopologyHint,
 							func() bool { return !showMapFn() },
 							dashboardTopologyViewLanes,
 						)
 						renderViewOpt(
 							"dash-view-map", "btn-dash-view-map",
-							func() string { return a.catalogTracked().DashboardTopologyViewMap() },
+							locales.DashboardTopologyViewMap,
 							nil,
 							showMapFn,
 							dashboardTopologyViewMap,
@@ -949,10 +950,10 @@ func (a *app) renderDashboardTopologyCard(
 
 				ui.Box().Style(s.Width(1), s.Height(12), s.Background(pal.borderSubtle), s.NoShrink(true))
 				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.MinWidth(0), s.Shrink(1)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().DashboardHubDNSLabel() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
-					ui.Text(func() string { return a.catalogTracked().DashboardHubDNSValue() }).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+					ui.Text(locales.DashboardHubDNSLabel).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(locales.DashboardHubDNSValue).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
 					ui.Text("·").Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
-					ui.Text(func() string { return a.catalogTracked().DashboardHubBlockedLabel() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(locales.DashboardHubBlockedLabel).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
 					ui.Text(func() string {
 						snap := dashMemo.Get()
 						blockRate := 0.0
@@ -977,7 +978,7 @@ func (a *app) renderDashboardTopologyCard(
 				ui.Show(func() bool {
 					return a.sig.dashboardSelectedLane.Get() != "" || a.sig.dashboardSelectedMapKey.Get() != ""
 				}, func() {
-					dashboardLinkButton("btn-dash-clear-lane", func() string { return a.catalogTracked().DashboardClearFilter() }).
+					dashboardLinkButton("btn-dash-clear-lane", locales.DashboardClearFilter).
 						Key(key + "-reset").
 						OnClick(func() {
 							a.setDashboardSelectedLane("")
@@ -986,7 +987,7 @@ func (a *app) renderDashboardTopologyCard(
 				})
 				if expanded {
 					ui.Show(hasStackMemo.Get, func() {
-						dashboardLinkButton("btn-dash-toggle-expand", func() string { return a.catalogTracked().DashboardCollapseStack() }).
+						dashboardLinkButton("btn-dash-toggle-expand", locales.DashboardCollapseStack).
 							Key(key + "-toggle").
 							OnClick(func() { a.setDashboardLanesExpanded(false) })
 					})
@@ -1259,7 +1260,7 @@ func (a *app) renderDashboardInboundHub(
 						return pal.textDim.Alpha(0.5)
 					})
 					ui.Text(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						switch a.sig.trafficMode.Get() {
 						case "tun":
 							return cat.DashboardHubModeTun()
@@ -1329,18 +1330,18 @@ func (a *app) renderDashboardInboundHub(
 					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 							ui.Box().Style(s.Size(5, 5), s.Radius(dsRadiusPill), s.Background(pal.accent))
-							ui.Text(func() string { return a.catalogTracked().DashboardSpeedDownload() }).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
+							ui.Text(locales.DashboardSpeedDownload).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
 						})
 						ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 							ui.Box().Style(s.Size(5, 5), s.Radius(dsRadiusPill), s.Background(pal.green))
-							ui.Text(func() string { return a.catalogTracked().DashboardSpeedUpload() }).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
+							ui.Text(locales.DashboardSpeedUpload).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
 						})
 					})
 					ui.Text(func() string {
 						sp := dashMemo.Get().speedSnap
 						peak := math.Max(sp.PeakDownloadBps, sp.PeakUploadBps)
 						if peak > 0 {
-							return a.catalogTracked().DashboardSpeedPeak(formatRateCompact(peak))
+							return locales.DashboardSpeedPeak(formatRateCompact(peak))
 						}
 						return "60s"
 					}).Style(s.Font("monospace"), s.FontSize(9.5), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
@@ -1469,7 +1470,7 @@ func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expa
 							renderDashboardWarpBadge(func() string { return laneMemo.Get().PrimaryWarpBadge }, textAlphaFn)
 						})
 						ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
-							ui.Text(func() string { return "· " + a.catalogTracked().DashboardLaneDualBlock() }).Style(
+							ui.Text(func() string { return "· " + locales.DashboardLaneDualBlock() }).Style(
 								s.FontSize(dsFontMicro),
 								s.TextColor(func() s.Color { return pal.textDim.Alpha(textAlphaFn()) }),
 								s.NoWrap(true), s.NoShrink(true),
@@ -1492,7 +1493,7 @@ func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expa
 				ui.Row().Style(s.Width(164), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
 						ui.Text(func() string {
-							return a.catalogTracked().DashboardLaneBlockedCount(formatCompactInt(laneMemo.Get().BlockedHits))
+							return locales.DashboardLaneBlockedCount(formatCompactInt(laneMemo.Get().BlockedHits))
 						}).Style(
 							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
 							s.TextColor(func() s.Color {
@@ -1548,7 +1549,7 @@ func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expa
 				ui.Row().Style(s.Width(146), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).Children(func() {
 					ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
 						ui.Text(func() string {
-							return a.catalogTracked().DashboardLaneBlockedRate(fmt.Sprintf("%.1f", laneMemo.Get().BlockedRatePct))
+							return locales.DashboardLaneBlockedRate(fmt.Sprintf("%.1f", laneMemo.Get().BlockedRatePct))
 						}).Style(
 							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
 							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
@@ -1623,7 +1624,7 @@ func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneIte
 					ui.Row().Style(s.Width(128), s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(func() {
 						hollowStatusDot(pal.textDim)
 						ui.Text(func() string {
-							return a.catalogTracked().DashboardStackedLabel(sumMemo.Get().count)
+							return locales.DashboardStackedLabel(sumMemo.Get().count)
 						}).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 					})
 					ui.Text(func() string { return sumMemo.Get().previewNames }).
@@ -1670,7 +1671,7 @@ func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneIte
 							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
 						)
 					})
-					ui.Text(func() string { return a.catalogTracked().DashboardUnstackAction() }).
+					ui.Text(locales.DashboardUnstackAction).
 						Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true), s.NoShrink(true))
 				})
 			})
@@ -1825,26 +1826,26 @@ func (a *app) renderDashboardFailureDrawer() {
 			}, func() {
 				dsDrawerHeader(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().DashboardFailureTitle() }).
+						ui.Text(locales.DashboardFailureTitle).
 							Style(s.FontSize(dsFontDrawerTitle), s.FontWeight(s.Bold), s.TextColor(pal.text), s.NoWrap(true))
 						ui.Show(func() bool { return len(failMemo.Get()) > 0 }, func() {
-							tagPill(func() string { return a.catalogTracked().DashboardFailureUnresolved(len(failMemo.Get())) }, pal.redText, pal.redBg)
+							tagPill(func() string { return locales.DashboardFailureUnresolved(len(failMemo.Get())) }, pal.redText, pal.redBg)
 						})
 						ui.Show(func() bool { return len(failMemo.Get()) == 0 }, func() {
-							tagPill(func() string { return a.catalogTracked().DashboardFailureAllClear() }, pal.greenText, pal.greenBg)
+							tagPill(locales.DashboardFailureAllClear, pal.greenText, pal.greenBg)
 						})
 					})
 				}, func() {
-					quietRowIconButton(iconClose, func() string { return a.catalogTracked().NodeDrawerClose() }, false, false).
+					quietRowIconButton(iconClose, locales.NodeDrawerClose, false, false).
 						Key("btn-dash-fm-close").
-						Tooltip(func() string { return a.catalogTracked().NodeDrawerClose() }).
+						Tooltip(locales.NodeDrawerClose).
 						OnClick(func() { a.setDashboardFailureDrawerOpen(false) })
 				})
 
 				dsDrawerBody("dash-failure-drawer-scroll", a.dashboardFailureScroll, func() {
 					ui.Show(func() bool { return len(failMemo.Get()) == 0 }, func() {
 						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(40, 16, 40, 16)).Children(func() {
-							ui.Text(func() string { return a.catalogTracked().DashboardFailureEmpty() }).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
+							ui.Text(locales.DashboardFailureEmpty).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
 						})
 					})
 
@@ -1868,7 +1869,7 @@ func (a *app) renderDashboardFailureDrawer() {
 
 									ui.Text(func() string {
 										cur := itemMemo.Get()
-										cat := a.catalogTracked()
+										cat := locales.Current()
 										catLabel := cat.DashboardFailureCatProxy()
 										switch cur.Category {
 										case telemetry.FailureDirect:
@@ -1890,7 +1891,7 @@ func (a *app) renderDashboardFailureDrawer() {
 								})
 
 								compactStripButton("btn-dash-fm-fix-"+target, func() string {
-									cat := a.catalogTracked()
+									cat := locales.Current()
 									if itemMemo.Get().RecommendedAction == "DIRECT" {
 										return cat.DashboardFailureSuggestDirect()
 									}
@@ -1925,12 +1926,12 @@ func (a *app) renderDashboardFailureDrawer() {
 								a.setDashboardFailureDrawerOpen(false)
 							}).
 							Children(func() {
-								ui.Text(func() string { return a.catalogTracked().DashboardFailureDismissAll() }).
+								ui.Text(locales.DashboardFailureDismissAll).
 									Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
 							})
 					})
 				}, func() {
-					dashboardLinkButton("btn-dash-fm-open-insights", func() string { return a.catalogTracked().DashboardFailureOpenInsights() }).
+					dashboardLinkButton("btn-dash-fm-open-insights", locales.DashboardFailureOpenInsights).
 						Key("btn-dash-fm-open-insights").
 						OnClick(func() {
 							a.setDashboardFailureDrawerOpen(false)
@@ -2026,10 +2027,10 @@ func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSel
 		// Header + Full Stats Link
 		ui.Row().Style(s.Height(22), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardAppsTitle() }).
+				ui.Text(locales.DashboardAppsTitle).
 					Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 				ui.Text(func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					rangeLabel := cat.DashboardAppsRangeToday()
 					if sf := selFilterMemo.Get(); sf != nil {
 						return cat.DashboardAppsFocus(sf.Label, rangeLabel)
@@ -2037,7 +2038,7 @@ func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSel
 					return fmt.Sprintf("%s %s", rangeLabel, formatBytesCompact(appsSnapMemo.Get().totalBytes))
 				}).Style(s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 			})
-			dashboardLinkButton("btn-dash-full-traffic-stats", func() string { return a.catalogTracked().DashboardAppsFullStats() }).
+			dashboardLinkButton("btn-dash-full-traffic-stats", locales.DashboardAppsFullStats).
 				Key("btn-dash-full-traffic-stats").
 				OnClick(func() {
 					a.setInsightsSubTab(1)
@@ -2063,20 +2064,20 @@ func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSel
 			s.Align(s.Center),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle), s.NoShrink(true),
 		).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().DashboardAppsColApp() }).
+			ui.Text(locales.DashboardAppsColApp).
 				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Grow(1), s.MinWidth(104), s.SingleLine(true), s.Ellipsis("…"))
 			ui.Show(func() bool { return metricsMemo.Get().showLane }, func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardAppsColLane() }).Style(
+				ui.Text(locales.DashboardAppsColLane).Style(
 					s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim),
 					s.Width(func() s.Length { return s.Px(metricsMemo.Get().laneColW) }),
 					s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true),
 				)
 			})
 			ui.Show(func() bool { return metricsMemo.Get().showShare }, func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardAppsColShare() }).
+				ui.Text(locales.DashboardAppsColShare).
 					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(56), s.NoWrap(true), s.NoShrink(true))
 			})
-			ui.Text(func() string { return a.catalogTracked().DashboardAppsColTraffic() }).Style(
+			ui.Text(locales.DashboardAppsColTraffic).Style(
 				s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim),
 				s.Width(func() s.Length { return s.Px(metricsMemo.Get().trafficColW) }),
 				s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true),
@@ -2085,7 +2086,7 @@ func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSel
 
 		ui.Show(func() bool { return len(appsListMemo.Get()) == 0 }, func() {
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardAppsEmpty() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
+				ui.Text(locales.DashboardAppsEmpty).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
 			})
 		})
 
@@ -2317,13 +2318,13 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 		// Header
 		ui.Row().Style(s.Height(22), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardEwmaTitle() }).
+				ui.Text(locales.DashboardEwmaTitle).
 					Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 
 				helpBtn := ui.ButtonBase().
 					Key("btn-dash-ewma-help").
 					Label("btn-dash-ewma-help").
-					Tooltip(func() string { return a.catalogTracked().DashboardEwmaFormula() }).
+					Tooltip(locales.DashboardEwmaFormula).
 					Style(
 						s.Size(18, 18), s.Radius(dsRadiusPill),
 						s.Align(s.Center), s.Justify(s.Center),
@@ -2339,20 +2340,20 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 					})
 
 				dsHelpPopover(helpBtn, a.sig.dashboardEwmaHelpOpen, 300, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
-					ui.Text(func() string { return a.catalogTracked().DashboardEwmaHelpTitle() }).
+					ui.Text(locales.DashboardEwmaHelpTitle).
 						Style(s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.TextColor(pal.text))
 					ui.Row().Style(s.Padding(4, 8, 4, 8), s.Radius(dsRadiusXS), s.Background(pal.codeBg), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().DashboardEwmaFormula() }).
+						ui.Text(locales.DashboardEwmaFormula).
 							Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.accentText))
 					})
-					ui.Text(func() string { return a.catalogTracked().DashboardEwmaHelpDesc() }).
+					ui.Text(locales.DashboardEwmaHelpDesc).
 						Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(dsLineHeightBody))
 				})
 				ui.Watch(a.sig.dashboardEwmaHelpOpen.Get, func(v, _ bool) {
 					a.dashboardEwmaHelpOpen = v
 				})
 			})
-			dashboardLinkButton("btn-dash-manage-nodes", func() string { return a.catalogTracked().DashboardManageNodes() }).
+			dashboardLinkButton("btn-dash-manage-nodes", locales.DashboardManageNodes).
 				Key("btn-dash-manage-nodes").
 				OnClick(func() { a.setActiveTab(TabNodes) })
 		})
@@ -2362,37 +2363,37 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 			s.Width(s.Fill), s.Height(22), s.Padding(0, 6, 6, 6), s.Gap(ewmaGap), s.Align(s.Center),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle), s.NoShrink(true),
 		).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().DashboardEwmaColNode() }).
+			ui.Text(locales.DashboardEwmaColNode).
 				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Grow(1), s.MinWidth(104), s.SingleLine(true), s.Ellipsis("…"))
-			ui.Text(func() string { return a.catalogTracked().DashboardEwmaColEWMA() }).
+			ui.Text(locales.DashboardEwmaColEWMA).
 				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(ewmaColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
 			ui.Show(func() bool { return colsMemo.Get().showSR }, func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardEwmaColSR() }).
+				ui.Text(locales.DashboardEwmaColSR).
 					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(srColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
 			})
 			ui.Show(func() bool { return colsMemo.Get().showScore }, func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardEwmaColScore() }).
+				ui.Text(locales.DashboardEwmaColScore).
 					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(scoreColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
 			})
 			ui.Show(func() bool { return colsMemo.Get().showCircuit }, func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardEwmaColCircuit() }).
+				ui.Text(locales.DashboardEwmaColCircuit).
 					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(circuitColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
 			})
-			ui.Text(func() string { return a.catalogTracked().DashboardEwmaColAction() }).
+			ui.Text(locales.DashboardEwmaColAction).
 				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(actionColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
 		})
 
 		ui.Show(func() bool { return len(poolNodesMemo.Get()) == 0 }, func() {
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 				ui.Text(func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if dashMemo.Get().poolTotal > 0 {
 						return cat.DashboardEwmaEmptyRunning()
 					}
 					return cat.DashboardEwmaEmpty()
 				}).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
 				ui.Show(func() bool { return dashMemo.Get().poolTotal > 0 }, func() {
-					dashboardLinkButton("btn-dash-empty-open-nodes", func() string { return a.catalogTracked().DashboardManageNodes() }).
+					dashboardLinkButton("btn-dash-empty-open-nodes", locales.DashboardManageNodes).
 						Key("btn-dash-empty-open-nodes").
 						OnClick(func() { a.setActiveTab(TabNodes) })
 				})
@@ -2614,7 +2615,7 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 													s.Background(func() s.Color { return pal.redBg.Alpha(alphaFn()) }),
 													s.NoShrink(true),
 												).Children(func() {
-													ui.Text(func() string { return a.catalogTracked().DashboardEwmaCircuitOpen() }).Style(
+													ui.Text(locales.DashboardEwmaCircuitOpen).Style(
 														s.FontSize(10), s.FontWeight(s.Semibold),
 														s.TextColor(func() s.Color { return pal.redText.Alpha(alphaFn()) }),
 														s.NoWrap(true),
@@ -2630,7 +2631,7 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 													s.Background(func() s.Color { return pal.amberBg.Alpha(alphaFn()) }),
 													s.NoShrink(true),
 												).Children(func() {
-													ui.Text(func() string { return a.catalogTracked().DashboardEwmaCircuitHalfOpen() }).Style(
+													ui.Text(locales.DashboardEwmaCircuitHalfOpen).Style(
 														s.FontSize(10), s.FontWeight(s.Semibold),
 														s.TextColor(func() s.Color { return pal.amberText.Alpha(alphaFn()) }),
 														s.NoWrap(true),
@@ -2660,7 +2661,7 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 											Key("btn-dash-probe-"+svcID).
 											Label("btn-dash-probe-"+svcID).
 											AccessDisabled(dimmedFn).
-											Tooltip(func() string { return a.catalogTracked().DashboardEwmaProbeTooltip(nodeMemo.Get().Service.Name) }).
+											Tooltip(func() string { return locales.DashboardEwmaProbeTooltip(nodeMemo.Get().Service.Name) }).
 											Style(
 												s.Width(dsHeightRowAction), s.Height(dsHeightRowAction), s.Radius(dsRadiusSM),
 												s.Align(s.Center), s.Justify(s.Center),

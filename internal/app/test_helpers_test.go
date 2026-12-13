@@ -166,6 +166,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 
 	a.setUIQueueEnabled(true)
 	tt := ui.NewTester(a.view, 900, 660)
+	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
 		tt.Close()
 		if a.getGateway() != nil || a.getTunDevice() != nil || a.hasSysproxyWorker() {
@@ -178,6 +179,16 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	})
 	tt.Frame()
 	return a, tt, binPath
+}
+
+func bindTesterLocale(t *testing.T, a *app, tt *ui.Tester) {
+	t.Helper()
+	a.localeSetter = tt.SetLocale
+	tt.SetLocale("")
+	tt.SetLocale(locales.ResolveLocale(a.state.Language))
+	t.Cleanup(func() {
+		tt.SetLocale("")
+	})
 }
 
 func assertGraphHealthy(t *testing.T, tt *ui.Tester) {

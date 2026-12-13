@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"naive-client/internal/config"
@@ -340,11 +341,13 @@ func TestTailnetUI_TunModeDoesNotReRequestTunDevice(t *testing.T) {
 	if !a.state.TailnetExposeMixedPort {
 		t.Fatal("expected TailnetExposeMixedPort to be enabled")
 	}
+	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
+		return a.getGateway() != nil && !a.isGatewayStarting()
+	}) {
+		t.Fatal("expected gateway to remain running in TUN mode after Tailnet update")
+	}
 	if tunRequestCount != 1 || tunCloseCount != 0 {
 		t.Fatalf("toggling Tailnet sharing switch in TUN mode re-requested/closed TUN device: requests=%d, closes=%d", tunRequestCount, tunCloseCount)
-	}
-	if a.gateway == nil {
-		t.Fatal("expected gateway to remain running in TUN mode after Tailnet update")
 	}
 }
 

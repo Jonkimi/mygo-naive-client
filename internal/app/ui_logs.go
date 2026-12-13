@@ -8,6 +8,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
+	"naive-client/locales"
 )
 
 type logsPageViewState struct {
@@ -106,11 +107,11 @@ func (a *app) renderLogsPage() {
 		// Layer 1: Unified Header (Title + Segmented Sub-Tab + Live Status | Engine Level Select + Actions)
 		dsPageHeader("logs-header", true, func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				dsPageTitle(func() string { return a.catalogTracked().LogsPageTitle() })
+				dsPageTitle(locales.LogsPageTitle)
 
 				segmentedOptions(a.sig.logsSubTab, []segmentedOption{
-					{LabelFn: func() string { return a.catalogTracked().LogsTabGateway() }},
-					{LabelFn: func() string { return a.catalogTracked().LogsTabNodes() }},
+					{LabelFn: locales.LogsTabGateway},
+					{LabelFn: locales.LogsTabNodes},
 				}, func() {
 					a.logsSubTab = a.sig.logsSubTab.Peek()
 					a.logsPaused = false
@@ -130,7 +131,7 @@ func (a *app) renderLogsPage() {
 						return pal.green
 					})
 					ui.Text(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if stateMemo.Get().paused {
 							return cat.LogsStatusPaused()
 						}
@@ -148,7 +149,7 @@ func (a *app) renderLogsPage() {
 					ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
 					ui.Text(func() string {
 						st := stateMemo.Get()
-						return a.catalogTracked().LogsLineCount(len(st.filteredEntries), len(st.rawEntries))
+						return locales.LogsLineCount(len(st.filteredEntries), len(st.rawEntries))
 					}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 				})
 			})
@@ -158,7 +159,7 @@ func (a *app) renderLogsPage() {
 				a.renderLogsEngineLevelSelect()
 
 				pauseLabel := func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if stateMemo.Get().paused {
 						return cat.LogsActionResume()
 					}
@@ -180,10 +181,10 @@ func (a *app) renderLogsPage() {
 				copyDimmed := func() bool { return len(stateMemo.Get().filteredEntries) == 0 }
 				quietToolbarButtonReactive(
 					iconCopy,
-					func() string { return a.catalogTracked().LogCopy() },
+					locales.LogCopy,
 					copyDimmed,
 				).Key("btn-logs-copy").
-					Label(func() string { return a.catalogTracked().LogCopy() }).
+					Label(locales.LogCopy).
 					Disabled(copyDimmed).
 					DimDisabled(false).
 					OnClick(func() {
@@ -197,10 +198,10 @@ func (a *app) renderLogsPage() {
 				clearDimmed := func() bool { return len(stateMemo.Get().rawEntries) == 0 }
 				quietToolbarButtonReactive(
 					iconTrash,
-					func() string { return a.catalogTracked().LogClear() },
+					locales.LogClear,
 					clearDimmed,
 				).Key("btn-logs-clear").
-					Label(func() string { return a.catalogTracked().LogClear() }).
+					Label(locales.LogClear).
 					Disabled(clearDimmed).
 					DimDisabled(false).
 					OnClick(func() {
@@ -233,7 +234,7 @@ func (a *app) renderLogsPage() {
 					return st.subTab == 1 && !st.hasServices
 				}, func() {
 					ui.Box().Style(s.Padding(12)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().LogsNoNodes() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+						ui.Text(locales.LogsNoNodes).Style(s.FontSize(12), s.TextColor(pal.textDim))
 					})
 				})
 
@@ -242,7 +243,7 @@ func (a *app) renderLogsPage() {
 					return !(st.subTab == 1 && !st.hasServices) && len(st.rawEntries) == 0
 				}, func() {
 					ui.Box().Style(s.Padding(12)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().LogsEmpty() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+						ui.Text(locales.LogsEmpty).Style(s.FontSize(12), s.TextColor(pal.textDim))
 					})
 				})
 
@@ -251,7 +252,7 @@ func (a *app) renderLogsPage() {
 					return !(st.subTab == 1 && !st.hasServices) && len(st.rawEntries) > 0 && len(st.filteredEntries) == 0
 				}, func() {
 					ui.Box().Style(s.Padding(12)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().LogsNoMatch() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+						ui.Text(locales.LogsNoMatch).Style(s.FontSize(12), s.TextColor(pal.textDim))
 					})
 				})
 
@@ -284,10 +285,10 @@ func (a *app) renderLogsEngineLevelSelect() {
 		key   string
 		label func() string
 	}{
-		{"debug", func() string { return a.catalogTracked().LogsLevelDebug() }},
-		{"info", func() string { return a.catalogTracked().LogsLevelInfo() }},
-		{"warn", func() string { return a.catalogTracked().LogsLevelWarn() }},
-		{"error", func() string { return a.catalogTracked().LogsLevelError() }},
+		{"debug", locales.LogsLevelDebug},
+		{"info", locales.LogsLevelInfo},
+		{"warn", locales.LogsLevelWarn},
+		{"error", locales.LogsLevelError},
 	}
 
 	activeLabel := func() string {
@@ -297,14 +298,14 @@ func (a *app) renderLogsEngineLevelSelect() {
 				return item.label()
 			}
 		}
-		return a.catalogTracked().LogsLevelInfo()
+		return locales.LogsLevelInfo()
 	}
 
 	sel := ui.SelectBase(a.sig.logsEngineLevel)
 	sel.Trigger.
 		Key("select-engine-level").
 		Label("select-engine-level").
-		Tooltip(func() string { return a.catalogTracked().LogsEngineLevelLabel() }).
+		Tooltip(locales.LogsEngineLevelLabel).
 		Style(
 			s.Height(32), s.Padding(0, 10, 0, 10), s.Radius(8),
 			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
@@ -315,7 +316,7 @@ func (a *app) renderLogsEngineLevelSelect() {
 		}).
 		Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().LogsEngineLevelLabel() }).Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
+				ui.Text(locales.LogsEngineLevelLabel).Style(s.FontSize(11), s.TextColor(pal.textDim), s.NoWrap(true))
 				ui.Text(activeLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.NoWrap(true))
 				ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
 			})
@@ -371,11 +372,11 @@ func (a *app) renderLogsFilterToolbar(effectiveNodeID *ui.Memo[string]) {
 	})
 
 	lvlOpts := []segmentedOption{
-		{LabelFn: func() string { return a.catalogTracked().LogsLevelAll() }, A11yLabel: "btn-logs-filter-all", ActiveColor: pal.text},
-		{LabelFn: func() string { return a.catalogTracked().LogsLevelInfo() }, A11yLabel: "btn-logs-filter-info", ActiveColor: pal.accentText},
-		{LabelFn: func() string { return a.catalogTracked().LogsLevelWarn() }, A11yLabel: "btn-logs-filter-warn", ActiveColor: pal.amberText},
-		{LabelFn: func() string { return a.catalogTracked().LogsLevelError() }, A11yLabel: "btn-logs-filter-error", ActiveColor: pal.redText},
-		{LabelFn: func() string { return a.catalogTracked().LogsLevelDebug() }, A11yLabel: "btn-logs-filter-debug", ActiveColor: pal.textMuted},
+		{LabelFn: locales.LogsLevelAll, A11yLabel: "btn-logs-filter-all", ActiveColor: pal.text},
+		{LabelFn: locales.LogsLevelInfo, A11yLabel: "btn-logs-filter-info", ActiveColor: pal.accentText},
+		{LabelFn: locales.LogsLevelWarn, A11yLabel: "btn-logs-filter-warn", ActiveColor: pal.amberText},
+		{LabelFn: locales.LogsLevelError, A11yLabel: "btn-logs-filter-error", ActiveColor: pal.redText},
+		{LabelFn: locales.LogsLevelDebug, A11yLabel: "btn-logs-filter-debug", ActiveColor: pal.textMuted},
 	}
 
 	ui.Row().Key("logs-filter-toolbar").Style(
@@ -391,9 +392,9 @@ func (a *app) renderLogsFilterToolbar(effectiveNodeID *ui.Memo[string]) {
 			})
 
 			ui.SearchField(a.sig.logsSearchQuery).
-				Placeholder(func() string { return a.catalogTracked().LogsSearchPlaceholder() }).
+				Placeholder(locales.LogsSearchPlaceholder).
 				Key("input-logs-search").
-				Label(func() string { return a.catalogTracked().LogsSearchPlaceholder() }).
+				Label(locales.LogsSearchPlaceholder).
 				Style(
 					s.Height(28), s.Radius(7), s.FontSize(11),
 					s.MinWidth(100), s.Grow(1), s.MaxWidth(260),
@@ -433,9 +434,9 @@ func (a *app) renderGatewaySourceTrack() {
 	})
 
 	srcOpts := []segmentedOption{
-		{LabelFn: func() string { return a.catalogTracked().LogsSourceAll() }},
-		{LabelFn: func() string { return a.catalogTracked().LogsSourceGateway() }},
-		{LabelFn: func() string { return a.catalogTracked().LogsSourceSystem() }},
+		{LabelFn: locales.LogsSourceAll},
+		{LabelFn: locales.LogsSourceGateway},
+		{LabelFn: locales.LogsSourceSystem},
 	}
 
 	ui.Row().Style(s.NoShrink(true)).Children(func() {
@@ -473,7 +474,7 @@ func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
 			s.Padding(4, 10, 4, 10), s.Radius(7),
 			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 		).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().LogsNoNodes() }).Style(s.FontSize(11), s.TextColor(pal.textDim))
+			ui.Text(locales.LogsNoNodes).Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 	})
 
@@ -514,7 +515,7 @@ func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
 		sel.Trigger.
 			Key("select-logs-node").
 			Label("select-logs-node").
-			Tooltip(func() string { return a.catalogTracked().LogsNodeSelectorLabel() }).
+			Tooltip(locales.LogsNodeSelectorLabel).
 			Style(
 				s.Height(28), s.Padding(0, 10, 0, 10), s.Radius(7),
 				s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),

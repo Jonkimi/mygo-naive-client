@@ -18,6 +18,7 @@ import (
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
 	"naive-client/internal/telemetry"
+	"naive-client/locales"
 )
 
 const (
@@ -2194,7 +2195,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					Key(keyPrefix+"-origin").
 					Label(keyPrefix+"-origin").
 					Tooltip(func() string {
-						return formatOriginMapTooltip(sceneMemo.Get(), a.catalogTracked())
+						return formatOriginMapTooltip(sceneMemo.Get(), locales.Current())
 					}).
 					Style(
 						s.Position(s.Absolute),
@@ -2267,7 +2268,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						Key(btnLabel).
 						Label(btnLabel).
 						Tooltip(func() string {
-							return formatMapClusterTooltip(clStore.Get(), a.catalogTracked())
+							return formatMapClusterTooltip(clStore.Get(), locales.Current())
 						}).
 						Style(
 							s.Position(s.Absolute),
@@ -2309,7 +2310,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						s.Background(pal.card.Alpha(0.88)),
 						s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 					).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().DashboardMapEmptyHint() }).
+						ui.Text(locales.DashboardMapEmptyHint).
 							Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.NoWrap(true))
 					})
 				})
@@ -2324,7 +2325,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					mapGlassIconButton(
 						"dash-map-compact-fit-btn",
 						"btn-dash-map-compact-fit",
-						func() string { return a.catalogTracked().DashboardMapFitView() },
+						locales.DashboardMapFitView,
 						iconFitView,
 						nil,
 					).OnClick(func() {
@@ -2336,7 +2337,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				mapGlassIconButton(
 					"dash-map-expand-btn",
 					"btn-dash-expand-map",
-					func() string { return a.catalogTracked().DashboardMapExpand() },
+					locales.DashboardMapExpand,
 					iconExpand,
 					nil,
 				).OnClick(func() {
@@ -2351,7 +2352,7 @@ func (a *app) renderDashboardTrajectoryMap(
 			canZoomOutFn := func() bool { return vpMemo.Get().win != globalMapGeoWindow }
 
 			fitTooltipFn := func() string {
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				v := vpMemo.Get()
 				innerAspect := float32(worldMapAspect)
 				if v.hasBounds {
@@ -2382,7 +2383,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					ui.ButtonBase().
 						Key("dash-map-exp-zoom-pill").
 						Label("btn-dash-map-zoom-reset").
-						Tooltip(func() string { return a.catalogTracked().DashboardMapFitView() }).
+						Tooltip(locales.DashboardMapFitView).
 						Material(glass.Blur{Radius: 8}).
 						Style(
 							s.Height(26), s.Padding(0, 8, 0, 8), s.Radius(dsRadiusSM),
@@ -2406,7 +2407,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				mapGlassIconButton(
 					"dash-map-exp-zoom-in",
 					"btn-dash-map-zoom-in",
-					func() string { return a.catalogTracked().DashboardMapZoomIn() },
+					locales.DashboardMapZoomIn,
 					iconPlus,
 					func() bool { return !canZoomInFn() },
 				).OnClick(func() {
@@ -2427,7 +2428,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				mapGlassIconButton(
 					"dash-map-exp-zoom-out",
 					"btn-dash-map-zoom-out",
-					func() string { return a.catalogTracked().DashboardMapZoomOut() },
+					locales.DashboardMapZoomOut,
 					iconMinus,
 					func() bool { return !canZoomOutFn() },
 				).OnClick(func() {
@@ -2508,14 +2509,14 @@ func (a *app) renderDashboardTrajectoryMap(
 			).
 			PassThrough(true).
 			Children(func() {
-				mapOriginLegendItem(func() string { return a.catalogTracked().DashboardMapLegendOrigin() })
+				mapOriginLegendItem(locales.DashboardMapLegendOrigin)
 				ui.Show(hasAnyRelayMemo.Get, func() {
-					mapRelayLegendItem(func() string { return a.catalogTracked().DashboardMapLegendRelay() })
+					mapRelayLegendItem(locales.DashboardMapLegendRelay)
 				})
-				mapLegendItem(pal.accent, func() string { return a.catalogTracked().DashboardSpeedDownload() }, pal.textDim)
-				mapLegendItem(pal.green, func() string { return a.catalogTracked().DashboardSpeedUpload() }, pal.textDim)
-				mapLegendItem(pal.amber, func() string { return a.catalogTracked().DashboardMapLegendWarp() }, pal.textDim)
-				mapLegendItem(pal.red, func() string { return a.catalogTracked().DashboardMapLegendFault() }, pal.textDim)
+				mapLegendItem(pal.accent, locales.DashboardSpeedDownload, pal.textDim)
+				mapLegendItem(pal.green, locales.DashboardSpeedUpload, pal.textDim)
+				mapLegendItem(pal.amber, locales.DashboardMapLegendWarp, pal.textDim)
+				mapLegendItem(pal.red, locales.DashboardMapLegendFault, pal.textDim)
 			})
 	})
 }
@@ -2791,7 +2792,7 @@ func (a *app) renderDashboardExpandedMapOverlay(
 						// Panoramic Header
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
 							ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
-								ui.Text(func() string { return a.catalogTracked().DashboardMapExpandedTitle() }).
+								ui.Text(locales.DashboardMapExpandedTitle).
 									Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 								ui.Box().Style(s.Width(1), s.Height(12), s.Background(pal.borderSubtle), s.NoShrink(true))
 								ui.Text(func() string {
@@ -2799,7 +2800,7 @@ func (a *app) renderDashboardExpandedMapOverlay(
 									return fmt.Sprintf("↓ %s · ↑ %s · %s",
 										formatRateCompact(snap.CurrentDownloadBps),
 										formatRateCompact(snap.CurrentUploadBps),
-										a.catalogTracked().DashboardHeaderActiveConns(int(snap.ActiveConns)),
+										locales.DashboardHeaderActiveConns(int(snap.ActiveConns)),
 									)
 								}).Style(
 									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
@@ -2809,11 +2810,11 @@ func (a *app) renderDashboardExpandedMapOverlay(
 
 							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 								ui.Show(func() bool { return a.sig.dashboardSelectedMapKey.Get() != "" }, func() {
-									dashboardLinkButton("btn-dash-clear-lane", func() string { return a.catalogTracked().DashboardClearFilter() }).
+									dashboardLinkButton("btn-dash-clear-lane", locales.DashboardClearFilter).
 										Key("dash-map-exp-clear").
 										OnClick(func() { a.setDashboardSelectedMap("", "") })
 								})
-								dashboardLinkButton("btn-dash-close-map-expand", func() string { return a.catalogTracked().DashboardMapCollapse() }).
+								dashboardLinkButton("btn-dash-close-map-expand", locales.DashboardMapCollapse).
 									Key("dash-map-exp-close").
 									OnClick(func() { a.setDashboardMapExpanded(false) })
 							})
@@ -2845,7 +2846,7 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 		).
 		Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6), s.NoShrink(true)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().DashboardMapExitsTitle() }).
+				ui.Text(locales.DashboardMapExitsTitle).
 					Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 				ui.Text(func() string {
 					sc := sceneMemo.Get()
@@ -2870,7 +2871,7 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 							sc := sceneMemo.Get()
 							return len(sc.Exits) == 0 && sc.DirectRateBps <= 0 && sc.TailnetRateBps <= 0
 						}, func() {
-							ui.Text(func() string { return a.catalogTracked().DashboardMapEmptyHint() }).
+							ui.Text(locales.DashboardMapEmptyHint).
 								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
 						})
 
@@ -2967,7 +2968,7 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 
 											ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 												ui.Show(func() bool { return ndMemo.Get().IsBroken }, func() {
-													tagPill(func() string { return a.catalogTracked().DashboardMapFaultStatus() }, pal.redText, pal.redBg)
+													tagPill(locales.DashboardMapFaultStatus, pal.redText, pal.redBg)
 												})
 												ui.Show(func() bool {
 													cur := ndMemo.Get()
@@ -3080,7 +3081,7 @@ func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTai
 							renderDashboardRegionBadge(code)
 						})
 						ui.Text(func() string {
-							cat := a.catalogTracked()
+							cat := locales.Current()
 							if isTailnet {
 								return cat.DashboardLaneTailnet()
 							}
@@ -3109,7 +3110,7 @@ func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTai
 					)
 				})
 				ui.Text(func() string {
-					sub := a.catalogTracked().DashboardMapLegendOrigin()
+					sub := locales.DashboardMapLegendOrigin()
 					if city := sceneMemo.Get().Origin.City; city != "" {
 						return sub + " · " + city
 					}

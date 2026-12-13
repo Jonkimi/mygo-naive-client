@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/tailnet"
+	"naive-client/locales"
 )
 
 type tailnetPageViewState struct {
@@ -48,7 +49,7 @@ func (a *app) renderTailnetPage() {
 		dsPageHeader("tailnet-header", true, func() {
 			ui.Column().Style(s.MinWidth(0), s.Shrink(1), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-					dsPageTitle(func() string { return a.catalogTracked().TailnetTitle() })
+					dsPageTitle(locales.TailnetTitle)
 
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 						isOff := func() bool {
@@ -58,7 +59,7 @@ func (a *app) renderTailnetPage() {
 
 						ui.Show(isOff, func() {
 							hollowStatusDot(pal.textDim.Alpha(0.5))
-							ui.Text(func() string { return a.catalogTracked().TailnetModeOff() }).
+							ui.Text(locales.TailnetModeOff).
 								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
 						})
 
@@ -75,7 +76,7 @@ func (a *app) renderTailnetPage() {
 							})
 							ui.Text(func() string {
 								vm := stateMemo.Get()
-								cat := a.catalogTracked()
+								cat := locales.Current()
 								if vm.st.ActiveMode == tailnet.ModeHost {
 									return cat.TailnetModeHost()
 								}
@@ -94,20 +95,20 @@ func (a *app) renderTailnetPage() {
 							ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
 							ui.Text(func() string {
 								vm := stateMemo.Get()
-								return a.catalogTracked().TailnetOnlinePeersSummary(vm.onlineCount, len(vm.st.Peers))
+								return locales.TailnetOnlinePeersSummary(vm.onlineCount, len(vm.st.Peers))
 							}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 						})
 					})
 				})
-				ui.Text(func() string { return a.catalogTracked().TailnetSubtitle() }).
+				ui.Text(locales.TailnetSubtitle).
 					Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 			})
 		}, func() {
 			modeOpts := []segmentedOption{
-				{LabelFn: func() string { return a.catalogTracked().TailnetModeAuto() }},
-				{LabelFn: func() string { return a.catalogTracked().TailnetModeHost() }},
-				{LabelFn: func() string { return a.catalogTracked().TailnetModeEmbedded() }},
-				{LabelFn: func() string { return a.catalogTracked().TailnetModeOff() }},
+				{LabelFn: locales.TailnetModeAuto},
+				{LabelFn: locales.TailnetModeHost},
+				{LabelFn: locales.TailnetModeEmbedded},
+				{LabelFn: locales.TailnetModeOff},
 			}
 			ui.Row().Style(s.NoShrink(true)).Children(func() {
 				segmentedOptions(a.sig.tailnetModeIdx, modeOpts, func() {
@@ -185,7 +186,7 @@ func (a *app) renderTailnetAuthBanner(stateMemo *ui.Memo[tailnetPageViewState]) 
 		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 			ui.Icon(iconAlert).Style(s.Width(16), s.Height(16), s.TextColor(pal.accent), s.NoShrink(true))
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().TailnetStatusNeedsLogin() }).
+				ui.Text(locales.TailnetStatusNeedsLogin).
 					Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 				ui.Text(func() string { return stateMemo.Get().st.AuthURL }).
 					Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
@@ -203,11 +204,11 @@ func (a *app) renderTailnetAuthBanner(stateMemo *ui.Memo[tailnetPageViewState]) 
 					openBrowserURL(stateMemo.Peek().st.AuthURL)
 				}).
 				Children(func() {
-					ui.Text(func() string { return a.catalogTracked().TailnetLoginBtn() }).
+					ui.Text(locales.TailnetLoginBtn).
 						Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.RGB(255, 255, 255)), s.NoWrap(true))
 				})
 
-			quietToolbarButton(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, false).
+			quietToolbarButton(iconCopy, locales.BtnCopy, false).
 				Key("btn-copy-auth-url").
 				Label("btn-copy-auth-url").
 				Style(s.Height(28)).
@@ -230,9 +231,9 @@ func (a *app) renderTailnetErrorBanner(stateMemo *ui.Memo[tailnetPageViewState])
 				Style(s.FontSize(12), s.TextColor(pal.redText), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 		})
 
-		compactStripButton("btn-copy-tailnet-error", func() string { return a.catalogTracked().BtnCopy() }, pal.textMuted).
+		compactStripButton("btn-copy-tailnet-error", locales.BtnCopy, pal.textMuted).
 			Key("btn-copy-tailnet-error").
-			Tooltip(func() string { return a.catalogTracked().ActionCopyError() }).
+			Tooltip(locales.ActionCopyError).
 			OnClick(func() {
 				a.writeClipboard(stateMemo.Peek().st.Error, a.catalog().ToastErrorCopied())
 			})
@@ -256,7 +257,7 @@ func (a *app) renderTailnetNodeCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 	).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().TailnetNodeInfo() }).
+				ui.Text(locales.TailnetNodeInfo).
 					Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 					isOffline := func() bool {
@@ -275,7 +276,7 @@ func (a *app) renderTailnetNodeCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 						})
 					})
 					ui.Text(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						switch stateMemo.Get().st.BackendState {
 						case "Running":
 							return cat.TailnetStatusConnected()
@@ -306,7 +307,7 @@ func (a *app) renderTailnetNodeCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 			})
 
 			copyDisabled := func() bool { return copyAddrOf(stateMemo.Get().st) == "" }
-			quietToolbarButtonReactive(iconCopy, func() string { return a.catalogTracked().TailnetCopyAddress() }, copyDisabled).
+			quietToolbarButtonReactive(iconCopy, locales.TailnetCopyAddress, copyDisabled).
 				Key("btn-copy-tailnet-addr").
 				Label("btn-copy-tailnet-addr").
 				Style(s.Height(28)).
@@ -337,7 +338,7 @@ func (a *app) renderTailnetNodeCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 				})
 			}
 			metricBox(
-				func() string { return a.catalogTracked().TailnetHostname() },
+				locales.TailnetHostname,
 				func() string {
 					if h := stateMemo.Get().st.Self.Hostname; h != "" {
 						return h
@@ -347,7 +348,7 @@ func (a *app) renderTailnetNodeCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 				false,
 			)
 			metricBox(
-				func() string { return a.catalogTracked().TailnetIPs() },
+				locales.TailnetIPs,
 				func() string {
 					if ips := strings.Join(stateMemo.Get().st.Self.IPs, "  /  "); ips != "" {
 						return ips
@@ -357,7 +358,7 @@ func (a *app) renderTailnetNodeCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 				true,
 			)
 			metricBox(
-				func() string { return a.catalogTracked().TailnetMagicDNS() },
+				locales.TailnetMagicDNS,
 				func() string {
 					if d := stateMemo.Get().st.MagicDNSSuffix; d != "" {
 						return d
@@ -376,13 +377,13 @@ func (a *app) renderTailnetSharingCard() {
 		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(10),
 	).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().TailnetSharingTitle() }).
+			ui.Text(locales.TailnetSharingTitle).
 				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-			ui.Text(func() string { return a.catalogTracked().TailnetAdvertiseExitDesc() }).
+			ui.Text(locales.TailnetAdvertiseExitDesc).
 				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
-		switchRow("switch-tailnet-expose-mixed", func() string { return a.catalogTracked().TailnetExposeMixed() }, a.sig.tailnetExposeMixed, func() {
+		switchRow("switch-tailnet-expose-mixed", locales.TailnetExposeMixed, a.sig.tailnetExposeMixed, func() {
 			a.state.TailnetExposeMixedPort = a.sig.tailnetExposeMixed.Peek()
 			a.saveState()
 			a.restartGatewayIfRunning()
@@ -390,7 +391,7 @@ func (a *app) renderTailnetSharingCard() {
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		switchRow("switch-tailnet-advertise-exit", func() string { return a.catalogTracked().TailnetAdvertiseExit() }, a.sig.tailnetAdvertiseExit, func() {
+		switchRow("switch-tailnet-advertise-exit", locales.TailnetAdvertiseExit, a.sig.tailnetAdvertiseExit, func() {
 			a.state.TailnetAdvertiseExit = a.sig.tailnetAdvertiseExit.Peek()
 			a.saveState()
 			a.restartGatewayIfRunning()
@@ -398,7 +399,7 @@ func (a *app) renderTailnetSharingCard() {
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		switchRow("switch-tailnet-accept-routes", func() string { return a.catalogTracked().TailnetAcceptRoutes() }, a.sig.tailnetAcceptRoutes, func() {
+		switchRow("switch-tailnet-accept-routes", locales.TailnetAcceptRoutes, a.sig.tailnetAcceptRoutes, func() {
 			a.state.TailnetAcceptRoutes = a.sig.tailnetAcceptRoutes.Peek()
 			a.saveState()
 			a.restartGatewayIfRunning()
@@ -444,13 +445,13 @@ func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 	).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().TailnetPeersTitle() }).
+				ui.Text(locales.TailnetPeersTitle).
 					Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 				ui.Text(func() string { return fmt.Sprintf("(%d)", len(stateMemo.Get().st.Peers)) }).
 					Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 			})
 
-			quietToolbarButton(iconRefresh, func() string { return a.catalogTracked().BtnRefresh() }, false).
+			quietToolbarButton(iconRefresh, locales.BtnRefresh, false).
 				Key("btn-refresh-tailnet").
 				Label("btn-refresh-tailnet").
 				Style(s.Height(28)).
@@ -463,7 +464,7 @@ func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 
 		ui.Show(func() bool { return len(peersMemo.Get()) == 0 }, func() {
 			ui.Row().Style(s.Justify(s.Center), s.Padding(16, 0, 16, 0)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().TailnetNoPeers() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+				ui.Text(locales.TailnetNoPeers).Style(s.FontSize(12), s.TextColor(pal.textDim))
 			})
 		})
 
@@ -517,7 +518,7 @@ func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 											metaParts = append(metaParts, p.OS)
 										}
 										if !p.Online {
-											metaParts = append(metaParts, a.catalogTracked().TailnetPeerOffline())
+											metaParts = append(metaParts, locales.TailnetPeerOffline())
 										}
 										return strings.Join(metaParts, " · ")
 									}).Style(metaStyle)
@@ -535,7 +536,7 @@ func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 										s.Padding(5, 10, 5, 10), s.Radius(6),
 										s.Background(pal.accentBg), s.BorderWidth(1), s.BorderColor(pal.accent.Alpha(0.35)),
 									).
-									Tooltip(func() string { return a.catalogTracked().TailnetPeerClearExitNode() }).
+									Tooltip(locales.TailnetPeerClearExitNode).
 									OnClick(func() {
 										if a.tailnetMgr != nil {
 											_ = a.tailnetMgr.SetExitNode(context.Background(), "")
@@ -543,16 +544,16 @@ func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 										}
 									}).
 									Children(func() {
-										ui.Text(func() string { return a.catalogTracked().TailnetPeerActiveExitNode() }).
+										ui.Text(locales.TailnetPeerActiveExitNode).
 											Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true))
 									})
 							}, func() {
 								ui.Show(func() bool { return itemMemo.Get().peer.ExitNodeOption }, func() {
-									quietToolbarButton(nil, func() string { return a.catalogTracked().TailnetPeerUseExitNode() }, false).
+									quietToolbarButton(nil, locales.TailnetPeerUseExitNode, false).
 										Key("btn-exit-use-" + initial.peer.ID).
 										Label("btn-exit-use").
 										Style(s.Height(28)).
-										Tooltip(func() string { return a.catalogTracked().TailnetPeerUseExitNode() }).
+										Tooltip(locales.TailnetPeerUseExitNode).
 										OnClick(func() {
 											if a.tailnetMgr != nil {
 												cur := itemMemo.Peek().peer
@@ -577,7 +578,7 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(12),
 	).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-			ui.Text(func() string { return a.catalogTracked().TailnetAdvancedTitle() }).
+			ui.Text(locales.TailnetAdvancedTitle).
 				Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 
 			ui.Show(func() bool { return stateMemo.Get().mode == string(tailnet.ModeEmbedded) }, func() {
@@ -594,7 +595,7 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 						c.Toast(a.catalog().TailnetAppliedRestarted())
 					}).
 					Children(func() {
-						ui.Text(func() string { return a.catalogTracked().TailnetApplyReconnect() }).
+						ui.Text(locales.TailnetApplyReconnect).
 							Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true))
 					})
 			})
@@ -602,21 +603,21 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 
 		ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
-				labeledInput("inp-tailnet-control-url", func() string { return a.catalogTracked().TailnetControlURL() }, a.sig.tailnetControlURL, "https://controlplane.tailscale.com").
+				labeledInput("inp-tailnet-control-url", locales.TailnetControlURL, a.sig.tailnetControlURL, "https://controlplane.tailscale.com").
 					OnChange(func() {
 						a.state.TailnetControlURL = a.sig.tailnetControlURL.Peek()
 						a.saveState()
 					})
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
-				labeledInput("inp-tailnet-hostname", func() string { return a.catalogTracked().TailnetCustomHostname() }, a.sig.tailnetHostname, "NaiveClient").
+				labeledInput("inp-tailnet-hostname", locales.TailnetCustomHostname, a.sig.tailnetHostname, "NaiveClient").
 					OnChange(func() {
 						a.state.TailnetHostname = a.sig.tailnetHostname.Peek()
 						a.saveState()
 					})
 			})
 		})
-		labeledInput("inp-tailnet-auth-key", func() string { return a.catalogTracked().TailnetAuthKey() }, a.sig.tailnetAuthKey, "tskey-auth-...").
+		labeledInput("inp-tailnet-auth-key", locales.TailnetAuthKey, a.sig.tailnetAuthKey, "tskey-auth-...").
 			OnChange(func() {
 				a.state.TailnetAuthKey = a.sig.tailnetAuthKey.Peek()
 				a.saveState()

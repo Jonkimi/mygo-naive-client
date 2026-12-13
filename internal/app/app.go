@@ -320,6 +320,7 @@ type app struct {
 
 	pendingToast string
 	clipboardMem string // fallback clipboard used in headless tests
+	localeSetter func(string)
 	quitCh       chan struct{}
 }
 
@@ -379,12 +380,16 @@ func (a *app) applyLanguagePolicy() {
 	if a.sig.language != nil {
 		a.sig.language.Set(a.state.Language)
 	}
-	if a.headless {
-		return
-	}
 	tag := ""
 	if a.state.Language != locales.LangSystem && a.state.Language != "" {
 		tag = a.state.Language
+	}
+	if a.localeSetter != nil {
+		a.localeSetter(tag)
+		return
+	}
+	if a.headless {
+		return
 	}
 	mygo.App.SetLocale(tag)
 	a.rebuildTrayMenu()

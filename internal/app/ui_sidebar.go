@@ -11,6 +11,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/tailnet"
+	"naive-client/locales"
 )
 
 const collapsedTileSize float32 = 36
@@ -216,14 +217,14 @@ func (a *app) renderSidebar() {
 				return s.Attr{}
 			}),
 		).Children(func() {
-			a.renderNavItem(tabSel, TabDashboard, iconNavDashboard, func() string { return a.catalogTracked().NavDashboard() }, primaryShortcutLabel("1"))
-			a.renderNavItem(tabSel, TabNodes, iconNavNodes, func() string { return a.catalogTracked().NavNodes() }, primaryShortcutLabel("2"))
-			a.renderNavItem(tabSel, TabRouting, iconNavRouting, func() string { return a.catalogTracked().NavRouting() }, primaryShortcutLabel("3"))
-			a.renderNavItem(tabSel, TabInsights, iconNavInsights, func() string { return a.catalogTracked().NavInsights() }, primaryShortcutLabel("4"))
-			a.renderNavItem(tabSel, TabTailnet, iconNavTailnet, func() string { return a.catalogTracked().NavTailnet() }, primaryShortcutLabel("5"))
-			a.renderNavItem(tabSel, TabCloudflare, iconNavCloudflare, func() string { return a.catalogTracked().NavCloudflare() }, primaryShortcutLabel("6"))
-			a.renderNavItem(tabSel, TabLogs, iconTerminal, func() string { return a.catalogTracked().NavLogs() }, primaryShortcutLabel("7"))
-			a.renderNavItem(tabSel, TabSettings, iconNavSettings, func() string { return a.catalogTracked().NavSettings() }, primaryShortcutLabel(","))
+			a.renderNavItem(tabSel, TabDashboard, iconNavDashboard, locales.NavDashboard, primaryShortcutLabel("1"))
+			a.renderNavItem(tabSel, TabNodes, iconNavNodes, locales.NavNodes, primaryShortcutLabel("2"))
+			a.renderNavItem(tabSel, TabRouting, iconNavRouting, locales.NavRouting, primaryShortcutLabel("3"))
+			a.renderNavItem(tabSel, TabInsights, iconNavInsights, locales.NavInsights, primaryShortcutLabel("4"))
+			a.renderNavItem(tabSel, TabTailnet, iconNavTailnet, locales.NavTailnet, primaryShortcutLabel("5"))
+			a.renderNavItem(tabSel, TabCloudflare, iconNavCloudflare, locales.NavCloudflare, primaryShortcutLabel("6"))
+			a.renderNavItem(tabSel, TabLogs, iconTerminal, locales.NavLogs, primaryShortcutLabel("7"))
+			a.renderNavItem(tabSel, TabSettings, iconNavSettings, locales.NavSettings, primaryShortcutLabel(","))
 		})
 
 		// Spacer
@@ -266,8 +267,8 @@ func (a *app) renderSidebarToggleButton() {
 	ui.Show(a.sig.sidebarCollapsed.Get, func() {
 		ui.ButtonBase().
 			Key("btn-sidebar-toggle-bottom").
-			Label(func() string { return a.catalogTracked().SidebarExpand() }).
-			Tooltip(func() string { return fmt.Sprintf("%s (%s)", a.catalogTracked().SidebarExpand(), toggleShortcut) }).
+			Label(locales.SidebarExpand).
+			Tooltip(func() string { return fmt.Sprintf("%s (%s)", locales.SidebarExpand(), toggleShortcut) }).
 			Style(styleSidebarToggleCollapsed).
 			OnClick(a.toggleSidebar).
 			Children(func() {
@@ -276,14 +277,14 @@ func (a *app) renderSidebarToggleButton() {
 	}, func() {
 		ui.ButtonBase().
 			Key("btn-sidebar-toggle-bottom").
-			Label(func() string { return a.catalogTracked().SidebarCollapse() }).
-			Tooltip(func() string { return fmt.Sprintf("%s (%s)", a.catalogTracked().SidebarCollapse(), toggleShortcut) }).
+			Label(locales.SidebarCollapse).
+			Tooltip(func() string { return fmt.Sprintf("%s (%s)", locales.SidebarCollapse(), toggleShortcut) }).
 			Style(styleSidebarToggleExpanded).
 			OnClick(a.toggleSidebar).
 			Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(9)).Children(func() {
 					ui.Icon(iconSidebarCollapse).Style(s.Width(16), s.Height(16), s.TextColor(pal.textDim))
-					ui.Text(func() string { return a.catalogTracked().SidebarCollapse() }).
+					ui.Text(locales.SidebarCollapse).
 						Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
 				})
 				renderSidebarShortcutHint(toggleShortcut)
@@ -397,7 +398,7 @@ type sidebarEngineStatusSnapshot struct {
 }
 
 func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
-	cat := a.catalogTracked()
+	cat := locales.Current()
 	svcs := a.sig.services.Get()
 	runningSidecars := a.sig.runningCount.Get()
 	_ = a.sig.gatewayStatusRev.Get()
@@ -601,7 +602,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 	tp := darkPalette
 
 	attachTooltip := func(anchor ui.Element) {
-		ui.TooltipBase(anchor, func() string { return a.catalogTracked().EngineStatusPillTitle() }, func(tip ui.Element) {
+		ui.TooltipBase(anchor, locales.EngineStatusPillTitle, func(tip ui.Element) {
 			tip.Style(styleSidebarTooltipBox).Children(func() {
 				ui.Column().Style(s.Gap(dsSpaceSM), s.Width(210)).Children(func() {
 					// Section 1: Gateway & Working mode
@@ -609,7 +610,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 							ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().gwDotColor }))
-								ui.Text(func() string { return a.catalogTracked().MasterGateway() }).
+								ui.Text(locales.MasterGateway).
 									Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(tp.text))
 							})
 							ui.Text(func() string { return snapMemo.Get().gwDetail }).
@@ -617,7 +618,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 						})
 
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-							ui.Text(func() string { return a.catalogTracked().TrafficModeLabel() }).
+							ui.Text(locales.TrafficModeLabel).
 								Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
 							ui.Text(func() string { return snapMemo.Get().activeModeLabel }).
 								Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(tp.accentText))
@@ -625,10 +626,10 @@ func (a *app) renderSidebarEngineStatusPill() {
 
 						ui.Show(func() bool { return snapMemo.Get().gwRunning }, func() {
 							ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-								ui.Text(func() string { return a.catalogTracked().RuleDrawerActiveNodes() }).
+								ui.Text(locales.RuleDrawerActiveNodes).
 									Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
 								ui.Text(func() string {
-									return a.catalogTracked().RunningCountBadge(snapMemo.Get().runningSidecars)
+									return locales.RunningCountBadge(snapMemo.Get().runningSidecars)
 								}).Style(s.FontSize(dsFontCaption), s.TextColor(func() s.Color {
 									if snapMemo.Get().runningSidecars == 0 {
 										return tp.textMuted
@@ -646,7 +647,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 							ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().tsDotColor }))
-								ui.Text(func() string { return a.catalogTracked().NavTailnet() }).
+								ui.Text(locales.NavTailnet).
 									Style(s.FontSize(dsFontCaption), s.TextColor(tp.text))
 							})
 							ui.Text(func() string { return snapMemo.Get().tsDetail }).
@@ -655,7 +656,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 
 						ui.Show(func() bool { return snapMemo.Get().tsShowMode }, func() {
 							ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-								ui.Text(func() string { return a.catalogTracked().TailnetModeLabel() }).
+								ui.Text(locales.TailnetModeLabel).
 									Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
 								ui.Text(func() string { return snapMemo.Get().tsModeName }).
 									Style(s.FontSize(dsFontCaption), s.TextColor(tp.accentText))
@@ -668,7 +669,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 					// Section 3: Core versions
 					ui.Column().Style(s.Gap(3)).Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-							ui.Text(func() string { return "sing-box (" + a.catalogTracked().TagBuiltin() + ")" }).
+							ui.Text(func() string { return "sing-box (" + locales.TagBuiltin() + ")" }).
 								Style(s.FontSize(dsFontCaption), s.TextColor(tp.textMuted))
 							ui.Text(func() string { return snapMemo.Get().sbVer }).
 								Style(s.FontSize(dsFontCaption), s.TextColor(tp.greenText))
@@ -712,7 +713,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 							ui.Row().Style(s.Align(s.Center), s.Justify(s.End)).Children(func() {
 								ui.Text(func() string {
 									sn := snapMemo.Get()
-									cat := a.catalogTracked()
+									cat := locales.Current()
 									if sn.hasAnyUpdate {
 										return cat.UpdateAvailableBadge()
 									}
@@ -749,7 +750,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 	ui.Show(a.sig.sidebarCollapsed.Get, func() {
 		card := ui.Column().
 			Key("sidebar-engine-pill").
-			Label(func() string { return a.catalogTracked().EngineStatusPillTitle() }).
+			Label(locales.EngineStatusPillTitle).
 			Style(styleSidebarEngineCardCollapsed).
 			Children(func() {
 				// Row 1: Positional 3-bar mode capsule
@@ -780,15 +781,15 @@ func (a *app) renderSidebarEngineStatusPill() {
 							})
 					}
 
-					renderCollapsedModeBtn("port", func() string { return a.catalogTracked().ModePortOnly() })
-					renderCollapsedModeBtn("sysproxy", func() string { return a.catalogTracked().ModeSysProxy() })
-					renderCollapsedModeBtn("tun", func() string { return a.catalogTracked().ModeTun() })
+					renderCollapsedModeBtn("port", locales.ModePortOnly)
+					renderCollapsedModeBtn("sysproxy", locales.ModeSysProxy)
+					renderCollapsedModeBtn("tun", locales.ModeTun)
 				})
 
 				// Row 2: Gateway status dot
 				ui.ButtonBase().
 					Key("collapsed-gw-dot").
-					Label(func() string { return a.catalogTracked().MasterGateway() }).
+					Label(locales.MasterGateway).
 					Style(styleSidebarCollapsedDotBtn).
 					OnClick(func() {
 						a.setActiveTab(TabSettings)
@@ -803,7 +804,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 				// Row 3: Tailnet status dot
 				ui.ButtonBase().
 					Key("collapsed-ts-dot").
-					Label(func() string { return a.catalogTracked().NavTailnet() }).
+					Label(locales.NavTailnet).
 					Style(styleSidebarCollapsedDotBtn).
 					OnClick(func() { a.setActiveTab(TabTailnet) }).
 					Children(func() {
@@ -815,7 +816,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 		// Expanded state: unified 3-row card
 		card := ui.Column().
 			Key("sidebar-engine-pill").
-			Label(func() string { return a.catalogTracked().EngineStatusPillTitle() }).
+			Label(locales.EngineStatusPillTitle).
 			Style(styleSidebarEngineCardExpanded).
 			Children(func() {
 				// Row 1: 3-Way Segmented Working Mode
@@ -857,15 +858,15 @@ func (a *app) renderSidebarEngineStatusPill() {
 							})
 					}
 
-					renderModeBtn("port", func() string { return a.catalogTracked().ModePortOnly() })
-					renderModeBtn("sysproxy", func() string { return a.catalogTracked().ModeSysProxy() })
-					renderModeBtn("tun", func() string { return a.catalogTracked().ModeTun() })
+					renderModeBtn("port", locales.ModePortOnly)
+					renderModeBtn("sysproxy", locales.ModeSysProxy)
+					renderModeBtn("tun", locales.ModeTun)
 				})
 
 				// Row 2: Gateway status + full address
 				ui.ButtonBase().
 					Key("expanded-gw-row").
-					Label(func() string { return a.catalogTracked().MasterGateway() }).
+					Label(locales.MasterGateway).
 					Style(styleSidebarMiniRowBtn).
 					OnClick(func() {
 						a.setActiveTab(TabSettings)
@@ -874,7 +875,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 					Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().gwDotColor }))
-							ui.Text(func() string { return a.catalogTracked().MasterGateway() }).
+							ui.Text(locales.MasterGateway).
 								Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 						})
 						ui.Show(func() bool { return snapMemo.Get().gwBadgeText != "" }, func() {
@@ -893,13 +894,13 @@ func (a *app) renderSidebarEngineStatusPill() {
 				// Row 3: Tailnet status
 				ui.ButtonBase().
 					Key("expanded-ts-row").
-					Label(func() string { return a.catalogTracked().NavTailnet() }).
+					Label(locales.NavTailnet).
 					Style(styleSidebarMiniRowBtn).
 					OnClick(func() { a.setActiveTab(TabTailnet) }).
 					Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(dsRadiusPill), s.Background(func() s.Color { return snapMemo.Get().tsDotColor }))
-							ui.Text(func() string { return a.catalogTracked().NavTailnet() }).
+							ui.Text(locales.NavTailnet).
 								Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 						})
 						ui.Show(func() bool { return snapMemo.Get().tsIP != "" }, func() {

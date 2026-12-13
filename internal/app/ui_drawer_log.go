@@ -8,6 +8,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
+	"naive-client/locales"
 )
 
 var (
@@ -212,10 +213,10 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 		// Left: eyebrow (LogDrawerTitle · LIVE · lines) + service dot & name
 		ui.Column().Style(styleRuleDrawerTitleCol).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().LogDrawerTitle() }).Style(styleDetailEyebrowDim)
+				ui.Text(locales.LogDrawerTitle).Style(styleDetailEyebrowDim)
 				ui.Text("·").Style(styleDetailEyebrowDot)
 				ui.Text(func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if a.sig.logDrawerPaused.Get() {
 						return cat.LogsStatusPaused()
 					}
@@ -229,7 +230,7 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 				ui.Text("·").Style(styleDetailEyebrowDot)
 				ui.Text(func() string {
 					st := stateMemo.Get()
-					return a.catalogTracked().LogsLineCount(len(st.filtered), len(st.rawEntries))
+					return locales.LogsLineCount(len(st.filtered), len(st.rawEntries))
 				}).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 			})
 
@@ -249,7 +250,7 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 		// Right: Pause/Resume, Details, Full View | Copy, Clear, Close
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
 			pauseLabel := func() string {
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				if a.sig.logDrawerPaused.Get() {
 					return cat.LogsActionResume()
 				}
@@ -287,9 +288,9 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 			})
 
 			ui.Show(func() bool { return stateMemo.Get().svcOK }, func() {
-				quietRowIconButton(iconInfo, func() string { return a.catalogTracked().NodeDrawerTitle() }, false, false).
+				quietRowIconButton(iconInfo, locales.NodeDrawerTitle, false, false).
 					Key("btn-drawer-details-from-logs").
-					Tooltip(func() string { return a.catalogTracked().NodeDrawerTitle() }).
+					Tooltip(locales.NodeDrawerTitle).
 					OnClick(func() {
 						targetID := stateMemo.Peek().svc.ID
 						a.dismissLogDrawer()
@@ -297,9 +298,9 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 					})
 			})
 
-			quietRowIconButton(iconTerminal, func() string { return a.catalogTracked().LogsOpenFullPage() }, false, false).
+			quietRowIconButton(iconTerminal, locales.LogsOpenFullPage, false, false).
 				Key("btn-drawer-open-full-logs").
-				Tooltip(func() string { return a.catalogTracked().LogsOpenFullPage() }).
+				Tooltip(locales.LogsOpenFullPage).
 				OnClick(func() {
 					a.setLogsSelectedNodeID(stateMemo.Peek().id)
 					a.setLogsSubTab(1)
@@ -309,12 +310,12 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 
 			ui.Box().Style(styleRuleDrawerDivider)
 
-			subtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, func() bool {
+			subtleActionChip(iconCopy, locales.BtnCopy, func() bool {
 				return len(stateMemo.Get().filtered) == 0
 			}).
 				Key("btn-drawer-copy").
-				Label(func() string { return a.catalogTracked().LogCopy() }).
-				Tooltip(func() string { return a.catalogTracked().LogDrawerCopyTooltip() }).
+				Label(locales.LogCopy).
+				Tooltip(locales.LogDrawerCopyTooltip).
 				OnClick(func() {
 					st := stateMemo.Peek()
 					a.writeClipboard(joinLogEntries(st.filtered), a.catalog().CopiedServiceLogs())
@@ -322,14 +323,14 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 
 			quietRowIconButtonReactive(
 				iconTrash,
-				func() string { return a.catalogTracked().LogClear() },
+				locales.LogClear,
 				func() bool { return len(stateMemo.Get().rawEntries) == 0 },
 				nil,
 			).
 				Key("btn-drawer-clear").
 				Disabled(func() bool { return len(stateMemo.Get().rawEntries) == 0 }).
 				DimDisabled(false).
-				Tooltip(func() string { return a.catalogTracked().LogClear() }).
+				Tooltip(locales.LogClear).
 				OnClick(func() {
 					st := stateMemo.Peek()
 					if len(st.rawEntries) == 0 || a.mgr == nil {
@@ -343,9 +344,9 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 					bumpRev(a.sig.logStreamRev)
 				})
 
-			quietRowIconButton(iconClose, func() string { return a.catalogTracked().LogClose() }, false, false).
+			quietRowIconButton(iconClose, locales.LogClose, false, false).
 				Key("btn-drawer-close").
-				Tooltip(func() string { return a.catalogTracked().LogClose() }).
+				Tooltip(locales.LogClose).
 				OnClick(a.dismissLogDrawer)
 		})
 	})
@@ -358,17 +359,17 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState], atE
 		activeFg s.Color
 		activeBg s.Color
 	}{
-		{"", func() string { return a.catalogTracked().LogsLevelAll() }, pal.text, pal.elevated},
-		{"info", func() string { return a.catalogTracked().LogsLevelInfo() }, pal.accentText, pal.accentBg},
-		{"warn", func() string { return a.catalogTracked().LogsLevelWarn() }, pal.amberText, pal.amberBg},
-		{"error", func() string { return a.catalogTracked().LogsLevelError() }, pal.redText, pal.redBg},
-		{"debug", func() string { return a.catalogTracked().LogsLevelDebug() }, pal.textMuted, pal.elevated},
+		{"", locales.LogsLevelAll, pal.text, pal.elevated},
+		{"info", locales.LogsLevelInfo, pal.accentText, pal.accentBg},
+		{"warn", locales.LogsLevelWarn, pal.amberText, pal.amberBg},
+		{"error", locales.LogsLevelError, pal.redText, pal.redBg},
+		{"debug", locales.LogsLevelDebug, pal.textMuted, pal.elevated},
 	}
 
 	ui.Column().Key("drawer-log-toolbar").Style(styleLogDrawerToolbar).Children(func() {
-		sf := ui.SearchField(a.sig.logDrawerSearch).Placeholder(func() string { return a.catalogTracked().LogsSearchPlaceholder() })
+		sf := ui.SearchField(a.sig.logDrawerSearch).Placeholder(locales.LogsSearchPlaceholder)
 		sf.Key("drawer-log-search").
-			Label(func() string { return a.catalogTracked().LogsSearchPlaceholder() }).
+			Label(locales.LogsSearchPlaceholder).
 			Style(s.Height(30), s.Radius(8), s.FontSize(12), s.Background(pal.card), s.Width(s.Fill))
 
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
@@ -418,8 +419,8 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState], atE
 				return !atEnd.Get() && len(stateMemo.Get().filtered) > 0
 			}, func() {
 				compactStripButton(
-					func() string { return a.catalogTracked().LogJumpToLatest() },
-					func() string { return a.catalogTracked().LogJumpToLatest() },
+					locales.LogJumpToLatest,
+					locales.LogJumpToLatest,
 					pal.accentText,
 				).Key("btn-drawer-jump-bottom").OnClick(func() {
 					if onJumpToEnd != nil {
@@ -428,7 +429,7 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState], atE
 				})
 			}, func() {
 				ui.Show(func() bool { return len(stateMemo.Get().filtered) > 0 }, func() {
-					ui.Text(func() string { return a.catalogTracked().LogDrawerSelectionHint() }).
+					ui.Text(locales.LogDrawerSelectionHint).
 						Style(s.FontSize(10), s.TextColor(pal.textDim), s.NoWrap(true))
 				})
 			})
@@ -456,17 +457,17 @@ func (a *app) renderLogDrawerViewport(stateMemo *ui.Memo[logDrawerViewState], at
 			ui.Show(func() bool { return len(stateMemo.Get().rawEntries) == 0 }, func() {
 				ui.Column().Style(styleLogDrawerEmpty).Children(func() {
 					ui.Icon(iconTerminal).Style(s.Width(20), s.Height(20), s.TextColor(pal.textDim))
-					ui.Text(func() string { return a.catalogTracked().LogEmpty() }).
+					ui.Text(locales.LogEmpty).
 						Style(s.FontSize(12), s.TextColor(pal.textDim), s.TextAlign(s.Center))
 				})
 			}, func() {
 				ui.Show(func() bool { return len(filteredMemo.Get()) == 0 }, func() {
 					ui.Column().Style(styleLogDrawerEmpty, s.Gap(10)).Children(func() {
-						ui.Text(func() string { return a.catalogTracked().LogsNoMatch() }).
+						ui.Text(locales.LogsNoMatch).
 							Style(s.FontSize(12), s.TextColor(pal.textDim), s.TextAlign(s.Center))
 						compactStripButton(
-							func() string { return a.catalogTracked().ResetFilters() },
-							func() string { return a.catalogTracked().ResetFilters() },
+							locales.ResetFilters,
+							locales.ResetFilters,
 							pal.accentText,
 						).Key("btn-drawer-log-reset-filter").OnClick(func() {
 							a.logDrawerSearch = ""

@@ -156,15 +156,15 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 		// Left: eyebrow + status dot & name + compact meta line
 		ui.Column().Style(styleRuleDrawerTitleCol).Children(func() {
 			dsDetailHeaderEyebrow(
-				func() string { return a.catalogTracked().NodeDrawerTitle() },
+				locales.NodeDrawerTitle,
 				func() string {
 					st := stateMemo.Get()
-					txt, _ := runtimeStatusTextAndColor(a.catalogTracked(), st.rt.State, st.unhealthy)
+					txt, _ := runtimeStatusTextAndColor(locales.Current(), st.rt.State, st.unhealthy)
 					return txt
 				},
 				func() s.Color {
 					st := stateMemo.Get()
-					_, col := runtimeStatusTextAndColor(a.catalogTracked(), st.rt.State, st.unhealthy)
+					_, col := runtimeStatusTextAndColor(locales.Current(), st.rt.State, st.unhealthy)
 					return col
 				},
 			)
@@ -183,7 +183,7 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 
 				ui.Show(func() bool { return stateMemo.Get().svc.EffectiveProtocol() == config.ProtoWARP }, func() {
 					ui.Show(func() bool { return stateMemo.Get().svc.IsBuiltinWarp() }, func() {
-						drawerInlineNeutralChip(func() string { return a.catalogTracked().BuiltinTag() })
+						drawerInlineNeutralChip(locales.BuiltinTag)
 					})
 					drawerInlineNeutralChip(func() string { return a.warpTransportPillLabel(stateMemo.Get().svc) })
 				}, func() {
@@ -200,10 +200,10 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 
 		// Right: Logs + Edit | Start/Stop Switch + Close
 		ui.Row().Style(styleRuleDrawerActionsRow).Children(func() {
-			subtleActionChip(iconList, func() string { return a.catalogTracked().NodeDrawerLogsShort() }, false).
+			subtleActionChip(iconList, locales.NodeDrawerLogsShort, false).
 				Key("btn-drawer-logs-node").
-				Label(func() string { return a.catalogTracked().NodeDrawerLogs() }).
-				Tooltip(func() string { return a.catalogTracked().NodeDrawerLogs() }).
+				Label(locales.NodeDrawerLogs).
+				Tooltip(locales.NodeDrawerLogs).
 				OnClick(func() {
 					targetID := stateMemo.Peek().svc.ID
 					a.setActiveNodeDrawerID("")
@@ -214,10 +214,10 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 				st := stateMemo.Get()
 				return st.svc.IsBuiltinWarp() && st.isRunning
 			}
-			subtleActionChip(iconEdit, func() string { return a.catalogTracked().ActionEdit() }, editLocked).
+			subtleActionChip(iconEdit, locales.ActionEdit, editLocked).
 				Key("btn-drawer-edit-node").
-				Label(func() string { return a.catalogTracked().NodeDrawerEdit() }).
-				Tooltip(func() string { return a.catalogTracked().NodeDrawerEdit() }).
+				Label(locales.NodeDrawerEdit).
+				Tooltip(locales.NodeDrawerEdit).
 				OnClick(func() {
 					st := stateMemo.Peek()
 					if !(st.svc.IsBuiltinWarp() && st.isRunning) {
@@ -228,7 +228,7 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 			ui.Box().Style(styleRuleDrawerDivider)
 
 			toggleTip := func() string {
-				cat := a.catalogTracked()
+				cat := locales.Current()
 				if stateMemo.Get().isRunning {
 					return cat.ActionStopNode()
 				}
@@ -248,9 +248,9 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 					a.toggleService(stateMemo.Peek().svc)
 				})
 
-			quietRowIconButton(iconClose, func() string { return a.catalogTracked().NodeDrawerClose() }, false, false).
+			quietRowIconButton(iconClose, locales.NodeDrawerClose, false, false).
 				Key("btn-drawer-close-node").
-				Tooltip(func() string { return a.catalogTracked().NodeDrawerClose() }).
+				Tooltip(locales.NodeDrawerClose).
 				OnClick(func() { a.setActiveNodeDrawerID("") })
 		})
 	})
@@ -265,12 +265,12 @@ func (a *app) renderNodeDrawerDiagnosticBanner(stateMemo *ui.Memo[nodeDrawerView
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 					ui.Icon(iconAlert).Style(s.Width(13), s.Height(13), s.TextColor(pal.redText))
-					ui.Text(func() string { return a.catalogTracked().StatusError() }).
+					ui.Text(locales.StatusError).
 						Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(pal.redText))
 				})
-				subtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, false).
+				subtleActionChip(iconCopy, locales.BtnCopy, false).
 					Key("btn-copy-drawer-err").
-					Tooltip(func() string { return a.catalogTracked().ActionCopyError() }).
+					Tooltip(locales.ActionCopyError).
 					OnClick(func() {
 						a.writeClipboard(stateMemo.Peek().rt.LastError, a.catalog().ToastErrorCopied())
 					})
@@ -287,7 +287,7 @@ func (a *app) renderNodeDrawerDiagnosticBanner(stateMemo *ui.Memo[nodeDrawerView
 			if !st.unhealthy {
 				return res
 			}
-			_ = a.catalogTracked()
+			_ = locales.Current()
 			res.hint, res.isWarp, _ = a.diagnoseNodeUnhealthy(st.svc, st.rt)
 			return res
 		}, nil)
@@ -298,12 +298,12 @@ func (a *app) renderNodeDrawerDiagnosticBanner(stateMemo *ui.Memo[nodeDrawerView
 				s.Background(pal.amberBg), s.BorderWidth(1), s.BorderColor(pal.amber.Alpha(0.28)),
 			).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().NodeUnhealthyDiagnosticTitle() }).
+					ui.Text(locales.NodeUnhealthyDiagnosticTitle).
 						Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(pal.amberText))
 					ui.Show(func() bool { return diagMemo.Get().isWarp }, func() {
 						compactStripButton(
-							func() string { return a.catalogTracked().ActionGoToCloudflare() },
-							func() string { return a.catalogTracked().ActionGoToCloudflare() },
+							locales.ActionGoToCloudflare,
+							locales.ActionGoToCloudflare,
 							pal.text,
 						).Key("btn-drawer-goto-cf").OnClick(func() {
 							a.setActiveNodeDrawerID("")
@@ -338,7 +338,7 @@ type nodeDrawerMetrics struct {
 func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewState]) {
 	metricsMemo := ui.NewMemoFunc(func() nodeDrawerMetrics {
 		st := stateMemo.Get()
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		running := st.canTest
 		rt := st.rt
 
@@ -445,12 +445,12 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 		// Card Header: Section label + ? Help Popover + Immediate Ping/Speed actions
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				dsDetailSectionTitle(func() string { return a.catalogTracked().NodeDrawerTelemetry() })
+				dsDetailSectionTitle(locales.NodeDrawerTelemetry)
 
 				helpBtn := ui.ButtonBase().
 					Key("btn-drawer-telemetry-help").
-					Label(func() string { return a.catalogTracked().NodeDrawerMetricsHelpButton() }).
-					Tooltip(func() string { return a.catalogTracked().NodeDrawerMetricsHelpButton() }).
+					Label(locales.NodeDrawerMetricsHelpButton).
+					Tooltip(locales.NodeDrawerMetricsHelpButton).
 					Style(styleNodeDrawerHelpBtn).
 					OnClick(func() {
 						next := !a.sig.nodeDrawerHelpOpen.Peek()
@@ -469,11 +469,11 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 					manualProbing := st.rt.Probing && !st.rt.AutoProbing
 					return !st.canTest || manualProbing
 				}
-				compactSubtleActionChip(iconBolt, func() string { return a.catalogTracked().ActionLatency() }, probeDisabled).
+				compactSubtleActionChip(iconBolt, locales.ActionLatency, probeDisabled).
 					Key("btn-drawer-probe").
 					Tooltip(func() string {
 						st := stateMemo.Get()
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if !st.canTest {
 							return cat.TestRequiresRunning()
 						}
@@ -487,18 +487,18 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 					})
 
 				ui.Show(func() bool { return stateMemo.Get().rt.SpeedTesting }, func() {
-					compactDangerActionChip(iconStop, func() string { return a.catalogTracked().ActionCancelSpeed() }).
+					compactDangerActionChip(iconStop, locales.ActionCancelSpeed).
 						Key("btn-drawer-speed").
-						Tooltip(func() string { return a.catalogTracked().ActionCancelSpeed() }).
+						Tooltip(locales.ActionCancelSpeed).
 						OnClick(func() { a.cancelServiceDownloadTest(stateMemo.Peek().svc) })
 				}, func() {
-					compactSubtleActionChip(iconDownload, func() string { return a.catalogTracked().ActionDownload() }, func() bool {
+					compactSubtleActionChip(iconDownload, locales.ActionDownload, func() bool {
 						return !stateMemo.Get().canTest
 					}).
 						Key("btn-drawer-speed").
 						Tooltip(func() string {
 							if !stateMemo.Get().canTest {
-								return a.catalogTracked().TestRequiresRunning()
+								return locales.TestRequiresRunning()
 							}
 							return ""
 						}).
@@ -510,26 +510,26 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 		// 2x2 Tabular Metrics Grid
 		ui.Box().Key("drawer-telemetry-grid").Style(styleNodeDrawerTelemetryGrid).Children(func() {
 			dsDetailMetricTile(
-				func() string { return a.catalogTracked().NodeDrawerRealLatency() },
+				locales.NodeDrawerRealLatency,
 				func() string { return metricsMemo.Get().ewmaText },
 				func() s.Color { return metricsMemo.Get().ewmaColor },
 				false,
 			)
 			dsDetailMetricTile(
-				func() string { return a.catalogTracked().NodeDrawerProbeLatency() },
+				locales.NodeDrawerProbeLatency,
 				func() string { return metricsMemo.Get().probeText },
 				func() s.Color { return metricsMemo.Get().probeColor },
 				false,
 				func() string { return metricsMemo.Get().probeTip },
 			)
 			dsDetailMetricTile(
-				func() string { return a.catalogTracked().NodeDrawerSuccessRate() },
+				locales.NodeDrawerSuccessRate,
 				func() string { return metricsMemo.Get().rateText },
 				func() s.Color { return metricsMemo.Get().rateColor },
 				false,
 			)
 			dsDetailMetricTile(
-				func() string { return a.catalogTracked().NodeDrawerFinalScore() },
+				locales.NodeDrawerFinalScore,
 				func() string { return metricsMemo.Get().scoreText },
 				func() s.Color { return metricsMemo.Get().scoreColor },
 				false,
@@ -548,13 +548,13 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 		// Compact Circuit + Bandwidth footer
 		ui.Row().Style(styleNodeDrawerFooterStrip).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().NodeDrawerCircuitLabel() + ":" }).
+				ui.Text(func() string { return locales.NodeDrawerCircuitLabel() + ":" }).
 					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 				ui.Text(func() string { return metricsMemo.Get().circuitText }).
 					Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(func() s.Color { return metricsMemo.Get().circuitColor }), s.NoWrap(true))
 			})
 			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().NodeDrawerBandwidthLabel() + ":" }).
+				ui.Text(func() string { return locales.NodeDrawerBandwidthLabel() + ":" }).
 					Style(s.FontSize(11), s.TextColor(pal.textMuted))
 				ui.Text(func() string { return metricsMemo.Get().bwText }).
 					Tooltip(func() string { return metricsMemo.Get().bwTip }).
@@ -564,15 +564,15 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 
 		ui.Show(func() bool { return stateMemo.Get().svc.IsNaiveHTTP2Sidecar() }, func() {
 			ui.Row().Style(styleNodeDrawerFooterStrip, s.Gap(10)).Children(func() {
-				ui.Text(func() string { return a.catalogTracked().NaiveH2TelemetryHint() }).
+				ui.Text(locales.NaiveH2TelemetryHint).
 					Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-				compactSubtleActionChip(iconRefresh, func() string { return a.catalogTracked().ActionRestartNode() }, func() bool {
+				compactSubtleActionChip(iconRefresh, locales.ActionRestartNode, func() bool {
 					return !stateMemo.Get().canTest
 				}).
 					Key("btn-drawer-restart-h2").
 					Label(func() string { return "btn-drawer-restart-" + stateMemo.Get().svc.ID }).
 					Tooltip(func() string {
-						cat := a.catalogTracked()
+						cat := locales.Current()
 						if !stateMemo.Get().canTest {
 							return cat.TestRequiresRunning()
 						}
@@ -592,13 +592,13 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 
 func (a *app) renderNodeDrawerHelpPopover(anchor ui.Element) {
 	dsHelpPopover(anchor, a.sig.nodeDrawerHelpOpen, 320, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
-		ui.Text(func() string { return a.catalogTracked().NodeDrawerTelemetryHelp() }).
+		ui.Text(locales.NodeDrawerTelemetryHelp).
 			Style(s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.TextColor(pal.text))
-		ui.Text(func() string { return a.catalogTracked().NodeDrawerProbeLatencyDesc() }).Style(styleHintText, s.TextColor(pal.textMuted))
-		ui.Text(func() string { return a.catalogTracked().NodeDrawerRealLatencyDesc() }).Style(styleHintText, s.TextColor(pal.textMuted))
-		ui.Text(func() string { return a.catalogTracked().NodeDrawerSuccessRateDesc() }).Style(styleHintText, s.TextColor(pal.textMuted))
-		ui.Text(func() string { return a.catalogTracked().NodeDrawerCircuitDesc() }).Style(styleHintText, s.TextColor(pal.textMuted))
-		ui.Text(func() string { return a.catalogTracked().NodeDrawerFinalScoreDesc() }).Style(styleHintText, s.TextColor(pal.textMuted))
+		ui.Text(locales.NodeDrawerProbeLatencyDesc).Style(styleHintText, s.TextColor(pal.textMuted))
+		ui.Text(locales.NodeDrawerRealLatencyDesc).Style(styleHintText, s.TextColor(pal.textMuted))
+		ui.Text(locales.NodeDrawerSuccessRateDesc).Style(styleHintText, s.TextColor(pal.textMuted))
+		ui.Text(locales.NodeDrawerCircuitDesc).Style(styleHintText, s.TextColor(pal.textMuted))
+		ui.Text(locales.NodeDrawerFinalScoreDesc).Style(styleHintText, s.TextColor(pal.textMuted))
 	})
 }
 
@@ -631,7 +631,7 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 	listenSummaryFn := func() string {
 		st := stateMemo.Get()
 		svc := st.displaySvc
-		cat := a.catalogTracked()
+		cat := locales.Current()
 		if svc.EffectiveEngine() != config.EngineSidecar {
 			return cat.NodeDrawerLocalListenInProcess()
 		}
@@ -652,21 +652,21 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 			remote = svc.CompactRemoteEndpoint()
 		}
 		if remote == "" {
-			remote = a.catalogTracked().NoRemoteConfigured()
+			remote = locales.NoRemoteConfigured()
 		}
 		return remote
 	}
 
 	dsDetailCard(func() {
-		dsDetailSectionTitle(func() string { return a.catalogTracked().NodeDrawerNetwork() })
+		dsDetailSectionTitle(locales.NodeDrawerNetwork)
 
 		dsDetailKvGroup(func() {
 			// PID
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().NodeDrawerPID() },
+				locales.NodeDrawerPID,
 				func() string {
 					st := stateMemo.Get()
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if st.rt.State == runner.StateRunning {
 						if st.rt.PID > 0 {
 							return fmt.Sprintf("PID %d", st.rt.PID)
@@ -694,23 +694,23 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 
 			// Local Listen
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().NodeDrawerLocalListen() },
+				locales.NodeDrawerLocalListen,
 				listenSummaryFn,
 				false, false, pal.text, listenSummaryFn,
 			)
 
 			// Remote Endpoint
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().NodeDrawerRemoteEndpoint() },
+				locales.NodeDrawerRemoteEndpoint,
 				remoteFn,
 				true, false, pal.textMuted, remoteFn,
 			)
 
 			// AutoStart
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().NodeDrawerAutoStart() },
+				locales.NodeDrawerAutoStart,
 				func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if stateMemo.Get().displaySvc.AutoStart {
 						return cat.NodeDrawerEnabled()
 					}
@@ -727,7 +727,7 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 
 			ui.Show(func() bool { return stateMemo.Get().displaySvc.InsecureConcurrency > 1 }, func() {
 				dsDetailKvRow(
-					func() string { return a.catalogTracked().NodeDrawerConcurrency() },
+					locales.NodeDrawerConcurrency,
 					func() string { return fmt.Sprintf("%dx", stateMemo.Get().displaySvc.InsecureConcurrency) },
 					false, true, pal.text,
 				)
@@ -738,36 +738,36 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 				return svc.EnableWARP && svc.EffectiveProtocol() != config.ProtoWARP
 			}, func() {
 				dsDetailKvRow(
-					func() string { return a.catalogTracked().NodeDrawerWarpChain() },
+					locales.NodeDrawerWarpChain,
 					func() string { return a.warpTransportPillLabel(stateMemo.Get().displaySvc) },
 					false, false, pal.text,
 				)
 			})
 
 			dsDetailKvRow(
-				func() string { return a.catalogTracked().NodeIPv6CapabilityLabel() },
+				locales.NodeIPv6CapabilityLabel,
 				func() string {
-					txt, _ := a.nodeIPv6StatusDisplayWith(a.catalogTracked(), stateMemo.Get().displaySvc)
+					txt, _ := a.nodeIPv6StatusDisplayWith(locales.Current(), stateMemo.Get().displaySvc)
 					return txt
 				},
 				false, false,
 				func() s.Color {
-					_, col := a.nodeIPv6StatusDisplayWith(a.catalogTracked(), stateMemo.Get().displaySvc)
+					_, col := a.nodeIPv6StatusDisplayWith(locales.Current(), stateMemo.Get().displaySvc)
 					return col
 				},
 			)
 
 			ui.Show(func() bool { return stateMemo.Get().rt.Restarts > 0 }, func() {
 				dsDetailKvRow(
-					func() string { return a.catalogTracked().NodeDrawerRestarts() },
-					func() string { return a.catalogTracked().RestartsPill(stateMemo.Get().rt.Restarts) },
+					locales.NodeDrawerRestarts,
+					func() string { return locales.RestartsPill(stateMemo.Get().rt.Restarts) },
 					false, true, pal.amberText,
 				)
 			})
 
 			ui.Show(func() bool { return len(stateMemo.Get().displaySvc.Tags) > 2 }, func() {
 				dsDetailKvRow(
-					func() string { return a.catalogTracked().TagsLabel() },
+					locales.TagsLabel,
 					func() string { return strings.Join(stateMemo.Get().displaySvc.Tags, ", ") },
 					false, false, pal.textMuted,
 				)
@@ -799,14 +799,14 @@ func (a *app) renderNodeDrawerConfigCard(stateMemo *ui.Memo[nodeDrawerViewState]
 	})
 
 	dsDetailCard(func() {
-		dsDetailSectionTitle(func() string { return a.catalogTracked().NodeDrawerConfigPreview() })
+		dsDetailSectionTitle(locales.NodeDrawerConfigPreview)
 
 		ui.Show(func() bool { return shareURIMemo.Get() != "" }, func() {
 			dsDetailInsetBlock(5, func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().PreviewNaiveShareLink() }).
+					ui.Text(locales.PreviewNaiveShareLink).
 						Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted))
-					compactSubtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, false).
+					compactSubtleActionChip(iconCopy, locales.BtnCopy, false).
 						Key("drawer-preview-copy-share").
 						OnClick(func() {
 							a.writeClipboard(shareURIMemo.Peek(), a.catalog().CopiedNaiveShareLink())
@@ -821,9 +821,9 @@ func (a *app) renderNodeDrawerConfigCard(stateMemo *ui.Memo[nodeDrawerViewState]
 		ui.Show(func() bool { return stateMemo.Get().displaySvc.EffectiveEngine() == config.EngineSidecar }, func() {
 			dsDetailInsetBlock(5, func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-					ui.Text(func() string { return a.catalogTracked().PreviewLocalLink() }).
+					ui.Text(locales.PreviewLocalLink).
 						Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted))
-					compactSubtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopy() }, false).
+					compactSubtleActionChip(iconCopy, locales.BtnCopy, false).
 						Key("drawer-preview-copy-local").
 						OnClick(func() {
 							a.writeClipboard(localURIMemo.Peek(), a.catalog().CopiedLocalLink())
@@ -839,12 +839,12 @@ func (a *app) renderNodeDrawerConfigCard(stateMemo *ui.Memo[nodeDrawerViewState]
 		col := ui.CollapsibleBase(a.sig.nodeDrawerJSONOpen)
 		col.Trigger.Key("drawer-json-collapsible").Style(styleNodeDrawerCollapsibleTrigger).Children(func() {
 			ui.Text(func() string {
-				title, _ := nodeCoreJSONMeta(a.catalogTracked(), stateMemo.Get().displaySvc)
+				title, _ := nodeCoreJSONMeta(locales.Current(), stateMemo.Get().displaySvc)
 				return title
 			}).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 				ui.Text(func() string {
-					cat := a.catalogTracked()
+					cat := locales.Current()
 					if a.sig.nodeDrawerJSONOpen.Get() {
 						return cat.NodeDrawerCollapsePreview()
 					}
@@ -865,16 +865,16 @@ func (a *app) renderNodeDrawerConfigCard(stateMemo *ui.Memo[nodeDrawerViewState]
 				raw   string
 				toast string
 			}) {
-				out.raw, out.toast = buildNodeCoreConfigJSON(a.catalogTracked(), stateMemo.Get().displaySvc)
+				out.raw, out.toast = buildNodeCoreConfigJSON(locales.Current(), stateMemo.Get().displaySvc)
 				return out
 			}, nil)
 			dsDetailInsetBlock(6, func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 					ui.Text("JSON").Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
-					compactSubtleActionChip(iconCopy, func() string { return a.catalogTracked().BtnCopyJSON() }, false).
+					compactSubtleActionChip(iconCopy, locales.BtnCopyJSON, false).
 						Key("drawer-preview-copy-core-json").
 						Label(func() string {
-							_, copyKey := nodeCoreJSONMeta(a.catalogTracked(), stateMemo.Get().displaySvc)
+							_, copyKey := nodeCoreJSONMeta(locales.Current(), stateMemo.Get().displaySvc)
 							return copyKey
 						}).
 						OnClick(func() {
