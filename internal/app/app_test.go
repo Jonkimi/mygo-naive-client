@@ -86,7 +86,7 @@ func TestMainPanel_MultiServiceStartStopAndExportV2rayN(t *testing.T) {
 			a.mgr.StatusOf("svc-2").State == runner.StateRunning {
 			break
 		}
-		time.Sleep(30 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 	tt.Frame()
 
@@ -282,7 +282,7 @@ func TestSeamlessUpdateFromSettings(t *testing.T) {
 		if a.mgr.StatusOf("svc-hot").State == runner.StateRunning {
 			break
 		}
-		time.Sleep(30 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 	oldPID := a.mgr.StatusOf("svc-hot").PID
 
@@ -371,7 +371,7 @@ done
 		if a.mgr.StatusOf("svc-hot").State == runner.StateRunning {
 			break
 		}
-		time.Sleep(30 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 	newPID := a.mgr.StatusOf("svc-hot").PID
 	if newPID == 0 || newPID == oldPID {
@@ -963,7 +963,7 @@ func TestMainPanel_BatchSpeedTest(t *testing.T) {
 			a.mgr.StatusOf("svc-2").State == runner.StateRunning {
 			break
 		}
-		time.Sleep(30 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 	tt.Frame()
 

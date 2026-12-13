@@ -11,15 +11,18 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/tailscale/ipn/ipnstate"
 
 	"naive-client/internal/config"
+	"naive-client/internal/runner"
 	"naive-client/internal/sysproxy"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/tunhelper"
@@ -268,34 +271,105 @@ func (b *fakeTunBackend) InterfaceName() string {
 	return ""
 }
 
+type fakeSidecarProcess struct {
+	pid    int
+	waitCh chan error
+	once   sync.Once
+}
+
+func newFakeSidecarProcess(pid int) *fakeSidecarProcess {
+	return &fakeSidecarProcess{
+		pid:    pid,
+		waitCh: make(chan error, 1),
+	}
+}
+
+func (p *fakeSidecarProcess) PID() int       { return p.pid }
+func (p *fakeSidecarProcess) Wait() error    { return <-p.waitCh }
+func (p *fakeSidecarProcess) Terminate()     { p.once.Do(func() { p.waitCh <- nil }) }
+func (p *fakeSidecarProcess) Kill()          { p.once.Do(func() { p.waitCh <- errors.New("killed") }) }
+
+type fakeSidecarSpawner struct {
+	nextPID atomic.Int32
+}
+
+func newFakeSidecarSpawner() *fakeSidecarSpawner {
+	s := &fakeSidecarSpawner{}
+	s.nextPID.Store(40000)
+	return s
+}
+
+func (s *fakeSidecarSpawner) Start(bin string, args []string, _ []string, output io.Writer) (runner.Process, error) {
+	if _, err := os.Stat(bin); err != nil {
+		return nil, err
+	}
+	pid := int(s.nextPID.Add(1))
+	if output != nil {
+		arg0 := ""
+		if len(args) > 0 {
+			arg0 = args[0]
+		}
+		_, _ = fmt.Fprintf(output, "naive started with %s\n", arg0)
+	}
+	return newFakeSidecarProcess(pid), nil
+}
+
+func (s *fakeSidecarSpawner) CleanupOrphans(string)          {}
+func (s *fakeSidecarSpawner) CleanupOrphansForConfig(string) {}
+func (s *fakeSidecarSpawner) KillStalePID(int)               {}
+func (s *fakeSidecarSpawner) ReclaimPort(int) bool           { return false }
+
 var (
 	sharedMockNaiveOnce   sync.Once
 	sharedMockNaivePath   string
 	sharedMockNaiveErr    error
+	testDefaultLocale     atomic.Pointer[string]
 	resetLocaleTesterOnce sync.Once
 	resetLocaleTester     *ui.Tester
-	lastBoundTesterLocale string
+	lastTesterLocale      string
 )
 
 const sharedMockNaiveVersion = "v143.0.7499.109-2"
 
+func setTestDefaultLocale(tag string) {
+	if tag == "" {
+		testDefaultLocale.Store(nil)
+		return
+	}
+	testDefaultLocale.Store(&tag)
+}
+
 func TestMain(m *testing.M) {
+	i18n.SetLocaleFunc(func() string {
+		if p := testDefaultLocale.Load(); p != nil {
+			return *p
+		}
+		return locales.LangZhHans
+	})
 	code := m.Run()
 	if resetLocaleTester != nil {
 		resetLocaleTester.Close()
 	}
+	i18n.SetLocaleFunc(nil)
 	if sharedMockNaivePath != "" {
 		_ = os.RemoveAll(filepath.Dir(sharedMockNaivePath))
 	}
 	os.Exit(code)
 }
 
-func resetGlobalTesterLocale() {
+func syncGlobalTesterLocale(tag string) {
 	resetLocaleTesterOnce.Do(func() {
 		resetLocaleTester = ui.NewTester(func() {}, 1, 1)
 	})
-	resetLocaleTester.SetLocale("")
-	lastBoundTesterLocale = ""
+	resetLocaleTester.SetLocale(tag)
+	lastTesterLocale = tag
+}
+
+func resetGlobalTesterLocale() {
+	setTestDefaultLocale("")
+	if lastTesterLocale != "" {
+		syncGlobalTesterLocale("")
+	}
 }
 
 func installMockNaiveBinary(t *testing.T, binPath string) {
@@ -349,6 +423,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 
 	a := newApp(tmpDir)
 	a.shell = newFakeDesktopShell()
+	a.mgrSpawner = newFakeSidecarSpawner()
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.Close()
 	}
@@ -388,9 +463,8 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	}
 
 	a.setUIQueueEnabled(true)
+	setTestDefaultLocale(locales.ResolveLocale(a.state.Language))
 	tt := ui.NewTester(a.view, 900, 660)
-	// Register locale reset before tt.Close() so LIFO cleanup closes tt first,
-	// avoiding a redundant full-tree redraw of a.view during teardown.
 	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
 		tt.Close()
@@ -412,14 +486,17 @@ func bindTesterLocale(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
 	sh := a.testShell()
 	sh.localeSetter = func(tag string) {
+		setTestDefaultLocale(tag)
+		if tag != "" && lastTesterLocale == tag {
+			syncGlobalTesterLocale("")
+		}
 		tt.SetLocale(tag)
-		lastBoundTesterLocale = tag
+		lastTesterLocale = tag
 	}
 	target := locales.ResolveLocale(a.state.Language)
-	if target != "" && lastBoundTesterLocale == target {
-		resetGlobalTesterLocale()
+	if i18n.Locale() != target {
+		sh.SetLocale(target)
 	}
-	sh.SetLocale(target)
 	t.Cleanup(resetGlobalTesterLocale)
 }
 
@@ -456,7 +533,7 @@ func waitForUI(t *testing.T, a *app, tt *ui.Tester, timeout time.Duration, cond 
 		if !time.Now().Before(deadline) {
 			return false
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 

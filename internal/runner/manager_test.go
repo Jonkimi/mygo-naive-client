@@ -48,6 +48,7 @@ func freePort(t *testing.T) int {
 }
 
 func TestManagerConcurrentStartAndStopAll(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	bin := writeFakeNaiveScript(t, dir, false)
 
@@ -87,6 +88,7 @@ func TestManagerConcurrentStartAndStopAll(t *testing.T) {
 }
 
 func TestManagerExternalProxyLifecycle(t *testing.T) {
+	t.Parallel()
 	// Manager with empty binPath (no naive binary required)
 	mgr := NewManager("", t.TempDir(), nil)
 
@@ -122,6 +124,7 @@ func TestManagerExternalProxyLifecycle(t *testing.T) {
 }
 
 func TestManagerCrashBackoffAndPortCheck(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	bin := writeFakeNaiveScript(t, dir, true)
 
@@ -166,6 +169,7 @@ func TestManagerCrashBackoffAndPortCheck(t *testing.T) {
 
 // Check that ProbeServiceCtx and DownloadTestServiceCtx cancel immediately on context cancellation.
 func TestManagerProbeAndDownloadCancel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	bin := writeFakeNaiveScript(t, dir, false)
 
@@ -400,6 +404,7 @@ func TestManager_PreStartCheckerRejection(t *testing.T) {
 // Regression test: stale sidecar processes from previous app runs or crashes are cleaned up
 // on NewManager initialization via PID tracking and orphan scanning.
 func TestManager_PIDFileLifecycleAndStaleCleanup(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("skipping process signal test on windows")
 	}
@@ -407,7 +412,7 @@ func TestManager_PIDFileLifecycleAndStaleCleanup(t *testing.T) {
 	bin := writeFakeNaiveScript(t, dir, false)
 
 	// 1. Simulate an orphaned background process from a previous run
-	dummyCmd := exec.Command("/bin/sh", "-c", "trap 'exit 0' TERM INT; while true; do sleep 0.05; done")
+	dummyCmd := exec.Command("/bin/sh", "-c", "trap 'kill \"$child\" 2>/dev/null; exit 0' TERM INT; while true; do sleep 60 & child=$!; wait \"$child\"; done")
 	if err := dummyCmd.Start(); err != nil {
 		t.Fatalf("failed to start dummy process: %v", err)
 	}
@@ -485,6 +490,7 @@ func TestManager_PIDFileLifecycleAndStaleCleanup(t *testing.T) {
 // by boot auto-start and manual start) must be serialized per service so that at most one
 // sidecar process is left running and earlier instances are cleanly terminated.
 func TestManager_ConcurrentStartSameServiceLeavesSingleProcess(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("skipping process signal test on windows")
 	}

@@ -53,8 +53,9 @@ type app struct {
 	quitting bool
 	dataDir  string
 
-	state PersistedState
-	mgr   *runner.Manager
+	state      PersistedState
+	mgr        *runner.Manager
+	mgrSpawner runner.ProcessSpawner
 
 	tracker            *telemetry.Tracker
 	failureMonitor     *telemetry.FailureMonitor
@@ -520,7 +521,7 @@ func (a *app) initSubsystems() {
 	}
 	binPath := a.resolveBinaryPath()
 	cfgDir := filepath.Join(a.userDataDir(), "configs")
-	a.mgr = runner.NewManager(binPath, cfgDir, func() {
+	a.mgr = runner.NewManagerWithOptions(binPath, cfgDir, func() {
 		if gw := a.getGateway(); gw != nil {
 			gw.UpdateNodes(a.snapshotServices(), a.mgr.AllocatedPorts(), a.mgr.RunningServiceIDs())
 		}
@@ -528,6 +529,8 @@ func (a *app) initSubsystems() {
 			a.syncRuntimeSignals()
 			a.rebuildTrayMenu()
 		})
+	}, runner.ManagerOptions{
+		Spawner: a.mgrSpawner,
 	})
 	a.mgr.SetLogLevel(a.state.LogLevel)
 	a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())

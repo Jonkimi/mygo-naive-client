@@ -576,6 +576,7 @@ func (d *h2FallbackTestDialer) ListenPacket(ctx context.Context, network, addr s
 }
 
 func TestProbeMASQUEEndpoint_SubTimeoutFallbackAndH2OnlySkip(t *testing.T) {
+	t.Parallel()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -646,6 +647,7 @@ func TestProbeMASQUEEndpoint_SubTimeoutFallbackAndH2OnlySkip(t *testing.T) {
 // Regression: when MASQUE account credentials are enrolled, probeMASQUEEndpoint must verify
 // real cf-connect-ip HTTP/2 CONNECT-IP (not just TLS handshake) to reject DPI/blackhole false positives.
 func TestProbeMASQUEEndpoint_EnrolledAccountVerifiesConnectIP(t *testing.T) {
+	t.Parallel()
 	priv, _, certPEM, err := GenerateMASQUEKeypair()
 	if err != nil {
 		t.Fatalf("GenerateMASQUEKeypair: %v", err)

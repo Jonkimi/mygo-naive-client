@@ -25,7 +25,7 @@ func writeFakeScript(t *testing.T, path, echoMsg string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test on unix")
 	}
-	body := "#!/bin/sh\necho \"" + echoMsg + " $1\"\ntrap 'exit 0' INT TERM\nwhile true; do sleep 0.1; done\n"
+	body := "#!/bin/sh\necho \"" + echoMsg + " $1\"\ntrap 'kill \"$child\" 2>/dev/null; exit 0' INT TERM\nwhile true; do sleep 60 & child=$!; wait \"$child\"; done\n"
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatalf("failed to write fake script %s: %v", path, err)
 	}
@@ -151,6 +151,7 @@ func TestToXrayConfigJSON_VMess(t *testing.T) {
 }
 
 func TestManagerDynamicPortAllocation(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("unix only")
 	}
@@ -191,6 +192,7 @@ func TestManagerDynamicPortAllocation(t *testing.T) {
 }
 
 func TestManagerDualSidecarSelection(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("unix only")
 	}
@@ -263,7 +265,7 @@ func TestManagerSidecarSanitizesProxyEnv(t *testing.T) {
 	}
 	dir := t.TempDir()
 	xrayBin := filepath.Join(dir, "xray")
-	script := "#!/bin/sh\necho \"ENV_HTTP_PROXY=${HTTP_PROXY:-unset}\"\necho \"ENV_http_proxy=${http_proxy:-unset}\"\necho \"ENV_HTTPS_PROXY=${HTTPS_PROXY:-unset}\"\necho \"ENV_ALL_PROXY=${ALL_PROXY:-unset}\"\necho \"ENV_NO_PROXY=${NO_PROXY:-unset}\"\necho \"ENV_KEEP=${KEEP_ME_SIDECAR:-unset}\"\ntrap 'exit 0' INT TERM\nwhile true; do sleep 0.1; done\n"
+	script := "#!/bin/sh\necho \"ENV_HTTP_PROXY=${HTTP_PROXY:-unset}\"\necho \"ENV_http_proxy=${http_proxy:-unset}\"\necho \"ENV_HTTPS_PROXY=${HTTPS_PROXY:-unset}\"\necho \"ENV_ALL_PROXY=${ALL_PROXY:-unset}\"\necho \"ENV_NO_PROXY=${NO_PROXY:-unset}\"\necho \"ENV_KEEP=${KEEP_ME_SIDECAR:-unset}\"\ntrap 'kill \"$child\" 2>/dev/null; exit 0' INT TERM\nwhile true; do sleep 60 & child=$!; wait \"$child\"; done\n"
 	if err := os.WriteFile(xrayBin, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake xray script: %v", err)
 	}
@@ -526,6 +528,7 @@ func TestProbeIPv6DetailedWithTransport_Classification(t *testing.T) {
 // Tests that ProbeUDPDetailed classifies valid DNS-over-UDP replies, explicit UDP-unsupported rejections,
 // gateway unavailability, and silent UDP timeouts accurately.
 func TestProbeUDPDetailed_Classification(t *testing.T) {
+	t.Parallel()
 	// Local mock DNS-over-UDP responder that echoes TXID with QR=1.
 	dnsPC, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {

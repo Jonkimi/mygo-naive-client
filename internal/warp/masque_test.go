@@ -575,6 +575,7 @@ func TestConnectMASQUEWithOptions_H2OnlySkipsH3EvenWhenPreferH2(t *testing.T) {
 // dialMASQUEH2 must surface context.DeadlineExceeded rather than context.Canceled so
 // cooldowns and fallback triggers treat it as a timeout, not caller cancellation.
 func TestDialMASQUEH2_TimeoutReturnsDeadlineExceededNotCanceled(t *testing.T) {
+	t.Parallel()
 	srvCert := generateTestServerCert(t)
 	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

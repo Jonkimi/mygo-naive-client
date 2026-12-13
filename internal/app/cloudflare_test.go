@@ -638,7 +638,7 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 		if a.mgr.StatusOf(naiveSvc.ID).State == runner.StateRunning {
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 	allocPort := a.mgr.AllocatedPorts()[naiveSvc.ID]
 	if allocPort <= 0 {
@@ -1523,7 +1523,7 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 				}
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 
 	gwBefore := a.getGateway()
@@ -1571,7 +1571,7 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 				}
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 
 	gwAfter := a.getGateway()
@@ -1641,7 +1641,7 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 				}
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 
 	tt.Resize(960, 900)
@@ -1680,7 +1680,7 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 				}
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatalf("expected gateway to converge asynchronously to chained WARP outbound")
 }
