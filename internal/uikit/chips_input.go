@@ -1,4 +1,4 @@
-package app
+package uikit
 
 import (
 	"fmt"
@@ -10,59 +10,59 @@ import (
 )
 
 var (
-	styleChipsFieldRoot = s.Gap(dsSpaceSM)
+	styleChipsFieldRoot = s.Gap(SpaceSM)
 	styleChipsBoxBase   = s.Of(
-		s.Align(s.Center), s.Gap(dsSpaceSM), s.Wrap(true),
-		s.Padding(dsSpaceSM, dsSpaceMD, dsSpaceSM, dsSpaceMD),
-		s.Radius(dsRadiusSM), s.BorderWidth(1),
+		s.Align(s.Center), s.Gap(SpaceSM), s.Wrap(true),
+		s.Padding(SpaceSM, SpaceMD, SpaceSM, SpaceMD),
+		s.Radius(RadiusSM), s.BorderWidth(1),
 	)
 	styleChipsBoxDisabled = s.Of(
-		s.Background(pal.elevated.Alpha(0.4)),
-		s.BorderColor(pal.borderSubtle.Alpha(0.4)),
+		s.Background(Pal.Elevated.Alpha(0.4)),
+		s.BorderColor(Pal.BorderSubtle.Alpha(0.4)),
 		s.Opacity(0.65),
 		s.Cursor(s.CursorDefault),
 	)
 	styleChipsBoxNormal = s.Of(
-		s.Background(pal.surface),
-		s.BorderColor(pal.borderSubtle),
+		s.Background(Pal.Surface),
+		s.BorderColor(Pal.BorderSubtle),
 		s.Opacity(1),
 		s.Cursor(s.CursorText),
 	)
 	styleChipsBoxFocused = s.Of(
-		s.Background(pal.surface),
-		s.BorderColor(pal.accent),
+		s.Background(Pal.Surface),
+		s.BorderColor(Pal.Accent),
 		s.Opacity(1),
 		s.Cursor(s.CursorText),
 	)
 	styleChipsPill = s.Of(
 		s.Align(s.Center), s.Gap(4),
 		s.PaddingX(6), s.PaddingY(2), s.Radius(4),
-		s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+		s.Background(Pal.Elevated), s.BorderWidth(1), s.BorderColor(Pal.BorderSubtle),
 		s.Cursor(s.CursorDefault),
 	)
-	styleChipsPillText  = s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.text))
+	styleChipsPillText  = s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(Pal.Text))
 	styleChipsDeleteBtn = s.Of(
 		s.Radius(999), s.PaddingX(2), s.Background(s.Transparent),
-		s.Hover(s.Background(pal.borderSubtle)),
+		s.Hover(s.Background(Pal.BorderSubtle)),
 		s.Cursor(s.CursorDefault),
 	)
-	styleChipsDeleteGlyph = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+	styleChipsDeleteGlyph = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(Pal.TextDim))
 	styleChipsInlineInput = s.Of(
-		s.MinHeight(22), s.Height(22), s.Padding(2, 4), s.Radius(dsRadiusXS),
-		s.FontSize(dsFontBody), s.Grow(1), s.MinWidth(100),
+		s.MinHeight(22), s.Height(22), s.Padding(2, 4), s.Radius(RadiusXS),
+		s.FontSize(FontBody), s.Grow(1), s.MinWidth(100),
 		s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent),
 		s.Cursor(s.CursorText),
 	)
 	styleChipsSugRow = s.Of(s.Align(s.Center), s.Gap(6), s.Wrap(true))
 	styleChipsSugBtn = s.Of(
 		s.Radius(4), s.PaddingX(6), s.PaddingY(2),
-		s.Background(pal.elevated),
-		s.Hover(s.Background(pal.accentBg)),
+		s.Background(Pal.Elevated),
+		s.Hover(s.Background(Pal.AccentBG)),
 	)
-	styleChipsSugText = s.Of(s.FontSize(11), s.TextColor(pal.accentText))
+	styleChipsSugText = s.Of(s.FontSize(11), s.TextColor(Pal.AccentText))
 )
 
-type chipsTagInputProps struct {
+type ChipsTagInputProps struct {
 	Key                 string
 	Label               func() string
 	Tags                *ui.Signal[[]string]
@@ -76,7 +76,7 @@ type chipsTagInputProps struct {
 	OnQueryChange       func(string)
 }
 
-func parseCommaOrLines(text string) []string {
+func ParseCommaOrLines(text string) []string {
 	var out []string
 	repl := strings.ReplaceAll(text, "\n", ",")
 	repl = strings.ReplaceAll(repl, "，", ",")
@@ -90,7 +90,7 @@ func parseCommaOrLines(text string) []string {
 	return out
 }
 
-func addTag(tags *[]string, tag string) {
+func AddTag(tags *[]string, tag string) {
 	tag = strings.TrimSpace(tag)
 	tag = strings.TrimPrefix(tag, "#")
 	if tag == "" {
@@ -104,7 +104,7 @@ func addTag(tags *[]string, tag string) {
 	*tags = append(*tags, tag)
 }
 
-func filterSuggestedTags(allTags []string, currentTags []string, query string, maxSuggestions int) []string {
+func FilterSuggestedTags(allTags []string, currentTags []string, query string, maxSuggestions int) []string {
 	existingMap := make(map[string]bool)
 	for _, t := range currentTags {
 		existingMap[strings.ToLower(strings.TrimSpace(t))] = true
@@ -148,10 +148,10 @@ func filterSuggestedTags(allTags []string, currentTags []string, query string, m
 	return matches
 }
 
-// chipsTagInput is a standalone MyGo 1.0 retained component for editing a
+// ChipsTagInput is a standalone MyGo 1.0 retained component for editing a
 // *ui.Signal[[]string] of tags with inline chips, keyboard commit/backspace,
 // container click-to-focus, and fuzzy quick-pick suggestions.
-func chipsTagInput(p chipsTagInputProps) ui.Element {
+func ChipsTagInput(p ChipsTagInputProps) ui.Element {
 	query := p.Query
 	if query == nil {
 		query = ui.NewSignal("")
@@ -179,7 +179,7 @@ func chipsTagInput(p chipsTagInputProps) ui.Element {
 		if disabledMemo.Get() {
 			return nil
 		}
-		return filterSuggestedTags(knownMemo.Get(), p.Tags.Get(), query.Get(), maxSug)
+		return FilterSuggestedTags(knownMemo.Get(), p.Tags.Get(), query.Get(), maxSug)
 	}, slices.Equal)
 
 	setTags := func(next []string) {
@@ -200,7 +200,7 @@ func chipsTagInput(p chipsTagInputProps) ui.Element {
 	addTags := func(raws []string) {
 		next := slices.Clone(p.Tags.Peek())
 		for _, r := range raws {
-			addTag(&next, r)
+			AddTag(&next, r)
 		}
 		setTags(next)
 	}
@@ -222,7 +222,7 @@ func chipsTagInput(p chipsTagInputProps) ui.Element {
 		if q == "" {
 			return
 		}
-		addTags(parseCommaOrLines(q))
+		addTags(ParseCommaOrLines(q))
 		setQuery("")
 	}
 
@@ -230,10 +230,10 @@ func chipsTagInput(p chipsTagInputProps) ui.Element {
 
 	return ui.Column().BaseStyle(styleChipsFieldRoot).Children(func() {
 		// Label row with tag count badge
-		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
-			dsFieldLabel(p.Label)
+		ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM)).Children(func() {
+			FieldLabel(p.Label)
 			ui.Show(func() bool { return countMemo.Get() > 0 }, func() {
-				tagPill(func() string { return fmt.Sprintf("%d", countMemo.Get()) }, pal.accentText, pal.accentBg)
+				TagPill(func() string { return fmt.Sprintf("%d", countMemo.Get()) }, Pal.AccentText, Pal.AccentBG)
 			})
 		})
 
@@ -314,7 +314,7 @@ func chipsTagInput(p chipsTagInputProps) ui.Element {
 							p.OnQueryChange(q)
 						}
 						if !disabledMemo.Peek() && (strings.Contains(q, ",") || strings.Contains(q, "，") || strings.Contains(q, "\n")) {
-							addTags(parseCommaOrLines(q))
+							addTags(ParseCommaOrLines(q))
 							setQuery("")
 						}
 					})

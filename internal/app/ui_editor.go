@@ -12,6 +12,7 @@ import (
 	"naive-client/internal/config"
 	"naive-client/internal/runner"
 	"naive-client/internal/telemetry"
+	"naive-client/internal/uikit"
 	"naive-client/internal/warp"
 	"naive-client/locales"
 )
@@ -1056,7 +1057,7 @@ func (a *app) renderEditorIdentityCard() {
 	editorSectionCard(func() {
 		labeledInput("inp-name", locales.NodeNameLabel, a.sig.editorName, "HK-01").
 			OnChange(func() { a.editor.name = a.sig.editorName.Peek() })
-		chipsTagInput(chipsTagInputProps{
+		uikit.ChipsTagInput(uikit.ChipsTagInputProps{
 			Key:         "inp-tags",
 			Label:       locales.TagsLabel,
 			Tags:        a.sig.editorTags,

@@ -87,11 +87,11 @@ func TestPilot_PaletteLightDarkAndWCAGContrast(t *testing.T) {
 	if got := appDarkTheme.Resolve(pal.surface); got != darkPalette.surface {
 		t.Fatalf("dark surface resolve mismatch: got %+v want %+v", got, darkPalette.surface)
 	}
-	if got := appLightTheme.Resolve(pal.cardBorder()); got != lightPalette.cardBorderCol {
-		t.Fatalf("light cardBorder resolve mismatch: got %+v want %+v", got, lightPalette.cardBorderCol)
+	if got := appLightTheme.Resolve(pal.cardBorder()); got != lightPalette.cardBorder() {
+		t.Fatalf("light cardBorder resolve mismatch: got %+v want %+v", got, lightPalette.cardBorder())
 	}
-	if got := appDarkTheme.Resolve(pal.cardBorder()); got != darkPalette.cardBorderCol {
-		t.Fatalf("dark cardBorder resolve mismatch: got %+v want %+v", got, darkPalette.cardBorderCol)
+	if got := appDarkTheme.Resolve(pal.cardBorder()); got != darkPalette.cardBorder() {
+		t.Fatalf("dark cardBorder resolve mismatch: got %+v want %+v", got, darkPalette.cardBorder())
 	}
 
 	white := s.RGB(255, 255, 255)

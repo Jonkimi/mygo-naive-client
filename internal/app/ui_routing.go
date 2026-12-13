@@ -9,6 +9,7 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
+	"naive-client/internal/uikit"
 	"naive-client/locales"
 )
 
@@ -65,7 +66,7 @@ func (a *app) renderGeoChipsTagField(
 	})
 
 	ui.Column().Style(s.Gap(dsSpaceSM)).Children(func() {
-		chipsTagInput(chipsTagInputProps{
+		uikit.ChipsTagInput(uikit.ChipsTagInputProps{
 			Key:                 key,
 			Label:               labelFn,
 			Tags:                tagsSig,
