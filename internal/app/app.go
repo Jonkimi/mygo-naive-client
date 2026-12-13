@@ -233,9 +233,6 @@ type app struct {
 	logDrawerLevel             string
 	logDrawerPaused            bool
 	logDrawerFrozenEntries     []runner.LogEntry
-	logDrawerScroll            *ui.ScrollState
-	logDrawerFollow            bool
-	logDrawerLastMaxSeq        uint64
 	activeRuleDrawerID         string
 	activeNodeDrawerID         string
 	nodeDrawerLastID           string

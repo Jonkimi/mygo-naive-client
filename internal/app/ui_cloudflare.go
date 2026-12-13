@@ -745,37 +745,40 @@ func (a *app) renderCloudflareWarpView() {
 							}
 							return out
 						}, nil)
-						ui.For(rowsMemo, func(item scanRowItem) string {
-							return fmt.Sprintf("%d:%s:%d:%s", item.idx, item.res.Endpoint, item.res.RTT.Milliseconds(), item.res.Protocol)
-						}, func(item scanRowItem) {
-							res := item.res
-							lossPct := int(res.LossRate*100 + 0.5)
-							rttMs := int(res.RTT.Milliseconds())
-							if res.RTT > 0 && rttMs < 1 {
-								rttMs = 1
-							}
-							rttCol := latencyThresholdColor(rttMs)
-							label := fmt.Sprintf("%s (%dms · %d%% loss · %s)", res.Endpoint, res.RTT.Milliseconds(), lossPct, res.Protocol)
+						ui.ForStore(rowsMemo, func(item scanRowItem) string {
+							return item.res.Endpoint
+						}, func(itemStore *ui.Store[scanRowItem]) {
+							endpoint := itemStore.Peek().res.Endpoint
+							idxMemo := itemStore.Select(func(it *scanRowItem) int { return it.idx })
+							lossPctMemo := itemStore.Select(func(it *scanRowItem) int { return int(it.res.LossRate*100 + 0.5) })
+							rttMsMemo := itemStore.Select(func(it *scanRowItem) int {
+								ms := int(it.res.RTT.Milliseconds())
+								if it.res.RTT > 0 && ms < 1 {
+									ms = 1
+								}
+								return ms
+							})
+							protoLabelMemo := itemStore.Select(func(it *scanRowItem) string { return warpScanProtocolLabel(it.res.Protocol) })
+							labelMemo := itemStore.Select(func(it *scanRowItem) string {
+								lp := int(it.res.LossRate*100 + 0.5)
+								return fmt.Sprintf("%s (%dms · %d%% loss · %s)", it.res.Endpoint, it.res.RTT.Milliseconds(), lp, it.res.Protocol)
+							})
 							isSelected := func() bool {
-								return strings.TrimSpace(a.sig.warpCleanEndpointInput.Get()) == res.Endpoint
-							}
-
-							rowStyles := []s.Attr{
-								s.Width(s.Fill), s.Padding(8, 12, 8, 12),
-								s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12),
-								s.Background(s.Transparent), s.Hover(s.Background(pal.cardHover)),
-								s.When(isSelected, s.Background(pal.accentBg.Alpha(0.55)), s.Hover(s.Background(pal.accentBg.Alpha(0.55)))),
-							}
-							if item.idx > 0 {
-								rowStyles = append(rowStyles, s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle))
+								return strings.TrimSpace(a.sig.warpCleanEndpointInput.Get()) == endpoint
 							}
 
 							ui.ButtonBase().
-								Key(fmt.Sprintf("btn-warp-candidate-%d", item.idx)).
-								Label(label).
-								Style(rowStyles...).
+								Key("btn-warp-candidate-"+endpoint).
+								Label(labelMemo).
+								Style(
+									s.Width(s.Fill), s.Padding(8, 12, 8, 12),
+									s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12),
+									s.Background(s.Transparent), s.Hover(s.Background(pal.cardHover)),
+									s.When(isSelected, s.Background(pal.accentBg.Alpha(0.55)), s.Hover(s.Background(pal.accentBg.Alpha(0.55)))),
+									s.When(func() bool { return idxMemo.Get() > 0 }, s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)),
+								).
 								OnClick(func() {
-									a.applyWarpCleanEndpoint(res.Endpoint)
+									a.applyWarpCleanEndpoint(endpoint)
 									a.resetWarpNodesHealth(true)
 								}).
 								Children(func() {
@@ -786,7 +789,7 @@ func (a *app) renderCloudflareWarpView() {
 										ui.Show(func() bool { return !isSelected() }, func() {
 											ui.Box().Style(s.Size(8, 8), s.Radius(999), s.BorderWidth(1.5), s.BorderColor(pal.textDim.Alpha(0.6)), s.NoShrink(true))
 										})
-										ui.Text(res.Endpoint).Style(
+										ui.Text(endpoint).Style(
 											s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Medium),
 											s.SingleLine(true), s.Ellipsis("…"),
 											s.TextColor(func() s.Color {
@@ -798,9 +801,13 @@ func (a *app) renderCloudflareWarpView() {
 										)
 									})
 									ui.Row().Style(s.Align(s.Center), s.Gap(16), s.NoShrink(true)).Children(func() {
-										ui.Text(warpScanProtocolLabel(res.Protocol)).Style(s.FontSize(11), s.TextColor(pal.textDim), s.Width(72), s.TextAlign(s.End), s.NoWrap(true))
-										ui.Textf("%d%% loss", lossPct).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.Width(54), s.TextAlign(s.End), s.NoWrap(true))
-										ui.Textf("%d ms", rttMs).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(rttCol), s.Width(50), s.TextAlign(s.End), s.NoWrap(true))
+										ui.Text(protoLabelMemo).Style(s.FontSize(11), s.TextColor(pal.textDim), s.Width(72), s.TextAlign(s.End), s.NoWrap(true))
+										ui.Textf("%d%% loss", lossPctMemo).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.Width(54), s.TextAlign(s.End), s.NoWrap(true))
+										ui.Textf("%d ms", rttMsMemo).Style(
+											s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+											s.TextColor(func() s.Color { return latencyThresholdColor(rttMsMemo.Get()) }),
+											s.Width(50), s.TextAlign(s.End), s.NoWrap(true),
+										)
 									})
 								})
 						})
@@ -837,8 +844,8 @@ func (a *app) renderCloudflareWarpView() {
 
 		ui.Show(func() bool { return len(attachedMemo.Get()) > 0 }, func() {
 			ui.Column().Style(s.Gap(6)).Children(func() {
-				ui.For(attachedMemo, func(svc config.Service) string { return svc.ID }, func(svc config.Service) {
-					svcID := svc.ID
+				ui.ForStore(attachedMemo, func(svc config.Service) string { return svc.ID }, func(svcStore *ui.Store[config.Service]) {
+					svcID := svcStore.Peek().ID
 					type attachedWarpRowState struct {
 						svc       config.Service
 						rt        runner.Status
@@ -851,11 +858,7 @@ func (a *app) renderCloudflareWarpView() {
 						_ = a.sig.serviceStatusRev.Get()
 						_ = a.sig.telemetryRev.Get()
 						_ = a.sig.cloudflareRev.Get()
-						_ = a.sig.services.Get()
-						curSvc, ok := a.findService(svcID)
-						if !ok {
-							curSvc = svc
-						}
+						curSvc := svcStore.Get()
 						var rt runner.Status
 						if a.mgr != nil {
 							rt = a.mgr.StatusOf(curSvc.ID)
@@ -904,7 +907,7 @@ func (a *app) renderCloudflareWarpView() {
 											return pal.textMuted
 										}),
 									)
-									if svc.IsBuiltinWarp() {
+									if svcStore.Peek().IsBuiltinWarp() {
 										drawerInlineNeutralChip(func() string { return a.catalogTracked().BuiltinTag() })
 									}
 								})

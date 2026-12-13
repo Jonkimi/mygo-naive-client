@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"net"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -506,24 +505,6 @@ func (a *app) renderInsightsTopDomains() {
 		return a.blocker.Logger().GetTopAllowed(10)
 	}, nil)
 
-	blockedCountMap := ui.NewMemoFunc(func() map[string]int64 {
-		items := topBlockedMemo.Get()
-		m := make(map[string]int64, len(items))
-		for _, it := range items {
-			m[it.Domain] = it.Count
-		}
-		return m
-	}, nil)
-
-	allowedCountMap := ui.NewMemoFunc(func() map[string]int64 {
-		items := topAllowedMemo.Get()
-		m := make(map[string]int64, len(items))
-		for _, it := range items {
-			m[it.Domain] = it.Count
-		}
-		return m
-	}, nil)
-
 	ui.Row().Key("insights-top-row").Style(s.Align(s.Stretch), s.Gap(10)).Children(func() {
 		// Top Blocked Panel
 		ui.Column().Key("top-blocked-panel").Label("panel-top-blocked").Style(
@@ -545,8 +526,9 @@ func (a *app) renderInsightsTopDomains() {
 			})
 
 			ui.Show(func() bool { return len(topBlockedMemo.Get()) > 0 }, func() {
-				ui.For(topBlockedMemo, func(item blocker.TopDomainItem) string { return item.Domain }, func(item blocker.TopDomainItem) {
-					dom := item.Domain
+				ui.ForStore(topBlockedMemo, func(item blocker.TopDomainItem) string { return item.Domain }, func(item *ui.Store[blocker.TopDomainItem]) {
+					dom := item.Peek().Domain
+					countMemo := item.Select(func(d *blocker.TopDomainItem) int64 { return d.Count })
 					ui.Row().Key("top-block-"+dom).Style(
 						s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.PaddingY(3),
 					).Children(func() {
@@ -555,7 +537,7 @@ func (a *app) renderInsightsTopDomains() {
 							s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
 						)
 						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-							ui.Text(func() string { return fmt.Sprintf("%d", blockedCountMap.Get()[dom]) }).
+							ui.Textf("%d", countMemo).
 								Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.redText))
 							ui.ButtonBase().
 								Key("btn-quick-whitelist-"+dom).
@@ -597,8 +579,9 @@ func (a *app) renderInsightsTopDomains() {
 			})
 
 			ui.Show(func() bool { return len(topAllowedMemo.Get()) > 0 }, func() {
-				ui.For(topAllowedMemo, func(item blocker.TopDomainItem) string { return item.Domain }, func(item blocker.TopDomainItem) {
-					dom := item.Domain
+				ui.ForStore(topAllowedMemo, func(item blocker.TopDomainItem) string { return item.Domain }, func(item *ui.Store[blocker.TopDomainItem]) {
+					dom := item.Peek().Domain
+					countMemo := item.Select(func(d *blocker.TopDomainItem) int64 { return d.Count })
 					ui.Row().Key("top-allow-"+dom).Style(
 						s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.PaddingY(3),
 					).Children(func() {
@@ -607,7 +590,7 @@ func (a *app) renderInsightsTopDomains() {
 							s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
 						)
 						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-							ui.Text(func() string { return fmt.Sprintf("%d", allowedCountMap.Get()[dom]) }).
+							ui.Textf("%d", countMemo).
 								Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.greenText))
 							ui.ButtonBase().
 								Key("btn-quick-denylist-"+dom).
@@ -660,7 +643,6 @@ func (a *app) renderInsightsQueryLogs() {
 	type queryLogsSnap struct {
 		filtered   []blocker.FoldedEntry
 		totalCount int
-		byID       map[int64]blocker.FoldedEntry
 	}
 	logsMemo := ui.NewMemoFunc(func() queryLogsSnap {
 		_ = a.sig.insightsRev.Get()
@@ -668,21 +650,12 @@ func (a *app) renderInsightsQueryLogs() {
 		filt := a.sig.insightsFilter.Get()
 		search := a.sig.insightsSearch.Get()
 		entries, total := a.blocker.Logger().GetFoldedEntries(filt, search, 30)
-		byID := make(map[int64]blocker.FoldedEntry, len(entries))
-		for _, e := range entries {
-			byID[e.ID] = e
-		}
-		return queryLogsSnap{filtered: entries, totalCount: total, byID: byID}
+		return queryLogsSnap{filtered: entries, totalCount: total}
 	}, nil)
 
-	entryIDsMemo := ui.NewMemoFunc(func() []int64 {
-		filtered := logsMemo.Get().filtered
-		ids := make([]int64, len(filtered))
-		for i, e := range filtered {
-			ids[i] = e.ID
-		}
-		return ids
-	}, slices.Equal)
+	filteredEntriesMemo := ui.NewMemoFunc(func() []blocker.FoldedEntry {
+		return logsMemo.Get().filtered
+	}, nil)
 
 	ui.Column().Key("insights-query-log-card").Style(
 		s.Padding(12, 14, 12, 14), s.Radius(10),
@@ -729,23 +702,17 @@ func (a *app) renderInsightsQueryLogs() {
 			ui.Text(func() string { return a.catalogTracked().InsightsColAction() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(50), s.TextAlign(s.End))
 		})
 
-		ui.Show(func() bool { return len(entryIDsMemo.Get()) == 0 }, func() {
+		ui.Show(func() bool { return len(filteredEntriesMemo.Get()) == 0 }, func() {
 			ui.Text(func() string { return a.catalogTracked().InsightsQueryLogEmpty() }).
 				Style(s.FontSize(11), s.TextColor(pal.textDim), s.Padding(10, 6, 10, 6))
 		})
 
-		ui.Show(func() bool { return len(entryIDsMemo.Get()) > 0 }, func() {
-			ui.For(entryIDsMemo, func(id int64) int64 { return id }, func(entryID int64) {
-				initial := logsMemo.Peek().byID[entryID]
-				idStr := strconv.FormatInt(entryID, 10)
+		ui.Show(func() bool { return len(filteredEntriesMemo.Get()) > 0 }, func() {
+			ui.ForStore(filteredEntriesMemo, func(e blocker.FoldedEntry) int64 { return e.ID }, func(rowStore *ui.Store[blocker.FoldedEntry]) {
+				initial := rowStore.Peek()
+				idStr := strconv.FormatInt(initial.ID, 10)
 				dom := initial.Domain
-
-				rowMemo := ui.NewMemoFunc(func() blocker.FoldedEntry {
-					if cur, ok := logsMemo.Get().byID[entryID]; ok {
-						return cur
-					}
-					return initial
-				}, nil)
+				rowMemo := rowStore
 
 				e := initial.QueryLogEntry
 				verdictDot := pal.green
@@ -1193,7 +1160,6 @@ func (a *app) renderInsightsFailures() {
 	type failuresSnap struct {
 		total   int
 		display []telemetry.AggregatedFailure
-		byKey   map[string]telemetry.AggregatedFailure
 	}
 	failMemo := ui.NewMemoFunc(func() failuresSnap {
 		_ = a.sig.insightsRev.Get()
@@ -1204,21 +1170,12 @@ func (a *app) renderInsightsFailures() {
 		if len(disp) > maxInsightsFailures {
 			disp = disp[:maxInsightsFailures]
 		}
-		byKey := make(map[string]telemetry.AggregatedFailure, len(disp))
-		for _, it := range disp {
-			byKey[it.Target] = it
-		}
-		return failuresSnap{total: total, display: disp, byKey: byKey}
+		return failuresSnap{total: total, display: disp}
 	}, nil)
 
-	displayKeysMemo := ui.NewMemoFunc(func() []string {
-		disp := failMemo.Get().display
-		keys := make([]string, len(disp))
-		for i, f := range disp {
-			keys[i] = f.Target
-		}
-		return keys
-	}, slices.Equal)
+	displayFailuresMemo := ui.NewMemoFunc(func() []telemetry.AggregatedFailure {
+		return failMemo.Get().display
+	}, nil)
 
 	white := s.RGB(255, 255, 255)
 
@@ -1248,14 +1205,9 @@ func (a *app) renderInsightsFailures() {
 					})
 			})
 
-			ui.For(displayKeysMemo, func(target string) string { return target }, func(target string) {
-				initial := failMemo.Peek().byKey[target]
-				recFn := func() telemetry.AggregatedFailure {
-					if cur, ok := failMemo.Get().byKey[target]; ok {
-						return cur
-					}
-					return initial
-				}
+			ui.ForStore(displayFailuresMemo, func(f telemetry.AggregatedFailure) string { return f.Target }, func(rowStore *ui.Store[telemetry.AggregatedFailure]) {
+				target := rowStore.Peek().Target
+				failCountMemo := rowStore.Select(func(f *telemetry.AggregatedFailure) int { return f.FailCount })
 				ui.Row().Key("failure-item-"+target).Style(
 					s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
 					s.Padding(8, 10, 8, 10), s.Radius(8),
@@ -1264,12 +1216,12 @@ func (a *app) renderInsightsFailures() {
 					ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 							ui.Text(target).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-							drawerInlineNeutralChip(func() string { return string(recFn().Category) })
-							ui.Text(func() string { return fmt.Sprintf("失败 %d 次", recFn().FailCount) }).
+							drawerInlineNeutralChip(func() string { return string(rowStore.Get().Category) })
+							ui.Textf("失败 %d 次", failCountMemo).
 								Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						})
-						ui.Show(func() bool { return recFn().LastError != "" }, func() {
-							ui.Text(func() string { return recFn().LastError }).
+						ui.Show(func() bool { return rowStore.Get().LastError != "" }, func() {
+							ui.Text(func() string { return rowStore.Get().LastError }).
 								Style(s.FontSize(10), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 						})
 					})
@@ -1280,10 +1232,7 @@ func (a *app) renderInsightsFailures() {
 							Label("btn-fix-"+target).
 							Style(s.Padding(4, 8, 4, 8), s.Radius(5), s.Background(pal.accent), s.Hover(s.Background(pal.accent.Alpha(0.88)))).
 							OnClick(func() {
-								cur := initial
-								if m, ok := failMemo.Peek().byKey[target]; ok {
-									cur = m
-								}
+								cur := rowStore.Peek()
 								a.openCreateRuleDialogWithTarget(cur.Target, cur.RecommendedAction)
 							}).
 							Children(func() {

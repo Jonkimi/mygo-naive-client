@@ -405,20 +405,18 @@ func (a *app) renderInsightsTrafficView() {
 				})
 			})
 
-			// Scrollable Rows
+			// Virtualized Scrollable Rows
 			ui.Show(func() bool { return len(viewMemo.Get().rows) > 0 }, func() {
-				ui.ScrollView().Key("insights-traffic-scroll").
+				ui.List(rowKeysMemo, func(k string) string { return k }, func(k string, _ ui.ListRow) {
+					isDom := strings.HasPrefix(k, "dom:")
+					mapKey := k[4:]
+					a.renderInsightsTrafficRow(viewMemo, isDom, mapKey)
+				}).
+					EstimatedRowHeight(44).
+					RowStyle(s.Radius(0)).
+					Key("insights-traffic-scroll").
 					TrackScroll(a.insightsTrafficScroll).
-					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).
-					Children(func() {
-						ui.Column().Style(s.Width(s.Fill)).Children(func() {
-							ui.For(rowKeysMemo, func(k string) string { return k }, func(k string) {
-								isDom := strings.HasPrefix(k, "dom:")
-								mapKey := k[4:]
-								a.renderInsightsTrafficRow(viewMemo, isDom, mapKey)
-							})
-						})
-					})
+					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0))
 			})
 		})
 	})

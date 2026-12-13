@@ -191,6 +191,9 @@ func assertGraphHealthy(t *testing.T, tt *ui.Tester) {
 	if ow := tt.OwnedWrites(); len(ow) > 0 {
 		t.Errorf("owned writes outside handlers/watch apply: %v", ow)
 	}
+	if sw := tt.StoreWrites(); len(sw) > 0 {
+		t.Errorf("store mutated outside Update: %v", sw)
+	}
 	if dm := tt.DisposedMemos(); len(dm) > 0 {
 		t.Errorf("disposed memos read after teardown: %v", dm)
 	}

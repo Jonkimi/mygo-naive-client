@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"math"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -60,13 +59,12 @@ var (
 		s.Height(s.Fill),
 		s.MinHeight(0),
 		s.Padding(10, 12, 10, 12),
-		s.Gap(3),
 	)
 	styleLogDrawerLine = s.Of(
 		s.Font("monospace"),
 		s.FontSize(11),
 		s.LineHeight(1.45),
-		s.NoShrink(true),
+		s.Padding(0, 0, 3, 0),
 	)
 	styleLogLevelPill = s.Of(
 		s.Padding(3, 8, 3, 8),
@@ -81,8 +79,6 @@ func (a *app) resetLogDrawerState() {
 	a.logDrawerLevel = ""
 	a.logDrawerPaused = false
 	a.logDrawerFrozenEntries = nil
-	a.logDrawerFollow = true
-	a.logDrawerLastMaxSeq = 0
 	if a.sig.logDrawerSearch != nil {
 		a.sig.logDrawerSearch.Set("")
 	}
@@ -94,9 +90,6 @@ func (a *app) resetLogDrawerState() {
 	}
 	if a.sig.logDrawerFrozenEntries != nil {
 		a.sig.logDrawerFrozenEntries.Set(nil)
-	}
-	if a.sig.logDrawerFollow != nil {
-		a.sig.logDrawerFollow.Set(true)
 	}
 }
 
@@ -121,16 +114,20 @@ type logDrawerViewState struct {
 }
 
 func (a *app) renderLogDrawer() {
-	if a.logDrawerScroll == nil {
-		a.logDrawerScroll = ui.NewScrollState()
-	}
-
 	ui.Show(func() bool { return a.sig.activeLogDrawerID.Get() != "" }, func() {
 		a.renderLogDrawerContent()
 	})
 }
 
 func (a *app) renderLogDrawerContent() {
+	type logDrawerListCtrl struct {
+		atEnd       *ui.Signal[bool]
+		scrollToEnd func()
+	}
+	ctrl := &logDrawerListCtrl{
+		atEnd: ui.NewSignal(true),
+	}
+
 	stateMemo := ui.NewMemoFunc(func() logDrawerViewState {
 		id := a.sig.activeLogDrawerID.Get()
 		if id == "" {
@@ -189,46 +186,28 @@ func (a *app) renderLogDrawerContent() {
 	// Keep legacy plain fields synced when user edits search/level in 1.0 signals.
 	ui.Watch(a.sig.logDrawerSearch.Get, func(q, _ string) { a.logDrawerSearch = q })
 
-	// Pause auto-tail when the user scrolls up manually.
-	ui.Watch(func() bool {
-		maxY := a.logDrawerScroll.MaxY()
-		y := a.logDrawerScroll.Y()
-		return maxY > 0 && y < maxY-12
-	}, func(scrolledUp, _ bool) {
-		if scrolledUp && a.sig.logDrawerFollow.Peek() {
-			a.logDrawerFollow = false
-			a.sig.logDrawerFollow.Set(false)
-		}
-	})
-
-	// Auto-tail to bottom on new log sequence when following and not paused.
-	ui.Watch(func() uint64 {
-		st := stateMemo.Get()
-		follow := a.sig.logDrawerFollow.Get()
-		paused := a.sig.logDrawerPaused.Get()
-		if !follow || paused || len(st.filtered) == 0 {
-			return 0
-		}
-		return st.latestSeq
-	}, func(seq, prev uint64) {
-		if seq != 0 && seq != prev {
-			a.logDrawerLastMaxSeq = seq
-			a.logDrawerScroll.ScrollTo(0, math.MaxFloat32)
-		}
-	})
-
 	dsDrawerShell(dsDrawerSpec{
 		BackdropKey: "drawer-backdrop",
 		PanelKey:    "drawer-panel",
 		OnDismiss:   a.dismissLogDrawer,
 	}, func() {
-		a.renderLogDrawerHeader(stateMemo)
-		a.renderLogDrawerToolbar(stateMemo)
-		a.renderLogDrawerViewport(stateMemo)
+		a.renderLogDrawerHeader(stateMemo, func() {
+			if ctrl.scrollToEnd != nil {
+				ctrl.scrollToEnd()
+			}
+		})
+		a.renderLogDrawerToolbar(stateMemo, ctrl.atEnd, func() {
+			if ctrl.scrollToEnd != nil {
+				ctrl.scrollToEnd()
+			}
+		})
+		a.renderLogDrawerViewport(stateMemo, ctrl.atEnd, func(fn func()) {
+			ctrl.scrollToEnd = fn
+		})
 	})
 }
 
-func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState]) {
+func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onResumeScrollToEnd func()) {
 	ui.Row().Style(styleLogDrawerHeader).Children(func() {
 		// Left: eyebrow (LogDrawerTitle · LIVE · lines) + service dot & name
 		ui.Column().Style(styleRuleDrawerTitleCol).Children(func() {
@@ -290,11 +269,11 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState]) {
 				if a.sig.logDrawerPaused.Peek() {
 					a.logDrawerPaused = false
 					a.logDrawerFrozenEntries = nil
-					a.logDrawerFollow = true
 					a.sig.logDrawerPaused.Set(false)
 					a.sig.logDrawerFrozenEntries.Set(nil)
-					a.sig.logDrawerFollow.Set(true)
-					a.logDrawerScroll.ScrollTo(0, math.MaxFloat32)
+					if onResumeScrollToEnd != nil {
+						onResumeScrollToEnd()
+					}
 				} else {
 					var entries []runner.LogEntry
 					if a.mgr != nil {
@@ -372,7 +351,7 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState]) {
 	})
 }
 
-func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState]) {
+func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState], atEnd *ui.Signal[bool], onJumpToEnd func()) {
 	levels := []struct {
 		key      string
 		label    func() string
@@ -436,16 +415,16 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState]) {
 			})
 
 			ui.Show(func() bool {
-				return !a.sig.logDrawerFollow.Get() && len(stateMemo.Get().filtered) > 0 && a.logDrawerScroll.MaxY() > 0
+				return !atEnd.Get() && len(stateMemo.Get().filtered) > 0
 			}, func() {
 				compactStripButton(
 					func() string { return a.catalogTracked().LogJumpToLatest() },
 					func() string { return a.catalogTracked().LogJumpToLatest() },
 					pal.accentText,
 				).Key("btn-drawer-jump-bottom").OnClick(func() {
-					a.logDrawerFollow = true
-					a.sig.logDrawerFollow.Set(true)
-					a.logDrawerScroll.ScrollTo(0, math.MaxFloat32)
+					if onJumpToEnd != nil {
+						onJumpToEnd()
+					}
 				})
 			}, func() {
 				ui.Show(func() bool { return len(stateMemo.Get().filtered) > 0 }, func() {
@@ -457,7 +436,7 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState]) {
 	})
 }
 
-func (a *app) renderLogDrawerViewport(stateMemo *ui.Memo[logDrawerViewState]) {
+func (a *app) renderLogDrawerViewport(stateMemo *ui.Memo[logDrawerViewState], atEnd *ui.Signal[bool], bindScrollToEnd func(func())) {
 	filteredMemo := ui.NewMemoFunc(func() []runner.LogEntry {
 		return stateMemo.Get().filtered
 	}, func(x, y []runner.LogEntry) bool {
@@ -497,18 +476,23 @@ func (a *app) renderLogDrawerViewport(stateMemo *ui.Memo[logDrawerViewState]) {
 						})
 					})
 				}, func() {
-					ui.ScrollView().
-						Key("drawer-scroll").
+					list := ui.List(filteredMemo, func(entry runner.LogEntry) uint64 { return entry.Seq }, func(entry runner.LogEntry, _ ui.ListRow) {
+						ui.Text(entry.Text).
+							Key(fmt.Sprintf("drawer-log-seq-%d", entry.Seq)).
+							Style(styleLogDrawerLine, s.TextColor(logLineColor(entry.Text)))
+					}).
+						EstimatedRowHeight(19).
+						RowStyle(s.Radius(0)).
+						FollowEnd()
+					list.Key("drawer-scroll").
 						Selectable().
-						TrackScroll(a.logDrawerScroll).
-						Style(styleLogDrawerScroll).
-						Children(func() {
-							ui.For(filteredMemo, func(entry runner.LogEntry) uint64 { return entry.Seq }, func(entry runner.LogEntry) {
-								ui.Text(entry.Text).
-									Key(fmt.Sprintf("drawer-log-seq-%d", entry.Seq)).
-									Style(styleLogDrawerLine, s.TextColor(logLineColor(entry.Text)))
-							})
-						})
+						Style(styleLogDrawerScroll)
+					bindScrollToEnd(list.ScrollToEnd)
+					ui.Watch(list.AtEnd, func(v, _ bool) {
+						if atEnd.Peek() != v {
+							atEnd.Set(v)
+						}
+					})
 				})
 			})
 		})

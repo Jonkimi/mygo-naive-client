@@ -557,8 +557,9 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 			ui.Text(func() string { return a.catalogTracked().RuleDrawerCandidatesTitle() }).
 				Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
 			ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
-				ui.For(onlineNodesMemo, func(svc config.Service) string { return svc.ID }, func(svc config.Service) {
-					renderRuleCriteriaChip(svc.Name, true)
+				ui.ForStore(onlineNodesMemo, func(svc config.Service) string { return svc.ID }, func(svcStore *ui.Store[config.Service]) {
+					nameMemo := svcStore.Select(func(s *config.Service) string { return s.Name })
+					renderRuleCriteriaChip(nameMemo, true)
 				})
 			})
 		})
@@ -692,7 +693,7 @@ func (a *app) applyRuleDrawerToggle(st ruleDrawerViewState, enabled bool) {
 	}
 }
 
-func renderRuleCriteriaChip(text string, mono bool) {
+func renderRuleCriteriaChip[V ui.StringValue](text V, mono bool) {
 	ui.Row().Style(styleRuleCriteriaChip).Children(func() {
 		if mono {
 			ui.Text(text).Style(styleRuleCriteriaTextMono)

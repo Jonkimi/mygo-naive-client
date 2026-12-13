@@ -26,9 +26,9 @@ type uiSignals struct {
 	trafficMode      *ui.Signal[string]
 
 	// Persisted domain snapshots
-	routingRules *ui.Signal[[]routing.Rule]
+	routingRules *ui.Store[[]routing.Rule]
 	routingFinal *ui.Signal[routing.RouteAction]
-	services     *ui.Signal[[]config.Service]
+	services     *ui.Store[[]config.Service]
 	nodeSortMode *ui.Signal[string]
 
 	// Runtime & telemetry reactivity
@@ -63,7 +63,6 @@ type uiSignals struct {
 	logDrawerLevel         *ui.Signal[string]
 	logDrawerPaused        *ui.Signal[bool]
 	logDrawerFrozenEntries *ui.Signal[[]runner.LogEntry]
-	logDrawerFollow        *ui.Signal[bool]
 
 	// Logs page UI state
 	logsSubTab         *ui.Signal[int]
@@ -260,9 +259,6 @@ func (a *app) initSignals() {
 	if a.cloudflareScroll == nil {
 		a.cloudflareScroll = ui.NewScrollState()
 	}
-	if a.logDrawerScroll == nil {
-		a.logDrawerScroll = ui.NewScrollState()
-	}
 	if a.insightsRulesScroll == nil {
 		a.insightsRulesScroll = ui.NewScrollState()
 	}
@@ -298,9 +294,9 @@ func (a *app) initSignals() {
 		settingsSubTab:   ui.NewSignal(a.settingsSubTab),
 		trafficMode:      ui.NewSignal(a.getTrafficMode()),
 
-		routingRules: ui.NewSignalFunc(cloneRoutingRules(a.state.RoutingRules), routingRulesEqual),
+		routingRules: ui.NewStore(cloneRoutingRules(a.state.RoutingRules)),
 		routingFinal: ui.NewSignalFunc(cloneRouteAction(a.state.RoutingFinal), routeActionEqual),
-		services:     ui.NewSignalFunc(cloneServices(a.state.Services), nil),
+		services:     ui.NewStore(cloneServices(a.state.Services)),
 		nodeSortMode: ui.NewSignal(normalizeNodeSortMode(a.state.NodeSortMode)),
 
 		runningIDs:       ui.NewSignalFunc(map[string]bool{}, maps.Equal),
@@ -332,7 +328,6 @@ func (a *app) initSignals() {
 		logDrawerLevel:         ui.NewSignal(a.logDrawerLevel),
 		logDrawerPaused:        ui.NewSignal(a.logDrawerPaused),
 		logDrawerFrozenEntries: ui.NewSignalFunc([]runner.LogEntry(nil), nil),
-		logDrawerFollow:        ui.NewSignal(true),
 
 		logsSubTab:         ui.NewSignal(a.logsSubTab),
 		logsLevelFilter:    ui.NewSignal(a.logsLevelFilter),
@@ -678,9 +673,6 @@ func (a *app) setActiveLogDrawerID(id string) {
 	if id != a.activeLogDrawerID {
 		a.resetLogDrawerState()
 		a.logDrawerLastID = id
-		if a.logDrawerScroll != nil {
-			a.logDrawerScroll.ScrollTo(0, 0)
-		}
 	}
 	a.activeLogDrawerID = id
 	if a.sig.activeLogDrawerID != nil {
@@ -758,10 +750,14 @@ func (a *app) syncRoutingSignals() {
 	if a.sig.nodeSortMode != nil {
 		a.sig.nodeSortMode.Set(normalizeNodeSortMode(a.state.NodeSortMode))
 	}
-	a.sig.routingRules.Set(cloneRoutingRules(a.state.RoutingRules))
+	a.sig.routingRules.Update(func(dst *[]routing.Rule) {
+		ui.Reconcile(dst, cloneRoutingRules(a.state.RoutingRules), func(r routing.Rule) string { return r.ID })
+	})
 	a.sig.routingFinal.Set(cloneRouteAction(a.state.RoutingFinal))
 	if a.sig.services != nil {
-		a.sig.services.Set(cloneServices(a.state.Services))
+		a.sig.services.Update(func(dst *[]config.Service) {
+			ui.Reconcile(dst, cloneServices(a.state.Services), func(s config.Service) string { return s.ID })
+		})
 	}
 	a.syncSettingsStateSignals()
 	a.syncTailnetStateSignals()

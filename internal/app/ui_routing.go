@@ -461,13 +461,17 @@ func (a *app) renderProxyTargetPicker() {
 		dsInsetBox("rule-target-picker-box", func() {
 			// Selected Chips + Inline Query Input
 			ui.Row().Key("rule-target-chips-row").Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-				ui.For(targetsMemo, func(item targetChipItem) string {
-					return fmt.Sprintf("%d:%d:%v:%s:%s", item.idx, item.total, item.isOrder, item.ref.Kind, item.ref.Value)
-				}, func(item targetChipItem) {
-					chipIdx := item.idx
-					ref := item.ref
-					chipKey := fmt.Sprintf("rule-target-chip-%d-%s-%s", chipIdx, ref.Kind, ref.Value)
+				ui.ForStore(targetsMemo, func(item targetChipItem) string {
+					return string(item.ref.Kind) + ":" + item.ref.Value
+				}, func(itemStore *ui.Store[targetChipItem]) {
+					ref := itemStore.Peek().ref
+					chipKey := fmt.Sprintf("rule-target-chip-%s-%s", ref.Kind, ref.Value)
 					isNode := ref.Kind == routing.TargetNode
+					idxMemo := itemStore.Select(func(it *targetChipItem) int { return it.idx })
+					orderNumMemo := itemStore.Select(func(it *targetChipItem) int { return it.idx + 1 })
+					showOrderMemo := itemStore.Select(func(it *targetChipItem) bool { return it.isOrder && it.total > 1 })
+					canMoveLeftMemo := itemStore.Select(func(it *targetChipItem) bool { return it.isOrder && it.total > 1 && it.idx > 0 })
+					canMoveRightMemo := itemStore.Select(func(it *targetChipItem) bool { return it.isOrder && it.total > 1 && it.idx < it.total-1 })
 
 					var labelText string
 					var svc config.Service
@@ -503,9 +507,9 @@ func (a *app) renderProxyTargetPicker() {
 						s.PaddingX(7), s.PaddingY(3), s.Radius(5),
 						s.Background(chipBg), s.BorderWidth(1), s.BorderColor(chipBorder),
 					).Children(func() {
-						if item.isOrder && item.total > 1 {
-							ui.Textf("%d.", chipIdx+1).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
-						}
+						ui.Show(showOrderMemo, func() {
+							ui.Textf("%d.", orderNumMemo).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+						})
 						if isNode {
 							ui.Box().Style(
 								s.Size(6, 6), s.Radius(3),
@@ -528,28 +532,26 @@ func (a *app) renderProxyTargetPicker() {
 						if isNode && missing {
 							tagPill(func() string { return a.catalogTracked().RuleTargetMissingNode() }, pal.amberText, pal.amberBg)
 						}
-						if item.isOrder && item.total > 1 {
-							if chipIdx > 0 {
-								ui.ButtonBase().
-									Key(chipKey+"-left").
-									Label("move-left-"+ref.Value).
-									Style(s.Radius(3), s.PaddingX(3), s.Background(s.Transparent)).
-									OnClick(func() { a.moveTargetRef(chipIdx, -1) }).
-									Children(func() {
-										ui.Text("‹").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
-									})
-							}
-							if chipIdx < item.total-1 {
-								ui.ButtonBase().
-									Key(chipKey+"-right").
-									Label("move-right-"+ref.Value).
-									Style(s.Radius(3), s.PaddingX(3), s.Background(s.Transparent)).
-									OnClick(func() { a.moveTargetRef(chipIdx, 1) }).
-									Children(func() {
-										ui.Text("›").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
-									})
-							}
-						}
+						ui.Show(canMoveLeftMemo, func() {
+							ui.ButtonBase().
+								Key(chipKey+"-left").
+								Label("move-left-"+ref.Value).
+								Style(s.Radius(3), s.PaddingX(3), s.Background(s.Transparent)).
+								OnClick(func() { a.moveTargetRef(idxMemo.Peek(), -1) }).
+								Children(func() {
+									ui.Text("‹").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+								})
+						})
+						ui.Show(canMoveRightMemo, func() {
+							ui.ButtonBase().
+								Key(chipKey+"-right").
+								Label("move-right-"+ref.Value).
+								Style(s.Radius(3), s.PaddingX(3), s.Background(s.Transparent)).
+								OnClick(func() { a.moveTargetRef(idxMemo.Peek(), 1) }).
+								Children(func() {
+									ui.Text("›").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+								})
+						})
 						ui.ButtonBase().
 							Key(fmt.Sprintf("rule-target-del-%s-%s", ref.Kind, ref.Value)).
 							Label("del-target-"+ref.Value).
@@ -603,8 +605,12 @@ func (a *app) renderProxyTargetPicker() {
 				ui.Text(func() string { return a.catalogTracked().RuleTargetNodesGroup() }).
 					Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted))
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-					ui.For(visibleNodesMemo, func(svc config.Service) string { return svc.ID }, func(svc config.Service) {
-						svcID := svc.ID
+					ui.ForStore(visibleNodesMemo, func(svc config.Service) string { return svc.ID }, func(svcStore *ui.Store[config.Service]) {
+						svcID := svcStore.Peek().ID
+						nameMemo := svcStore.Select(func(s *config.Service) string { return s.Name })
+						protoMemo := svcStore.Select(func(s *config.Service) string { return strings.ToUpper(string(s.EffectiveProtocol())) })
+						isBuiltinMemo := svcStore.Select(func(s *config.Service) bool { return s.IsBuiltinWarp() })
+						hasWarpMemo := svcStore.Select(func(s *config.Service) bool { return !s.IsBuiltinWarp() && s.EnableWARP })
 						selectedFn := func() bool {
 							_ = a.sig.ruleEditorRev.Get()
 							return a.hasTargetRef(routing.TargetNode, svcID)
@@ -614,12 +620,8 @@ func (a *app) renderProxyTargetPicker() {
 							Label("pick-node-"+svcID).
 							Style(
 								s.Radius(5), s.PaddingX(8), s.PaddingY(4), s.BorderWidth(1),
-								s.Dynamic(func() s.Attr {
-									if selectedFn() {
-										return s.Of(s.Background(pal.accentBg), s.BorderColor(pal.accent.Alpha(0.5)))
-									}
-									return s.Of(s.Background(pal.elevated), s.BorderColor(pal.borderSubtle))
-								}),
+								s.Background(pal.elevated), s.BorderColor(pal.borderSubtle),
+								s.When(selectedFn, s.Background(pal.accentBg), s.BorderColor(pal.accent.Alpha(0.5))),
 							).
 							OnClick(func() {
 								a.toggleTargetRef(routing.TargetNode, svcID)
@@ -637,13 +639,14 @@ func (a *app) renderProxyTargetPicker() {
 											return pal.textDim.Alpha(0.45)
 										}),
 									)
-									ui.Text(svc.Name).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.text))
-									ui.Text(strings.ToUpper(string(svc.EffectiveProtocol()))).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim))
-									if svc.IsBuiltinWarp() {
+									ui.Text(nameMemo).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.text))
+									ui.Text(protoMemo).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim))
+									ui.Show(isBuiltinMemo, func() {
 										tagPill(func() string { return a.catalogTracked().TagBuiltin() }, pal.greenText, pal.greenBg)
-									} else if svc.EnableWARP {
+									})
+									ui.Show(hasWarpMemo, func() {
 										tagPill("+WARP", pal.greenText, pal.greenBg)
-									}
+									})
 								})
 							})
 					})
@@ -1085,38 +1088,30 @@ func (a *app) renderRuleRouteSummaryReactive(summaryMemo *ui.Memo[ruleRouteSumma
 	})
 }
 
-func (a *app) renderRuleCard(ruleID string) {
+func (a *app) renderRuleCard(ruleStore *ui.Store[routing.Rule]) {
+	ruleID := ruleStore.Peek().ID
 	type ruleCardState struct {
 		rule             routing.Rule
-		found            bool
-		ruleIndex        int
 		hasGeo           bool
 		hasGeoCriteria   bool
 		hasOtherCriteria bool
 		runningIDs       map[string]bool
 	}
 	cardMemo := ui.NewMemoFunc(func() ruleCardState {
-		rules := a.sig.routingRules.Get()
+		r := ruleStore.Get()
 		hasGeo := a.sig.geoDataReady.Get()
 		runningIDs := a.sig.runningIDs.Get()
 		_ = a.sig.runningCount.Get()
 		_ = a.sig.serviceStatusRev.Get()
 		_ = a.sig.telemetryRev.Get()
 		_ = a.sig.services.Get()
-		for i, r := range rules {
-			if r.ID == ruleID {
-				return ruleCardState{
-					rule:             r,
-					found:            true,
-					ruleIndex:        i,
-					hasGeo:           hasGeo,
-					hasGeoCriteria:   len(r.GeoSite) > 0 || len(r.GeoIP) > 0,
-					hasOtherCriteria: len(r.DomainSuffix) > 0 || len(r.IPCidr) > 0 || len(r.DomainKeyword) > 0 || len(r.DomainFull) > 0,
-					runningIDs:       runningIDs,
-				}
-			}
+		return ruleCardState{
+			rule:             r,
+			hasGeo:           hasGeo,
+			hasGeoCriteria:   len(r.GeoSite) > 0 || len(r.GeoIP) > 0,
+			hasOtherCriteria: len(r.DomainSuffix) > 0 || len(r.IPCidr) > 0 || len(r.DomainKeyword) > 0 || len(r.DomainFull) > 0,
+			runningIDs:       runningIDs,
 		}
-		return ruleCardState{hasGeo: hasGeo, runningIDs: runningIDs}
 	}, nil)
 
 	summaryMemo := ui.NewMemoFunc(func() ruleRouteSummaryState {
@@ -1124,15 +1119,8 @@ func (a *app) renderRuleCard(ruleID string) {
 		return a.computeRuleRouteSummary(st.rule, false, st.hasGeo, st.runningIDs)
 	}, nil)
 
-	enabledInit := false
-	for _, r := range a.sig.routingRules.Peek() {
-		if r.ID == ruleID {
-			enabledInit = r.Enabled
-			break
-		}
-	}
-	enabledSig := ui.NewSignal(enabledInit)
-	ui.Watch(func() bool { return cardMemo.Get().rule.Enabled }, func(v, _ bool) {
+	enabledSig := ui.NewSignal(ruleStore.Peek().Enabled)
+	ui.Watch(func() bool { return ruleStore.Get().Enabled }, func(v, _ bool) {
 		if enabledSig.Peek() != v {
 			enabledSig.Set(v)
 		}
@@ -1223,11 +1211,16 @@ func (a *app) renderRuleCard(ruleID string) {
 							} else {
 								a.toast("已关闭内置广告拦截")
 							}
-						} else if st.found && st.ruleIndex >= 0 && st.ruleIndex < len(a.state.RoutingRules) {
-							a.state.RoutingRules[st.ruleIndex].Enabled = enabled
-							a.saveState()
-							if enabled && a.state.RoutingRules[st.ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID) {
-								a.startBuiltinWarpService()
+						} else {
+							for idx := range a.state.RoutingRules {
+								if a.state.RoutingRules[idx].ID == ruleID {
+									a.state.RoutingRules[idx].Enabled = enabled
+									a.saveState()
+									if enabled && a.state.RoutingRules[idx].Action.TargetsNode(config.BuiltinWarpServiceID) {
+										a.startBuiltinWarpService()
+									}
+									break
+								}
 							}
 						}
 					})
@@ -1260,14 +1253,14 @@ func (a *app) renderRuleCard(ruleID string) {
 }
 
 type routingPageFilteredState struct {
-	enabledCount  int
-	totalCount    int
-	hasGeo        bool
-	geoVersion    string
-	lowerQuery    string
-	customRuleIDs []string
-	presetRuleIDs []string
-	finalMatches  bool
+	enabledCount int
+	totalCount   int
+	hasGeo       bool
+	geoVersion   string
+	lowerQuery   string
+	customRules  []routing.Rule
+	presetRules  []routing.Rule
+	finalMatches bool
 }
 
 func (a *app) renderRoutingPage() {
@@ -1288,7 +1281,7 @@ func (a *app) renderRoutingPage() {
 		q := strings.ToLower(strings.TrimSpace(a.sig.routingSearch.Get()))
 
 		enabledCount := 1
-		var customIDs, presetIDs []string
+		var customRules, presetRules []routing.Rule
 		for _, r := range rules {
 			if r.Enabled {
 				enabledCount++
@@ -1297,26 +1290,26 @@ func (a *app) renderRoutingPage() {
 				continue
 			}
 			if strings.HasPrefix(r.ID, "preset-") {
-				presetIDs = append(presetIDs, r.ID)
+				presetRules = append(presetRules, r)
 			} else {
-				customIDs = append(customIDs, r.ID)
+				customRules = append(customRules, r)
 			}
 		}
 
 		return routingPageFilteredState{
-			enabledCount:  enabledCount,
-			totalCount:    len(rules) + 1,
-			hasGeo:        hasGeo,
-			geoVersion:    a.localGeodataVersion,
-			lowerQuery:    q,
-			customRuleIDs: customIDs,
-			presetRuleIDs: presetIDs,
-			finalMatches:  a.finalRuleMatchesSearch(q),
+			enabledCount: enabledCount,
+			totalCount:   len(rules) + 1,
+			hasGeo:       hasGeo,
+			geoVersion:   a.localGeodataVersion,
+			lowerQuery:   q,
+			customRules:  customRules,
+			presetRules:  presetRules,
+			finalMatches: a.finalRuleMatchesSearch(q),
 		}
 	}, nil)
 
-	customIDsMemo := ui.NewMemoFunc(func() []string { return pageMemo.Get().customRuleIDs }, nil)
-	presetIDsMemo := ui.NewMemoFunc(func() []string { return pageMemo.Get().presetRuleIDs }, nil)
+	customRulesMemo := ui.NewMemoFunc(func() []routing.Rule { return pageMemo.Get().customRules }, nil)
+	presetRulesMemo := ui.NewMemoFunc(func() []routing.Rule { return pageMemo.Get().presetRules }, nil)
 
 	ui.Column().Key("routing-page").Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).Children(func() {
 		// Fixed Page Header
@@ -1488,7 +1481,7 @@ func (a *app) renderRoutingPage() {
 
 			isSearchEmpty := func() bool {
 				st := pageMemo.Get()
-				return st.lowerQuery != "" && len(st.customRuleIDs) == 0 && len(st.presetRuleIDs) == 0 && !st.finalMatches
+				return st.lowerQuery != "" && len(st.customRules) == 0 && len(st.presetRules) == 0 && !st.finalMatches
 			}
 
 			ui.Show(isSearchEmpty, func() {
@@ -1515,24 +1508,24 @@ func (a *app) renderRoutingPage() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text(func() string { return a.catalogTracked().RoutingCustomSection() }).
 						Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(pal.text))
-					ui.Text(func() string { return fmt.Sprintf("%d", len(pageMemo.Get().customRuleIDs)) }).
+					ui.Text(func() string { return fmt.Sprintf("%d", len(pageMemo.Get().customRules)) }).
 						Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 					ui.Text("·").Style(s.FontSize(11), s.TextColor(pal.textDim))
 					ui.Text(func() string { return a.catalogTracked().RoutingCustomPriorityHint() }).
 						Style(s.FontSize(11), s.TextColor(pal.textDim))
 				})
 
-				ui.Show(func() bool { return len(pageMemo.Get().customRuleIDs) > 0 }, func() {
+				ui.Show(func() bool { return len(pageMemo.Get().customRules) > 0 }, func() {
 					ui.Box().Key("custom-rules-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(12)).Children(func() {
-						ui.For(customIDsMemo, func(id string) string { return id }, func(id string) {
-							a.renderRuleCard(id)
+						ui.ForStore(customRulesMemo, func(r routing.Rule) string { return r.ID }, func(ruleStore *ui.Store[routing.Rule]) {
+							a.renderRuleCard(ruleStore)
 						})
 					})
 				})
 
 				ui.Show(func() bool {
 					st := pageMemo.Get()
-					return len(st.customRuleIDs) == 0 && st.lowerQuery == ""
+					return len(st.customRules) == 0 && st.lowerQuery == ""
 				}, func() {
 					ui.Column().Key("custom-rules-empty").Style(
 						s.Padding(14), s.Radius(10),
@@ -1546,7 +1539,7 @@ func (a *app) renderRoutingPage() {
 				// Section 2: Preset Rule Groups (Presets + Final Fallback)
 				hasPresetsSection := func() bool {
 					st := pageMemo.Get()
-					return len(st.presetRuleIDs) > 0 || st.finalMatches
+					return len(st.presetRules) > 0 || st.finalMatches
 				}
 				ui.Show(hasPresetsSection, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -1554,7 +1547,7 @@ func (a *app) renderRoutingPage() {
 							Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(pal.text))
 						ui.Text(func() string {
 							st := pageMemo.Get()
-							n := len(st.presetRuleIDs)
+							n := len(st.presetRules)
 							if st.finalMatches {
 								n++
 							}
@@ -1566,8 +1559,8 @@ func (a *app) renderRoutingPage() {
 					})
 
 					ui.Box().Key("preset-rules-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(12)).Children(func() {
-						ui.For(presetIDsMemo, func(id string) string { return id }, func(id string) {
-							a.renderRuleCard(id)
+						ui.ForStore(presetRulesMemo, func(r routing.Rule) string { return r.ID }, func(ruleStore *ui.Store[routing.Rule]) {
+							a.renderRuleCard(ruleStore)
 						})
 						ui.Show(func() bool { return pageMemo.Get().finalMatches }, func() {
 							a.renderFinalFallbackCard()

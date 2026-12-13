@@ -220,45 +220,59 @@ func (a *app) renderLogsPage() {
 			// Layer 2: Unified Filter Toolbar (Source or Node Select + Search | Level Filter Track)
 			a.renderLogsFilterToolbar(effectiveNodeID)
 
-			// Terminal Log Stream Viewport (mouse-selectable across lines)
-			ui.ScrollView().Key("logs-scroll").Selectable().Style(
+			// Terminal Log Stream Viewport (virtualized & mouse-selectable across lines)
+			ui.Column().Key("logs-viewport-frame").Style(
 				s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
-				s.Padding(12), s.Radius(8),
+				s.Radius(8),
 				s.Background(pal.codeBg),
 				s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
-				s.Gap(3),
+				s.Overflow(s.Clip),
 			).Children(func() {
 				ui.Show(func() bool {
 					st := stateMemo.Get()
 					return st.subTab == 1 && !st.hasServices
 				}, func() {
-					ui.Text(func() string { return a.catalogTracked().LogsNoNodes() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+					ui.Box().Style(s.Padding(12)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().LogsNoNodes() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+					})
 				})
 
 				ui.Show(func() bool {
 					st := stateMemo.Get()
 					return !(st.subTab == 1 && !st.hasServices) && len(st.rawEntries) == 0
 				}, func() {
-					ui.Text(func() string { return a.catalogTracked().LogsEmpty() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+					ui.Box().Style(s.Padding(12)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().LogsEmpty() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+					})
 				})
 
 				ui.Show(func() bool {
 					st := stateMemo.Get()
 					return !(st.subTab == 1 && !st.hasServices) && len(st.rawEntries) > 0 && len(st.filteredEntries) == 0
 				}, func() {
-					ui.Text(func() string { return a.catalogTracked().LogsNoMatch() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+					ui.Box().Style(s.Padding(12)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().LogsNoMatch() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
+					})
 				})
 
-				ui.For(entriesMemo, func(entry runner.LogEntry) uint64 { return entry.Seq }, func(entry runner.LogEntry) {
-					ui.Text(entry.Text).
-						Key(fmt.Sprintf("log-entry-%d", entry.Seq)).
-						Style(
-							s.Font("monospace"),
-							s.FontSize(11),
-							s.LineHeight(1.45),
-							s.TextColor(logLineColor(entry.Text)),
-							s.NoShrink(true),
-						)
+				ui.Show(func() bool { return len(entriesMemo.Get()) > 0 }, func() {
+					ui.List(entriesMemo, func(entry runner.LogEntry) uint64 { return entry.Seq }, func(entry runner.LogEntry, _ ui.ListRow) {
+						ui.Text(entry.Text).
+							Key(fmt.Sprintf("log-entry-%d", entry.Seq)).
+							Style(
+								s.Font("monospace"),
+								s.FontSize(11),
+								s.LineHeight(1.45),
+								s.TextColor(logLineColor(entry.Text)),
+								s.Padding(0, 0, 3, 0),
+							)
+					}).
+						EstimatedRowHeight(19).
+						RowStyle(s.Radius(0)).
+						FollowEnd().
+						Key("logs-scroll").
+						Selectable().
+						Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0), s.Padding(12))
 				})
 			})
 		})

@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -2041,17 +2040,11 @@ func (a *app) renderDashboardTrajectoryMap(
 		}
 	})
 
-	type mapClustersSnap struct {
-		ordered []dashboardMapCluster
-		byKey   map[string]dashboardMapCluster
-	}
-	clustersSnapMemo := ui.NewMemoFunc(func() mapClustersSnap {
+	orderedClustersMemo := ui.NewMemoFunc(func() []dashboardMapCluster {
 		sc := sceneMemo.Get()
 		selKey := a.sig.dashboardSelectedMapKey.Get()
 		ordered := make([]dashboardMapCluster, 0, len(sc.Clusters))
-		byKey := make(map[string]dashboardMapCluster, len(sc.Clusters))
 		for _, cl := range sc.Clusters {
-			byKey[cl.Key] = cl
 			if cl.Key != selKey && cl.totalRate() <= 0 {
 				ordered = append(ordered, cl)
 			}
@@ -2068,17 +2061,8 @@ func (a *app) renderDashboardTrajectoryMap(
 				}
 			}
 		}
-		return mapClustersSnap{ordered: ordered, byKey: byKey}
+		return ordered
 	}, nil)
-
-	orderedClusterKeysMemo := ui.NewMemoFunc(func() []string {
-		ordered := clustersSnapMemo.Get().ordered
-		keys := make([]string, len(ordered))
-		for i, cl := range ordered {
-			keys[i] = cl.Key
-		}
-		return keys
-	}, slices.Equal)
 
 	// Overlay declarative interactive buttons positioned from reactive container Size so hover/click/tooltip/a11y work natively.
 	container.Children(func() {
@@ -2237,8 +2221,8 @@ func (a *app) renderDashboardTrajectoryMap(
 			})
 
 			// Interactive clickable targets for each geographic cluster.
-			ui.For(orderedClusterKeysMemo, func(k string) string { return k }, func(clKey string) {
-				initial := clustersSnapMemo.Peek().byKey[clKey]
+			ui.ForStore(orderedClustersMemo, func(cl dashboardMapCluster) string { return cl.Key }, func(clStore *ui.Store[dashboardMapCluster]) {
+				clKey := clStore.Peek().Key
 				btnLabel := keyPrefix + "-node-" + clKey
 
 				clPosMemo := ui.NewMemo(func() struct {
@@ -2252,13 +2236,7 @@ func (a *app) renderDashboardTrajectoryMap(
 							left, top float32
 						}{}
 					}
-					cur, ok := clustersSnapMemo.Get().byKey[clKey]
-					if !ok {
-						return struct {
-							visible   bool
-							left, top float32
-						}{}
-					}
+					cur := clStore.Get()
 					tx, ty := projectInWindow(cur.Lon, cur.Lat, v.win, v.vp)
 					if tx < -12 || tx > v.w+12 || ty < -12 || ty > v.h+12 {
 						return struct {
@@ -2289,11 +2267,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						Key(btnLabel).
 						Label(btnLabel).
 						Tooltip(func() string {
-							cur, ok := clustersSnapMemo.Get().byKey[clKey]
-							if !ok {
-								cur = initial
-							}
-							return formatMapClusterTooltip(cur, a.catalogTracked())
+							return formatMapClusterTooltip(clStore.Get(), a.catalogTracked())
 						}).
 						Style(
 							s.Position(s.Absolute),
@@ -2857,26 +2831,9 @@ func (a *app) renderDashboardExpandedMapOverlay(
 }
 
 func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]) {
-	type exitsSnap struct {
-		exits []dashboardMapExitNode
-		byID  map[string]dashboardMapExitNode
-	}
-	exitsMemo := ui.NewMemoFunc(func() exitsSnap {
-		sc := sceneMemo.Get()
-		byID := make(map[string]dashboardMapExitNode, len(sc.Exits))
-		for _, nd := range sc.Exits {
-			byID[nd.NodeID] = nd
-		}
-		return exitsSnap{exits: sc.Exits, byID: byID}
+	exitsMemo := ui.NewMemoFunc(func() []dashboardMapExitNode {
+		return sceneMemo.Get().Exits
 	}, nil)
-	exitIDsMemo := ui.NewMemoFunc(func() []string {
-		exits := exitsMemo.Get().exits
-		ids := make([]string, len(exits))
-		for i, nd := range exits {
-			ids[i] = nd.NodeID
-		}
-		return ids
-	}, slices.Equal)
 
 	ui.Column().
 		Key("dash-map-exits-panel").
@@ -2917,14 +2874,8 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
 						})
 
-						ui.For(exitIDsMemo, func(id string) string { return id }, func(nodeID string) {
-							initial := exitsMemo.Peek().byID[nodeID]
-							ndMemo := ui.NewMemoFunc(func() dashboardMapExitNode {
-								if cur, ok := exitsMemo.Get().byID[nodeID]; ok {
-									return cur
-								}
-								return initial
-							}, nil)
+						ui.ForStore(exitsMemo, func(nd dashboardMapExitNode) string { return nd.NodeID }, func(ndMemo *ui.Store[dashboardMapExitNode]) {
+							nodeID := ndMemo.Peek().NodeID
 
 							isSelFn := func() bool {
 								selNode := a.sig.dashboardSelectedMapNodeID.Get()

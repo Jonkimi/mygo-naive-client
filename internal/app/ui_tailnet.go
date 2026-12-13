@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
-	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -408,6 +407,7 @@ func (a *app) renderTailnetSharingCard() {
 }
 
 type tailnetPeerRowItem struct {
+	key             string
 	index           int
 	peer            tailnet.PeerInfo
 	currentExitNode string
@@ -415,32 +415,23 @@ type tailnetPeerRowItem struct {
 
 func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 	c := ui.Current()
-	type peersSnap struct {
-		keys            []string
-		byKey           map[string]tailnetPeerRowItem
-		currentExitNode string
-	}
-	peersMemo := ui.NewMemoFunc(func() peersSnap {
+	peersMemo := ui.NewMemoFunc(func() []tailnetPeerRowItem {
 		st := stateMemo.Get().st
-		keys := make([]string, len(st.Peers))
-		byKey := make(map[string]tailnetPeerRowItem, len(st.Peers))
+		out := make([]tailnetPeerRowItem, len(st.Peers))
 		for i, p := range st.Peers {
 			k := p.ID
 			if k == "" {
 				k = fmt.Sprintf("idx-%d", i)
 			}
-			keys[i] = k
-			byKey[k] = tailnetPeerRowItem{
+			out[i] = tailnetPeerRowItem{
+				key:             k,
 				index:           i,
 				peer:            p,
 				currentExitNode: st.CurrentExitNode,
 			}
 		}
-		return peersSnap{keys: keys, byKey: byKey, currentExitNode: st.CurrentExitNode}
+		return out
 	}, nil)
-	peerKeysMemo := ui.NewMemoFunc(func() []string {
-		return peersMemo.Get().keys
-	}, slices.Equal)
 
 	metaStyle := s.Of(
 		s.Font("monospace"), s.FontSize(11), s.FontFeatures("tnum"),
@@ -470,22 +461,16 @@ func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
 				})
 		})
 
-		ui.Show(func() bool { return len(peerKeysMemo.Get()) == 0 }, func() {
+		ui.Show(func() bool { return len(peersMemo.Get()) == 0 }, func() {
 			ui.Row().Style(s.Justify(s.Center), s.Padding(16, 0, 16, 0)).Children(func() {
 				ui.Text(func() string { return a.catalogTracked().TailnetNoPeers() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
 			})
 		})
 
-		ui.Show(func() bool { return len(peerKeysMemo.Get()) > 0 }, func() {
+		ui.Show(func() bool { return len(peersMemo.Get()) > 0 }, func() {
 			ui.Column().Style(s.Gap(0)).Children(func() {
-				ui.For(peerKeysMemo, func(k string) string { return k }, func(rowKey string) {
-					initial := peersMemo.Peek().byKey[rowKey]
-					itemMemo := ui.NewMemoFunc(func() tailnetPeerRowItem {
-						if cur, ok := peersMemo.Get().byKey[rowKey]; ok {
-							return cur
-						}
-						return initial
-					}, nil)
+				ui.ForStore(peersMemo, func(it tailnetPeerRowItem) string { return it.key }, func(itemMemo *ui.Store[tailnetPeerRowItem]) {
+					initial := itemMemo.Peek()
 
 					ui.Show(func() bool { return itemMemo.Get().index > 0 }, func() {
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))

@@ -482,29 +482,28 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 				})
 			})
 
-			// Scrollable Rows
+			// Virtualized Scrollable Rows
 			ui.Show(func() bool { return len(viewMemo.Get().displayRows) > 0 }, func() {
-				ui.ScrollView().Key("insights-conns-scroll").
+				ui.List(displayRowIDsMemo, func(id uint64) uint64 { return id }, func(connID uint64, _ ui.ListRow) {
+					a.renderInsightsConnRow(viewMemo, connID)
+				}).
+					RowHeight(46).
+					RowStyle(s.Radius(0)).
+					Key("insights-conns-scroll").
 					TrackScroll(a.insightsConnsScroll).
-					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).
-					Children(func() {
-						ui.Column().Style(s.Width(s.Fill)).Children(func() {
-							ui.For(displayRowIDsMemo, func(id uint64) uint64 { return id }, func(connID uint64) {
-								a.renderInsightsConnRow(viewMemo, connID)
-							})
-							ui.Show(func() bool {
-								st := viewMemo.Get()
-								return st.filteredLen > len(st.displayRows)
-							}, func() {
-								ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 6, 4, 6)).Children(func() {
-									ui.Text(func() string {
-										st := viewMemo.Get()
-										return a.catalogTracked().InsightsConnsOverflowHint(len(st.displayRows), st.filteredLen)
-									}).Style(s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
-								})
-							})
-						})
+					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0))
+
+				ui.Show(func() bool {
+					st := viewMemo.Get()
+					return st.filteredLen > len(st.displayRows)
+				}, func() {
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 6, 4, 6), s.NoShrink(true)).Children(func() {
+						ui.Text(func() string {
+							st := viewMemo.Get()
+							return a.catalogTracked().InsightsConnsOverflowHint(len(st.displayRows), st.filteredLen)
+						}).Style(s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 					})
+				})
 			})
 		})
 	})
