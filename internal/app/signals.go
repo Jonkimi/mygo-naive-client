@@ -160,7 +160,7 @@ type uiSignals struct {
 	editorErr           *ui.Signal[string]
 	editorTab           *ui.Signal[int]
 	editorName          *ui.Signal[string]
-	editorTags          *ui.Signal[string]
+	editorTagsQuery     *ui.Signal[string]
 	editorAutoStart     *ui.Signal[bool]
 	editorProtoName     *ui.Signal[string]
 	editorEngineIdx     *ui.Signal[int]
@@ -420,7 +420,7 @@ func (a *app) initSignals() {
 		editorErr:           ui.NewSignal(""),
 		editorTab:           ui.NewSignal(0),
 		editorName:          ui.NewSignal(""),
-		editorTags:          ui.NewSignal(""),
+		editorTagsQuery:     ui.NewSignal(""),
 		editorAutoStart:     ui.NewSignal(false),
 		editorProtoName:     ui.NewSignal("NaiveProxy"),
 		editorEngineIdx:     ui.NewSignal(1),

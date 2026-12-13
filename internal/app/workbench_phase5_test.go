@@ -29,7 +29,7 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 
 	// 2. Configure VLESS protocol with REALITY
 	a.editor.name = "US-VLESS-Node"
-	a.editor.tagsInput = "us, fast"
+	a.editor.tagsQuery = "us, fast"
 	// Set protocol to VLESS (index 1 in editorProtocols)
 	a.editor.protoIndex = 1
 	a.editor.server = "vless.example.com"
@@ -88,6 +88,9 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	if saved.PublicKey != "pbk-test-key-123" || saved.ShortID != "sid-test" {
 		t.Fatalf("REALITY fields not preserved: %+v", saved)
 	}
+	if !slices.Equal(saved.Tags, []string{"us", "fast"}) {
+		t.Fatalf("expected saved tags [us fast], got %v", saved.Tags)
+	}
 
 	// 6. Open edit dialog and switch back to SingBox
 	a.openEditServiceDialog(saved)
@@ -95,6 +98,9 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 
 	if a.editor.isNew {
 		t.Fatalf("expected isNew=false when editing existing service")
+	}
+	if !slices.Equal(a.editor.tags, []string{"us", "fast"}) || a.editor.tagsQuery != "" {
+		t.Fatalf("expected populated tags [us fast] and empty query, got tags=%v query=%q", a.editor.tags, a.editor.tagsQuery)
 	}
 	if a.editor.protoIndex != 1 || a.editor.engineIndex != 1 {
 		t.Fatalf("editor did not populate protoIndex or engineIndex correctly: proto=%d, engine=%d", a.editor.protoIndex, a.editor.engineIndex)
@@ -108,6 +114,121 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	if a.state.Services[0].EffectiveEngine() != config.EngineSingBox {
 		t.Fatalf("expected updated EngineSingBox, got %v", a.state.Services[0].EffectiveEngine())
 	}
+}
+
+// Tests adding, suggesting, removing, and saving node tags via the chips tag input in the node editor.
+func TestEditor_ChipsTagInput(t *testing.T) {
+	existing := config.DefaultService("svc-hk", 1081)
+	existing.Name = "HK-Edge"
+	existing.Tags = []string{"HK", "Streaming"}
+	a, tt, _ := newTestApp(t, []config.Service{existing})
+	tt.Resize(1100, 860)
+
+	// Open create node drawer and let drawer enter transition settle.
+	a.openCreateServiceDialog()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Suggestions should include both existing service tags and routing rule target tags.
+	if !tt.HasText("+ HK") || !tt.HasText("+ AI") {
+		t.Fatalf("expected '+ HK' and '+ AI' suggestion chips, got texts: %v", tt.Texts())
+	}
+
+	// Click quick-pick suggestion chip to add tag.
+	if err := tt.Click("+ AI"); err != nil {
+		t.Fatalf("click '+ AI': %v", err)
+	}
+	tt.Frame()
+	if !slices.Equal(a.editor.tags, []string{"AI"}) {
+		t.Fatalf("expected tags [AI] after clicking suggestion, got %v", a.editor.tags)
+	}
+	if tt.HasText("+ AI") {
+		t.Fatalf("expected '+ AI' suggestion to disappear once selected")
+	}
+
+	// Focus tag input and add tags via comma, Chinese comma, and Enter (with # prefix & duplicate ignored).
+	if err := tt.Click(a.catalog().TagsLabel()); err != nil {
+		t.Fatalf("click tags input: %v", err)
+	}
+	tt.Type("#fast,")
+	tt.Frame()
+	if !slices.Equal(a.editor.tags, []string{"AI", "fast"}) {
+		t.Fatalf("expected tags [AI fast] after comma input, got %v", a.editor.tags)
+	}
+
+	tt.Type("ai，")
+	tt.Frame()
+	if !slices.Equal(a.editor.tags, []string{"AI", "fast"}) {
+		t.Fatalf("expected case-insensitive duplicate 'ai' ignored, got %v", a.editor.tags)
+	}
+
+	tt.Type("gaming")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !slices.Equal(a.editor.tags, []string{"AI", "fast", "gaming"}) {
+		t.Fatalf("expected tags [AI fast gaming] after Enter, got %v", a.editor.tags)
+	}
+
+	// Backspace on empty input removes the last chip.
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if !slices.Equal(a.editor.tags, []string{"AI", "fast"}) {
+		t.Fatalf("expected Backspace on empty input to remove last tag, got %v", a.editor.tags)
+	}
+
+	// Clicking '×' removes the specific tag chip.
+	if err := tt.Click("del-tag-fast"); err != nil {
+		t.Fatalf("click 'del-tag-fast': %v", err)
+	}
+	tt.Frame()
+	if !slices.Equal(a.editor.tags, []string{"AI"}) {
+		t.Fatalf("expected tags [AI] after clicking delete button, got %v", a.editor.tags)
+	}
+
+	// Uncommitted text in the input should still be saved when submitting the form.
+	if err := tt.Click(a.catalog().TagsLabel()); err != nil {
+		t.Fatalf("refocus tags input: %v", err)
+	}
+	tt.Type("jp")
+	tt.Frame()
+
+	a.editor.name = "JP-Node"
+	a.editor.proxyInput = "https://user:pass@jp.example.com:443"
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if a.editor.open {
+		t.Fatalf("expected editor to close after save, err=%q", a.editor.errText)
+	}
+	var saved config.Service
+	found := false
+	for _, s := range a.state.Services {
+		if s.Name == "JP-Node" {
+			saved = s
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected saved service 'JP-Node' in state, got %+v", a.state.Services)
+	}
+	if !slices.Equal(saved.Tags, []string{"AI", "jp"}) {
+		t.Fatalf("expected saved tags [AI jp], got %v", saved.Tags)
+	}
+
+	// Reopen in edit mode and confirm chips are rendered with empty query.
+	a.openEditServiceDialog(saved)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !slices.Equal(a.editor.tags, []string{"AI", "jp"}) || a.editor.tagsQuery != "" {
+		t.Fatalf("expected edit mode tags [AI jp] and empty query, got tags=%v query=%q", a.editor.tags, a.editor.tagsQuery)
+	}
+	if _, ok := tt.Find("del-tag-jp"); !ok {
+		t.Fatalf("expected delete chip button 'del-tag-jp' in edit mode")
+	}
+
+	assertGraphHealthy(t, tt)
 }
 
 // Tests clicking the sidebar Engine Status Pill to navigate to Settings.

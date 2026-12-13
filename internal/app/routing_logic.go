@@ -249,6 +249,35 @@ func (a *app) allKnownServiceTags() []string {
 	return list
 }
 
+func (a *app) allKnownNodeEditorTags() []string {
+	seen := make(map[string]bool)
+	var list []string
+	appendTag := func(t string) {
+		t = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), "#"))
+		if t == "" {
+			return
+		}
+		key := strings.ToLower(t)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		list = append(list, t)
+	}
+	for _, t := range a.allKnownServiceTags() {
+		appendTag(t)
+	}
+	for _, rule := range a.state.RoutingRules {
+		for _, t := range rule.Action.GetTags() {
+			appendTag(t)
+		}
+	}
+	for _, t := range a.state.RoutingFinal.GetTags() {
+		appendTag(t)
+	}
+	return list
+}
+
 func (a *app) preferredNodeForAction(act routing.RouteAction, targetHost string, precomputedRunning ...map[string]bool) string {
 	if a.tracker == nil || a.mgr == nil || !act.IsProxyAction() {
 		return ""

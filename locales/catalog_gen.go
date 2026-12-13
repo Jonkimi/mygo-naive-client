@@ -4294,25 +4294,25 @@ func (msgs Messages) EditorProxyHintFull() string {
 	return Catalog.Format(msgs.locale, "editorProxyHintFull", nil)
 }
 
-// TagsLabel says "Tags (comma separated)"
+// TagsLabel says "Tags"
 // in the language the app shows.
 func TagsLabel() string {
 	return i18n.Say(func(l string) string { return In(l).TagsLabel() })
 }
 
-// TagsLabel says "Tags (comma separated)"
+// TagsLabel says "Tags"
 // in the language of msgs.
 func (msgs Messages) TagsLabel() string {
 	return Catalog.Format(msgs.locale, "tagsLabel", nil)
 }
 
-// TagsHint says "hk, fast, ai"
+// TagsHint says "Add tag, Enter or comma"
 // in the language the app shows.
 func TagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).TagsHint() })
 }
 
-// TagsHint says "hk, fast, ai"
+// TagsHint says "Add tag, Enter or comma"
 // in the language of msgs.
 func (msgs Messages) TagsHint() string {
 	return Catalog.Format(msgs.locale, "tagsHint", nil)

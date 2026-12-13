@@ -60,7 +60,8 @@ type editorForm struct {
 	svcID          string
 	name           string
 	autoStart      bool
-	tagsInput      string
+	tags           []string
+	tagsQuery      string
 
 	// Protocol & Execution Engine
 	protoIndex  int
@@ -137,7 +138,7 @@ func (a *app) syncEditorSignals() {
 	a.sig.editorErr.Set(a.editor.errText)
 	a.sig.editorTab.Set(a.editor.tab)
 	a.sig.editorName.Set(a.editor.name)
-	a.sig.editorTags.Set(a.editor.tagsInput)
+	a.sig.editorTagsQuery.Set(a.editor.tagsQuery)
 	a.sig.editorAutoStart.Set(a.editor.autoStart)
 	if a.editor.protoIndex >= 0 && a.editor.protoIndex < len(editorProtocolNames) {
 		a.editor.protoName = editorProtocolNames[a.editor.protoIndex]
@@ -393,6 +394,11 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		udpModeIdx = 2
 	}
 
+	var editorTags []string
+	for _, t := range svc.Tags {
+		addTag(&editorTags, t)
+	}
+
 	a.editor = editorForm{
 		open:               true,
 		isNew:              isNew,
@@ -402,7 +408,8 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		svcID:              svc.ID,
 		name:               svc.Name,
 		autoStart:          svc.AutoStart,
-		tagsInput:          strings.Join(svc.Tags, ", "),
+		tags:               editorTags,
+		tagsQuery:          "",
 		protoIndex:         protoIdx,
 		protoName:          editorProtocolNames[protoIdx],
 		engineIndex:        engineIdx,
@@ -483,9 +490,12 @@ func (a *app) editorUDPMode() string {
 func (a *app) buildServiceFromEditor() (config.Service, error) {
 	proto := editorProtocols[a.editor.protoIndex]
 	var tags []string
-	for _, part := range strings.Split(a.editor.tagsInput, ",") {
-		if t := strings.TrimSpace(part); t != "" {
-			tags = append(tags, strings.TrimPrefix(t, "#"))
+	for _, t := range a.editor.tags {
+		addTag(&tags, t)
+	}
+	if q := strings.TrimSpace(a.editor.tagsQuery); q != "" {
+		for _, pt := range parseCommaOrLines(q) {
+			addTag(&tags, pt)
 		}
 	}
 
@@ -1042,11 +1052,17 @@ func (a *app) renderEditorBasicTab(protoFn func() config.Protocol) {
 
 func (a *app) renderEditorIdentityCard() {
 	editorSectionCard(func() {
-		ui.Box().Key("editor-identity-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-			labeledInput("inp-name", locales.NodeNameLabel, a.sig.editorName, "HK-01").
-				OnChange(func() { a.editor.name = a.sig.editorName.Peek() })
-			labeledInput("inp-tags", locales.TagsLabel, a.sig.editorTags, locales.TagsHint).
-				OnChange(func() { a.editor.tagsInput = a.sig.editorTags.Peek() })
+		labeledInput("inp-name", locales.NodeNameLabel, a.sig.editorName, "HK-01").
+			OnChange(func() { a.editor.name = a.sig.editorName.Peek() })
+		a.renderChipsTagInput(chipsTagInputSpec{
+			key:            "inp-tags",
+			labelFn:        locales.TagsLabel,
+			tagsPtr:        &a.editor.tags,
+			querySig:       a.sig.editorTagsQuery,
+			queryPtr:       &a.editor.tagsQuery,
+			revSig:         a.sig.editorRev,
+			placeholderFn:  locales.TagsHint,
+			allKnownTagsFn: a.allKnownNodeEditorTags,
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 			switchRow("editor-autostart", locales.EditorAutoStartDesc, a.sig.editorAutoStart, func() {
