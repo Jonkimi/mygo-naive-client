@@ -149,11 +149,10 @@ const (
 )
 
 func (a *app) tunInterfaceName() string {
-	a.gatewayMu.Lock()
-	dev := a.tunDevice
-	a.gatewayMu.Unlock()
-	if dev != nil && strings.TrimSpace(dev.Name) != "" {
-		return strings.TrimSpace(dev.Name)
+	if a.tun != nil {
+		if name := a.tun.InterfaceName(); name != "" {
+			return name
+		}
 	}
 	return "utun"
 }

@@ -1494,8 +1494,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	if a.state.TrafficMode != "tun" {
 		t.Fatalf("expected trafficMode 'tun' after click, got %q", a.state.TrafficMode)
 	}
-	if a.tunDevice == nil {
-		t.Fatalf("expected tunDevice to be active in TUN mode")
+	if !a.hasActiveTun() {
+		t.Fatalf("expected TUN backend to be active in TUN mode")
 	}
 
 	// Open dropdown to switch from TUN back to "仅端口"
@@ -1512,8 +1512,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	if a.state.TrafficMode != "port" {
 		t.Fatalf("expected trafficMode 'port' after click, got %q", a.state.TrafficMode)
 	}
-	if a.tunDevice != nil {
-		t.Fatalf("expected tunDevice to be cleaned up after switching to port mode")
+	if a.hasActiveTun() {
+		t.Fatalf("expected TUN backend to be cleaned up after switching to port mode")
 	}
 	if a.sysproxy != nil && a.sysproxy.IsActive() {
 		t.Fatalf("expected sysproxy deactivated after clicking port pill")
@@ -1532,8 +1532,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	if a.state.TrafficMode != "tun" {
 		t.Fatalf("expected trafficMode 'tun' after clicking ModeTun in collapsed sidebar, got %q", a.state.TrafficMode)
 	}
-	if a.tunDevice == nil {
-		t.Fatalf("expected tunDevice to be active after clicking ModeTun in collapsed sidebar")
+	if !a.hasActiveTun() {
+		t.Fatalf("expected TUN backend to be active after clicking ModeTun in collapsed sidebar")
 	}
 }
 
@@ -3585,7 +3585,7 @@ func TestCollectNodeServerIPs_ResolvesDomains(t *testing.T) {
 		},
 	}
 	a, _, _ := newTestApp(t, services)
-	a.mockNodeResolver = func(host string) []net.IP {
+	a.lookupHostIPs = func(host string) []net.IP {
 		switch host {
 		case "proxy.example.com":
 			return []net.IP{net.ParseIP("203.0.113.10")}
@@ -3616,22 +3616,22 @@ func TestTunStartupFailure_CleansUpTunDeviceAndFallback(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.state.GatewayPort = freeLocalPort(t)
 
-	// Mock TUN device
+	// Fake TUN backend whose creator intentionally fails to simulate TUN startup failure
 	devClosed := false
-	a.mockTunDevice = func() (*tunhelper.ReceivedDevice, error) {
-		return &tunhelper.ReceivedDevice{
-			FD:   999,
-			Name: "utun99",
-			Conn: mockCloser{onClose: func() error {
-				devClosed = true
-				return nil
-			}},
-		}, nil
-	}
-
-	// Mock TunCreator that intentionally fails to simulate TUN startup failure
-	a.mockTunCreator = func(options tun.Options) (tun.Tun, error) {
-		return nil, errors.New("simulated tun creation failure")
+	a.tun = &fakeTunBackend{
+		request: func() (*tunhelper.ReceivedDevice, error) {
+			return &tunhelper.ReceivedDevice{
+				FD:   999,
+				Name: "utun99",
+				Conn: mockCloser{onClose: func() error {
+					devClosed = true
+					return nil
+				}},
+			}, nil
+		},
+		creator: func(options tun.Options) (tun.Tun, error) {
+			return nil, errors.New("simulated tun creation failure")
+		},
 	}
 
 	// Attempting to switch to TUN mode should return error
@@ -3640,12 +3640,12 @@ func TestTunStartupFailure_CleansUpTunDeviceAndFallback(t *testing.T) {
 		t.Fatalf("expected error from setTrafficMode('tun') with failing tun creator")
 	}
 
-	// 1. Stale tunDevice must be closed and cleared to nil
-	if a.tunDevice != nil {
-		t.Fatalf("expected a.tunDevice to be nil after TUN startup failure, got %+v", a.tunDevice)
+	// 1. Stale TUN device must be closed and cleared
+	if a.hasActiveTun() {
+		t.Fatalf("expected TUN backend to be inactive after TUN startup failure")
 	}
 	if !devClosed {
-		t.Fatalf("expected mockTunDevice Conn to be closed upon startup failure")
+		t.Fatalf("expected fake TUN device Conn to be closed upon startup failure")
 	}
 
 	// 2. TrafficMode must be fallen back to port
@@ -3690,8 +3690,10 @@ func TestTunRequestDeviceFailure_PreStartAndSettingsRefresh(t *testing.T) {
 	a.state.TrafficMode = "tun"
 
 	// Simulate "request TUN device: context deadline exceeded"
-	a.mockTunDevice = func() (*tunhelper.ReceivedDevice, error) {
-		return nil, errors.New("context deadline exceeded")
+	a.tun = &fakeTunBackend{
+		request: func() (*tunhelper.ReceivedDevice, error) {
+			return nil, errors.New("context deadline exceeded")
+		},
 	}
 
 	// 1. Direct startGateway() must record lastGatewayErr even when requestTunDevice fails early

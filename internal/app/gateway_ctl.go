@@ -21,7 +21,6 @@ import (
 	"naive-client/internal/routing"
 	"naive-client/internal/runner"
 	"naive-client/internal/tailnet"
-	"naive-client/internal/tunhelper"
 	"naive-client/internal/warp"
 )
 
@@ -166,25 +165,6 @@ func (a *app) getCloudflareAccount() warp.Account {
 	return acc
 }
 
-func (a *app) requestTunDevice(forceIPv6Route bool) (*tunhelper.ReceivedDevice, error) {
-	if a.mockTunDevice != nil {
-		return a.mockTunDevice()
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, fmt.Errorf("resolve current executable: %w", err)
-	}
-	if realPath, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = realPath
-	}
-	client := tunhelper.NewClient()
-	client.ForceIPv6Route = forceIPv6Route
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	excludeIPs := a.collectNodeServerIPs()
-	return client.RequestDevice(ctx, exe, excludeIPs...)
-}
-
 func (a *app) collectNodeServerIPs() []string {
 	var ips []string
 	seen := make(map[string]bool)
@@ -311,10 +291,22 @@ func (a *app) collectNodeServerIPs() []string {
 	return ips
 }
 
-func (a *app) resolveNodeHostIPs(host string) []net.IP {
-	if a != nil && a.mockNodeResolver != nil {
-		return a.mockNodeResolver(host)
+func defaultLookupHostIPs(host string) []net.IP {
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	ips, _ := net.DefaultResolver.LookupIP(ctx, "ip", host)
+	if len(ips) == 0 {
+		if !warp.IsIPv6OnlyHost() {
+			ips = lookupDNSServer(host, "223.5.5.5:53", 1000*time.Millisecond)
+		}
+		if len(ips) == 0 {
+			ips = lookupDNSServer(host, "[2400:3200::1]:53", 1000*time.Millisecond)
+		}
 	}
+	return ips
+}
+
+func (a *app) resolveNodeHostIPs(host string) []net.IP {
 	if a != nil && a.tailnetMgr != nil {
 		st := a.tailnetMgr.Status()
 		records := a.tailnetMgr.GetHostRecords()
@@ -341,18 +333,11 @@ func (a *app) resolveNodeHostIPs(host string) []net.IP {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	ips, _ := net.DefaultResolver.LookupIP(ctx, "ip", host)
-	if len(ips) == 0 {
-		if !warp.IsIPv6OnlyHost() {
-			ips = lookupDNSServer(host, "223.5.5.5:53", 1000*time.Millisecond)
-		}
-		if len(ips) == 0 {
-			ips = lookupDNSServer(host, "[2400:3200::1]:53", 1000*time.Millisecond)
-		}
+	lookup := defaultLookupHostIPs
+	if a != nil && a.lookupHostIPs != nil {
+		lookup = a.lookupHostIPs
 	}
-	return ips
+	return lookup(host)
 }
 
 func lookupHostRecordNetIPs(records map[string][]string, normHost, suffix string) []net.IP {
@@ -392,9 +377,6 @@ func lookupDNSServer(host, serverAddr string, timeout time.Duration) []net.IP {
 }
 
 func (a *app) nodeIPResolver() func(host string) []net.IP {
-	if a.mockNodeResolver != nil {
-		return a.mockNodeResolver
-	}
 	return func(host string) []net.IP {
 		key := strings.ToLower(strings.TrimSpace(host))
 		a.resolvedNodeMu.RLock()
@@ -450,11 +432,14 @@ func (a *app) waitLocalPortReady(svcID string, port int, maxWait time.Duration) 
 	}
 }
 
-func (a *app) getTunDevice() *tunhelper.ReceivedDevice {
-	a.gatewayMu.Lock()
-	dev := a.tunDevice
-	a.gatewayMu.Unlock()
-	return dev
+func (a *app) hasActiveTun() bool {
+	return a.tun != nil && a.tun.Active()
+}
+
+func (a *app) closeTun() {
+	if a.tun != nil {
+		_ = a.tun.Close()
+	}
 }
 
 func (a *app) getLastGatewayErr() error {
@@ -593,20 +578,15 @@ func (a *app) startGateway() error {
 	return a.startGatewayLocked()
 }
 
-func (a *app) detachGatewayLocked(closeTun bool) (*boxengine.Engine, *tunhelper.ReceivedDevice) {
+func (a *app) detachGatewayLocked() *boxengine.Engine {
 	a.gatewayMu.Lock()
 	oldGw := a.gateway
 	a.gateway = nil
 	a.startingGateway = nil
 	a.lastGatewayErr = nil
 	a.lastGatewaySig = ""
-	var oldTun *tunhelper.ReceivedDevice
-	if closeTun {
-		oldTun = a.tunDevice
-		a.tunDevice = nil
-	}
 	a.gatewayMu.Unlock()
-	return oldGw, oldTun
+	return oldGw
 }
 
 func (a *app) startGatewayLocked() error {
@@ -618,7 +598,7 @@ func (a *app) startGatewayLocked() error {
 		a.gatewayStarting = false
 		a.gatewayMu.Unlock()
 	}()
-	if oldGw, _ := a.detachGatewayLocked(false); oldGw != nil {
+	if oldGw := a.detachGatewayLocked(); oldGw != nil {
 		// Release gatewayMu before calling Stop() so in-flight engine callbacks
 		// (e.g. OnCloudflareAccountUpdate) cannot ABBA-deadlock during shutdown.
 		_ = oldGw.Stop()
@@ -649,95 +629,21 @@ func (a *app) startGatewayLocked() error {
 	trafficMode := snap.TrafficMode
 	wantForceIPv6 := effectiveSnapSubStrategy(snap.ProxyDNSStrategy, snap.DNSStrategy) != "ipv4_only" ||
 		effectiveSnapSubStrategy(snap.DirectDNSStrategy, snap.DNSStrategy) != "ipv4_only"
-	var tunFD int
-	var tunName string
+	var tunCfg tunLaunchConfig
 	if trafficMode == "tun" {
-		if runtime.GOOS == "windows" {
-			if a.mockTunDevice != nil {
-				curTun := a.getTunDevice()
-				if curTun == nil {
-					dev, err := a.mockTunDevice()
-					if err != nil {
-						err = fmt.Errorf("request TUN device: %w", err)
-						a.setLastGatewayErr(err)
-						return err
-					}
-					a.gatewayMu.Lock()
-					a.tunDevice = dev
-					a.tunForceIPv6 = wantForceIPv6
-					a.gatewayMu.Unlock()
-					curTun = dev
-				}
-				if curTun != nil {
-					tunFD = curTun.FD
-					tunName = curTun.Name
-				}
-			} else {
-				// On Windows, Wintun runs in-process via wintun.dll with TunFD == 0.
-				// It requires the client process to be running with Administrator privileges.
-				if !tunhelper.IsElevated() {
-					err := errors.New("TUN 模式在 Windows 上需要以管理员身份运行客户端")
-					a.setLastGatewayErr(err)
-					return err
-				}
-			}
-		} else {
-			curTun := a.getTunDevice()
-			a.gatewayMu.Lock()
-			prevForceIPv6 := a.tunForceIPv6
-			a.gatewayMu.Unlock()
-			if curTun != nil && a.mockTunDevice == nil && prevForceIPv6 != wantForceIPv6 {
-				a.gatewayMu.Lock()
-				if a.tunDevice == curTun {
-					a.tunDevice = nil
-				}
-				a.gatewayMu.Unlock()
-				_ = curTun.Close()
-				curTun = nil
-			}
-			if curTun == nil {
-				dev, err := a.requestTunDevice(wantForceIPv6)
-				if err != nil {
-					err = fmt.Errorf("request TUN device: %w", err)
-					a.setLastGatewayErr(err)
-					return err
-				}
-				a.gatewayMu.Lock()
-				a.tunDevice = dev
-				a.tunForceIPv6 = wantForceIPv6
-				a.gatewayMu.Unlock()
-				curTun = dev
-			}
-			if curTun != nil {
-				// sing-tun wraps the fd in an os.File and closes it with the engine, so
-				// give it a private duplicate; ReceivedDevice keeps closing its own copy.
-				// Sharing one fd number made the second close hit an unrelated, reused fd.
-				tunFD = curTun.FD
-				if a.mockTunDevice == nil {
-					fd, err := tunhelper.DupFD(curTun.FD)
-					if err != nil {
-						err = fmt.Errorf("duplicate TUN fd: %w", err)
-						a.setLastGatewayErr(err)
-						return err
-					}
-					tunFD = fd
-				}
-				tunName = curTun.Name
-			}
+		if a.tun == nil {
+			err := errors.New("TUN backend is not configured")
+			a.setLastGatewayErr(err)
+			return err
+		}
+		var err error
+		tunCfg, err = a.tun.Prepare(wantForceIPv6)
+		if err != nil {
+			a.setLastGatewayErr(err)
+			return err
 		}
 	} else {
-		a.gatewayMu.Lock()
-		oldTun := a.tunDevice
-		a.tunDevice = nil
-		a.gatewayMu.Unlock()
-		if oldTun != nil {
-			_ = oldTun.Close()
-		}
-	}
-
-	var tunAddrs []string
-	if a.mockTunDevice != nil {
-		tunAddrs = []string{"127.0.0.1/24"}
+		a.closeTun()
 	}
 
 	tnInfo := a.resolveTailnetRuntimeInfo(snap)
@@ -753,10 +659,10 @@ func (a *app) startGatewayLocked() error {
 	eng, err = boxengine.New(boxengine.EngineOptions{
 		ListenAddr:            net.JoinHostPort(listenHost, strconv.Itoa(port)),
 		TrafficMode:           trafficMode,
-		TunFD:                 tunFD,
-		TunInterface:          tunName,
-		TunAddresses:          tunAddrs,
-		TunCreator:            a.mockTunCreator,
+		TunFD:                 tunCfg.FD,
+		TunInterface:          tunCfg.Interface,
+		TunAddresses:          tunCfg.Addresses,
+		TunCreator:            tunCfg.Creator,
 		NodeIPResolver:        a.nodeIPResolver(),
 		Services:              cloneServices(snap.Services),
 		AllocatedPorts:        allocPorts,
@@ -801,9 +707,8 @@ func (a *app) startGatewayLocked() error {
 	})
 	if err != nil {
 		if trafficMode == "tun" {
-			if _, oldTun := a.detachGatewayLocked(true); oldTun != nil {
-				_ = oldTun.Close()
-			}
+			a.detachGatewayLocked()
+			a.closeTun()
 		}
 		a.setLastGatewayErr(err)
 		a.appendSystemLog("ERROR", "Gateway build failed: %v", err)
@@ -820,9 +725,8 @@ func (a *app) startGatewayLocked() error {
 		a.gatewayMu.Unlock()
 		_ = eng.Close()
 		if trafficMode == "tun" {
-			if _, oldTun := a.detachGatewayLocked(true); oldTun != nil {
-				_ = oldTun.Close()
-			}
+			a.detachGatewayLocked()
+			a.closeTun()
 		}
 		a.setLastGatewayErr(err)
 		a.appendSystemLog("ERROR", "Gateway start failed: %v", err)
@@ -855,8 +759,8 @@ func (a *app) startGatewayLocked() error {
 		sp, addr, bypass := a.sysproxy, eng.LocalProxyAddr(), snap.SystemProxyBypass
 		a.runSysproxyOp(func() { _ = sp.Set(addr, bypass) })
 	} else if trafficMode == "tun" && a.sysproxy != nil {
-		sp := a.sysproxy
-		a.runSysproxyOp(func() { _ = sp.MarkDirtyTun(tunName) })
+		sp, iface := a.sysproxy, tunCfg.Interface
+		a.runSysproxyOp(func() { _ = sp.MarkDirtyTun(iface) })
 	}
 	a.releaseUnusedMemory()
 	a.dispatchUI(func() {
@@ -1185,13 +1089,11 @@ func (a *app) stopGateway() {
 		a.runSysproxyOpSync(func() { _ = sp.Unset() })
 	}
 	a.gatewayLifecycleMu.Lock()
-	oldGw, oldTun := a.detachGatewayLocked(true)
+	oldGw := a.detachGatewayLocked()
 	if oldGw != nil {
 		_ = oldGw.Stop()
 	}
-	if oldTun != nil {
-		_ = oldTun.Close()
-	}
+	a.closeTun()
 	a.gatewayLifecycleMu.Unlock()
 	if a.tailnetMgr != nil && a.state.TailnetMode != string(tailnet.ModeEmbedded) {
 		a.tailnetMgr.BindEmbeddedEndpoint(nil)
@@ -1490,13 +1392,11 @@ func (a *app) runSysproxyOpSync(op func()) {
 // fail with "UTUN_OPT_MAX_PENDING_PACKETS: invalid argument" when leaving TUN mode.
 func (a *app) releaseTunDevice() {
 	a.gatewayLifecycleMu.Lock()
-	oldGw, oldTun := a.detachGatewayLocked(true)
+	oldGw := a.detachGatewayLocked()
 	if oldGw != nil {
 		_ = oldGw.Stop()
 	}
-	if oldTun != nil {
-		_ = oldTun.Close()
-	}
+	a.closeTun()
 	a.gatewayLifecycleMu.Unlock()
 }
 
@@ -1526,9 +1426,8 @@ func (a *app) startGatewayWithFallbackLocked() (bool, string, error) {
 	if a.getTrafficMode() == "tun" {
 		_ = os.WriteFile(filepath.Join(a.userDataDir(), "last_tun_error.txt"), []byte(err.Error()), 0644)
 		a.appendSystemLog("WARN", "TUN mode failed (%v); falling back to port mode", err)
-		if _, oldTun := a.detachGatewayLocked(true); oldTun != nil {
-			_ = oldTun.Close()
-		}
+		a.detachGatewayLocked()
+		a.closeTun()
 		a.setSnapshotTrafficModeLocked("port")
 		fallbackErr := a.startGatewayLocked()
 		toastMsg := "TUN Mode error: " + err.Error()
@@ -1584,7 +1483,7 @@ func (a *app) setTrafficMode(mode string) error {
 		if sp := a.sysproxy; sp != nil {
 			a.runSysproxyOp(func() { _ = sp.Unset() })
 		}
-		if a.getTunDevice() != nil {
+		if a.hasActiveTun() {
 			restart := a.getGateway() != nil
 			a.releaseTunDevice()
 			if restart || a.state.GatewayEnabled {
@@ -1597,7 +1496,7 @@ func (a *app) setTrafficMode(mode string) error {
 		return nil
 	case "sysproxy":
 		a.setTrafficModeState("sysproxy")
-		if a.getTunDevice() != nil {
+		if a.hasActiveTun() {
 			a.releaseTunDevice()
 			if err := a.startGateway(); err != nil {
 				return err

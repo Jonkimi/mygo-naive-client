@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -76,6 +78,80 @@ func (m *mockTunDev) Close() error {
 
 func (m *mockTunDev) UpdateRouteOptions(options tun.Options) error {
 	return nil
+}
+
+type fakeTunBackend struct {
+	mu      sync.Mutex
+	dev     *tunhelper.ReceivedDevice
+	request func() (*tunhelper.ReceivedDevice, error)
+	creator func(options tun.Options) (tun.Tun, error)
+}
+
+func (b *fakeTunBackend) Prepare(_ bool) (tunLaunchConfig, error) {
+	b.mu.Lock()
+	cur := b.dev
+	reqFn := b.request
+	creator := b.creator
+	b.mu.Unlock()
+
+	if cur == nil {
+		if reqFn == nil {
+			return tunLaunchConfig{}, errors.New("request TUN device: no fake TUN factory")
+		}
+		dev, err := reqFn()
+		if err != nil {
+			return tunLaunchConfig{}, fmt.Errorf("request TUN device: %w", err)
+		}
+		b.mu.Lock()
+		b.dev = dev
+		b.mu.Unlock()
+		cur = dev
+	}
+
+	if creator == nil {
+		creator = func(options tun.Options) (tun.Tun, error) {
+			name := options.Name
+			if name == "" {
+				name = "utunTest"
+			}
+			return &mockTunDev{name: name, done: make(chan struct{})}, nil
+		}
+	}
+
+	return tunLaunchConfig{
+		FD:        cur.FD,
+		Interface: cur.Name,
+		Addresses: []string{"127.0.0.1/24"},
+		Creator:   creator,
+	}, nil
+}
+
+func (b *fakeTunBackend) Close() error {
+	b.mu.Lock()
+	dev := b.dev
+	b.dev = nil
+	b.mu.Unlock()
+	if dev != nil {
+		return dev.Close()
+	}
+	return nil
+}
+
+func (b *fakeTunBackend) Active() bool {
+	b.mu.Lock()
+	active := b.dev != nil
+	b.mu.Unlock()
+	return active
+}
+
+func (b *fakeTunBackend) InterfaceName() string {
+	b.mu.Lock()
+	dev := b.dev
+	b.mu.Unlock()
+	if dev != nil {
+		return strings.TrimSpace(dev.Name)
+	}
+	return ""
 }
 
 var (
@@ -163,15 +239,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 		a.tailnetMgr.Close()
 	}
 	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(noopTailnetClient{}))
-	a.mockNodeResolver = func(host string) []net.IP {
-		if a.tailnetMgr != nil {
-			st := a.tailnetMgr.Status()
-			if ips := lookupHostRecordNetIPs(a.tailnetMgr.GetHostRecords(), tailnet.NormalizeHost(host), st.MagicDNSSuffix); len(ips) > 0 {
-				return ips
-			}
-		}
-		return nil
-	}
+	a.lookupHostIPs = func(string) []net.IP { return nil }
 	a.setActiveTab(TabNodes)
 	a.sysproxy = sysproxy.NewWithExecutor(func(name string, args ...string) ([]byte, error) {
 		if name == "networksetup" && len(args) > 0 && args[0] == "-listallnetworkservices" {
@@ -194,18 +262,13 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 			_ = rPipe.Close()
 			_ = wPipe.Close()
 		})
-		a.mockTunDevice = func() (*tunhelper.ReceivedDevice, error) {
-			return &tunhelper.ReceivedDevice{
-				FD:   int(wPipe.Fd()),
-				Name: "utunTest",
-			}, nil
-		}
-		a.mockTunCreator = func(options tun.Options) (tun.Tun, error) {
-			name := options.Name
-			if name == "" {
-				name = "utunTest"
-			}
-			return &mockTunDev{name: name, done: make(chan struct{})}, nil
+		a.tun = &fakeTunBackend{
+			request: func() (*tunhelper.ReceivedDevice, error) {
+				return &tunhelper.ReceivedDevice{
+					FD:   int(wPipe.Fd()),
+					Name: "utunTest",
+				}, nil
+			},
 		}
 	}
 
@@ -216,7 +279,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
 		tt.Close()
-		if a.getGateway() != nil || a.getTunDevice() != nil || a.hasSysproxyWorker() {
+		if a.getGateway() != nil || a.hasActiveTun() || a.hasSysproxyWorker() {
 			a.stopGateway()
 		}
 		if a.tailnetMgr != nil {

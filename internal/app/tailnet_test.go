@@ -294,12 +294,13 @@ func TestTailnetUI_TunModeDoesNotReRequestTunDevice(t *testing.T) {
 	a.state.GatewayEnabled = true
 	defer a.stopGateway()
 
-	origMockTunDevice := a.mockTunDevice
+	fakeTun := a.tun.(*fakeTunBackend)
+	origRequest := fakeTun.request
 	tunRequestCount := 0
 	tunCloseCount := 0
-	a.mockTunDevice = func() (*tunhelper.ReceivedDevice, error) {
+	fakeTun.request = func() (*tunhelper.ReceivedDevice, error) {
 		tunRequestCount++
-		dev, err := origMockTunDevice()
+		dev, err := origRequest()
 		if err != nil {
 			return nil, err
 		}

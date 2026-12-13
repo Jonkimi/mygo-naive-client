@@ -27,12 +27,9 @@ import (
 	"naive-client/internal/sysproxy"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/telemetry"
-	"naive-client/internal/tunhelper"
 	"naive-client/internal/updater"
 	"naive-client/internal/warp"
 	"naive-client/locales"
-
-	"github.com/sagernet/sing-tun"
 )
 
 // TabID identifies a page in the sidebar navigation.
@@ -82,14 +79,11 @@ type app struct {
 	tailnetUnsub       func()
 	tailnetSyncMu      sync.Mutex
 	tailnetSyncTimer   *time.Timer
-	tunDevice          *tunhelper.ReceivedDevice
-	tunForceIPv6       bool
+	tun                tunBackend
 	lanIPsCache        []string
 	lanIPsUpdatedAt    time.Time
 	listLANIPsFn       func() []string
-	mockTunDevice      func() (*tunhelper.ReceivedDevice, error)
-	mockTunCreator     func(options tun.Options) (tun.Tun, error)
-	mockNodeResolver   func(host string) []net.IP
+	lookupHostIPs      func(host string) []net.IP
 	resolvedNodeIPs    map[string][]net.IP
 	resolvedNodeMu     sync.RWMutex
 	gatewayLifecycleMu sync.Mutex
@@ -452,6 +446,7 @@ func newApp(dataDir string) *app {
 		router:         routing.NewRouter(st.RoutingRules, st.RoutingFinal),
 		blocker:        blk,
 		tailnetMgr:     tnMgr,
+		lookupHostIPs:  defaultLookupHostIPs,
 		editor:         newEditorState(),
 		importDlg:      newImportDialogState(),
 		deleteDlg:      newDeleteDialogState(),
@@ -467,6 +462,7 @@ func newApp(dataDir string) *app {
 		settingsUI:     newSettingsUIState(st),
 		quitCh:         make(chan struct{}),
 	}
+	a.tun = newOSTunBackend(a.collectNodeServerIPs)
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
 		a.dispatchUI(func() {
 			bumpRev(a.sig.logStreamRev)
