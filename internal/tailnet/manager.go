@@ -35,12 +35,13 @@ type Manager struct {
 	pollTicker       *time.Ticker
 	refreshMu        sync.Mutex
 	hostFailStreak   int
-	hostDetectMu     sync.Mutex
-	hostDetected     bool
-	hostDetectResult *Status
-	hostDetectAt     time.Time
-	hostDetectWait   chan struct{}
-	now              func() time.Time
+	hostDetectMu      sync.Mutex
+	hostDetected      bool
+	hostDetectResult  *Status
+	hostDetectAt      time.Time
+	hostDetectWait    chan struct{}
+	hostDetectTimeout time.Duration
+	now               func() time.Time
 }
 
 // NewManager creates and initializes a Tailnet Manager.
@@ -191,8 +192,21 @@ func (m *Manager) startHostDetectLocked(detector *Detector) chan struct{} {
 	return ch
 }
 
+// SetHostDetectTimeout overrides the timeout used by background host detection.
+func (m *Manager) SetHostDetectTimeout(d time.Duration) {
+	m.hostDetectMu.Lock()
+	m.hostDetectTimeout = d
+	m.hostDetectMu.Unlock()
+}
+
 func (m *Manager) runHostDetect(detector *Detector, ch chan struct{}) {
-	ctx, cancel := context.WithTimeout(m.cancelCtx, defaultHostDetectTimeout)
+	m.hostDetectMu.Lock()
+	timeout := m.hostDetectTimeout
+	m.hostDetectMu.Unlock()
+	if timeout <= 0 {
+		timeout = defaultHostDetectTimeout
+	}
+	ctx, cancel := context.WithTimeout(m.cancelCtx, timeout)
 	defer cancel()
 
 	st, err := detector.DetectHost(ctx)

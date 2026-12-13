@@ -28,7 +28,7 @@ func writeFakeNaiveScript(t *testing.T, dir string, exitImmediately bool) string
 	if exitImmediately {
 		body += "exit 1\n"
 	} else {
-		body += "trap 'exit 0' INT TERM\nwhile true; do sleep 0.1; done\n"
+		body += "trap 'kill \"$child\" 2>/dev/null; exit 0' INT TERM\nwhile true; do sleep 60 & child=$!; wait \"$child\"; done\n"
 	}
 	if err := os.WriteFile(scriptPath, []byte(body), 0o755); err != nil {
 		t.Fatalf("failed to write fake script: %v", err)

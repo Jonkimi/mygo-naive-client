@@ -751,7 +751,46 @@ func TestBuildOutboundsConfig_CleanIPScopeIsolation(t *testing.T) {
 // canceled the box context without ever closing the WireGuard endpoint, leaving sing-box's
 // ClientBind.receive loop spamming "outbound/warp-wg-auto[...]: connect to server: ...: operation was canceled"
 // every second even after WARP was removed from all nodes.
+// triggerWireGuardEndpointInit runs dialFn until wgOb.ep is initialized (plus optional settle)
+// and cancels its context promptly instead of waiting for a full multi-second handshake timeout.
+func triggerWireGuardEndpointInit(t *testing.T, wgOb *warpAutoWireGuardOutbound, settle time.Duration, dialFn func(context.Context)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		dialFn(ctx)
+	}()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		wgOb.mu.Lock()
+		ready := wgOb.ep != nil
+		wgOb.mu.Unlock()
+		if ready {
+			if settle > 0 {
+				time.Sleep(settle)
+			}
+			cancel()
+			<-done
+			return
+		}
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+			<-done
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func TestWarpAutoWireGuardOutbound_CloseStopsClientBindLoop(t *testing.T) {
+	t.Parallel()
 	upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -822,11 +861,6 @@ func TestWarpAutoWireGuardOutbound_CloseStopsClientBindLoop(t *testing.T) {
 		t.Fatalf("Start engine failed: %v", err)
 	}
 
-	// Trigger lazy WireGuard endpoint creation and ClientBind receive loop.
-	dialCtx, dialCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	_, _ = eng.DialNode(dialCtx, "svc-wg-test", "tcp", "127.0.0.1:80")
-	dialCancel()
-
 	ob, ok := eng.GetOutbound("svc-wg-test")
 	if !ok {
 		_ = eng.Close()
@@ -837,6 +871,12 @@ func TestWarpAutoWireGuardOutbound_CloseStopsClientBindLoop(t *testing.T) {
 		_ = eng.Close()
 		t.Fatalf("expected outbound to unwrap to *warpAutoWireGuardOutbound, got %T", ob)
 	}
+
+	// Trigger lazy WireGuard endpoint creation and ClientBind receive loop.
+	triggerWireGuardEndpointInit(t, wgOb, 20*time.Millisecond, func(dialCtx context.Context) {
+		_, _ = eng.DialNode(dialCtx, "svc-wg-test", "tcp", "127.0.0.1:80")
+	})
+
 	wgOb.mu.Lock()
 	hadEP := wgOb.ep != nil
 	wgOb.mu.Unlock()
@@ -1361,6 +1401,7 @@ func TestWarpMasqueOutbound_CanceledInvalidateAndDialDoNotMarkFailed(t *testing.
 // dial errors toward consecFails (rotating healthy endpoints after 3 canceled dials) and checked
 // w.closed instead of w.isClosedLocked().
 func TestWarpAutoWireGuardOutbound_CanceledDialsDoNotRotateOrMarkFailed(t *testing.T) {
+	t.Parallel()
 	upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -1420,11 +1461,6 @@ func TestWarpAutoWireGuardOutbound_CanceledDialsDoNotRotateOrMarkFailed(t *testi
 	}
 	defer eng.Close()
 
-	// Establish the initial WireGuard endpoint cleanly.
-	initCtx, initCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	_, _ = eng.DialNode(initCtx, "svc-wg-cancel", "tcp", "127.0.0.1:80")
-	initCancel()
-
 	ob, ok := eng.GetOutbound("svc-wg-cancel")
 	if !ok {
 		t.Fatalf("expected node-svc-wg-cancel outbound")
@@ -1433,6 +1469,12 @@ func TestWarpAutoWireGuardOutbound_CanceledDialsDoNotRotateOrMarkFailed(t *testi
 	if !ok {
 		t.Fatalf("expected *warpAutoWireGuardOutbound, got %T", ob)
 	}
+
+	// Establish the initial WireGuard endpoint cleanly.
+	triggerWireGuardEndpointInit(t, wgOb, 0, func(initCtx context.Context) {
+		_, _ = eng.DialNode(initCtx, "svc-wg-cancel", "tcp", "127.0.0.1:80")
+	})
+
 	wgOb.mu.Lock()
 	initialEP := wgOb.ep
 	wgOb.consecFails = 0
@@ -1524,6 +1566,7 @@ func TestWarpLifecycle_AcquireInitRespectsWaiterContext(t *testing.T) {
 // in-tunnel DNS and bypassed recordDialResult/wrapDialError when resolveDestination failed, while
 // Engine.New left eng.cloudflareConfig nil when opts.CloudflareConfig was nil.
 func TestWarpAutoWireGuardOutbound_TunnelDNSFailureRotatesAndDefaultsCloudflareConfig(t *testing.T) {
+	t.Parallel()
 	eng, err := New(EngineOptions{
 		ListenAddr:  "127.0.0.1:0",
 		TrafficMode: "port",
@@ -1608,9 +1651,9 @@ func TestWarpAutoWireGuardOutbound_TunnelDNSFailureRotatesAndDefaultsCloudflareC
 	}
 
 	// Ensure endpoint is established first via an IP dial.
-	initCtx, initCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	_, _ = wgOb.DialContext(initCtx, "tcp", M.ParseSocksaddr("127.0.0.1:80"))
-	initCancel()
+	triggerWireGuardEndpointInit(t, wgOb, 0, func(initCtx context.Context) {
+		_, _ = wgOb.DialContext(initCtx, "tcp", M.ParseSocksaddr("127.0.0.1:80"))
+	})
 
 	// Genuine ErrNoDNSRecords must NOT increment consecFails or wrap as warp server failure.
 	epAddr := wgOb.ActiveEndpoint()
@@ -1637,7 +1680,7 @@ func TestWarpAutoWireGuardOutbound_TunnelDNSFailureRotatesAndDefaultsCloudflareC
 	wgOb.consecFails = 0
 	wgOb.mu.Unlock()
 	for i := 0; i < 3; i++ {
-		dCtx, dCancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		dCtx, dCancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 		// Force ensureEndpoint on the same ep until 3rd failure rotates it.
 		_, dErr := wgOb.DialContext(dCtx, "tcp", M.ParseSocksaddr("blocked-or-unreachable.example:443"))
 		dCancel()

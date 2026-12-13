@@ -1610,6 +1610,7 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 	a.state.TailnetEnabled = true
 	a.state.TailnetMode = string(tailnet.ModeHost)
 	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(&blockingTailnetClient{release: releaseTailnet}))
+	a.tailnetMgr.SetHostDetectTimeout(80 * time.Millisecond)
 	defer a.tailnetMgr.Close()
 
 	a.state.GatewayPort = freeLocalPort(t)

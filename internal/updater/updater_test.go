@@ -108,13 +108,13 @@ func TestSeamlessUpdateHotSwap(t *testing.T) {
 	binPath := filepath.Join(dir, "naive.exe")
 
 	// Create initial v1 script
-	v1Script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"naive 153.0.0.1-1\"; exit 0; fi\ntrap 'exit 0' INT TERM\nwhile true; do sleep 0.1; done\n"
+	v1Script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"naive 153.0.0.1-1\"; exit 0; fi\ntrap 'kill \"$child\" 2>/dev/null; exit 0' INT TERM\nwhile true; do sleep 60 & child=$!; wait \"$child\"; done\n"
 	if err := os.WriteFile(binPath, []byte(v1Script), 0o755); err != nil {
 		t.Fatalf("write v1 failed: %v", err)
 	}
 
 	// Build a zip archive containing v2 script named naive.exe
-	v2Script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"naive 154.0.8037.49-5\"; exit 0; fi\ntrap 'exit 0' INT TERM\nwhile true; do sleep 0.1; done\n"
+	v2Script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"naive 154.0.8037.49-5\"; exit 0; fi\ntrap 'kill \"$child\" 2>/dev/null; exit 0' INT TERM\nwhile true; do sleep 60 & child=$!; wait \"$child\"; done\n"
 	var zipBuf bytes.Buffer
 	zw := zip.NewWriter(&zipBuf)
 	fw, err := zw.Create("naiveproxy-v154.0.8037.49-5-win-x64/naive.exe")

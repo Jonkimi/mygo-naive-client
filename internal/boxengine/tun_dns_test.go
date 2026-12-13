@@ -478,8 +478,9 @@ func TestEngine_PerRuleRemoteDoHDetourAndPoolWrapping(t *testing.T) {
 	cnWarpAction := routing.NewWarpTargetAction()
 
 	opts := EngineOptions{
-		TrafficMode: "tun",
-		Services:    eng.services,
+		TrafficMode:    "tun",
+		Services:       eng.services,
+		NodeIPResolver: func(string) []net.IP { return nil },
 		Rules: []routing.Rule{
 			{
 				ID:           "rule-us-node",

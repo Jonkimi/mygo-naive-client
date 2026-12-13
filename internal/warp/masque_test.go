@@ -257,6 +257,7 @@ func TestConnectMASQUE_H2_LongLivedStreamAndLargePayload(t *testing.T) {
 
 type trackingDialer struct {
 	networks []string
+	udpErr   error
 }
 
 func (d *trackingDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -266,6 +267,9 @@ func (d *trackingDialer) DialContext(ctx context.Context, network, addr string) 
 
 func (d *trackingDialer) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
 	d.networks = append(d.networks, network)
+	if d.udpErr != nil {
+		return nil, d.udpErr
+	}
 	var lc net.ListenConfig
 	return lc.ListenPacket(ctx, "udp", "127.0.0.1:0")
 }
@@ -342,8 +346,8 @@ func TestConnectMASQUEWithOptions_PreferH2FallsBackToH3WhenTCPFails(t *testing.T
 		MASQUEIPv4:       "172.16.0.2",
 	}
 
-	d := &trackingDialer{}
-	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
+	d := &trackingDialer{udpErr: errors.New("simulated udp failure")}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	_, err = ConnectMASQUEWithOptions(ctx, d, addr, acc, MASQUEOptions{PreferH2: true})

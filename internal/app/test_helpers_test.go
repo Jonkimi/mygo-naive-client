@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -12,12 +14,24 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/tailscale/ipn/ipnstate"
 
 	"naive-client/internal/config"
 	"naive-client/internal/sysproxy"
+	"naive-client/internal/tailnet"
 	"naive-client/internal/tunhelper"
+	"naive-client/internal/updater"
 	"naive-client/locales"
 )
+
+type noopTailnetClient struct{}
+
+func (noopTailnetClient) Status(context.Context) (*ipnstate.Status, error) {
+	return nil, errors.New("tailnet host probe disabled in unit tests")
+}
+
+func (noopTailnetClient) SetExitNode(context.Context, string) error  { return nil }
+func (noopTailnetClient) SetUseExitNode(context.Context, bool) error { return nil }
 
 type mockCloser struct {
 	onClose func() error
@@ -66,17 +80,34 @@ func (m *mockTunDev) UpdateRouteOptions(options tun.Options) error {
 }
 
 var (
-	sharedMockNaiveOnce sync.Once
-	sharedMockNaivePath string
-	sharedMockNaiveErr  error
+	sharedMockNaiveOnce   sync.Once
+	sharedMockNaivePath   string
+	sharedMockNaiveInfo   os.FileInfo
+	sharedMockNaiveErr    error
+	resetLocaleTesterOnce sync.Once
+	resetLocaleTester     *ui.Tester
+	lastBoundTesterLocale string
 )
+
+const sharedMockNaiveVersion = "v143.0.7499.109-2"
 
 func TestMain(m *testing.M) {
 	code := m.Run()
+	if resetLocaleTester != nil {
+		resetLocaleTester.Close()
+	}
 	if sharedMockNaivePath != "" {
 		_ = os.RemoveAll(filepath.Dir(sharedMockNaivePath))
 	}
 	os.Exit(code)
+}
+
+func resetGlobalTesterLocale() {
+	resetLocaleTesterOnce.Do(func() {
+		resetLocaleTester = ui.NewTester(func() {}, 1, 1)
+	})
+	resetLocaleTester.SetLocale("")
+	lastBoundTesterLocale = ""
 }
 
 func installMockNaiveBinary(t *testing.T, binPath string) {
@@ -87,9 +118,11 @@ if [ "$1" = "--version" ]; then
   exit 0
 fi
 echo "naive started with $1"
-trap 'exit 0' TERM INT
+trap 'kill "$child" 2>/dev/null; exit 0' TERM INT
 while true; do
-  sleep 1
+  sleep 60 &
+  child=$!
+  wait "$child"
 done
 `
 	sharedMockNaiveOnce.Do(func() {
@@ -103,7 +136,13 @@ done
 			sharedMockNaiveErr = err
 			return
 		}
+		info, err := os.Stat(p)
+		if err != nil {
+			sharedMockNaiveErr = err
+			return
+		}
 		sharedMockNaivePath = p
+		sharedMockNaiveInfo = info
 	})
 	if sharedMockNaiveErr == nil && sharedMockNaivePath != "" {
 		if err := os.Link(sharedMockNaivePath, binPath); err == nil {
@@ -113,6 +152,15 @@ done
 	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
 		t.Fatalf("write mock naive: %v", err)
 	}
+}
+
+func fastDetectMockNaiveVersion(binPath string) string {
+	if binPath != "" && sharedMockNaiveInfo != nil {
+		if fi, err := os.Stat(binPath); err == nil && os.SameFile(fi, sharedMockNaiveInfo) {
+			return sharedMockNaiveVersion
+		}
+	}
+	return updater.DetectLocalVersion(binPath)
 }
 
 func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Tester, string) {
@@ -126,8 +174,18 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	_ = os.MkdirAll(filepath.Dir(binPath), 0o755)
 	installMockNaiveBinary(t, binPath)
 
-	a := newApp(tmpDir)
+	a := newAppWithTailnet(tmpDir, tailnet.NewDetectorWithClient(noopTailnetClient{}), false)
 	a.headless = true
+	a.mockNodeResolver = func(host string) []net.IP {
+		if a.tailnetMgr != nil {
+			st := a.tailnetMgr.Status()
+			if ips := lookupHostRecordNetIPs(a.tailnetMgr.GetHostRecords(), tailnet.NormalizeHost(host), st.MagicDNSSuffix); len(ips) > 0 {
+				return ips
+			}
+		}
+		return nil
+	}
+	a.mockDetectNaiveVersion = fastDetectMockNaiveVersion
 	a.setActiveTab(TabNodes)
 	a.sysproxy = sysproxy.NewWithExecutor(func(name string, args ...string) ([]byte, error) {
 		if name == "networksetup" && len(args) > 0 && args[0] == "-listallnetworkservices" {
@@ -166,29 +224,37 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 
 	a.setUIQueueEnabled(true)
 	tt := ui.NewTester(a.view, 900, 660)
+	// Register locale reset before tt.Close() so LIFO cleanup closes tt first,
+	// avoiding a redundant full-tree redraw of a.view during teardown.
+	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
 		tt.Close()
 		if a.getGateway() != nil || a.getTunDevice() != nil || a.hasSysproxyWorker() {
 			a.stopGateway()
+		}
+		if a.tailnetMgr != nil {
+			a.tailnetMgr.Close()
 		}
 		a.closeSysproxyWorker()
 		if a.mgr != nil {
 			_ = a.mgr.StopAll()
 		}
 	})
-	bindTesterLocale(t, a, tt)
-	tt.Frame()
 	return a, tt, binPath
 }
 
 func bindTesterLocale(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
-	a.localeSetter = tt.SetLocale
-	tt.SetLocale("")
-	tt.SetLocale(locales.ResolveLocale(a.state.Language))
-	t.Cleanup(func() {
-		tt.SetLocale("")
-	})
+	a.localeSetter = func(tag string) {
+		tt.SetLocale(tag)
+		lastBoundTesterLocale = tag
+	}
+	target := locales.ResolveLocale(a.state.Language)
+	if target != "" && lastBoundTesterLocale == target {
+		resetGlobalTesterLocale()
+	}
+	a.localeSetter(target)
+	t.Cleanup(resetGlobalTesterLocale)
 }
 
 func assertGraphHealthy(t *testing.T, tt *ui.Tester) {

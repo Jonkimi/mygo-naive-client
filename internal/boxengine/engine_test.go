@@ -1173,11 +1173,40 @@ func TestEngine_DirectOutboundDNSLogging(t *testing.T) {
 	}
 }
 func TestEngine_DNSQueryLogging(t *testing.T) {
+	// Local mock UDP DNS server keeps this test offline and avoids 2s upstream timeouts.
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mock dns udp: %v", err)
+	}
+	mockDNSAddr := pc.LocalAddr().String()
+	dnsSrv := &dns.Server{
+		PacketConn: pc,
+		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+			resp := new(dns.Msg)
+			resp.SetReply(r)
+			for _, q := range r.Question {
+				if q.Qtype == dns.TypeA {
+					resp.Answer = append(resp.Answer, &dns.A{
+						Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+						A:   net.ParseIP("93.184.216.34"),
+					})
+				}
+			}
+			_ = w.WriteMsg(resp)
+		}),
+	}
+	go func() { _ = dnsSrv.ActivateAndServe() }()
+	defer func() { _ = dnsSrv.Shutdown() }()
+
 	bl := blocker.NewEngine(blocker.Options{})
 	opts := EngineOptions{
-		ListenAddr:  "127.0.0.1:0",
-		Blocker:     bl,
-		FinalAction: "proxy_pool",
+		ListenAddr:     "127.0.0.1:0",
+		Blocker:        bl,
+		BootstrapDNS:   []string{mockDNSAddr},
+		DomesticDoH:    []string{mockDNSAddr},
+		RemoteDoH:      []string{mockDNSAddr},
+		NodeIPResolver: func(string) []net.IP { return nil },
+		FinalAction:    "proxy_pool",
 		Rules: []routing.Rule{
 			{
 				ID:           "rule-direct",
@@ -1622,9 +1651,10 @@ func TestEngine_DecomposedConfigBuilders(t *testing.T) {
 				Server: "node2.example.com",
 			},
 		},
-		BootstrapDNS: []string{"1.1.1.1"},
-		DomesticDoH:  []string{"https://dns.alidns.com/dns-query"},
-		RemoteDoH:    []string{"https://1.1.1.1/dns-query"},
+		BootstrapDNS:   []string{"1.1.1.1"},
+		DomesticDoH:    []string{"https://dns.alidns.com/dns-query"},
+		RemoteDoH:      []string{"https://1.1.1.1/dns-query"},
+		NodeIPResolver: func(string) []net.IP { return nil },
 		Rules: []routing.Rule{
 			{
 				ID: "r1",
@@ -1956,6 +1986,12 @@ func (m *testOutboundManager) Create(ctx context.Context, router adapter.Router,
 }
 
 func TestWarpMasqueOutbound_FallbackToWireGuard(t *testing.T) {
+	priv, _, certPEM, err := warp.GenerateMASQUEKeypair()
+	if err != nil {
+		t.Fatalf("GenerateMASQUEKeypair failed: %v", err)
+	}
+	closedPort := reserveFreeTCPPort(t)
+
 	fb := &mockOutbound{tag: "wg-node-builtin-warp"}
 	mgr := &testOutboundManager{
 		outbounds: map[string]adapter.Outbound{
@@ -1965,7 +2001,11 @@ func TestWarpMasqueOutbound_FallbackToWireGuard(t *testing.T) {
 	ctx := service.ContextWith[adapter.OutboundManager](context.Background(), mgr)
 
 	ob, err := newWarpMasqueOutbound(ctx, nil, nil, "node-builtin-warp", warpMasqueOptions{
-		Endpoint:          "127.0.0.1:1", // intentionally unreachable MASQUE
+		Endpoint:          fmt.Sprintf("127.0.0.1:%d", closedPort), // intentionally closed TCP endpoint for fast H2 failure
+		ForceH2:           true,
+		PrivateKey:        priv,
+		CertPEM:           certPEM,
+		IPv4:              "172.16.0.2",
 		WireGuardFallback: "wg-node-builtin-warp",
 	}, nil)
 	if err != nil {
