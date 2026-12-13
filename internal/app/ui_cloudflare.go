@@ -25,17 +25,13 @@ type cloudflareHeaderState struct {
 }
 
 func (a *app) renderCloudflarePage() {
-	if a.cloudflareScroll == nil {
-		a.cloudflareScroll = ui.NewScrollState()
-	}
-
 	headerMemo := ui.NewMemo(func() cloudflareHeaderState {
-		subTab := a.sig.cloudflareSubTab.Get()
-		_ = a.sig.cloudflareRev.Get()
+		subTab := a.cloudflareUI.subTab.Get()
+		_ = a.cloudflareUI.rev.Get()
 		_ = a.sig.routingRules.Get()
 		_ = a.sig.gatewayStatusRev.Get()
-		_ = a.sig.tunnelEnabled.Get()
-		_ = a.sig.tunnelToken.Get()
+		_ = a.cloudflareUI.tunnelEnabled.Get()
+		_ = a.cloudflareUI.tunnelToken.Get()
 
 		acc := a.getCloudflareAccount()
 		tunCfg := a.state.Cloudflare.Tunnel
@@ -109,24 +105,22 @@ func (a *app) renderCloudflarePage() {
 			})
 		}, func() {
 			ui.Row().Style(s.NoShrink(true)).Children(func() {
-				segmentedOptions(a.sig.cloudflareSubTab, []segmentedOption{
+				segmentedOptions(a.cloudflareUI.subTab, []segmentedOption{
 					{LabelFn: locales.CloudflareSubtabWarp},
 					{LabelFn: locales.CloudflareSubtabTunnel},
-				}, func() {
-					a.cloudflareSubTab = a.sig.cloudflareSubTab.Peek()
-				}).Key("cloudflare-subtab-ctrl")
+				}, nil).Key("cloudflare-subtab-ctrl")
 			})
 		})
 
 		// 2. Body scrollable view
 		ui.ScrollView().Key("cloudflare-page-scroll").
-			TrackScroll(a.cloudflareScroll).
+			TrackScroll(a.cloudflareUI.scroll).
 			Style(
 				s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
 				s.Padding(16, 18, 24, 18), s.Gap(14),
 			).
 			Children(func() {
-				ui.DynamicOn(a.sig.cloudflareSubTab.Get, func(sub int) {
+				ui.DynamicOn(a.cloudflareUI.subTab.Get, func(sub int) {
 					if sub == 0 {
 						a.renderCloudflareWarpView()
 					} else {
@@ -290,11 +284,11 @@ type warpViewState struct {
 
 func (a *app) renderCloudflareWarpView() {
 	warpMemo := ui.NewMemoFunc(func() warpViewState {
-		_ = a.sig.cloudflareRev.Get()
+		_ = a.cloudflareUI.rev.Get()
 		_ = a.sig.routingRules.Get()
 		services := a.sig.services.Get()
-		cleanEpInput := a.sig.warpCleanEndpointInput.Get()
-		probeURL := a.sig.warpProbeURL.Get()
+		cleanEpInput := a.cloudflareUI.warpCleanEndpointInput.Get()
+		probeURL := a.cloudflareUI.warpProbeURL.Get()
 
 		acc := a.getCloudflareAccount()
 		var attached []config.Service
@@ -374,9 +368,7 @@ func (a *app) renderCloudflareWarpView() {
 						s.Hover(s.Background(pal.elevated)),
 					).
 					OnClick(func() {
-						next := !a.sig.warpShowLicenseForm.Peek()
-						a.warpShowLicenseForm = next
-						a.sig.warpShowLicenseForm.Set(next)
+						a.cloudflareUI.toggleLicenseForm()
 					}).
 					Children(func() {
 						ui.Text(locales.CloudflareWarpLicenseToggleBtn).
@@ -518,19 +510,16 @@ func (a *app) renderCloudflareWarpView() {
 			})
 		})
 
-		ui.Show(a.sig.warpShowLicenseForm.Get, func() {
+		ui.Show(a.cloudflareUI.warpShowLicenseForm.Get, func() {
 			ui.Row().Key("warp-license-form").Style(
 				s.Align(s.Center), s.Gap(8),
 				s.Padding(8, 10, 8, 10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 			).Children(func() {
-				inp := ui.TextInput(a.sig.warpLicenseInput).
+				inp := ui.TextInput(a.cloudflareUI.warpLicenseInput).
 					Placeholder(locales.CloudflareWarpLicensePlaceholder)
 				inp.Key("input-warp-license").
 					Label(locales.CloudflareWarpLicenseTitle).
-					Style(s.Background(pal.card), s.Grow(1)).
-					OnChange(func() {
-						a.warpLicenseInput = a.sig.warpLicenseInput.Peek()
-					})
+					Style(s.Background(pal.card), s.Grow(1))
 
 				actionChip(
 					nil,
@@ -543,7 +532,6 @@ func (a *app) renderCloudflareWarpView() {
 					},
 					func() bool { return warpMemo.Get().bindingLicense },
 				).Key("btn-warp-bind-license").OnClick(func() {
-					a.warpLicenseInput = a.sig.warpLicenseInput.Peek()
 					a.triggerWarpBindLicense()
 				})
 			})
@@ -640,8 +628,8 @@ func (a *app) renderCloudflareWarpView() {
 				Tooltip(locales.CloudflareWarpPreferH2Desc).
 				Style(s.Padding(6, 10, 6, 10), s.Radius(8), s.Background(pal.surface)).
 				Children(func() {
-					switchRow("toggle-warp-prefer-h2", locales.CloudflareWarpPreferH2, a.sig.warpMasquePreferH2, func() {
-						a.state.Cloudflare.MasquePreferH2 = a.sig.warpMasquePreferH2.Peek()
+					switchRow("toggle-warp-prefer-h2", locales.CloudflareWarpPreferH2, a.cloudflareUI.warpMasquePreferH2, func() {
+						a.state.Cloudflare.MasquePreferH2 = a.cloudflareUI.warpMasquePreferH2.Peek()
 						a.saveState()
 						a.resetWarpNodesHealth(true)
 					})
@@ -719,14 +707,14 @@ func (a *app) renderCloudflareWarpView() {
 				})
 			})
 
-			epInp := ui.TextInput(a.sig.warpCleanEndpointInput).
+			epInp := ui.TextInput(a.cloudflareUI.warpCleanEndpointInput).
 				Placeholder(locales.CloudflareWarpCleanEndpointPlaceholder)
 			epInp.Key("input-warp-clean-endpoint").
 				Label(locales.CloudflareWarpCleanEndpoint).
 				Tooltip(locales.CloudflareWarpCleanEndpointDesc).
 				Style(s.Font("monospace"), s.FontSize(11), s.Height(30)).
 				OnChange(func() {
-					a.applyWarpCleanEndpoint(a.sig.warpCleanEndpointInput.Peek())
+					a.applyWarpCleanEndpoint(a.cloudflareUI.warpCleanEndpointInput.Peek())
 				})
 
 			ui.Show(func() bool { return len(warpMemo.Get().scanResults) > 0 }, func() {
@@ -765,7 +753,7 @@ func (a *app) renderCloudflareWarpView() {
 								return fmt.Sprintf("%s (%dms · %d%% loss · %s)", it.res.Endpoint, it.res.RTT.Milliseconds(), lp, it.res.Protocol)
 							})
 							isSelected := func() bool {
-								return strings.TrimSpace(a.sig.warpCleanEndpointInput.Get()) == endpoint
+								return strings.TrimSpace(a.cloudflareUI.warpCleanEndpointInput.Get()) == endpoint
 							}
 
 							ui.ButtonBase().
@@ -858,7 +846,7 @@ func (a *app) renderCloudflareWarpView() {
 					rowMemo := ui.NewMemoFunc(func() attachedWarpRowState {
 						_ = a.sig.serviceStatusRev.Get()
 						_ = a.sig.telemetryRev.Get()
-						_ = a.sig.cloudflareRev.Get()
+						_ = a.cloudflareUI.rev.Get()
 						curSvc := svcStore.Get()
 						var rt runner.Status
 						if a.mgr != nil {
@@ -965,9 +953,7 @@ func (a *app) renderCloudflareWarpView() {
 				s.Background(s.Transparent),
 			).
 			OnClick(func() {
-				next := !a.sig.warpShowAdvanced.Peek()
-				a.warpShowAdvanced = next
-				a.sig.warpShowAdvanced.Set(next)
+				a.cloudflareUI.toggleAdvanced()
 			}).
 			Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -979,14 +965,14 @@ func (a *app) renderCloudflareWarpView() {
 					})
 				})
 				ui.Icon(func() *ui.SVG {
-					if a.sig.warpShowAdvanced.Get() {
+					if a.cloudflareUI.warpShowAdvanced.Get() {
 						return iconChevronUp
 					}
 					return iconChevronDown
 				}).Style(s.Width(15), s.Height(15), s.TextColor(pal.textDim))
 			})
 
-		ui.Show(a.sig.warpShowAdvanced.Get, func() {
+		ui.Show(a.cloudflareUI.warpShowAdvanced.Get, func() {
 			ui.Column().Style(
 				s.Gap(6), s.Padding(8, 0, 0, 0),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle),
@@ -998,7 +984,7 @@ func (a *app) renderCloudflareWarpView() {
 						"input-warp-probe-url",
 						locales.CloudflareWarpProbeURL,
 						locales.ProbeURLDropdownLabel,
-						a.sig.warpProbeURL,
+						a.cloudflareUI.warpProbeURL,
 						locales.CloudflareWarpProbeURLPlaceholder,
 						func() []comboboxOption { return warpProbeURLPresetOptions(locales.Current()) },
 						func(val string) {
@@ -1009,7 +995,7 @@ func (a *app) renderCloudflareWarpView() {
 					)
 					fieldBox.Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
 					probeInp.OnChange(func() {
-						a.state.Cloudflare.ProbeURL = a.sig.warpProbeURL.Peek()
+						a.state.Cloudflare.ProbeURL = a.cloudflareUI.warpProbeURL.Peek()
 						a.saveState()
 						a.resetWarpNodesHealth(false)
 					})
@@ -1019,7 +1005,7 @@ func (a *app) renderCloudflareWarpView() {
 							Key("btn-reset-warp-probe-url").
 							OnClick(func() {
 								a.state.Cloudflare.ProbeURL = ""
-								a.sig.warpProbeURL.Set("")
+								a.cloudflareUI.warpProbeURL.Set("")
 								a.saveState()
 								a.resetWarpNodesHealth(true)
 							})
@@ -1040,11 +1026,11 @@ type tunnelViewState struct {
 
 func (a *app) renderCloudflareTunnelView() {
 	tunMemo := ui.NewMemo(func() tunnelViewState {
-		enabled := a.sig.tunnelEnabled.Get()
-		token := a.sig.tunnelToken.Get()
-		_ = a.sig.cloudflareRev.Get()
+		enabled := a.cloudflareUI.tunnelEnabled.Get()
+		token := a.cloudflareUI.tunnelToken.Get()
+		_ = a.cloudflareUI.rev.Get()
 		_ = a.sig.gatewayStatusRev.Get()
-		gwEnabled := a.sig.gatewayEnabled.Get()
+		gwEnabled := a.settingsUI.gatewayEnabled.Get()
 		return tunnelViewState{
 			enabled:        enabled,
 			gatewayEnabled: gwEnabled,
@@ -1120,11 +1106,11 @@ func (a *app) renderCloudflareTunnelView() {
 				)
 			})
 
-			ui.Switch(a.sig.tunnelEnabled, "").
+			ui.Switch(a.cloudflareUI.tunnelEnabled, "").
 				Key("toggle-cf-tunnel-enabled").
 				Label(locales.CloudflareTunnelEnable).
 				OnChange(func() {
-					a.state.Cloudflare.Tunnel.Enabled = a.sig.tunnelEnabled.Peek()
+					a.state.Cloudflare.Tunnel.Enabled = a.cloudflareUI.tunnelEnabled.Peek()
 					a.saveState()
 				})
 		})
@@ -1148,7 +1134,7 @@ func (a *app) renderCloudflareTunnelView() {
 					Key("btn-tunnel-enable-gateway").
 					OnClick(func() {
 						a.state.GatewayEnabled = true
-						a.sig.gatewayEnabled.Set(true)
+						a.settingsUI.gatewayEnabled.Set(true)
 						a.saveState()
 						if err := a.startGatewayWithFallback(); err != nil {
 							a.toast(a.catalog().CloudflareTunnelGatewayStartFailed(err.Error()))
@@ -1182,7 +1168,7 @@ func (a *app) renderCloudflareTunnelView() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 					visLabel := func() string {
 						cat := locales.Current()
-						if a.sig.tunnelTokenVisible.Get() {
+						if a.cloudflareUI.tunnelTokenVisible.Get() {
 							return cat.CloudflareTunnelHideToken()
 						}
 						return cat.CloudflareTunnelShowToken()
@@ -1196,9 +1182,7 @@ func (a *app) renderCloudflareTunnelView() {
 							s.Hover(s.Background(pal.accentBg)),
 						).
 						OnClick(func() {
-							next := !a.sig.tunnelTokenVisible.Peek()
-							a.tunnelTokenVisible = next
-							a.sig.tunnelTokenVisible.Set(next)
+							a.cloudflareUI.toggleTunnelTokenVisible()
 						}).
 						Children(func() {
 							ui.Text(visLabel).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText), s.NoWrap(true))
@@ -1217,8 +1201,7 @@ func (a *app) renderCloudflareTunnelView() {
 							if clip != "" {
 								trimmed := strings.TrimSpace(clip)
 								a.state.Cloudflare.Tunnel.Token = trimmed
-								a.tunnelTokenInput = trimmed
-								a.sig.tunnelToken.Set(trimmed)
+								a.cloudflareUI.tunnelToken.Set(trimmed)
 								a.saveState()
 								a.toast(a.catalog().CloudflareTunnelToastPasted())
 							}
@@ -1230,14 +1213,14 @@ func (a *app) renderCloudflareTunnelView() {
 				})
 			})
 
-			tokenInp := ui.TextInput(a.sig.tunnelToken).
+			tokenInp := ui.TextInput(a.cloudflareUI.tunnelToken).
 				Placeholder(locales.CloudflareTunnelTokenPlaceholder).
-				Password(func() bool { return !a.sig.tunnelTokenVisible.Get() })
+				Password(func() bool { return !a.cloudflareUI.tunnelTokenVisible.Get() })
 			tokenInp.Key("input-cf-tunnel-token").
 				Label(locales.CloudflareTunnelToken).
 				Style(s.Font("monospace"), s.FontSize(12), s.Height(32), s.Background(pal.surface)).
 				OnChange(func() {
-					a.state.Cloudflare.Tunnel.Token = a.sig.tunnelToken.Peek()
+					a.state.Cloudflare.Tunnel.Token = a.cloudflareUI.tunnelToken.Peek()
 					a.saveState()
 				})
 		})
@@ -1274,8 +1257,8 @@ func (a *app) renderCloudflareTunnelView() {
 				).
 				Children(func() {
 					ui.Box().Style(s.Width(s.Fill)).Children(func() {
-						switchRow("toggle-cf-tunnel-pq", locales.CloudflareTunnelPostQuantum, a.sig.tunnelPostQuantum, func() {
-							a.state.Cloudflare.Tunnel.PostQuantum = a.sig.tunnelPostQuantum.Peek()
+						switchRow("toggle-cf-tunnel-pq", locales.CloudflareTunnelPostQuantum, a.cloudflareUI.tunnelPostQuantum, func() {
+							a.state.Cloudflare.Tunnel.PostQuantum = a.cloudflareUI.tunnelPostQuantum.Peek()
 							a.saveState()
 						})
 					})

@@ -634,7 +634,9 @@ func (a *app) loadState() {
 	a.gatewayMu.Lock()
 	a.state = st
 	a.gatewayMu.Unlock()
-	a.gatewayPortInput = fmt.Sprintf("%d", st.GatewayPort)
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.warpCleanEndpointInput.Set(formatWarpCleanEndpoint(st.Cloudflare))
+	}
 	a.refreshGatewaySnapshot()
 	a.syncBuiltinWarpService()
 	a.syncRouter()

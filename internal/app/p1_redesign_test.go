@@ -265,8 +265,8 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 		t.Fatalf("click CloudflareSubtabTunnel: %v", err)
 	}
 	tt.Frame()
-	if a.cloudflareSubTab != 1 {
-		t.Fatalf("expected cloudflareSubTab = 1, got %d", a.cloudflareSubTab)
+	if a.cloudflareUI.subTab.Peek() != 1 {
+		t.Fatalf("expected cloudflareSubTab = 1, got %d", a.cloudflareUI.subTab.Peek())
 	}
 
 	if err := tt.Click(cat.CloudflareTunnelEnable()); err != nil {

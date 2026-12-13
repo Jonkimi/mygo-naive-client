@@ -88,8 +88,8 @@ func TestSettingsGeneral_SoftwareUpdateControls(t *testing.T) {
 	}
 	clickCenter(swDownload)
 	tt.Frame()
-	if !autoDownloads || !a.clientAutoDownloadUpdates {
-		t.Fatalf("expected autoDownloads = true after click, got callback=%v state=%v", autoDownloads, a.clientAutoDownloadUpdates)
+	if !autoDownloads || !a.settingsUI.clientAutoDownloadUpd.Peek() {
+		t.Fatalf("expected autoDownloads = true after click, got callback=%v state=%v", autoDownloads, a.settingsUI.clientAutoDownloadUpd.Peek())
 	}
 
 	// Toggle automatic check off via its Switch accessibility label.
@@ -99,8 +99,8 @@ func TestSettingsGeneral_SoftwareUpdateControls(t *testing.T) {
 	}
 	clickCenter(swCheck)
 	tt.Frame()
-	if autoChecks || a.clientAutoCheckUpdates {
-		t.Fatalf("expected autoChecks = false after click, got callback=%v state=%v", autoChecks, a.clientAutoCheckUpdates)
+	if autoChecks || a.settingsUI.clientAutoCheckUpdates.Peek() {
+		t.Fatalf("expected autoChecks = false after click, got callback=%v state=%v", autoChecks, a.settingsUI.clientAutoCheckUpdates.Peek())
 	}
 
 	// While auto-check is off, clicking auto-download (switch or label) must not change it.
@@ -115,21 +115,21 @@ func TestSettingsGeneral_SoftwareUpdateControls(t *testing.T) {
 	tt.Frame()
 	_ = tt.Click(cat.SoftwareUpdateAutoDownloadLabel())
 	tt.Frame()
-	if !autoDownloads || !a.clientAutoDownloadUpdates {
-		t.Fatalf("expected autoDownloads to remain true while auto-check is disabled, got callback=%v state=%v", autoDownloads, a.clientAutoDownloadUpdates)
+	if !autoDownloads || !a.settingsUI.clientAutoDownloadUpd.Peek() {
+		t.Fatalf("expected autoDownloads to remain true while auto-check is disabled, got callback=%v state=%v", autoDownloads, a.settingsUI.clientAutoDownloadUpd.Peek())
 	}
 
 	// Re-enable automatic check and turn off automatic download.
 	clickCenter(swCheck)
 	tt.Frame()
-	if !autoChecks || !a.clientAutoCheckUpdates {
+	if !autoChecks || !a.settingsUI.clientAutoCheckUpdates.Peek() {
 		t.Fatalf("expected autoChecks = true after re-enabling")
 	}
 	swDownload, _ = tt.AccessByRole(ui.RoleSwitch, cat.SoftwareUpdateAutoDownloadLabel())
 	clickCenter(swDownload)
 	tt.Frame()
-	if autoDownloads || a.clientAutoDownloadUpdates {
-		t.Fatalf("expected autoDownloads = false after toggle off, got callback=%v state=%v", autoDownloads, a.clientAutoDownloadUpdates)
+	if autoDownloads || a.settingsUI.clientAutoDownloadUpd.Peek() {
+		t.Fatalf("expected autoDownloads = false after toggle off, got callback=%v state=%v", autoDownloads, a.settingsUI.clientAutoDownloadUpd.Peek())
 	}
 
 	tt.Advance(500 * time.Millisecond)
@@ -178,7 +178,7 @@ func TestSettingsGeneral_SoftwareUpdateExternalSync(t *testing.T) {
 	a.drainUI()
 	tt.Frame()
 
-	if !a.clientAutoDownloadUpdates {
+	if !a.settingsUI.clientAutoDownloadUpd.Peek() {
 		t.Fatalf("expected clientAutoDownloadUpdates to sync to true")
 	}
 	wantLastChecked := cat.SoftwareUpdateLastChecked(lastCheck.Local().Format("2006-01-02 15:04"))

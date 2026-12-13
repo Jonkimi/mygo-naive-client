@@ -65,10 +65,10 @@ func (a *app) syncClientUpdaterState() {
 		a.clientVersion = ops.appVersion()
 	}
 	if ops.automaticChecks != nil {
-		a.clientAutoCheckUpdates = ops.automaticChecks()
+		a.settingsUI.clientAutoCheckUpdates.Set(ops.automaticChecks())
 	}
 	if ops.automaticDownloads != nil {
-		a.clientAutoDownloadUpdates = ops.automaticDownloads()
+		a.settingsUI.clientAutoDownloadUpd.Set(ops.automaticDownloads())
 	}
 	if ops.lastCheck != nil {
 		a.clientLastUpdateCheck = ops.lastCheck()
@@ -90,7 +90,7 @@ func (a *app) triggerCheckClientUpdates() {
 }
 
 func (a *app) applyClientAutoCheckUpdates(on bool) {
-	a.clientAutoCheckUpdates = on
+	a.settingsUI.clientAutoCheckUpdates.Set(on)
 	if a.clientUpdater != nil && a.clientUpdater.setAutomaticChecks != nil {
 		a.clientUpdater.setAutomaticChecks(on)
 	}
@@ -98,7 +98,7 @@ func (a *app) applyClientAutoCheckUpdates(on bool) {
 }
 
 func (a *app) applyClientAutoDownloadUpdates(on bool) {
-	a.clientAutoDownloadUpdates = on
+	a.settingsUI.clientAutoDownloadUpd.Set(on)
 	if a.clientUpdater != nil && a.clientUpdater.setAutomaticDownloads != nil {
 		a.clientUpdater.setAutomaticDownloads(on)
 	}

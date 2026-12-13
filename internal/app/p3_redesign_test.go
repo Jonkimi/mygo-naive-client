@@ -105,8 +105,8 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 		t.Fatalf("click MasterGateway: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings || a.settingsSubTab != 1 {
-		t.Fatalf("expected Gateway jump to TabSettings tab 1, got activeTab=%v subTab=%d", a.activeTab, a.settingsSubTab)
+	if a.activeTab != TabSettings || a.settingsUI.subTab.Peek() != 1 {
+		t.Fatalf("expected Gateway jump to TabSettings tab 1, got activeTab=%v subTab=%d", a.activeTab, a.settingsUI.subTab.Peek())
 	}
 
 	// 2. Node error card GoToSettings jumps directly to Settings -> Core Engines (tab 2)
@@ -116,8 +116,8 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 		t.Fatalf("click btn-goto-settings-%s: %v", svc.ID, err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings || a.settingsSubTab != 2 {
-		t.Fatalf("expected Core error jump to TabSettings tab 2, got activeTab=%v subTab=%d", a.activeTab, a.settingsSubTab)
+	if a.activeTab != TabSettings || a.settingsUI.subTab.Peek() != 2 {
+		t.Fatalf("expected Core error jump to TabSettings tab 2, got activeTab=%v subTab=%d", a.activeTab, a.settingsUI.subTab.Peek())
 	}
 
 	// 3. NaiveProxy & Xray advanced panels collapse by default and expand/collapse on toggle
@@ -128,14 +128,14 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 		t.Fatalf("click btn-toggle-naive-adv: %v", err)
 	}
 	tt.Frame()
-	if !a.settingsExpandNaiveAdv || !tt.HasText(cat.CustomCorePathLabel()) || !tt.HasText(cat.CoreAutoCheckLabel()) {
+	if !a.settingsUI.expandNaiveAdv.Peek() || !tt.HasText(cat.CustomCorePathLabel()) || !tt.HasText(cat.CoreAutoCheckLabel()) {
 		t.Fatalf("expected NaiveProxy advanced panel expanded")
 	}
 	if err := tt.Click("btn-toggle-naive-adv"); err != nil {
 		t.Fatalf("collapse btn-toggle-naive-adv: %v", err)
 	}
 	tt.Frame()
-	if a.settingsExpandNaiveAdv || tt.HasText(cat.CustomCorePathLabel()) {
+	if a.settingsUI.expandNaiveAdv.Peek() || tt.HasText(cat.CustomCorePathLabel()) {
 		t.Fatalf("expected NaiveProxy advanced panel collapsed")
 	}
 
@@ -143,14 +143,14 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 		t.Fatalf("click btn-toggle-xray-adv: %v", err)
 	}
 	tt.Frame()
-	if !a.settingsExpandXrayAdv || !tt.HasText(cat.CustomXrayPathLabel()) || !tt.HasText(cat.XrayAutoCheckLabel()) {
+	if !a.settingsUI.expandXrayAdv.Peek() || !tt.HasText(cat.CustomXrayPathLabel()) || !tt.HasText(cat.XrayAutoCheckLabel()) {
 		t.Fatalf("expected Xray advanced panel expanded")
 	}
 	if err := tt.Click("btn-toggle-xray-adv"); err != nil {
 		t.Fatalf("collapse btn-toggle-xray-adv: %v", err)
 	}
 	tt.Frame()
-	if a.settingsExpandXrayAdv || tt.HasText(cat.CustomXrayPathLabel()) {
+	if a.settingsUI.expandXrayAdv.Peek() || tt.HasText(cat.CustomXrayPathLabel()) {
 		t.Fatalf("expected Xray advanced panel collapsed")
 	}
 
@@ -169,8 +169,8 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 			t.Fatalf("click settings tab %q: %v", tc.label, err)
 		}
 		tt.Frame()
-		if a.settingsSubTab != tc.want {
-			t.Fatalf("expected settingsSubTab = %d after clicking %q, got %d", tc.want, tc.label, a.settingsSubTab)
+		if a.settingsUI.subTab.Peek() != tc.want {
+			t.Fatalf("expected settingsSubTab = %d after clicking %q, got %d", tc.want, tc.label, a.settingsUI.subTab.Peek())
 		}
 	}
 }
@@ -224,8 +224,8 @@ func TestP3Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setActiveTab(TabSettings)
 			for sub := 0; sub < 4; sub++ {
 				a.setSettingsSubTab(sub)
-				a.settingsExpandNaiveAdv = (sub == 2)
-				a.settingsExpandXrayAdv = (sub == 2)
+				a.settingsUI.expandNaiveAdv.Set(sub == 2)
+				a.settingsUI.expandXrayAdv.Set(sub == 2)
 				tt.Frame()
 				tt.Advance(500 * time.Millisecond)
 				if tt.Animating() || tt.FrameRequested() {

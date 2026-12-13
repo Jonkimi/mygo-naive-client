@@ -21,7 +21,6 @@ type uiSignals struct {
 	language         *ui.Signal[string]
 	sidebarCollapsed *ui.Signal[bool]
 	activeTab        *ui.Signal[TabID]
-	settingsSubTab   *ui.Signal[int]
 	trafficMode      *ui.Signal[string]
 
 	// Persisted domain snapshots
@@ -41,76 +40,14 @@ type uiSignals struct {
 	serviceStatusRev *ui.Signal[uint64]
 	logStreamRev     *ui.Signal[uint64]
 	latencySortRev   *ui.Signal[uint64]
-
-	// Tailnet page UI state
-	tailnetModeIdx       *ui.Signal[int]
-	tailnetExposeMixed   *ui.Signal[bool]
-	tailnetAdvertiseExit *ui.Signal[bool]
-	tailnetAcceptRoutes  *ui.Signal[bool]
-	tailnetControlURL    *ui.Signal[string]
-	tailnetHostname      *ui.Signal[string]
-	tailnetAuthKey       *ui.Signal[string]
-
-	// Settings page UI state
-	settingsRev             *ui.Signal[uint64]
-	clientUpdateRev         *ui.Signal[uint64]
-	openAtLogin             *ui.Signal[bool]
-	clientAutoCheckUpdates  *ui.Signal[bool]
-	clientAutoDownloadUpd   *ui.Signal[bool]
-	gatewayEnabled          *ui.Signal[bool]
-	gatewayPortInput        *ui.Signal[string]
-	gatewayAllowLAN         *ui.Signal[bool]
-	domesticDNS             *ui.Signal[string]
-	remoteDNS               *ui.Signal[string]
-	bootstrapDNS            *ui.Signal[string]
-	dnsStrategy             *ui.Signal[string]
-	directDNSStrategy       *ui.Signal[string]
-	proxyDNSStrategy        *ui.Signal[string]
-	dnsOptimisticCache      *ui.Signal[bool]
-	dnsStrategyHelpOpen     *ui.Signal[bool]
-	dnsOptimisticHelpOpen   *ui.Signal[bool]
-	settingsExpandNaiveAdv  *ui.Signal[bool]
-	settingsExpandXrayAdv   *ui.Signal[bool]
-	customNaiveBinaryPath   *ui.Signal[string]
-	autoCheckUpdate         *ui.Signal[bool]
-	autoUpdateCore          *ui.Signal[bool]
-	customXrayBinaryPath    *ui.Signal[string]
-	autoCheckXray           *ui.Signal[bool]
-	autoUpdateXray          *ui.Signal[bool]
-	useRunningServiceForUpd *ui.Signal[bool]
-	githubMirror            *ui.Signal[string]
-	updateProxy             *ui.Signal[string]
-	autoProbeOnStart        *ui.Signal[bool]
-	autoProbePeriodic       *ui.Signal[bool]
-	autoProbeIntervalInput  *ui.Signal[string]
-	probeURL                *ui.Signal[string]
-	downloadTestURL         *ui.Signal[string]
-
-	// Cloudflare page UI state
-	cloudflareSubTab       *ui.Signal[int]
-	cloudflareRev          *ui.Signal[uint64]
-	warpShowLicenseForm    *ui.Signal[bool]
-	warpLicenseInput       *ui.Signal[string]
-	warpCleanEndpointInput *ui.Signal[string]
-	warpMasquePreferH2     *ui.Signal[bool]
-	warpShowAdvanced       *ui.Signal[bool]
-	warpProbeURL           *ui.Signal[string]
-	tunnelEnabled          *ui.Signal[bool]
-	tunnelToken            *ui.Signal[string]
-	tunnelTokenVisible     *ui.Signal[bool]
-	tunnelPostQuantum      *ui.Signal[bool]
 }
 
 func (a *app) initSignals() {
-	if a.cloudflareScroll == nil {
-		a.cloudflareScroll = ui.NewScrollState()
-	}
 	a.sig = uiSignals{
 		appearance:       ui.NewSignal(a.state.Appearance),
 		language:         ui.NewSignal(a.state.Language),
 		sidebarCollapsed: ui.NewSignal(a.state.SidebarCollapsed),
 		activeTab:        ui.NewSignal(a.activeTab),
-		settingsSubTab:   ui.NewSignal(a.settingsSubTab),
 		trafficMode:      ui.NewSignal(a.getTrafficMode()),
 
 		routingRules: ui.NewStore(cloneRoutingRules(a.state.RoutingRules)),
@@ -128,79 +65,6 @@ func (a *app) initSignals() {
 		serviceStatusRev: ui.NewSignal[uint64](0),
 		logStreamRev:     ui.NewSignal[uint64](0),
 		latencySortRev:   ui.NewSignal[uint64](0),
-
-		tailnetModeIdx:       ui.NewSignal(tailnetModeToIndex(a.state.TailnetEnabled, a.state.TailnetMode)),
-		tailnetExposeMixed:   ui.NewSignal(a.state.TailnetExposeMixedPort),
-		tailnetAdvertiseExit: ui.NewSignal(a.state.TailnetAdvertiseExit),
-		tailnetAcceptRoutes:  ui.NewSignal(a.state.TailnetAcceptRoutes),
-		tailnetControlURL:    ui.NewSignal(a.state.TailnetControlURL),
-		tailnetHostname:      ui.NewSignal(a.state.TailnetHostname),
-		tailnetAuthKey:       ui.NewSignal(a.state.TailnetAuthKey),
-
-		settingsRev:             ui.NewSignal[uint64](0),
-		clientUpdateRev:         ui.NewSignal[uint64](0),
-		openAtLogin:             ui.NewSignal(a.openAtLogin),
-		clientAutoCheckUpdates:  ui.NewSignal(a.clientAutoCheckUpdates),
-		clientAutoDownloadUpd:   ui.NewSignal(a.clientAutoDownloadUpdates),
-		gatewayEnabled:          ui.NewSignal(a.state.GatewayEnabled),
-		gatewayPortInput:        ui.NewSignal(a.gatewayPortInput),
-		gatewayAllowLAN:         ui.NewSignal(a.state.GatewayAllowLAN),
-		domesticDNS:             ui.NewSignal(a.state.DomesticDNS),
-		remoteDNS:               ui.NewSignal(a.state.RemoteDNS),
-		bootstrapDNS:            ui.NewSignal(a.state.BootstrapDNS),
-		dnsStrategy:             ui.NewSignal(normalizeDNSStrategy(a.state.DNSStrategy, a.state.PreferIPv4)),
-		directDNSStrategy:       ui.NewSignal(normalizeOptionalDNSStrategy(a.state.DirectDNSStrategy)),
-		proxyDNSStrategy:        ui.NewSignal(normalizeOptionalDNSStrategy(a.state.ProxyDNSStrategy)),
-		dnsOptimisticCache:      ui.NewSignal(a.state.DNSOptimisticCache),
-		dnsStrategyHelpOpen:     ui.NewSignal(a.dnsStrategyHelpOpen),
-		dnsOptimisticHelpOpen:   ui.NewSignal(a.dnsOptimisticHelpOpen),
-		settingsExpandNaiveAdv:  ui.NewSignal(a.settingsExpandNaiveAdv),
-		settingsExpandXrayAdv:   ui.NewSignal(a.settingsExpandXrayAdv),
-		customNaiveBinaryPath:   ui.NewSignal(a.state.CustomNaiveBinaryPath),
-		autoCheckUpdate:         ui.NewSignal(a.state.AutoCheckUpdate),
-		autoUpdateCore:          ui.NewSignal(a.state.AutoUpdateCore),
-		customXrayBinaryPath:    ui.NewSignal(a.state.CustomXrayBinaryPath),
-		autoCheckXray:           ui.NewSignal(a.state.AutoCheckXray),
-		autoUpdateXray:          ui.NewSignal(a.state.AutoUpdateXray),
-		useRunningServiceForUpd: ui.NewSignal(a.state.UseRunningServiceForUpd),
-		githubMirror:            ui.NewSignal(a.state.GitHubMirror),
-		updateProxy:             ui.NewSignal(a.state.UpdateProxy),
-		autoProbeOnStart:        ui.NewSignal(a.state.AutoProbeOnStart),
-		autoProbePeriodic:       ui.NewSignal(a.state.AutoProbePeriodic),
-		autoProbeIntervalInput:  ui.NewSignal(a.autoProbeIntervalInput),
-		probeURL:                ui.NewSignal(a.state.ProbeURL),
-		downloadTestURL:         ui.NewSignal(a.state.DownloadTestURL),
-
-		cloudflareSubTab:       ui.NewSignal(a.cloudflareSubTab),
-		cloudflareRev:          ui.NewSignal[uint64](0),
-		warpShowLicenseForm:    ui.NewSignal(a.warpShowLicenseForm),
-		warpLicenseInput:       ui.NewSignal(a.warpLicenseInput),
-		warpCleanEndpointInput: ui.NewSignal(a.warpCleanEndpointInput),
-		warpMasquePreferH2:     ui.NewSignal(a.state.Cloudflare.MasquePreferH2),
-		warpShowAdvanced:       ui.NewSignal(a.warpShowAdvanced),
-		warpProbeURL:           ui.NewSignal(a.state.Cloudflare.ProbeURL),
-		tunnelEnabled:          ui.NewSignal(a.state.Cloudflare.Tunnel.Enabled),
-		tunnelToken:            ui.NewSignal(a.state.Cloudflare.Tunnel.Token),
-		tunnelTokenVisible:     ui.NewSignal(a.tunnelTokenVisible),
-		tunnelPostQuantum:      ui.NewSignal(a.state.Cloudflare.Tunnel.PostQuantum),
-	}
-}
-
-func tailnetModeToIndex(enabled bool, mode string) int {
-	if !enabled {
-		return 3
-	}
-	switch mode {
-	case "auto":
-		return 0
-	case "host":
-		return 1
-	case "embedded":
-		return 2
-	case "off":
-		return 3
-	default:
-		return 0
 	}
 }
 
@@ -235,22 +99,8 @@ func (a *app) setActiveTab(tab TabID) {
 }
 
 func (a *app) setSettingsSubTab(sub int) {
-	if sub < 0 || sub > 3 {
-		sub = 0
-	}
-	a.settingsSubTab = sub
-	if sub != 1 {
-		a.dnsStrategyHelpOpen = false
-		a.dnsOptimisticHelpOpen = false
-		if a.sig.dnsStrategyHelpOpen != nil {
-			a.sig.dnsStrategyHelpOpen.Set(false)
-		}
-		if a.sig.dnsOptimisticHelpOpen != nil {
-			a.sig.dnsOptimisticHelpOpen.Set(false)
-		}
-	}
-	if a.sig.settingsSubTab != nil {
-		a.sig.settingsSubTab.Set(sub)
+	if a.settingsUI != nil {
+		a.settingsUI.setSubTab(sub)
 	}
 }
 
@@ -267,9 +117,8 @@ func (a *app) setLogsSelectedNodeID(id string) {
 }
 
 func (a *app) setCloudflareSubTab(sub int) {
-	a.cloudflareSubTab = sub
-	if a.sig.cloudflareSubTab != nil {
-		a.sig.cloudflareSubTab.Set(sub)
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.setSubTab(sub)
 	}
 }
 
@@ -292,13 +141,9 @@ func (a *app) syncBlockerSignals() {
 }
 
 func (a *app) syncClientUpdaterSignals() {
-	if a.sig.clientAutoCheckUpdates != nil {
-		a.sig.clientAutoCheckUpdates.Set(a.clientAutoCheckUpdates)
+	if a.settingsUI != nil {
+		a.settingsUI.bumpClientUpdateRev()
 	}
-	if a.sig.clientAutoDownloadUpd != nil {
-		a.sig.clientAutoDownloadUpd.Set(a.clientAutoDownloadUpdates)
-	}
-	bumpRev(a.sig.clientUpdateRev)
 }
 
 func (a *app) setActiveRuleDrawerID(id string) {
@@ -384,35 +229,26 @@ func (a *app) syncRoutingSignals() {
 		})
 	}
 	a.syncSettingsStateSignals()
-	a.syncTailnetStateSignals()
-	a.syncCloudflareStateSignals()
-	a.syncBlockerSignals()
 	bumpRev(a.sig.gatewayStatusRev)
 	bumpRev(a.sig.tailnetRev)
-	bumpRev(a.sig.settingsRev)
-	bumpRev(a.sig.cloudflareRev)
+	if a.settingsUI != nil {
+		a.settingsUI.bumpRev()
+	}
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.bumpRev()
+	}
 	if a.insights != nil {
 		a.insights.bumpRev()
 	}
 }
 
 func (a *app) syncTailnetStateSignals() {
-	if a.sig.tailnetModeIdx == nil {
-		return
+	if a.tailnetUI != nil {
+		a.tailnetUI.syncFromState(a.state)
 	}
-	a.sig.tailnetModeIdx.Set(tailnetModeToIndex(a.state.TailnetEnabled, a.state.TailnetMode))
-	a.sig.tailnetExposeMixed.Set(a.state.TailnetExposeMixedPort)
-	a.sig.tailnetAdvertiseExit.Set(a.state.TailnetAdvertiseExit)
-	a.sig.tailnetAcceptRoutes.Set(a.state.TailnetAcceptRoutes)
-	a.sig.tailnetControlURL.Set(a.state.TailnetControlURL)
-	a.sig.tailnetHostname.Set(a.state.TailnetHostname)
-	a.sig.tailnetAuthKey.Set(a.state.TailnetAuthKey)
 }
 
 func (a *app) syncSettingsStateSignals() {
-	if a.sig.settingsRev == nil {
-		return
-	}
 	if a.logs != nil {
 		a.logs.engineLevel.Set(normalizeLogLevel(a.state.LogLevel))
 	}
@@ -420,83 +256,17 @@ func (a *app) syncSettingsStateSignals() {
 		a.dashboard.topologyView.Set(a.state.DashboardTopologyView)
 	}
 	a.syncBlockerSignals()
-	a.sig.openAtLogin.Set(a.openAtLogin)
-	a.sig.gatewayEnabled.Set(a.state.GatewayEnabled)
-	if a.gatewayPortInput != "" {
-		a.sig.gatewayPortInput.Set(a.gatewayPortInput)
-	} else if a.state.GatewayPort > 0 {
-		a.sig.gatewayPortInput.Set(intToString(a.state.GatewayPort))
+	if a.settingsUI != nil {
+		a.settingsUI.syncFromState(a.state)
 	}
-	a.sig.gatewayAllowLAN.Set(a.state.GatewayAllowLAN)
-	if a.state.DomesticDNS != "" {
-		a.sig.domesticDNS.Set(a.state.DomesticDNS)
-	}
-	if a.state.RemoteDNS != "" {
-		a.sig.remoteDNS.Set(a.state.RemoteDNS)
-	}
-	if a.state.BootstrapDNS != "" {
-		a.sig.bootstrapDNS.Set(a.state.BootstrapDNS)
-	}
-	a.sig.dnsStrategy.Set(normalizeDNSStrategy(a.state.DNSStrategy, a.state.PreferIPv4))
-	a.sig.directDNSStrategy.Set(normalizeOptionalDNSStrategy(a.state.DirectDNSStrategy))
-	a.sig.proxyDNSStrategy.Set(normalizeOptionalDNSStrategy(a.state.ProxyDNSStrategy))
-	a.sig.dnsOptimisticCache.Set(a.state.DNSOptimisticCache)
-	a.sig.customNaiveBinaryPath.Set(a.state.CustomNaiveBinaryPath)
-	a.sig.autoCheckUpdate.Set(a.state.AutoCheckUpdate)
-	a.sig.autoUpdateCore.Set(a.state.AutoUpdateCore)
-	a.sig.customXrayBinaryPath.Set(a.state.CustomXrayBinaryPath)
-	a.sig.autoCheckXray.Set(a.state.AutoCheckXray)
-	a.sig.autoUpdateXray.Set(a.state.AutoUpdateXray)
-	a.sig.useRunningServiceForUpd.Set(a.state.UseRunningServiceForUpd)
-	a.sig.githubMirror.Set(a.state.GitHubMirror)
-	a.sig.updateProxy.Set(a.state.UpdateProxy)
-	a.sig.autoProbeOnStart.Set(a.state.AutoProbeOnStart)
-	a.sig.autoProbePeriodic.Set(a.state.AutoProbePeriodic)
-	if a.autoProbeIntervalInput != "" {
-		a.sig.autoProbeIntervalInput.Set(a.autoProbeIntervalInput)
-	} else if a.state.AutoProbeInterval > 0 {
-		a.sig.autoProbeIntervalInput.Set(intToString(a.state.AutoProbeInterval))
-	}
-	a.sig.probeURL.Set(a.state.ProbeURL)
-	a.sig.downloadTestURL.Set(a.state.DownloadTestURL)
+	a.syncTailnetStateSignals()
+	a.syncCloudflareStateSignals()
 }
 
 func (a *app) syncCloudflareStateSignals() {
-	if a.sig.cloudflareRev == nil {
-		return
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.syncFromState(a.state.Cloudflare)
 	}
-	a.sig.warpShowLicenseForm.Set(a.warpShowLicenseForm)
-	a.sig.warpLicenseInput.Set(a.warpLicenseInput)
-	a.sig.warpCleanEndpointInput.Set(a.warpCleanEndpointInput)
-	a.sig.warpMasquePreferH2.Set(a.state.Cloudflare.MasquePreferH2)
-	a.sig.warpShowAdvanced.Set(a.warpShowAdvanced)
-	a.sig.warpProbeURL.Set(a.state.Cloudflare.ProbeURL)
-	a.sig.tunnelEnabled.Set(a.state.Cloudflare.Tunnel.Enabled)
-	a.sig.tunnelToken.Set(a.state.Cloudflare.Tunnel.Token)
-	a.sig.tunnelTokenVisible.Set(a.tunnelTokenVisible)
-	a.sig.tunnelPostQuantum.Set(a.state.Cloudflare.Tunnel.PostQuantum)
-}
-
-func intToString(v int) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [20]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 func (a *app) syncRuntimeSignals() {

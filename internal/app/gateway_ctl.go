@@ -525,7 +525,7 @@ func (a *app) handleGatewayCloudflareAccountUpdate(eng *boxengine.Engine, acc wa
 		a.gatewayMu.Unlock()
 		a.persistStateFiles(snap, rev)
 		a.dispatchUI(func() {
-			bumpRev(a.sig.cloudflareRev)
+			a.cloudflareUI.bumpRev()
 		})
 		return
 	}
@@ -540,7 +540,7 @@ func (a *app) handleGatewayCloudflareAccountUpdate(eng *boxengine.Engine, acc wa
 
 	a.persistStateFiles(snap, rev)
 	a.dispatchUI(func() {
-		bumpRev(a.sig.cloudflareRev)
+		a.cloudflareUI.bumpRev()
 	})
 }
 

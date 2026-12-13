@@ -144,14 +144,7 @@ func (a *app) view() {
 			a.setInsightsShowManageRules(false)
 		}
 		if tab != TabSettings {
-			a.dnsStrategyHelpOpen = false
-			a.dnsOptimisticHelpOpen = false
-			if a.sig.dnsStrategyHelpOpen != nil {
-				a.sig.dnsStrategyHelpOpen.Set(false)
-			}
-			if a.sig.dnsOptimisticHelpOpen != nil {
-				a.sig.dnsOptimisticHelpOpen.Set(false)
-			}
+			a.settingsUI.closeHelpPopovers()
 		}
 		if tab == TabNodes && prev != TabNodes && a.nodeSortMode() == nodeSortLatency {
 			a.refreshLatencySortSnapshot()
@@ -174,14 +167,7 @@ func (a *app) view() {
 			a.setActiveNodeDrawerID("")
 		}
 		a.routingUI.closePopovers()
-		a.dnsStrategyHelpOpen = false
-		a.dnsOptimisticHelpOpen = false
-		if a.sig.dnsStrategyHelpOpen != nil {
-			a.sig.dnsStrategyHelpOpen.Set(false)
-		}
-		if a.sig.dnsOptimisticHelpOpen != nil {
-			a.sig.dnsOptimisticHelpOpen.Set(false)
-		}
+		a.settingsUI.closeHelpPopovers()
 		a.setSelectedNodeID("")
 	})
 	ui.Shortcut(ui.Cmd, ui.Key1, func() { a.setActiveTab(TabDashboard) })

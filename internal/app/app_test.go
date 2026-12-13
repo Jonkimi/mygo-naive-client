@@ -530,7 +530,7 @@ func TestSettingsPage_AutoStartToggle(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 
-	if a.openAtLogin {
+	if a.settingsUI.openAtLogin.Peek() {
 		t.Fatalf("expected initial openAtLogin = false")
 	}
 
@@ -541,7 +541,7 @@ func TestSettingsPage_AutoStartToggle(t *testing.T) {
 	tt.ClickAt(ui.Point{X: 850, Y: label.Y + label.H/2})
 	tt.Frame()
 
-	if !a.openAtLogin {
+	if !a.settingsUI.openAtLogin.Peek() {
 		t.Fatalf("expected openAtLogin = true after click")
 	}
 }
@@ -3233,12 +3233,12 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 		t.Fatalf("click %s: %v", cat.DnsStrategyHelpButton(), err)
 	}
 	tt.Advance(250 * time.Millisecond)
-	if !a.dnsStrategyHelpOpen || !tt.HasText(cat.DnsStrategyHelpTitle()) {
-		t.Fatalf("expected DNS strategy help popover to open with %q, open=%v texts=%v", cat.DnsStrategyHelpTitle(), a.dnsStrategyHelpOpen, tt.Texts())
+	if !a.settingsUI.dnsStrategyHelpOpen.Peek() || !tt.HasText(cat.DnsStrategyHelpTitle()) {
+		t.Fatalf("expected DNS strategy help popover to open with %q, open=%v texts=%v", cat.DnsStrategyHelpTitle(), a.settingsUI.dnsStrategyHelpOpen.Peek(), tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
-	if a.dnsStrategyHelpOpen {
+	if a.settingsUI.dnsStrategyHelpOpen.Peek() {
 		t.Fatalf("expected Esc to close DNS strategy help popover")
 	}
 
@@ -3247,12 +3247,12 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 		t.Fatalf("click %s: %v", cat.DnsOptimisticHelpButton(), err)
 	}
 	tt.Advance(250 * time.Millisecond)
-	if !a.dnsOptimisticHelpOpen || !tt.HasText(cat.DnsOptimisticHelpTitle()) {
-		t.Fatalf("expected optimistic help popover to open with %q, open=%v", cat.DnsOptimisticHelpTitle(), a.dnsOptimisticHelpOpen)
+	if !a.settingsUI.dnsOptimisticHelpOpen.Peek() || !tt.HasText(cat.DnsOptimisticHelpTitle()) {
+		t.Fatalf("expected optimistic help popover to open with %q, open=%v", cat.DnsOptimisticHelpTitle(), a.settingsUI.dnsOptimisticHelpOpen.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
-	if a.dnsOptimisticHelpOpen {
+	if a.settingsUI.dnsOptimisticHelpOpen.Peek() {
 		t.Fatalf("expected Esc to close optimistic help popover")
 	}
 
@@ -4259,8 +4259,7 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 	})
 	tt.Resize(960, 900)
 	a.setActiveTab(TabCloudflare)
-	a.warpShowAdvanced = true
-	a.sig.warpShowAdvanced.Set(true)
+	a.cloudflareUI.warpShowAdvanced.Set(true)
 	tt.Frame()
 	if err := tt.Click(a.catalog().CloudflareWarpResetDefaultBtn()); err != nil {
 		t.Fatalf("click reset warp probe url: %v", err)
@@ -4460,8 +4459,7 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 
 	// 4. Cloudflare WARP ProbeURL combobox: selecting a preset updates & persists, and selecting default clears it.
 	a.setActiveTab(TabCloudflare)
-	a.warpShowAdvanced = true
-	a.sig.warpShowAdvanced.Set(true)
+	a.cloudflareUI.warpShowAdvanced.Set(true)
 	tt.Frame()
 	if err := tt.Click(cat.ProbeURLDropdownLabel()); err != nil {
 		t.Fatalf("open WARP ProbeURL preset dropdown: %v", err)

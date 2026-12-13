@@ -134,19 +134,14 @@ type app struct {
 	updatePercent         float64
 	updateError           string
 
-	stateLoaded               bool
-	openAtLogin               bool
-	geoDataReady              bool
-	clientUpdater             *clientUpdaterOps
-	clientUpdaterUnsub        func()
-	clientVersion             string
-	clientAutoCheckUpdates    bool
-	clientAutoDownloadUpdates bool
-	clientLastUpdateCheck     time.Time
-	clientAvailableVersion    string
-	gatewayPortInput          string
-	autoProbeIntervalInput    string
-	expandedLogs              map[string]bool
+	stateLoaded            bool
+	geoDataReady           bool
+	clientUpdater          *clientUpdaterOps
+	clientUpdaterUnsub     func()
+	clientVersion          string
+	clientLastUpdateCheck  time.Time
+	clientAvailableVersion string
+	expandedLogs           map[string]bool
 	telemetryUIMu             sync.Mutex
 	lastTelemetryUI           time.Time
 	telemetryPending          bool
@@ -180,40 +175,29 @@ type app struct {
 
 	gatewayLogs *runner.LogBuffer
 
-	settingsSubTab         int
-	settingsExpandNaiveAdv bool
-	settingsExpandXrayAdv  bool
-	dnsStrategyHelpOpen    bool
-	dnsOptimisticHelpOpen  bool
-
 	batchCancel context.CancelFunc
 	batchRunID  uint64
 
-	editor     *editorState
-	importDlg  *importDialogState
-	deleteDlg  *deleteDialogState
-	ruleEditor *ruleEditorState
-	logs       *logsState
-	routingUI  *routingUIState
-	drawers    *detailDrawersState
-	nodesUI    *nodesUIState
-	dashboard  *dashboardUIState
-	insights   *insightsUIState
+	editor       *editorState
+	importDlg    *importDialogState
+	deleteDlg    *deleteDialogState
+	ruleEditor   *ruleEditorState
+	logs         *logsState
+	routingUI    *routingUIState
+	drawers      *detailDrawersState
+	nodesUI      *nodesUIState
+	dashboard    *dashboardUIState
+	insights     *insightsUIState
+	cloudflareUI *cloudflareUIState
+	tailnetUI    *tailnetUIState
+	settingsUI   *settingsUIState
 
-	// Cloudflare workbench state
-	cloudflareSubTab       int
-	cloudflareScroll       *ui.ScrollState
-	warpRegistering        bool
-	warpBindingLicense     bool
-	warpScanning           bool
-	warpShowLicenseForm    bool
-	warpShowAdvanced       bool
-	warpScanResults        []warp.EndpointCandidateResult
-	warpEndpointScanner    func(context.Context, warp.ScanOptions) ([]warp.EndpointCandidateResult, error)
-	warpLicenseInput       string
-	warpCleanEndpointInput string
-	tunnelTokenInput       string
-	tunnelTokenVisible     bool
+	// Cloudflare runtime worker state
+	warpRegistering     bool
+	warpBindingLicense  bool
+	warpScanning        bool
+	warpScanResults     []warp.EndpointCandidateResult
+	warpEndpointScanner func(context.Context, warp.ScanOptions) ([]warp.EndpointCandidateResult, error)
 
 	pendingToast string
 	clipboardMem string // fallback clipboard used in headless tests
@@ -457,30 +441,32 @@ func newApp(dataDir string) *app {
 	tnMgr := tailnet.NewManager(tnCfg, nil)
 	tnMgr.WarmHostDetection()
 	a := &app{
-		dataDir:                dataDir,
-		state:                  st,
-		stateLoaded:            dataDir != "",
-		clientAutoCheckUpdates: true,
-		expandedLogs:           make(map[string]bool),
-		tracker:                telemetry.NewTracker(),
-		failureMonitor:         telemetry.NewFailureMonitor(500),
-		traffic:                telemetry.NewTrafficStats(),
-		regions:                telemetry.NewRegionResolver(),
-		sysproxy:               sysproxy.New(recPath),
-		router:                 routing.NewRouter(st.RoutingRules, st.RoutingFinal),
-		blocker:                blk,
-		tailnetMgr:             tnMgr,
-		editor:                 newEditorState(),
-		importDlg:              newImportDialogState(),
-		deleteDlg:              newDeleteDialogState(),
-		ruleEditor:             newRuleEditorState(),
-		logs:                   newLogsState(st.LogLevel),
-		routingUI:              newRoutingUIState(),
-		drawers:                newDetailDrawersState(),
-		nodesUI:                newNodesUIState(),
-		dashboard:              newDashboardUIState(st.DashboardTopologyView),
-		insights:               newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
-		quitCh:                 make(chan struct{}),
+		dataDir:        dataDir,
+		state:          st,
+		stateLoaded:    dataDir != "",
+		expandedLogs:   make(map[string]bool),
+		tracker:        telemetry.NewTracker(),
+		failureMonitor: telemetry.NewFailureMonitor(500),
+		traffic:        telemetry.NewTrafficStats(),
+		regions:        telemetry.NewRegionResolver(),
+		sysproxy:       sysproxy.New(recPath),
+		router:         routing.NewRouter(st.RoutingRules, st.RoutingFinal),
+		blocker:        blk,
+		tailnetMgr:     tnMgr,
+		editor:         newEditorState(),
+		importDlg:      newImportDialogState(),
+		deleteDlg:      newDeleteDialogState(),
+		ruleEditor:     newRuleEditorState(),
+		logs:           newLogsState(st.LogLevel),
+		routingUI:      newRoutingUIState(),
+		drawers:        newDetailDrawersState(),
+		nodesUI:        newNodesUIState(),
+		dashboard:      newDashboardUIState(st.DashboardTopologyView),
+		insights:       newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
+		cloudflareUI:   newCloudflareUIState(st.Cloudflare),
+		tailnetUI:      newTailnetUIState(st),
+		settingsUI:     newSettingsUIState(st),
+		quitCh:         make(chan struct{}),
 	}
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
 		a.dispatchUI(func() {
@@ -751,7 +737,12 @@ func (a *app) initSubsystems() {
 
 func (a *app) boot() {
 	if !a.headless {
-		a.openAtLogin = mygo.App.OpenAtLogin()
+		openAtLogin := mygo.App.OpenAtLogin()
+		a.dispatchUI(func() {
+			if a.settingsUI != nil {
+				a.settingsUI.openAtLogin.Set(openAtLogin)
+			}
+		})
 	}
 	if sp := a.sysproxy; sp != nil {
 		a.runSysproxyOpSync(func() { _ = sp.RecoverIfDirty() })

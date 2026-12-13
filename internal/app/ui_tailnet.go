@@ -24,7 +24,7 @@ type tailnetPageViewState struct {
 func (a *app) renderTailnetPage() {
 	stateMemo := ui.NewMemoFunc(func() tailnetPageViewState {
 		_ = a.sig.tailnetRev.Get()
-		_ = a.sig.tailnetModeIdx.Get()
+		_ = a.tailnetUI.modeIdx.Get()
 
 		var st tailnet.Status
 		if a.tailnetMgr != nil {
@@ -111,8 +111,8 @@ func (a *app) renderTailnetPage() {
 				{LabelFn: locales.TailnetModeOff},
 			}
 			ui.Row().Style(s.NoShrink(true)).Children(func() {
-				segmentedOptions(a.sig.tailnetModeIdx, modeOpts, func() {
-					modeIdx := a.sig.tailnetModeIdx.Peek()
+				segmentedOptions(a.tailnetUI.modeIdx, modeOpts, func() {
+					modeIdx := a.tailnetUI.modeIdx.Peek()
 					var newMode tailnet.Mode
 					switch modeIdx {
 					case 0:
@@ -383,24 +383,24 @@ func (a *app) renderTailnetSharingCard() {
 				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
-		switchRow("switch-tailnet-expose-mixed", locales.TailnetExposeMixed, a.sig.tailnetExposeMixed, func() {
-			a.state.TailnetExposeMixedPort = a.sig.tailnetExposeMixed.Peek()
+		switchRow("switch-tailnet-expose-mixed", locales.TailnetExposeMixed, a.tailnetUI.exposeMixed, func() {
+			a.state.TailnetExposeMixedPort = a.tailnetUI.exposeMixed.Peek()
 			a.saveState()
 			a.restartGatewayIfRunning()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		switchRow("switch-tailnet-advertise-exit", locales.TailnetAdvertiseExit, a.sig.tailnetAdvertiseExit, func() {
-			a.state.TailnetAdvertiseExit = a.sig.tailnetAdvertiseExit.Peek()
+		switchRow("switch-tailnet-advertise-exit", locales.TailnetAdvertiseExit, a.tailnetUI.advertiseExit, func() {
+			a.state.TailnetAdvertiseExit = a.tailnetUI.advertiseExit.Peek()
 			a.saveState()
 			a.restartGatewayIfRunning()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		switchRow("switch-tailnet-accept-routes", locales.TailnetAcceptRoutes, a.sig.tailnetAcceptRoutes, func() {
-			a.state.TailnetAcceptRoutes = a.sig.tailnetAcceptRoutes.Peek()
+		switchRow("switch-tailnet-accept-routes", locales.TailnetAcceptRoutes, a.tailnetUI.acceptRoutes, func() {
+			a.state.TailnetAcceptRoutes = a.tailnetUI.acceptRoutes.Peek()
 			a.saveState()
 			a.restartGatewayIfRunning()
 		})
@@ -603,23 +603,23 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 
 		ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
-				labeledInput("inp-tailnet-control-url", locales.TailnetControlURL, a.sig.tailnetControlURL, "https://controlplane.tailscale.com").
+				labeledInput("inp-tailnet-control-url", locales.TailnetControlURL, a.tailnetUI.controlURL, "https://controlplane.tailscale.com").
 					OnChange(func() {
-						a.state.TailnetControlURL = a.sig.tailnetControlURL.Peek()
+						a.state.TailnetControlURL = a.tailnetUI.controlURL.Peek()
 						a.saveState()
 					})
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
-				labeledInput("inp-tailnet-hostname", locales.TailnetCustomHostname, a.sig.tailnetHostname, "NaiveClient").
+				labeledInput("inp-tailnet-hostname", locales.TailnetCustomHostname, a.tailnetUI.hostname, "NaiveClient").
 					OnChange(func() {
-						a.state.TailnetHostname = a.sig.tailnetHostname.Peek()
+						a.state.TailnetHostname = a.tailnetUI.hostname.Peek()
 						a.saveState()
 					})
 			})
 		})
-		labeledInput("inp-tailnet-auth-key", locales.TailnetAuthKey, a.sig.tailnetAuthKey, "tskey-auth-...").
+		labeledInput("inp-tailnet-auth-key", locales.TailnetAuthKey, a.tailnetUI.authKey, "tskey-auth-...").
 			OnChange(func() {
-				a.state.TailnetAuthKey = a.sig.tailnetAuthKey.Peek()
+				a.state.TailnetAuthKey = a.tailnetUI.authKey.Peek()
 				a.saveState()
 			})
 	})

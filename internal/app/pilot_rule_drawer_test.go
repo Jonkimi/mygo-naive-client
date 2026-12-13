@@ -345,19 +345,17 @@ func TestMigration_EscapeSyncsPopoverSignalsAndBatchMenuWatch(t *testing.T) {
 	// Regression: Root Escape shortcut previously cleared only plain bool fields without resetting routing/DNS popover signals.
 	a.routingUI.moreMenu.Set(true)
 	a.routingUI.strategyHelp.Set(true)
-	a.dnsStrategyHelpOpen = true
-	a.dnsOptimisticHelpOpen = true
-	a.sig.dnsStrategyHelpOpen.Set(true)
-	a.sig.dnsOptimisticHelpOpen.Set(true)
+	a.settingsUI.dnsStrategyHelpOpen.Set(true)
+	a.settingsUI.dnsOptimisticHelpOpen.Set(true)
 	tt.Frame()
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if a.routingUI.moreMenu.Peek() || a.routingUI.strategyHelp.Peek() ||
-		a.sig.dnsStrategyHelpOpen.Peek() || a.sig.dnsOptimisticHelpOpen.Peek() {
+		a.settingsUI.dnsStrategyHelpOpen.Peek() || a.settingsUI.dnsOptimisticHelpOpen.Peek() {
 		t.Fatalf("expected Escape to reset routing/DNS popover signals, got routingMore=%v routingHelp=%v dnsStrat=%v dnsOpt=%v",
 			a.routingUI.moreMenu.Peek(), a.routingUI.strategyHelp.Peek(),
-			a.sig.dnsStrategyHelpOpen.Peek(), a.sig.dnsOptimisticHelpOpen.Peek())
+			a.settingsUI.dnsStrategyHelpOpen.Peek(), a.settingsUI.dnsOptimisticHelpOpen.Peek())
 	}
 	assertPilotIdle(t, tt)
 	assertGraphHealthy(t, tt)

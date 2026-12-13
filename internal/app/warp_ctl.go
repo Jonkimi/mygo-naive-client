@@ -49,14 +49,14 @@ func (a *app) triggerWarpRegister() {
 		return
 	}
 	a.warpRegistering = true
-	bumpRev(a.sig.cloudflareRev)
+	a.cloudflareUI.bumpRev()
 	accSnap := a.getCloudflareAccount()
-	licenseSnap := a.warpLicenseInput
+	licenseSnap := a.cloudflareUI.warpLicenseInput.Peek()
 	go func() {
 		defer func() {
 			a.dispatchUI(func() {
 				a.warpRegistering = false
-				bumpRev(a.sig.cloudflareRev)
+				a.cloudflareUI.bumpRev()
 			})
 		}()
 		cli := warp.NewClient(nil)
@@ -86,7 +86,7 @@ func (a *app) triggerWarpRegister() {
 }
 
 func (a *app) triggerWarpBindLicense() {
-	key := strings.TrimSpace(a.warpLicenseInput)
+	key := strings.TrimSpace(a.cloudflareUI.warpLicenseInput.Peek())
 	if key == "" {
 		a.toast(a.catalog().CloudflareWarpToastLicenseEmpty())
 		return
@@ -95,13 +95,13 @@ func (a *app) triggerWarpBindLicense() {
 		return
 	}
 	a.warpBindingLicense = true
-	bumpRev(a.sig.cloudflareRev)
+	a.cloudflareUI.bumpRev()
 	accSnap := a.getCloudflareAccount()
 	go func() {
 		defer func() {
 			a.dispatchUI(func() {
 				a.warpBindingLicense = false
-				bumpRev(a.sig.cloudflareRev)
+				a.cloudflareUI.bumpRev()
 			})
 		}()
 		cli := warp.NewClient(nil)
@@ -126,7 +126,7 @@ func (a *app) triggerWarpBindLicense() {
 			a.state.Cloudflare.Account = merged
 			a.gwSnap.Cloudflare.Account = merged.Clone()
 			a.gatewayMu.Unlock()
-			a.warpShowLicenseForm = false
+			a.cloudflareUI.warpShowLicenseForm.Set(false)
 			a.saveState()
 			a.toast(cat.CloudflareWarpToastLicenseSuccess(merged.AccountType))
 		})
@@ -153,7 +153,9 @@ func (a *app) resetWarpNodesHealth(reprobe bool) {
 
 func (a *app) applyWarpCleanEndpoint(raw string) {
 	raw = strings.TrimSpace(raw)
-	a.warpCleanEndpointInput = raw
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.warpCleanEndpointInput.Set(raw)
+	}
 	if raw == "" {
 		a.state.Cloudflare.CleanIP = ""
 		a.state.Cloudflare.CleanPort = 0
@@ -177,7 +179,7 @@ func (a *app) triggerWarpEndpointScan() {
 		return
 	}
 	a.warpScanning = true
-	bumpRev(a.sig.cloudflareRev)
+	a.cloudflareUI.bumpRev()
 	mode := a.state.Cloudflare.EffectiveDirectMode()
 	preferH2 := a.state.Cloudflare.MasquePreferH2
 	acc := a.getCloudflareAccount()
@@ -203,7 +205,7 @@ func (a *app) triggerWarpEndpointScan() {
 			PerProbeTimout: 2500 * time.Millisecond,
 		})
 		a.dispatchUI(func() {
-			defer func() { bumpRev(a.sig.cloudflareRev) }()
+			defer func() { a.cloudflareUI.bumpRev() }()
 			a.warpScanning = false
 			cat := a.catalog()
 			if err != nil {

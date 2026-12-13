@@ -34,8 +34,8 @@ func TestCloudflarePage_NavigationAndSubtabs(t *testing.T) {
 	}
 
 	// Default subtab is 0 (WARP)
-	if a.cloudflareSubTab != 0 {
-		t.Fatalf("expected default cloudflareSubTab = 0, got %d", a.cloudflareSubTab)
+	if a.cloudflareUI.subTab.Peek() != 0 {
+		t.Fatalf("expected default cloudflareSubTab = 0, got %d", a.cloudflareUI.subTab.Peek())
 	}
 
 	// 2. Switch to Tunnel subtab (index 1)
@@ -764,7 +764,7 @@ func TestCloudflareWarpEndpointScan_OneClickAndCandidateSwitchAndReset(t *testin
 	cat := a.catalog()
 
 	// Scroll Cloudflare page so the Clean Endpoint & Scan section is inside the test viewport
-	a.cloudflareScroll.ScrollTo(0, 350)
+	a.cloudflareUI.scroll.ScrollTo(0, 350)
 	tt.Frame()
 
 	// 1. Click One-Click Scan button
@@ -782,8 +782,8 @@ func TestCloudflareWarpEndpointScan_OneClickAndCandidateSwitchAndReset(t *testin
 	if a.state.Cloudflare.CleanIP != "162.159.198.5" || a.state.Cloudflare.CleanPort != 443 {
 		t.Fatalf("expected fastest endpoint 162.159.198.5:443 to be auto-filled, got %s:%d", a.state.Cloudflare.CleanIP, a.state.Cloudflare.CleanPort)
 	}
-	if a.warpCleanEndpointInput != "162.159.198.5:443" {
-		t.Fatalf("expected input field updated to 162.159.198.5:443, got %q", a.warpCleanEndpointInput)
+	if a.cloudflareUI.warpCleanEndpointInput.Peek() != "162.159.198.5:443" {
+		t.Fatalf("expected input field updated to 162.159.198.5:443, got %q", a.cloudflareUI.warpCleanEndpointInput.Peek())
 	}
 
 	// 2. Click second candidate pill to switch CleanIP:CleanPort
@@ -855,7 +855,7 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 		t.Fatalf("click license toggle: %v", err)
 	}
 	tt.Frame()
-	if !a.warpShowLicenseForm {
+	if !a.cloudflareUI.warpShowLicenseForm.Peek() {
 		t.Fatalf("expected warpShowLicenseForm to be true")
 	}
 	if _, ok := tt.Find(cat.CloudflareWarpLicenseBindBtn()); !ok {
@@ -883,7 +883,7 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 	}
 
 	// 4. Scroll down to attached nodes and Advanced settings
-	a.cloudflareScroll.ScrollTo(0, 450)
+	a.cloudflareUI.scroll.ScrollTo(0, 450)
 	tt.Frame()
 
 	// Click attached node row -> opens NodeDrawer for that service
@@ -902,10 +902,10 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 		t.Fatalf("click advanced settings header: %v", err)
 	}
 	tt.Frame()
-	if !a.warpShowAdvanced {
+	if !a.cloudflareUI.warpShowAdvanced.Peek() {
 		t.Fatalf("expected warpShowAdvanced = true")
 	}
-	a.cloudflareScroll.ScrollTo(0, 550)
+	a.cloudflareUI.scroll.ScrollTo(0, 550)
 	tt.Frame()
 
 	probeRect, ok := tt.Find(cat.CloudflareWarpProbeURL())
@@ -966,7 +966,7 @@ func TestCloudflareTunnelView_GatewayHintPasteAndIdleBudget(t *testing.T) {
 		t.Fatalf("click show token: %v", err)
 	}
 	tt.Frame()
-	if !a.tunnelTokenVisible {
+	if !a.cloudflareUI.tunnelTokenVisible.Peek() {
 		t.Fatalf("expected tunnelTokenVisible = true")
 	}
 
@@ -1195,7 +1195,7 @@ func TestCloudflarePage_AttachedNodesShowsActualWarpTransportBadges(t *testing.T
 	a.setActiveTab(TabCloudflare)
 	tt.Resize(960, 900)
 	tt.Frame()
-	a.cloudflareScroll.ScrollTo(0, 450)
+	a.cloudflareUI.scroll.ScrollTo(0, 450)
 	tt.Frame()
 
 	if !tt.HasText("NAIVE · SIDECAR") || !tt.HasText("➔ WARP · MASQUE H2") {
