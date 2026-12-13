@@ -166,7 +166,6 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 
 	a.setUIQueueEnabled(true)
 	tt := ui.NewTester(a.view, 900, 660)
-	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
 		tt.Close()
 		if a.getGateway() != nil || a.getTunDevice() != nil || a.hasSysproxyWorker() {
@@ -177,6 +176,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 			_ = a.mgr.StopAll()
 		}
 	})
+	bindTesterLocale(t, a, tt)
 	tt.Frame()
 	return a, tt, binPath
 }

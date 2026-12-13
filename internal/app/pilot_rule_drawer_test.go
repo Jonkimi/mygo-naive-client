@@ -28,11 +28,11 @@ func newPilotTestApp(t *testing.T, services []config.Service) (*app, *ui.Tester)
 	a.syncRuntimeSignals()
 
 	tt := ui.NewTester(a.view, 1120, 760)
-	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
 		tt.Close()
 		a.closeSysproxyWorker()
 	})
+	bindTesterLocale(t, a, tt)
 	tt.Frame()
 	return a, tt
 }
