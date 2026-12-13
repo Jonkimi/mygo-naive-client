@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -68,6 +66,7 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 		routing.Rule{ID: "custom-github", Name: "GitHub", Enabled: true, DomainSuffix: []string{"github.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
 		routing.Rule{ID: "custom-steam", Name: "Steam", Enabled: true, DomainSuffix: []string{"steampowered.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
 	)
+	a.syncRoutingSignals()
 	a.tracker.RecordProbe("svc-jp", 46*time.Millisecond)
 	a.tracker.RecordProbe("svc-sg", 68*time.Millisecond)
 
@@ -77,8 +76,9 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 	a.traffic.AddBytes("Cursor", "preset-ai-services", 4*1024*1024, 512*1024)
 	a.traffic.AddBytes("Spotify", "preset-streaming", 2*1024*1024, 128*1024)
 	a.traffic.Sample(now.Add(1 * time.Second))
+	bumpRev(a.sig.telemetryRev)
 
-	a.activeTab = TabDashboard
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	// 1. Stacked deck button opens full-workspace expanded overlay.
@@ -137,8 +137,10 @@ func TestDashboard_AppTrafficShowsTodayOnly(t *testing.T) {
 	// Today: Cursor appears.
 	cur = day0
 	a.traffic.AddBytes("Cursor", "preset-ai-services", 50*1024*1024, 5*1024*1024)
+	a.syncRuntimeSignals()
+	bumpRev(a.sig.telemetryRev)
 
-	a.activeTab = TabDashboard
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	if !tt.HasText("Cursor") || tt.HasText("WeeklyApp") || tt.HasText("ArchiveApp") {
@@ -181,7 +183,7 @@ func TestDashboard_AppTrafficShowsTodayOnly(t *testing.T) {
 // FailureMonitor surfaces an on-demand header anomaly pill when failures exist, opens a drawer with quick-fix actions, and hides cleanly when all failures are dismissed.
 func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabDashboard
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	// Zero unresolved failures: header anomaly pill stays absent.
@@ -228,7 +230,8 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 
 	// Returning to Dashboard and clicking Dismiss All resolves all anomalies and removes the pill.
 	a.ruleEditor.open = false
-	a.activeTab = TabDashboard
+	a.syncRuleEditorSignals()
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -250,9 +253,10 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	if got := len(a.failureMonitor.ListUnresolved()); got != 0 {
 		t.Fatalf("expected 0 unresolved failures after Dismiss All, got %d", got)
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle Dashboard after dismissing failure drawer not to request extra frames")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Idle Dashboard views in both Light and Dark themes must not request unnecessary animation frames.
@@ -267,16 +271,18 @@ func TestDashboard_IdleFrameBudget(t *testing.T) {
 	a.traffic.Sample(now)
 	a.traffic.AddBytes("Cursor", "preset-ai-services", 1024*1024, 128*1024)
 	a.traffic.Sample(now.Add(1 * time.Second))
+	bumpRev(a.sig.telemetryRev)
 
 	for _, appearance := range []string{appearanceLight, appearanceDark} {
-		a.state.Appearance = appearance
-		a.activeTab = TabDashboard
+		a.setAppearance(appearance)
+		a.setActiveTab(TabDashboard)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
-		if tt.FramePending() {
+		if tt.Animating() || tt.FrameRequested() {
 			t.Fatalf("expected idle Dashboard (%s) not to request extra frames", appearance)
 		}
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Pure formatting helpers produce stable compact units and monograms for dashboard metrics.
@@ -380,13 +386,15 @@ func TestDashboard_DeletedRulePreservesHistoricalLaneName(t *testing.T) {
 
 	// Delete the custom rule from active routing rules.
 	a.state.RoutingRules = a.state.RoutingRules[:len(a.state.RoutingRules)-1]
+	a.syncRoutingSignals()
 	a.refreshGatewaySnapshot()
+	bumpRev(a.sig.telemetryRev)
 
 	if got := a.dashboardLaneLabelByID("rule-99"); got != "公司内网 Git" {
 		t.Fatalf("expected deleted rule to resolve cached name %q, got %q", "公司内网 Git", got)
 	}
 
-	a.activeTab = TabDashboard
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	if !tt.HasText("公司内网 Git") || tt.HasText("rule-99") {
 		t.Fatalf("expected dashboard app table to display cached rule name rather than raw ID, texts: %v", tt.Texts())
@@ -505,7 +513,10 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	}
 
 	// Dashboard proxy pool appends inline " ➔ WARP" on protocol subline without verbose transport details.
-	a.activeTab = TabDashboard
+	a.syncRoutingSignals()
+	a.syncRuntimeSignals()
+	bumpRev(a.sig.telemetryRev)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -515,12 +526,12 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	if tt.HasText("WARP · MASQUE H2") || tt.HasText("WARP · WG") {
 		t.Fatalf("expected dashboard proxy pool not to display verbose WARP transport protocols, texts: %v", tt.Texts())
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle dashboard with WARP indicators not to request extra frames")
 	}
 
 	// Nodes list appends the specific WARP transport protocol inline next to existing WARP text (no pill badge).
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -533,21 +544,20 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 			t.Fatalf("expected Nodes list to show %q, texts: %v", want, tt.Texts())
 		}
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle Nodes list with inline WARP protocols not to request extra frames")
 	}
 }
 
 // Sankey fan-out branches scale stroke weight and opacity by live throughput, while latency colors stay neutral within healthy trans-oceanic ranges.
 func TestDashboard_SankeyBranchVisualsAndLatencySemantics(t *testing.T) {
-	p := lightPalette
 	high := dashboardLaneItem{ID: "ai", DownloadBps: 500 * 1024, Status: laneStatusHealthy}
 	low := dashboardLaneItem{ID: "direct", DownloadBps: 20 * 1024, IsDirect: true, Status: laneStatusHealthy}
 	idle := dashboardLaneItem{ID: "idle", DownloadBps: 0, UploadBps: 0, Status: laneStatusHealthy}
 
-	vHigh := computeFanoutBranchVisual(high, 500*1024, "", p)
-	vLow := computeFanoutBranchVisual(low, 500*1024, "", p)
-	vIdle := computeFanoutBranchVisual(idle, 500*1024, "", p)
+	vHigh := computeFanoutBranchVisual(high, 500*1024, "")
+	vLow := computeFanoutBranchVisual(low, 500*1024, "")
+	vIdle := computeFanoutBranchVisual(idle, 500*1024, "")
 
 	if !vHigh.Active || !vLow.Active || vIdle.Active {
 		t.Fatalf("expected active flags (true, true, false), got (%v, %v, %v)", vHigh.Active, vLow.Active, vIdle.Active)
@@ -560,20 +570,20 @@ func TestDashboard_SankeyBranchVisualsAndLatencySemantics(t *testing.T) {
 	}
 
 	// Selecting a lane highlights it and dims unselected lanes.
-	vSel := computeFanoutBranchVisual(low, 500*1024, "direct", p)
-	vDim := computeFanoutBranchVisual(high, 500*1024, "direct", p)
+	vSel := computeFanoutBranchVisual(low, 500*1024, "direct")
+	vDim := computeFanoutBranchVisual(high, 500*1024, "direct")
 	if !(vSel.Alpha > vLow.Alpha && vDim.Alpha < vHigh.Alpha) {
 		t.Fatalf("expected selection to boost selected branch and dim unselected branch")
 	}
 
 	// Latency color scale avoids red/green conflict on normal 491 ms trans-oceanic hops.
-	if got := dashboardLatencyColor(491, p); got != p.text {
-		t.Fatalf("expected 491ms latency to use neutral p.text, got %v", got)
+	if got := dashboardLatencyColor(491); got != pal.text {
+		t.Fatalf("expected 491ms latency to use neutral pal.text, got %v", got)
 	}
-	if got := dashboardLatencyColor(750, p); got != p.amberText {
+	if got := dashboardLatencyColor(750); got != pal.amberText {
 		t.Fatalf("expected 750ms latency to use amberText, got %v", got)
 	}
-	if got := dashboardLatencyColor(1500, p); got != p.redText {
+	if got := dashboardLatencyColor(1500); got != pal.redText {
 		t.Fatalf("expected 1500ms latency to use redText, got %v", got)
 	}
 }
@@ -593,7 +603,9 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 		a.tracker.RecordDial("svc-trip", "example.com", 0, errors.New("timeout"))
 	}
 
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	bumpRev(a.sig.telemetryRev)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -633,14 +645,16 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	// Stopping all nodes switches the pool table to the distinct 'no active nodes running' state with a Nodes shortcut.
 	a.mgr.SetStatusForTest("svc-ok", runner.Status{State: runner.StateStopped})
 	a.mgr.SetStatusForTest("svc-trip", runner.Status{State: runner.StateStopped})
+	a.syncRuntimeSignals()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText(cat.DashboardEwmaEmptyRunning()) {
 		t.Fatalf("expected empty-running message %q when configured nodes are all stopped", cat.DashboardEwmaEmptyRunning())
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle Dashboard after stopping all pool nodes not to request extra frames")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Overview App Traffic caps displayed rows at Top 10 and Full Stats navigates to Insights Traffic Statistics with the selected time range preserved.
@@ -660,8 +674,9 @@ func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
 		dl := uint64((13 - i) * 1024 * 1024)
 		a.traffic.AddBytesWithTarget(fmt.Sprintf("App-%02d", i), "preset-gfw", fmt.Sprintf("host%02d.example.com", i), dl, 1024)
 	}
+	bumpRev(a.sig.telemetryRev)
 
-	a.activeTab = TabDashboard
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -686,9 +701,10 @@ func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
 	if !tt.HasText("App-12") {
 		t.Fatalf("expected Insights Traffic Statistics to display full Today app list including App-12")
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle Insights Traffic Statistics after navigation not to request extra frames")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 

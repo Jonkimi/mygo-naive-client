@@ -1111,6 +1111,8 @@ func (a *app) renderRuleCard(ruleID string) {
 		rules := a.sig.routingRules.Get()
 		hasGeo := a.sig.geoDataReady.Get()
 		runningIDs := a.sig.runningIDs.Get()
+		_ = a.sig.runningCount.Get()
+		_ = a.sig.serviceStatusRev.Get()
 		_ = a.sig.telemetryRev.Get()
 		_ = a.sig.services.Get()
 		for i, r := range rules {
@@ -1594,6 +1596,8 @@ func (a *app) renderFinalFallbackCard() {
 		finalAct := a.sig.routingFinal.Get()
 		hasGeo := a.sig.geoDataReady.Get()
 		runningIDs := a.sig.runningIDs.Get()
+		_ = a.sig.runningCount.Get()
+		_ = a.sig.serviceStatusRev.Get()
 		_ = a.sig.telemetryRev.Get()
 		_ = a.sig.services.Get()
 		return a.computeRuleRouteSummary(routing.Rule{ID: "final", Action: finalAct}, true, hasGeo, runningIDs)

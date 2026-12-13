@@ -691,10 +691,17 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 	a.traffic.AddConnBytes(idUDP, "Google Chrome", "preset-gfw", "quic.youtube.com", 512*1024, 64*1024)
 	a.traffic.Sample(cur)
 
-	// 1. Navigate to Insights -> Active Connections (Dashboard jump button verified in Batch 5B).
-	a.setActiveTab(TabInsights)
-	a.setInsightsSubTab(2)
+	// 1. Click Dashboard header Active Conns count to jump directly into Insights -> Active Connections.
+	a.setActiveTab(TabDashboard)
+	bumpRev(a.sig.telemetryRev)
 	tt.Frame()
+	if err := tt.Click("btn-dash-open-active-conns"); err != nil {
+		t.Fatalf("click btn-dash-open-active-conns: %v", err)
+	}
+	tt.Frame()
+	if a.activeTab != TabInsights || a.insightsSubTab != 2 {
+		t.Fatalf("expected Dashboard active connections click to open TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insightsSubTab)
+	}
 	if !tt.HasText("api.openai.com:443") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
 		t.Fatalf("expected active connections list to display TCP/UDP targets and resolved outbound, texts: %v", tt.Texts())
 	}

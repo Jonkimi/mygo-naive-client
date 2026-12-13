@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -43,189 +41,6 @@ import (
 
 	"github.com/sagernet/sing-tun"
 )
-
-type mockTunDev struct {
-	name string
-	done chan struct{}
-}
-
-func (m *mockTunDev) Read(p []byte) (int, error) {
-	<-m.done
-	return 0, io.EOF
-}
-
-func (m *mockTunDev) Write(p []byte) (int, error) {
-	return len(p), nil
-}
-
-func (m *mockTunDev) Name() (string, error) {
-	return m.name, nil
-}
-
-func (m *mockTunDev) Start() error {
-	return nil
-}
-
-func (m *mockTunDev) Close() error {
-	select {
-	case <-m.done:
-	default:
-		close(m.done)
-	}
-	return nil
-}
-
-func (m *mockTunDev) UpdateRouteOptions(options tun.Options) error {
-	return nil
-}
-
-var (
-	sharedMockNaiveOnce sync.Once
-	sharedMockNaivePath string
-	sharedMockNaiveErr  error
-)
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if sharedMockNaivePath != "" {
-		_ = os.RemoveAll(filepath.Dir(sharedMockNaivePath))
-	}
-	os.Exit(code)
-}
-
-func installMockNaiveBinary(t *testing.T, binPath string) {
-	t.Helper()
-	const script = `#!/bin/sh
-if [ "$1" = "--version" ]; then
-  echo "naive 143.0.7499.109-2"
-  exit 0
-fi
-echo "naive started with $1"
-trap 'exit 0' TERM INT
-while true; do
-  sleep 1
-done
-`
-	sharedMockNaiveOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "naive-client-test-bin-*")
-		if err != nil {
-			sharedMockNaiveErr = err
-			return
-		}
-		p := filepath.Join(dir, "naive")
-		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
-			sharedMockNaiveErr = err
-			return
-		}
-		sharedMockNaivePath = p
-	})
-	// Hard-link to share the template inode across tests so macOS only incurs
-	// the first-exec vnode security scan once per test process.
-	if sharedMockNaiveErr == nil && sharedMockNaivePath != "" {
-		if err := os.Link(sharedMockNaivePath, binPath); err == nil {
-			return
-		}
-	}
-	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write mock naive: %v", err)
-	}
-}
-
-func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Tester, string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("shell mock script test runs on unix")
-	}
-
-	tmpDir := t.TempDir()
-	binPath := filepath.Join(tmpDir, "bin", "naive")
-	_ = os.MkdirAll(filepath.Dir(binPath), 0o755)
-	installMockNaiveBinary(t, binPath)
-
-	a := newApp(tmpDir)
-	a.headless = true
-	// Legacy test harness starts on TabNodes so existing node/routing tests do not need boilerplate tab switches;
-	// dashboard tests explicitly verify newApp's default TabDashboard landing and Cmd+1 navigation.
-	a.activeTab = TabNodes
-	// Isolate tests from mutating the host's real system proxy (networksetup /
-	// gsettings / reg) and prevent OS background traffic from hitting test gateways.
-	a.sysproxy = sysproxy.NewWithExecutor(func(name string, args ...string) ([]byte, error) {
-		if name == "networksetup" && len(args) > 0 && args[0] == "-listallnetworkservices" {
-			return []byte("Wi-Fi\n"), nil
-		}
-		return []byte("ok"), nil
-	}, filepath.Join(tmpDir, "network-recovery.json"))
-	a.state.Language = locales.LangZhHans
-	a.state.AutoCheckUpdate = false
-	a.state.Services = initialServices
-	a.saveState()
-	a.initSubsystems()
-
-	rPipe, wPipe, pipeErr := os.Pipe()
-	if pipeErr == nil {
-		t.Cleanup(func() {
-			_ = rPipe.Close()
-			_ = wPipe.Close()
-		})
-		a.mockTunDevice = func() (*tunhelper.ReceivedDevice, error) {
-			return &tunhelper.ReceivedDevice{
-				FD:   int(wPipe.Fd()),
-				Name: "utunTest",
-			}, nil
-		}
-		a.mockTunCreator = func(options tun.Options) (tun.Tun, error) {
-			name := options.Name
-			if name == "" {
-				name = "utunTest"
-			}
-			return &mockTunDev{name: name, done: make(chan struct{})}, nil
-		}
-	}
-
-	t.Cleanup(func() {
-		if a.getGateway() != nil || a.getTunDevice() != nil || a.hasSysproxyWorker() {
-			a.stopGateway()
-		}
-		a.closeSysproxyWorker()
-		if a.mgr != nil {
-			_ = a.mgr.StopAll()
-		}
-	})
-
-	a.setUIQueueEnabled(true)
-	tt := ui.NewTester(a.view, 900, 660)
-	tt.Frame()
-	return a, tt, binPath
-}
-
-func waitForUI(t *testing.T, a *app, tt *ui.Tester, timeout time.Duration, cond func() bool) bool {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for {
-		a.drainUI()
-		if tt != nil {
-			tt.Frame()
-		}
-		if cond() {
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			return false
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func freeLocalPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen free port: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port
-}
 
 func TestMainPanel_MultiServiceStartStopAndExportV2rayN(t *testing.T) {
 	p1 := freeLocalPort(t)
@@ -353,7 +168,7 @@ func TestServiceCard_CopyTooltips(t *testing.T) {
 	if !ok {
 		t.Fatalf("could not find '复制本地链接' menu item")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	wantLocalTip := "socks://127.0.0.1:1088#US-Proxy"
 	if !tt.HasText(wantLocalTip) {
@@ -361,14 +176,14 @@ func TestServiceCard_CopyTooltips(t *testing.T) {
 	}
 
 	// Move away and hover over "复制配置链接"
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	tt.Advance(time.Second)
 
 	r, ok = tt.Find(a.catalog().ActionCopyNaive())
 	if !ok {
 		t.Fatalf("could not find '复制配置链接' menu item")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	wantNaiveTip := "naive+https://user:pass@proxy.example.com:443#US-Proxy"
 	if !tt.HasText(wantNaiveTip) {
@@ -392,7 +207,7 @@ func TestServiceCard_CopyTooltips(t *testing.T) {
 	if !ok {
 		t.Fatalf("could not find '复制配置链接' menu item on unconfigured service")
 	}
-	tt2.Move(r2.X+r2.W/2, r2.Y+r2.H/2)
+	tt2.MoveTo(ui.Point{X: r2.X + r2.W/2, Y: r2.Y + r2.H/2})
 	tt2.Advance(time.Second)
 	if !tt2.HasText(a2.catalog().NoRemoteConfigured()) {
 		t.Fatalf("expected tooltip %q, got texts: %q", a2.catalog().NoRemoteConfigured(), tt2.Texts())
@@ -583,9 +398,10 @@ func TestIdleFrameBudget(t *testing.T) {
 	})
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("idle main panel should not continuously request animation frames")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Clicking '设置' on the sidebar navigates directly to the settings workbench page where preferences can be adjusted.
@@ -722,7 +538,7 @@ func TestSettingsPage_AutoStartToggle(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row %s", a.catalog().AutoStartLabel())
 	}
-	tt.ClickAt(850, label.Y+label.H/2)
+	tt.ClickAt(ui.Point{X: 850, Y: label.Y + label.H/2})
 	tt.Frame()
 
 	if !a.openAtLogin {
@@ -931,13 +747,14 @@ func TestSettings_CoreEnginesAndGeodataProximity(t *testing.T) {
 	a.state.AutoCheckXray = true
 	a.state.AutoUpdateCore = true
 	a.state.AutoUpdateXray = true
+	a.syncSettingsStateSignals()
 	a.refreshGeoDataStatus()
 
 	// Navigate to settings workbench and select Core Engines tab
 	if err := tt.Click(a.catalog().NavSettings()); err != nil {
 		t.Fatalf("click settings: %v", err)
 	}
-	tt.SetSize(900, 1400)
+	tt.Resize(900, 1400)
 	tt.Frame()
 	if err := tt.Click(a.catalog().SettingsTabCore()); err != nil {
 		t.Fatalf("click SettingsTabCore: %v", err)
@@ -1598,7 +1415,7 @@ func TestSidebarGatewayCardAndCompactCardUX(t *testing.T) {
 	if !ok {
 		t.Fatalf("could not find '延迟测速'")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	if !tt.HasText(a.catalog().TestRequiresRunning()) {
 		t.Fatalf("expected tooltip %q when hovering stopped probe button, got texts: %v", a.catalog().TestRequiresRunning(), tt.Texts())
@@ -2179,7 +1996,7 @@ func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected switch toggle for 'toggle-rule-preset-block-ads'")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 
 	if a.state.RoutingRules[0].Enabled {
@@ -2402,13 +2219,14 @@ func TestRuleDrawer_StartStoppedTargetNodes(t *testing.T) {
 	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
-	a.activeRuleDrawerID = "preset-ai-services"
+	a.setActiveRuleDrawerID("preset-ai-services")
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("idle rule drawer should not request extra frames after transition")
 	}
+	assertGraphHealthy(t, tt)
 
 	cat := a.catalog()
 	if _, ok := tt.Find(cat.RuleDrawerStartTargetNodes()); !ok {
@@ -2604,6 +2422,7 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	// Now simulate ruleset loaded with real parsed tags from files
 	a.geoSiteTags = []string{"category-ai-!cn", "cn", "apple", "openai"}
 	a.geoIPTags = []string{"cn", "private"}
+	bumpRev(a.sig.coreVersionsRev)
 	tt.Frame()
 
 	// Verify suggestion chips are displayed
@@ -2648,7 +2467,7 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 		t.Fatalf("expected geoip:cn in created rule, got %v", createdRule.GeoIP)
 	}
 	// Verify in drawer that geosite:cn and geoip:cn are displayed
-	a.activeRuleDrawerID = createdRule.ID
+	a.setActiveRuleDrawerID(createdRule.ID)
 	tt.Frame()
 	if !tt.HasText("geosite:cn") || !tt.HasText("geoip:cn") {
 		t.Fatalf("expected geosite:cn and geoip:cn pills in the detail drawer")
@@ -2754,7 +2573,7 @@ func TestRouting_TargetTagsMultiChips(t *testing.T) {
 // can be opened for editing, and updating its outbound action saves to state.RoutingFinal.
 func TestRouting_FinalFallbackCardAndDialog(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting // Routing page
+	a.setActiveTab(TabRouting) // Routing page
 	tt.Frame()
 
 	// 1. Verify card and match-all criteria exist
@@ -2828,7 +2647,7 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// 2. Verify editor defaults to tab 0 (GeoData)
@@ -2838,6 +2657,7 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 		t.Fatalf("expected create dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab)
 	}
 	a.ruleEditor.open = false
+	a.sig.ruleEditorOpen.Set(false)
 
 	// 3. Verify editing a preset defaults to tab 0 (GeoData)
 	a.openEditRuleDialog(a.state.RoutingRules[0])
@@ -2846,6 +2666,7 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 		t.Fatalf("expected edit preset dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab)
 	}
 	a.ruleEditor.open = false
+	a.sig.ruleEditorOpen.Set(false)
 
 	// 4. Verify custom domains and IP CIDRs do NOT render on rule cards (delegated to detail drawer)
 	a.state.RoutingRules[0].DomainSuffix = []string{"super-secret-domain-1.xyz", "super-secret-domain-2.xyz"}
@@ -2881,7 +2702,7 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 func TestRouting_RuleDrawerDetails(t *testing.T) {
 	// Rule detail drawer shows full criteria details and 0 在线 warning badge, while cards stay clean without criteria tags
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// 1. Verify Outbound Action badge says '#AI (0 在线)' when no nodes online
@@ -2912,7 +2733,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	if a.activeRuleDrawerID != "" {
 		t.Fatalf("drawer should initially be closed")
 	}
-	a.activeRuleDrawerID = "preset-ai-services"
+	a.setActiveRuleDrawerID("preset-ai-services")
 	tt.Frame()
 
 	if !tt.HasText(a.catalog().RuleDrawerTitle()) {
@@ -2928,7 +2749,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 
 	// 4. In drawer, click edit button -> opens edit dialog and closes drawer
 	a.openEditRuleDialog(a.state.RoutingRules[aiRuleIdx])
-	a.activeRuleDrawerID = ""
+	a.setActiveRuleDrawerID("")
 	tt.Frame()
 
 	if a.activeRuleDrawerID != "" {
@@ -2938,9 +2759,10 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 		t.Fatalf("expected rule editor dialog to open")
 	}
 	a.ruleEditor.open = false
+	a.sig.ruleEditorOpen.Set(false)
 
 	// 5. Test Fallback detail drawer
-	a.activeRuleDrawerID = "final"
+	a.setActiveRuleDrawerID("final")
 	tt.Frame()
 	if !tt.HasText("FINAL") {
 		t.Fatalf("expected 'FINAL' badge in final rule drawer")
@@ -2957,7 +2779,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 func TestRouting_PresetProtectionAndFallbackInPresetGroup(t *testing.T) {
 	// Preset rules cannot be deleted but can be disabled; fallback card renders as the 6th card in preset group
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// 1. Preset rules should NOT have delete button (accessibility label ActionDelete)
@@ -2993,6 +2815,7 @@ func TestRouting_PresetProtectionAndFallbackInPresetGroup(t *testing.T) {
 		Enabled: true,
 		Action:  routing.RouteAction{Type: routing.ActionDirect},
 	})
+	a.syncRoutingSignals()
 	tt.Frame()
 
 	if _, found := tt.Find(a.catalog().ActionDelete()); !found {
@@ -3043,7 +2866,7 @@ func TestRouting_ProxyPoolActiveCountBadge(t *testing.T) {
 			Proxies: []string{"https://user:pass@example.com:443"},
 		},
 	})
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// Initially 0 running -> "全局活跃代理池 (0 在线)"
@@ -3070,7 +2893,7 @@ func TestNodes_TagFilterBar(t *testing.T) {
 		{ID: "svc-all", Name: "Node Multi", Tags: []string{"hk", "us"}},
 	}
 	a, tt, _ := newTestApp(t, svcs)
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	// 1. Tag filter bar is rendered with '全部', '#hk', '#us'
@@ -3084,7 +2907,7 @@ func TestNodes_TagFilterBar(t *testing.T) {
 	}
 
 	// 2. Click #hk filter -> should display Node HK and Node Multi, but NOT Node US
-	a.activeTagFilter = "hk"
+	a.setActiveTagFilter("hk")
 	tt.Frame()
 
 	if !tt.HasText("Node HK") || !tt.HasText("Node Multi") {
@@ -3095,7 +2918,7 @@ func TestNodes_TagFilterBar(t *testing.T) {
 	}
 
 	// 3. Click #us filter -> should display Node US and Node Multi, but NOT Node HK
-	a.activeTagFilter = "us"
+	a.setActiveTagFilter("us")
 	tt.Frame()
 
 	if !tt.HasText("Node US") || !tt.HasText("Node Multi") {
@@ -3106,7 +2929,7 @@ func TestNodes_TagFilterBar(t *testing.T) {
 	}
 
 	// 4. Click '全部' -> resets filter, all 3 nodes displayed
-	a.activeTagFilter = ""
+	a.setActiveTagFilter("")
 	tt.Frame()
 
 	if !tt.HasText("Node HK") || !tt.HasText("Node US") || !tt.HasText("Node Multi") {
@@ -3118,7 +2941,7 @@ func TestRouting_PresetI18nLanguageSwitching(t *testing.T) {
 	// Preset rule names and descriptions dynamically follow the active language setting
 	a, tt, _ := newTestApp(t, nil)
 	a.state.Language = locales.LangZhHans
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// 1. In Simplified Chinese, preset rules show Chinese names
@@ -3127,7 +2950,7 @@ func TestRouting_PresetI18nLanguageSwitching(t *testing.T) {
 	}
 
 	// 2. Switch language to English
-	a.state.Language = locales.LangEn
+	a.setLanguage(locales.LangEn)
 	tt.Frame()
 
 	if !tt.HasText("Block Ads") || !tt.HasText("AI Services") || !tt.HasText("Streaming Services") || !tt.HasText("GFW Proxy") || !tt.HasText("Direct") {
@@ -3135,17 +2958,17 @@ func TestRouting_PresetI18nLanguageSwitching(t *testing.T) {
 	}
 
 	// 3. Open rule drawer in English
-	a.activeRuleDrawerID = "preset-block-ads"
+	a.setActiveRuleDrawerID("preset-block-ads")
 	tt.Frame()
 
 	if !tt.HasText("Block Ads") || !tt.HasText("Basic Info") {
 		t.Fatalf("expected English title and basic info in drawer, got texts: %v", tt.Texts())
 	}
-	a.activeRuleDrawerID = ""
+	a.setActiveRuleDrawerID("")
 	tt.Frame()
 
 	// 4. Switch back to Simplified Chinese
-	a.state.Language = locales.LangZhHans
+	a.setLanguage(locales.LangZhHans)
 	tt.Frame()
 
 	if !tt.HasText("广告拦截") || !tt.HasText("AI 服务") {
@@ -3256,11 +3079,13 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 
 	// 5. Keyword search filter
 	a.logsSearchQuery = "exchange timeout"
+	a.sig.logsSearchQuery.Set("exchange timeout")
 	tt.Frame()
 	if !tt.HasText("dns: exchange timeout for blocked.example.com") || tt.HasText("TUN helper permission denied") {
 		t.Fatalf("expected keyword search to filter lines")
 	}
 	a.logsSearchQuery = ""
+	a.sig.logsSearchQuery.Set("")
 	tt.Frame()
 
 	// 6. Pause stream: new logs appended while paused should not appear until resumed
@@ -3343,10 +3168,10 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 func TestApp_DnsSelectDropdownUI(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	a.initDNS()
-	a.settingsSubTab = 1
+	a.setSettingsSubTab(1)
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSettingsPage(c, darkPalette)
+	tt := ui.NewTester(func() {
+		a.renderSettingsPage()
 	}, 800, 2000)
 
 	// 1. Select Domestic DNS from preset
@@ -3393,7 +3218,7 @@ func TestApp_DnsSelectDropdownUI(t *testing.T) {
 func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	a.initDNS()
-	a.settingsSubTab = 1
+	a.setSettingsSubTab(1)
 	cat := a.catalog()
 
 	if a.state.DNSStrategy != "prefer_ipv4" || !a.state.PreferIPv4 {
@@ -3403,8 +3228,8 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 		t.Fatalf("expected DNSOptimisticCache to default to true")
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSettingsPage(c, darkPalette)
+	tt := ui.NewTester(func() {
+		a.renderSettingsPage()
 	}, 800, 2000)
 
 	// 1. Open DNS strategy help popover via '?' and dismiss via Esc
@@ -3580,7 +3405,7 @@ func TestInProcessNode_NoLocalLinkAndConfigPreviewInDrawer(t *testing.T) {
 	tt.Frame()
 
 	// 2. Open details drawer for in-process node
-	a.activeNodeDrawerID = "svc-inprocess"
+	a.setActiveNodeDrawerID("svc-inprocess")
 	tt.Frame()
 
 	// In the drawer:
@@ -3608,7 +3433,7 @@ func TestInProcessNode_NoLocalLinkAndConfigPreviewInDrawer(t *testing.T) {
 	}
 
 	// 3. Open details drawer for sidecar node
-	a.activeNodeDrawerID = "svc-sidecar"
+	a.setActiveNodeDrawerID("svc-sidecar")
 	tt.Frame()
 	// Sidecar node drawer should show local loopback link preview
 	if !tt.HasText(a.catalog().PreviewLocalLink()) {
@@ -3655,7 +3480,7 @@ func TestPeriodicAutoProbeSettingsAndSilentProbe(t *testing.T) {
 func TestRouting_DnsAndSmartPoolCardsWithPopover(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.state.Language = locales.LangZhHans
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// 1. Strategy banners are no longer permanently pinned on the Routing body
@@ -3881,9 +3706,9 @@ func TestTunRequestDeviceFailure_PreStartAndSettingsRefresh(t *testing.T) {
 	}
 
 	// Verify Settings page displays the error status and error message when gateway is down
-	a.activeTab = TabSettings
-	a.settingsSubTab = 1
-	tt.SetSize(900, 1400)
+	a.setActiveTab(TabSettings)
+	a.setSettingsSubTab(1)
+	tt.Resize(900, 1400)
 	tt.Frame()
 	if !tt.HasText(a.catalog().StatusError()) {
 		t.Fatalf("expected Settings gateway status badge to show %q, got texts: %v", a.catalog().StatusError(), tt.Texts())
@@ -3911,17 +3736,6 @@ func TestTunRequestDeviceFailure_PreStartAndSettingsRefresh(t *testing.T) {
 	}
 }
 
-type mockCloser struct {
-	onClose func() error
-}
-
-func (m mockCloser) Close() error {
-	if m.onClose != nil {
-		return m.onClose()
-	}
-	return nil
-}
-
 func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 	p1 := freeLocalPort(t)
 	p2 := freeLocalPort(t)
@@ -3943,7 +3757,7 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, svcs)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	// 1. Open create dialog -> Proxy (index 0), blank targets (PROXY_POOL), smart policy, strict isolation
@@ -4030,12 +3844,12 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 		t.Fatalf("expected missing-node warning on rule card")
 	}
 
-	a.activeRuleDrawerID = created.ID
+	a.setActiveRuleDrawerID(created.ID)
 	tt.Frame()
 	if !tt.HasText(cat.RuleTargetMissingNode()) {
 		t.Fatalf("expected missing-node warning in rule drawer")
 	}
-	a.activeRuleDrawerID = ""
+	a.setActiveRuleDrawerID("")
 
 	a.openEditRuleDialog(created)
 	tt.Frame()
@@ -4046,7 +3860,7 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 
 func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	var cnRule, lanRule routing.Rule
@@ -4070,6 +3884,7 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 		t.Fatalf("preset-lan-direct must not expose toggle-rule-direct-warp")
 	}
 	a.ruleEditor.open = false
+	a.sig.ruleEditorOpen.Set(false)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -4130,7 +3945,8 @@ func TestRouting_RuleCardDefaultDescription(t *testing.T) {
 			Action:       routing.RouteAction{Type: routing.ActionBlock},
 		},
 	)
-	a.activeTab = TabRouting
+	a.syncRoutingSignals()
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	cat := a.catalog()
@@ -4407,14 +4223,14 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 	}
 
 	// Verify Node Drawer renders remaining cooldown seconds
-	a.activeNodeDrawerID = warpSvc.ID
+	a.setActiveNodeDrawerID(warpSvc.ID)
 	tt.Frame()
 	sc := a.tracker.GetScore(warpSvc.ID)
 	wantCooldown := circuitLabelForScore(a.catalog(), sc)
 	if !tt.HasText(wantCooldown) {
 		t.Fatalf("expected drawer to render cooldown label %q, got texts: %v", wantCooldown, tt.Texts())
 	}
-	a.activeNodeDrawerID = ""
+	a.setActiveNodeDrawerID("")
 
 	// 2. Real traffic recovery (3 consecutive successes) clears WARP tunnel SpeedError too
 	for i := 0; i < 3; i++ {
@@ -4445,9 +4261,10 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	})
-	tt.SetSize(960, 900)
-	a.activeTab = TabCloudflare
+	tt.Resize(960, 900)
+	a.setActiveTab(TabCloudflare)
 	a.warpShowAdvanced = true
+	a.sig.warpShowAdvanced.Set(true)
 	tt.Frame()
 	if err := tt.Click(a.catalog().CloudflareWarpResetDefaultBtn()); err != nil {
 		t.Fatalf("click reset warp probe url: %v", err)
@@ -4561,8 +4378,8 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 		t.Fatalf("timed out waiting for auto probe dial")
 	}
 
-	tt.SetSize(1000, 760)
-	a.activeTab = TabNodes
+	tt.Resize(1000, 760)
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 	cat := a.catalog()
 	if !tt.HasText(cat.AutoProbingShort()) {
@@ -4573,12 +4390,12 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	}
 
 	// Drawer also displays AutoProbingShort while keeping its manual action button enabled.
-	a.activeNodeDrawerID = svc.ID
+	a.setActiveNodeDrawerID(svc.ID)
 	tt.Frame()
 	if !tt.HasText(cat.AutoProbingShort()) {
 		t.Fatalf("expected drawer to render AutoProbingShort %q during background auto probe, got: %v", cat.AutoProbingShort(), tt.Texts())
 	}
-	a.activeNodeDrawerID = ""
+	a.setActiveNodeDrawerID("")
 	tt.Frame()
 
 	// Unblock subsequent dial so clicking manual button succeeds after preempting auto probe.
@@ -4603,8 +4420,8 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	}
 
 	// 3. Settings Telemetry ProbeURL combobox: preset dropdown selection updates & persists state.
-	a.activeTab = TabSettings
-	a.settingsSubTab = 3
+	a.setActiveTab(TabSettings)
+	a.setSettingsSubTab(3)
 	tt.Frame()
 	if err := tt.Click(cat.ProbeURLDropdownLabel()); err != nil {
 		t.Fatalf("open settings ProbeURL preset dropdown: %v", err)
@@ -4631,7 +4448,7 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	if !ok {
 		t.Fatalf("could not find ProbeURL dropdown toggle")
 	}
-	tt.ClickAt(toggleRect.X-40, toggleRect.Y+toggleRect.H/2)
+	tt.ClickAt(ui.Point{X: toggleRect.X - 40, Y: toggleRect.Y + toggleRect.H/2})
 	tt.Frame()
 	tt.Type("/custom")
 	tt.Key(0, ui.KeyEscape)
@@ -4646,8 +4463,9 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	}
 
 	// 4. Cloudflare WARP ProbeURL combobox: selecting a preset updates & persists, and selecting default clears it.
-	a.activeTab = TabCloudflare
+	a.setActiveTab(TabCloudflare)
 	a.warpShowAdvanced = true
+	a.sig.warpShowAdvanced.Set(true)
 	tt.Frame()
 	if err := tt.Click(cat.ProbeURLDropdownLabel()); err != nil {
 		t.Fatalf("open WARP ProbeURL preset dropdown: %v", err)
@@ -4682,14 +4500,14 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 func TestApp_SplitDNSStrategyUI(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	a.initDNS()
-	a.settingsSubTab = 1
+	a.setSettingsSubTab(1)
 	cat := a.catalog()
 
 	a.refreshGatewaySnapshot()
 	sigBefore := a.gatewayConfigSignatureForSnapshot(a.getGatewaySnapshot(), nil)
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSettingsPage(c, darkPalette)
+	tt := ui.NewTester(func() {
+		a.renderSettingsPage()
 	}, 800, 2200)
 
 	// 1. Set Direct DNS Strategy to IPv4 Only (via PopUpButton accessibility role)
@@ -4697,7 +4515,7 @@ func TestApp_SplitDNSStrategyUI(t *testing.T) {
 	if !ok {
 		t.Fatalf("find Direct DNS strategy select")
 	}
-	tt.ClickAt(directSelect.Bounds.X+directSelect.Bounds.W/2, directSelect.Bounds.Y+directSelect.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: directSelect.Bounds.X + directSelect.Bounds.W/2, Y: directSelect.Bounds.Y + directSelect.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click(cat.DnsStrategyIPv4Only()); err != nil {
 		t.Fatalf("select IPv4 Only for Direct DNS: %v", err)
@@ -4709,7 +4527,7 @@ func TestApp_SplitDNSStrategyUI(t *testing.T) {
 	if !ok {
 		t.Fatalf("find Proxy DNS strategy select")
 	}
-	tt.ClickAt(proxySelect.Bounds.X+proxySelect.Bounds.W/2, proxySelect.Bounds.Y+proxySelect.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: proxySelect.Bounds.X + proxySelect.Bounds.W/2, Y: proxySelect.Bounds.Y + proxySelect.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click(cat.DnsStrategyPreferIPv6()); err != nil {
 		t.Fatalf("select Prefer IPv6 for Proxy DNS: %v", err)
@@ -4762,12 +4580,12 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 		t.Fatalf("expected initial gateway bound to 127.0.0.1, got %q", a.gateway.Addr())
 	}
 
-	a.activeTab = TabSettings
-	a.settingsSubTab = 1
+	a.setActiveTab(TabSettings)
+	a.setSettingsSubTab(1)
 	cat := a.catalog()
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSettingsPage(c, darkPalette)
+	tt := ui.NewTester(func() {
+		a.renderSettingsPage()
 	}, 900, 1400)
 	tt.Frame()
 
@@ -4798,7 +4616,7 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Allow LAN switch with label %q", cat.GatewayAllowLANLabel())
 	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	tt.Frame()
 
 	if !a.state.GatewayAllowLAN {
@@ -4878,7 +4696,7 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Allow LAN switch when turning off")
 	}
-	tt.ClickAt(swOff.Bounds.X+swOff.Bounds.W/2, swOff.Bounds.Y+swOff.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: swOff.Bounds.X + swOff.Bounds.W/2, Y: swOff.Bounds.Y + swOff.Bounds.H/2})
 	tt.Frame()
 
 	if a.state.GatewayAllowLAN {
@@ -4958,7 +4776,7 @@ func TestApp_NodeIPv6Capability_EditorAndDrawerUI(t *testing.T) {
 	cat := a.catalog()
 
 	// 1. Open WARP-chained node drawer -> displays IPv6 Ready (WARP).
-	a.activeNodeDrawerID = "vless-warp-1"
+	a.setActiveNodeDrawerID("vless-warp-1")
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText(cat.NodeIPv6StatusSupportedWarp()) {
@@ -4966,7 +4784,7 @@ func TestApp_NodeIPv6Capability_EditorAndDrawerUI(t *testing.T) {
 	}
 
 	// 2. Switch to plain VLESS node drawer -> initially Not Tested, then reacts to Tracker runtime IPv6 capability.
-	a.activeNodeDrawerID = "vless-cap-1"
+	a.setActiveNodeDrawerID("vless-cap-1")
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText(cat.NodeIPv6StatusUnknown()) {

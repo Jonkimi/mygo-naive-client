@@ -601,6 +601,11 @@ func (a *app) initSubsystems() {
 			a.tracker.SetProbeInterval(time.Duration(a.state.AutoProbeInterval) * time.Minute)
 		}
 		a.tracker.SetActiveRecoveryProbe(!a.headless && a.state.AutoProbePeriodic)
+		a.tracker.SetOnCapabilityChange(func(string) {
+			a.dispatchUI(func() {
+				bumpRev(a.sig.telemetryRev)
+			})
+		})
 		a.tracker.SetOnHealthChange(func(nodeID string, recovered bool) {
 			if recovered {
 				a.cancelCooldownWakeup(nodeID)

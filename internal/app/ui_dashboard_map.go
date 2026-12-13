@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -13,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/vector"
 
@@ -290,15 +289,18 @@ func (a *app) setDashboardTopologyView(view string) {
 		return
 	}
 	a.state.DashboardTopologyView = view
+	if a.sig.dashboardTopologyView != nil {
+		a.sig.dashboardTopologyView.Set(view)
+	}
 	if view == dashboardTopologyViewLanes {
-		a.dashboardSelectedMapKey = ""
-		a.dashboardSelectedMapNodeID = ""
-		a.dashboardMapExpanded = false
-		a.dashboardExpandedMapCam.reset()
+		a.setDashboardSelectedMap("", "")
+		a.setDashboardHoveredMap("", "")
+		a.setDashboardMapExpanded(false)
 		a.dashboardMapCam.reset()
+		bumpRev(a.sig.dashboardMapCamRev)
 	} else {
-		a.dashboardSelectedLane = ""
-		a.dashboardLanesExpanded = false
+		a.setDashboardSelectedLane("")
+		a.setDashboardLanesExpanded(false)
 	}
 	a.saveState()
 }
@@ -700,7 +702,7 @@ func (a *app) buildDashboardMapScene(
 	return scene
 }
 
-func uiColorToNRGBA(c ui.Color) color.NRGBA {
+func styleColorToNRGBA(c s.Color) color.NRGBA {
 	return color.NRGBA{R: c.R, G: c.G, B: c.B, A: c.A}
 }
 
@@ -809,9 +811,16 @@ func resolveMapViewportAndWindow(bounds ui.Rect, scene dashboardMapScene, expand
 	return mapViewportForWindow(bounds, win), win
 }
 
-func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.Rect, vp ui.Rect, win mapGeoWindow, p palette) *ui.Bitmap {
+func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.Rect, vp ui.Rect, win mapGeoWindow, theme *ui.Theme) *ui.Bitmap {
 	if bounds.W <= 1 || bounds.H <= 1 {
 		return nil
+	}
+	isDark := theme != nil && theme.Dark
+	resolve := func(c s.Color) color.NRGBA {
+		if theme != nil {
+			c = theme.Resolve(c)
+		}
+		return styleColorToNRGBA(c)
 	}
 	const texScale float32 = 2.0
 	cw := max(2, int(math.Ceil(float64(bounds.W*texScale))))
@@ -829,7 +838,7 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 		H: vp.H,
 	}
 
-	if cache.bitmap != nil && cache.w == cw && cache.h == ch && cache.dark == p.dark && cache.win == win && cache.vp == relVP {
+	if cache.bitmap != nil && cache.w == cw && cache.h == ch && cache.dark == isDark && cache.win == win && cache.vp == relVP {
 		return cache.bitmap
 	}
 
@@ -843,13 +852,13 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 		H: relVP.H * sy,
 	}
 
-	gridCol := uiColorToNRGBA(p.borderSubtle.Alpha(0.55))
-	landFill := uiColorToNRGBA(p.textDim.Alpha(0.16))
-	landStroke := uiColorToNRGBA(p.border.Alpha(0.75))
-	if p.dark {
-		gridCol = uiColorToNRGBA(p.borderSubtle.Alpha(0.45))
-		landFill = uiColorToNRGBA(p.textDim.Alpha(0.20))
-		landStroke = uiColorToNRGBA(p.border.Alpha(0.60))
+	gridCol := resolve(pal.borderSubtle.Alpha(0.55))
+	landFill := resolve(pal.textDim.Alpha(0.16))
+	landStroke := resolve(pal.border.Alpha(0.75))
+	if isDark {
+		gridCol = resolve(pal.borderSubtle.Alpha(0.45))
+		landFill = resolve(pal.textDim.Alpha(0.20))
+		landStroke = resolve(pal.border.Alpha(0.60))
 	}
 
 	// 1. Adaptive precision-instrument graticule lines (10°/15° when zoomed in, 30°/60° at wider spans)
@@ -926,7 +935,7 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 	cache.bitmap = bm
 	cache.w = cw
 	cache.h = ch
-	cache.dark = p.dark
+	cache.dark = isDark
 	cache.win = win
 	cache.vp = relVP
 	return bm
@@ -963,7 +972,7 @@ func drawDirectionalLightDot(
 	phase float32,
 	outward bool,
 	dotR float32,
-	col ui.Color,
+	col s.Color,
 	alpha float32,
 ) {
 	tHead := 1 - phase
@@ -983,7 +992,7 @@ func drawDirectionalTwoHopLightDot(
 	phase float32,
 	outward bool,
 	dotR float32,
-	col ui.Color,
+	col s.Color,
 	alpha float32,
 ) {
 	d1 := float32(math.Hypot(float64(relay[0]-p0[0]), float64(relay[1]-p0[1])))
@@ -1021,7 +1030,7 @@ func drawDirectionalTwoHopLightDot(
 }
 
 // drawRelayDiamond draws a crisp hollow diamond marker (◇) for intermediate entry/relay hops.
-func drawRelayDiamond(pt *ui.Painter, x, y, r float32, knockout, fill, stroke ui.Color) {
+func drawRelayDiamond(pt *ui.Painter, x, y, r float32, knockout, fill, stroke s.Color) {
 	ko := new(ui.Path)
 	ko.MoveTo(x, y-(r+1.5)).LineTo(x+(r+1.5), y).LineTo(x, y+(r+1.5)).LineTo(x-(r+1.5), y).Close()
 	pt.FillPath(ko, knockout)
@@ -1033,115 +1042,136 @@ func drawRelayDiamond(pt *ui.Painter, x, y, r float32, knockout, fill, stroke ui
 }
 
 func (a *app) renderDashboardTrajectoryMap(
-	c *ui.Context,
-	p palette,
-	scene dashboardMapScene,
+	sceneMemo *ui.Memo[dashboardMapScene],
 	expanded bool,
 ) {
-	cat := a.catalog()
+	c := ui.Current()
 	keyPrefix := "dash-map"
 	cache := &a.dashboardMapCanvas
-	mapHandle := &a.dashboardMapHandle
 	cam := &a.dashboardMapCam
+	camRevSig := a.sig.dashboardMapCamRev
 	if expanded {
 		keyPrefix = "dash-map-exp"
 		cache = &a.dashboardExpandedMapCanvas
-		mapHandle = &a.dashboardExpandedMapHandle
 		cam = &a.dashboardExpandedMapCam
+		camRevSig = a.sig.dashboardExpandedMapCamRev
 	}
-
-	reduceMotion := c.Preferences().ReduceMotion
-	frameNow := c.Now()
-	selectedKey := a.dashboardSelectedMapKey
-	selectedNodeID := a.dashboardSelectedMapNodeID
-	localScene := scene
-
-	var selectedNode *dashboardMapExitNode
-	if selectedNodeID != "" {
-		for i := range localScene.Exits {
-			if localScene.Exits[i].NodeID == selectedNodeID {
-				selectedNode = &localScene.Exits[i]
-				break
-			}
-		}
-	}
-
-	bounds := mapHandle.Bounds(c)
 
 	// Container holds the rasterized basemap bitmap + live arcs, plus declarative interactive node buttons on top.
-	container := ui.Box(c.Key(keyPrefix + "-surface")).
-		Bind(mapHandle).
-		Grow(1).MinWidth(0).FillHeight().MinHeight(0).
-		Radius(dsRadiusMD).
-		Background(p.surface).
-		Border(1, p.borderSubtle).
-		Clip()
+	container := ui.Box().
+		Key(keyPrefix + "-surface").
+		Style(
+			s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0),
+			s.Radius(dsRadiusMD),
+			s.Background(pal.surface),
+			s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+			s.Overflow(s.Clip),
+		)
+	if expanded {
+		a.dashboardExpandedMapEl = container
+	} else {
+		a.dashboardMapEl = container
+	}
+	sizeReader := container.Size()
+
+	// Repaint canvas whenever scene, selection, hover, camera, theme, or language changes.
+	ui.Effect(func() {
+		_ = sceneMemo.Get()
+		_ = a.sig.dashboardSelectedMapKey.Get()
+		_ = a.sig.dashboardSelectedMapNodeID.Get()
+		_ = a.sig.dashboardHoveredMapKey.Get()
+		_ = a.sig.dashboardHoveredMapNodeID.Get()
+		_ = camRevSig.Get()
+		_ = a.sig.dashboardMapExpanded.Get()
+		_ = a.sig.language.Get()
+		_ = a.sig.appearance.Get()
+		container.Repaint()
+	})
 
 	// Handle pinch-zoom and wheel-zoom at container level so zooming works anywhere over the map
 	// without ever intercepting pointer clicks destined for overlaid node or control buttons.
-	container.HandleInput(func(ev ui.InputEvent) bool {
+	container.OnPinch(func(ev ui.Pinch) {
+		bounds := container.Bounds()
 		if bounds.W <= 4 || bounds.H <= 4 {
-			return false
+			return
 		}
-		if ev.Kind != ui.InputZoom && ev.Kind != ui.InputScroll {
-			return false
+		if ev.Scale <= 0 || math.Abs(float64(ev.Scale-1)) <= 1e-4 {
+			return
 		}
 		localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
 		innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
-		vp, win := resolveMapViewportAndWindow(localBounds, localScene, expanded, cam)
-		evTime := ev.Time
-		if evTime.IsZero() {
-			evTime = frameNow
+		vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam)
+		cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, ev.Scale, innerAspect)
+		cam.Manual = true
+		if c.Preferences().ReduceMotion {
+			cam.LastEditAt = time.Time{}
+		} else {
+			cam.LastEditAt = c.Now()
 		}
+		bumpRev(camRevSig)
+		container.Repaint()
+	})
 
-		switch ev.Kind {
-		case ui.InputZoom:
-			if ev.Scale > 0 && math.Abs(float64(ev.Scale-1)) > 1e-4 {
-				cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, ev.Scale, innerAspect)
-				cam.Manual = true
-				if reduceMotion {
-					cam.LastEditAt = time.Time{}
-				} else {
-					cam.LastEditAt = evTime
-				}
-				return true
-			}
-		case ui.InputScroll:
-			// In compact view, require Cmd/Ctrl so normal vertical scrolling never gets trapped by the map.
-			if !expanded && ev.Mods&(ui.Cmd|ui.Ctrl) == 0 {
-				return false
-			}
-			if ev.DY == 0 {
-				return expanded
-			}
-			sens := 0.008
-			if ev.Precise {
-				sens = 0.0045
-			}
-			scale := float32(math.Exp(float64(-ev.DY) * sens))
-			if scale < 0.75 {
-				scale = 0.75
-			} else if scale > 1.35 {
-				scale = 1.35
-			}
-			cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, scale, innerAspect)
-			cam.Manual = true
-			if reduceMotion {
-				cam.LastEditAt = time.Time{}
-			} else {
-				cam.LastEditAt = evTime
-			}
-			return true
+	container.OnScroll(func(ev ui.ScrollEvent) bool {
+		bounds := container.Bounds()
+		if bounds.W <= 4 || bounds.H <= 4 {
+			return false
 		}
-		return false
+		// In compact view, require Cmd/Ctrl so normal vertical scrolling never gets trapped by the map.
+		if !expanded && ev.Mods&(ui.Cmd|ui.Ctrl) == 0 {
+			return false
+		}
+		if ev.DY == 0 {
+			return expanded
+		}
+		localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
+		innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
+		vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam)
+		sens := 0.008
+		if ev.Precise {
+			sens = 0.0045
+		}
+		scale := float32(math.Exp(float64(-ev.DY) * sens))
+		if scale < 0.75 {
+			scale = 0.75
+		} else if scale > 1.35 {
+			scale = 1.35
+		}
+		cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, scale, innerAspect)
+		cam.Manual = true
+		if c.Preferences().ReduceMotion {
+			cam.LastEditAt = time.Time{}
+		} else {
+			cam.LastEditAt = c.Now()
+		}
+		bumpRev(camRevSig)
+		container.Repaint()
+		return true
 	})
 
 	container.Draw(func(pt *ui.Painter, bounds ui.Rect) {
 		if bounds.W <= 4 || bounds.H <= 4 {
 			return
 		}
-		hoveredKey := a.dashboardHoveredMapKey
-		hoveredNodeID := a.dashboardHoveredMapNodeID
+		localScene := sceneMemo.Peek()
+		selectedKey := a.sig.dashboardSelectedMapKey.Peek()
+		selectedNodeID := a.sig.dashboardSelectedMapNodeID.Peek()
+		hoveredKey := a.sig.dashboardHoveredMapKey.Peek()
+		hoveredNodeID := a.sig.dashboardHoveredMapNodeID.Peek()
+		mapExpanded := a.sig.dashboardMapExpanded.Peek()
+		reduceMotion := pt.ReduceMotion()
+		theme := pt.Theme()
+		isDark := theme != nil && theme.Dark
+
+		var selectedNode *dashboardMapExitNode
+		if selectedNodeID != "" {
+			for i := range localScene.Exits {
+				if localScene.Exits[i].NodeID == selectedNodeID {
+					selectedNode = &localScene.Exits[i]
+					break
+				}
+			}
+		}
 		var hoveredNode *dashboardMapExitNode
 		if hoveredNodeID != "" {
 			for i := range localScene.Exits {
@@ -1159,13 +1189,13 @@ func (a *app) renderDashboardTrajectoryMap(
 		// for 60 fps responsiveness, then re-rasterize crisp 2x Retina coastlines once input settles.
 		elapsed := now.Sub(cam.LastEditAt)
 		interacting := cam.Dragging || (!cam.LastEditAt.IsZero() && elapsed >= 0 && elapsed < mapBasemapSettleDelay)
-		canFastBlit := interacting && cache.bitmap != nil && cache.dark == p.dark &&
+		canFastBlit := interacting && cache.bitmap != nil && cache.dark == isDark &&
 			cache.w > 0 && cache.h > 0 && cache.vp.W > 1 && cache.vp.H > 1
 
 		ox, oy := projectInWindow(localScene.Origin.Lon, localScene.Origin.Lat, win, vp)
 		originPt := [2]float32{ox, oy}
 
-		hasActiveAnimation := localScene.TotalActiveBps > 0 && !reduceMotion && (expanded || !a.dashboardMapExpanded)
+		hasActiveAnimation := localScene.TotalActiveBps > 0 && !reduceMotion && (expanded || !mapExpanded)
 		if hasActiveAnimation {
 			// Gate live telemetry pulse strictly to 30 fps while traffic is flowing; idle views stay at 0 fps.
 			pt.AnimationFrameRate(30)
@@ -1187,9 +1217,9 @@ func (a *app) renderDashboardTrajectoryMap(
 					if remaining < 10*time.Millisecond {
 						remaining = 10 * time.Millisecond
 					}
-					pt.After(remaining)
+					pt.RepaintAfter(remaining)
 				}
-			} else if bm := a.ensureMapBasemapBitmap(cache, bounds, vp, win, p); bm != nil {
+			} else if bm := a.ensureMapBasemapBitmap(cache, bounds, vp, win, theme); bm != nil {
 				pt.Image(bm, bounds, ui.FillBox)
 			}
 			// Precompute projected anchor positions and obstacle-avoiding control points for both 1-hop and 2-hop paths.
@@ -1288,17 +1318,17 @@ func (a *app) renderDashboardTrajectoryMap(
 			}
 
 			// Helper to compute the crisp focus accent color for a selected cluster or specific exit node.
-			focusColorFor := func(cl dashboardMapCluster, nd *dashboardMapExitNode, dl, ul float64) ui.Color {
+			focusColorFor := func(cl dashboardMapCluster, nd *dashboardMapExitNode, dl, ul float64) s.Color {
 				if (nd != nil && nd.IsBroken) || (nd == nil && cl.AnyBroken) {
-					return p.red
+					return pal.red
 				}
 				if (nd != nil && nd.IsWarp) || (nd == nil && cl.IsWarp) {
-					return p.amber
+					return pal.amber
 				}
 				if dl+ul > 0 && computeMapArcFlowMode(dl, ul).PrimaryUpload {
-					return p.green
+					return pal.green
 				}
-				return p.accent
+				return pal.accent
 			}
 
 			// Draw idle trajectories first, then active trajectories, and finally the selected node/cluster path on top.
@@ -1332,18 +1362,18 @@ func (a *app) renderDashboardTrajectoryMap(
 				relayDim := isClusterDim || (isSelCluster && activeSelNode != nil && !activeSelNode.PlotRelay)
 
 				// Neutral precision-instrument track color; reserve blue/green strictly for download/upload flow dots.
-				baseTrackCol := p.textMuted
+				baseTrackCol := pal.textMuted
 				if cl.AnyBroken {
-					baseTrackCol = p.red
+					baseTrackCol = pal.red
 				} else if cl.IsWarp {
-					baseTrackCol = p.amber
+					baseTrackCol = pal.amber
 				}
 
-				pathStyle := func(pathRate float64, focused, hovered, dimmed bool, fCol ui.Color) (float32, float32, ui.Color, bool) {
+				pathStyle := func(pathRate float64, focused, hovered, dimmed bool, fCol s.Color) (float32, float32, s.Color, bool) {
 					pathActive := pathRate > 0
 					w := float32(1.2)
 					al := float32(0.42)
-					if p.dark {
+					if isDark {
 						al = 0.46
 					}
 					col := baseTrackCol
@@ -1366,7 +1396,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					} else if hovered && !dimmed {
 						w += 0.5
 						if !cl.AnyBroken && !cl.IsWarp {
-							col = p.text
+							col = pal.text
 						}
 						al = float32(math.Min(0.92, float64(al)+0.28))
 					} else if dimmed {
@@ -1375,15 +1405,15 @@ func (a *app) renderDashboardTrajectoryMap(
 					return w, al, col, pathActive
 				}
 
-				// Blue (p.accent) gliding Node -> Origin = Download; Green (p.green) gliding Origin -> Node = Upload.
-				flowDotColor := func(outward bool) ui.Color {
+				// Blue (pal.accent) gliding Node -> Origin = Download; Green (pal.green) gliding Origin -> Node = Upload.
+				flowDotColor := func(outward bool) s.Color {
 					if cl.AnyBroken || (activeSelNode != nil && activeSelNode.IsBroken) {
-						return p.red
+						return pal.red
 					}
 					if outward {
-						return p.green
+						return pal.green
 					}
-					return p.accent
+					return pal.accent
 				}
 
 				// 1. Direct 1-hop trajectory (Origin -> Exit) whenever this cluster has any single-hop node.
@@ -1398,7 +1428,6 @@ func (a *app) renderDashboardTrajectoryMap(
 					cp := directCPs[idx]
 
 					if directFocused {
-						// Soft radar-lock focus halo beneath the selected path.
 						haloPath := new(ui.Path)
 						haloPath.MoveTo(ox, oy).QuadTo(cp[0], cp[1], tx, ty).Cap(ui.RoundCap)
 						pt.StrokePath(haloPath, w+5.0, fCol.Alpha(0.18))
@@ -1431,9 +1460,6 @@ func (a *app) renderDashboardTrajectoryMap(
 							drawDirectionalLightDot(pt, originPt, cp, targetPt, secPhase, !flow.PrimaryUpload, 1.85, secCol, 0.78)
 						}
 					}
-
-					// Same-city chained Proxy -> WARP exits strictly at the real city anchor (indicated via concentric
-					// amber ring on the anchor marker below) rather than plotting a synthetic ocean-offset stub.
 				}
 
 				// 2. Relayed 2-hop trajectory (Origin -> ◇ Relay -> Exit) whenever this cluster has any true relay node.
@@ -1453,7 +1479,7 @@ func (a *app) renderDashboardTrajectoryMap(
 
 					leg2Col := col
 					if relayWarp && !cl.AnyBroken && !(activeSelNode != nil && activeSelNode.IsBroken) {
-						leg2Col = p.amber
+						leg2Col = pal.amber
 					}
 
 					if relayFocused {
@@ -1512,7 +1538,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				lx, ly   float32
 				text     string
 				size     float32
-				col      ui.Color
+				col      s.Color
 				mustShow bool
 			}
 			pendingLabels := make([]mapTextLabel, 0, len(localScene.Clusters)*2+1)
@@ -1549,13 +1575,13 @@ func (a *app) renderDashboardTrajectoryMap(
 				if !isSel && isHov && activeHovNode != nil {
 					relayBroken = activeHovNode.IsBroken
 				}
-				strokeCol := p.textMuted
+				strokeCol := pal.textMuted
 				if isSel {
 					strokeCol = focusColorFor(cl, activeSelNode, rDL, rUL)
 				} else if relayBroken {
-					strokeCol = p.red
+					strokeCol = pal.red
 				} else if rate > 0 || isHov {
-					strokeCol = p.text
+					strokeCol = pal.text
 				}
 				rAlpha := float32(0.75)
 				diamondR := float32(2.9)
@@ -1573,7 +1599,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				if isDim {
 					rAlpha *= 0.25
 				}
-				drawRelayDiamond(pt, rx, ry, diamondR, p.surface, p.card, strokeCol.Alpha(rAlpha))
+				drawRelayDiamond(pt, rx, ry, diamondR, pal.surface, pal.card, strokeCol.Alpha(rAlpha))
 				if (expanded || rate > 0 || isSel || isHov) && !isDim {
 					showCity := isSel || isHov || zoomedForCities
 					rLbl := rGeo.CountryCode
@@ -1583,11 +1609,11 @@ func (a *app) renderDashboardTrajectoryMap(
 						rLbl = rGeo.City
 					}
 					if rLbl != "" {
-						lblCol := p.textMuted.Alpha(0.85)
+						lblCol := pal.textMuted.Alpha(0.85)
 						if isSel {
 							lblCol = strokeCol
 						} else if isHov {
-							lblCol = p.text
+							lblCol = pal.text
 						}
 						prio := 10
 						if isHov {
@@ -1613,7 +1639,7 @@ func (a *app) renderDashboardTrajectoryMap(
 			}
 
 			// Helper to draw a node cluster landing anchor marker (●) and its label.
-			directShort := cat.DashboardMapDirectShort()
+			directShort := a.catalog().DashboardMapDirectShort()
 			drawClusterMarker := func(idx int, cl dashboardMapCluster) {
 				tx, ty := clusterPts[idx][0], clusterPts[idx][1]
 				var activeSelNode *dashboardMapExitNode
@@ -1651,15 +1677,15 @@ func (a *app) renderDashboardTrajectoryMap(
 					nodeChainedWarp = targetNd.ChainedWarp && !targetNd.PlotRelay
 				}
 
-				col := p.textMuted
+				col := pal.textMuted
 				if isSel {
 					col = focusColorFor(cl, targetNd, selDL, selUL)
 				} else if nodeBroken {
-					col = p.red
+					col = pal.red
 				} else if nodeWarp {
-					col = p.amber
+					col = pal.amber
 				} else if rate > 0 || isHov {
-					col = p.text
+					col = pal.text
 				}
 
 				r := float32(3.4)
@@ -1669,7 +1695,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					dotAlpha = 0.96
 				}
 				// Crisp surface knockout ring separates every anchor cleanly from nearby trajectories.
-				pt.FillPath(new(ui.Path).Circle(tx, ty, r+1.6), p.surface)
+				pt.FillPath(new(ui.Path).Circle(tx, ty, r+1.6), pal.surface)
 				if rate <= 0 && !nodeBroken && !isDim && !nodeChainedWarp {
 					pt.StrokePath(new(ui.Path).Circle(tx, ty, r+1.8), 0.9, col.Alpha(0.32))
 				}
@@ -1687,12 +1713,11 @@ func (a *app) renderDashboardTrajectoryMap(
 					dotAlpha *= 0.32
 				}
 				if nodeChainedWarp && !nodeBroken {
-					// In-place concentric amber collar indicates same-city Proxy -> WARP egress truthfully at the city anchor.
 					warpRingAlpha := float32(0.88)
 					if isDim {
 						warpRingAlpha = 0.28
 					}
-					pt.StrokePath(new(ui.Path).Circle(tx, ty, r+1.6), 1.4, p.amber.Alpha(warpRingAlpha))
+					pt.StrokePath(new(ui.Path).Circle(tx, ty, r+1.6), 1.4, pal.amber.Alpha(warpRingAlpha))
 				}
 				pt.FillPath(new(ui.Path).Circle(tx, ty, r), col.Alpha(dotAlpha))
 
@@ -1702,15 +1727,14 @@ func (a *app) renderDashboardTrajectoryMap(
 					lbl := cl.mapLabel(directShort, showCity)
 					if lbl != "" {
 						lblAlpha := float32(0.92)
-						lblBase := p.text
+						lblBase := pal.text
 						if rate <= 0 && !nodeBroken && !isSel && !isHov {
-							lblBase = p.textMuted
+							lblBase = pal.textMuted
 							lblAlpha = 0.82
 						}
 						if isDim {
 							lblAlpha = 0.28
 						}
-						// Offset label away from the chosen arc bend so text never collides with trajectories.
 						lx := tx + 6
 						ly := ty + 4
 						if cp[1] > (oy+ty)*0.5 {
@@ -1718,7 +1742,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						}
 						lblCol := lblBase.Alpha(lblAlpha)
 						if nodeBroken {
-							lblCol = p.redText.Alpha(lblAlpha)
+							lblCol = pal.redText.Alpha(lblAlpha)
 						}
 						prio := 12
 						if isHov {
@@ -1743,9 +1767,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				}
 			}
 
-			// Strict Z-order so active trajectories sit cleanly above inactive nodes, and selected/hovered
-			// routes (arc + relay ◇ + landing ●) ALWAYS sit on top of everything else.
-			// Layer 1: Inactive background routes (idle arcs, then idle relay ◇ and idle landing ●).
+			// Layer 1: Inactive background routes.
 			for i, cl := range localScene.Clusters {
 				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() <= 0 {
 					drawClusterArc(i, cl)
@@ -1761,7 +1783,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					drawClusterMarker(i, cl)
 				}
 			}
-			// Layer 2: Active background routes (active arcs above all inactive nodes, then active markers).
+			// Layer 2: Active background routes.
 			for i, cl := range localScene.Clusters {
 				if cl.Key != selectedKey && cl.Key != hoveredKey && cl.totalRate() > 0 {
 					drawClusterArc(i, cl)
@@ -1777,7 +1799,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					drawClusterMarker(i, cl)
 				}
 			}
-			// Layer 3: Promoted route arcs (selected, then hovered) on top of all background markers.
+			// Layer 3: Promoted route arcs (selected, then hovered).
 			if selectedKey != "" && selectedKey != hoveredKey {
 				for i, cl := range localScene.Clusters {
 					if cl.Key == selectedKey {
@@ -1794,49 +1816,44 @@ func (a *app) renderDashboardTrajectoryMap(
 			}
 
 			// Layer 4: Origin anchor as a precision hollow bullseye at the user's real city.
-			// When Direct/Tailnet traffic exits locally, Origin pulses in the flow color (blue = download, green = upload).
 			localDL := localScene.DirectDownloadBps + localScene.TailnetDownloadBps
 			localUL := localScene.DirectUploadBps + localScene.TailnetUploadBps
 			localActive := localDL+localUL > 0
 			directFlow := computeMapArcFlowMode(localDL, localUL)
 			origSel := selectedKey == dashboardMapOriginDirectKey
 			origHov := hoveredKey == dashboardMapOriginDirectKey
-			origFlowCol := p.accent
+			origFlowCol := pal.accent
 			if directFlow.PrimaryUpload {
-				origFlowCol = p.green
+				origFlowCol = pal.green
 			}
-			origRingCol := p.text
+			origRingCol := pal.text
 			if localActive {
 				origRingCol = origFlowCol
 			}
-			pt.FillPath(new(ui.Path).Circle(ox, oy, 5.4), p.surface)
+			pt.FillPath(new(ui.Path).Circle(ox, oy, 5.4), pal.surface)
 			if localActive {
 				pt.StrokePath(new(ui.Path).Circle(ox, oy, 7.6), 1.5, origFlowCol.Alpha(0.65))
 				if hasActiveAnimation {
 					pulsePhase := float32(math.Mod(phaseSec*0.85, 1.0))
 					var pulseR float32
 					if directFlow.PrimaryUpload {
-						// Direct upload expands outward in green.
 						pulseR = 6.0 + pulsePhase*9.0
 					} else {
-						// Direct download contracts inward in blue.
 						pulseR = 15.0 - pulsePhase*9.0
 					}
 					pulseAlpha := (1.0 - pulsePhase) * 0.55
 					pt.StrokePath(new(ui.Path).Circle(ox, oy, pulseR), 1.25, origFlowCol.Alpha(pulseAlpha))
 				}
 			} else {
-				pt.StrokePath(new(ui.Path).Circle(ox, oy, 6.4), 1.0, p.textMuted.Alpha(0.32))
+				pt.StrokePath(new(ui.Path).Circle(ox, oy, 6.4), 1.0, pal.textMuted.Alpha(0.32))
 			}
 			if origSel || origHov {
 				pt.StrokePath(new(ui.Path).Circle(ox, oy, 9.2), 1.4, origRingCol.Alpha(0.75))
 			}
-			pt.FillPath(new(ui.Path).Circle(ox, oy, 3.8), p.card)
+			pt.FillPath(new(ui.Path).Circle(ox, oy, 3.8), pal.card)
 			pt.StrokePath(new(ui.Path).Circle(ox, oy, 3.8), 1.8, origRingCol)
 			pt.FillPath(new(ui.Path).Circle(ox, oy, 1.4), origRingCol)
 
-			// Label Local Origin consistently with remote anchors: show full city name only when
-			// zoomed in (LOD), hovered, or selected; otherwise show concise country code.
 			if ox >= bounds.X-6 && ox <= bounds.X+bounds.W+6 && oy >= bounds.Y-6 && oy <= bounds.Y+bounds.H+6 {
 				showOriginCity := origSel || origHov || zoomedForCities
 				originLabel := localScene.Origin.CountryCode
@@ -1848,12 +1865,12 @@ func (a *app) renderDashboardTrajectoryMap(
 				if originLabel == "" {
 					originLabel = "LOC"
 				}
-				lblCol := p.textMuted
+				lblCol := pal.textMuted
 				if localActive {
 					if directFlow.PrimaryUpload {
-						lblCol = p.greenText
+						lblCol = pal.greenText
 					} else {
-						lblCol = p.accentText
+						lblCol = pal.accentText
 					}
 				}
 				lx := ox - 20
@@ -1873,7 +1890,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				})
 			}
 
-			// Layer 5: Promoted route markers (selected, then hovered) at the very top.
+			// Layer 5: Promoted route markers (selected, then hovered).
 			if selectedKey != "" && selectedKey != hoveredKey {
 				for i, cl := range localScene.Clusters {
 					if cl.Key == selectedKey {
@@ -1891,8 +1908,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				}
 			}
 
-			// Layer 6: Priority collision-free label pass so co-located anchors (e.g. same-city Proxy,
-			// WARP, or relay diamond) never overprint overlapping labels like "JP" + "KIX".
+			// Layer 6: Priority collision-free label pass.
 			sort.SliceStable(pendingLabels, func(i, j int) bool {
 				return pendingLabels[i].priority > pendingLabels[j].priority
 			})
@@ -1921,7 +1937,6 @@ func (a *app) renderDashboardTrajectoryMap(
 				return false
 			}
 			for _, lbl := range pendingLabels {
-				// Skip labels whose geographic anchor is panned outside the visible map canvas.
 				if lbl.ax < bounds.X-6 || lbl.ax > bounds.X+bounds.W+6 || lbl.ay < bounds.Y-6 || lbl.ay > bounds.Y+bounds.H+6 {
 					continue
 				}
@@ -1949,7 +1964,6 @@ func (a *app) renderDashboardTrajectoryMap(
 					return ui.Rect{X: x - 2, Y: y - lbl.size - 1, W: estW + 4, H: estH}
 				}
 
-				// Deduplicate exact same-spot background labels (e.g. co-located Proxy & WARP in the same city).
 				if !lbl.mustShow && sharesAnchorWithPlaced(lbl.ax, lbl.ay) {
 					continue
 				}
@@ -1960,7 +1974,6 @@ func (a *app) renderDashboardTrajectoryMap(
 					if !lbl.mustShow && !zoomedForCities {
 						continue
 					}
-					// Try clean alternate anchor offsets so distinct nearby cities (e.g. Osaka & Tokyo) both stay legible.
 					alts := [][2]float32{
 						{lbl.ax - estW - 7, lbl.ay + 4},
 						{lbl.ax + 6, lbl.ay - 12},
@@ -1981,42 +1994,102 @@ func (a *app) renderDashboardTrajectoryMap(
 						continue
 					}
 				}
-				pt.Text(fx, fy, lbl.text, lbl.size, lbl.col)
+				lay := pt.ShapeText(lbl.text, s.FontSize(lbl.size), 0)
+				baseline := lbl.size
+				if lay != nil && len(lay.Lines) > 0 {
+					baseline = lay.Lines[0].Baseline
+				}
+				pt.Text(lay, fx, fy-baseline, lbl.col)
 				placedLabels = append(placedLabels, placedLabel{rect: r, ax: lbl.ax, ay: lbl.ay})
 			}
 		})
 	})
 
-	// Overlay declarative interactive buttons positioned from committed bounds so hover/click/tooltip/a11y work natively.
-	container.Children(func() {
-		var curVP ui.Rect
-		curWin := globalMapGeoWindow
-		hasBounds := bounds.W > 4 && bounds.H > 4
-		if hasBounds {
-			localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
-			curVP, curWin = resolveMapViewportAndWindow(localBounds, scene, expanded, cam)
+	type mapVPMemoState struct {
+		hasBounds bool
+		w, h      float32
+		vp        ui.Rect
+		win       mapGeoWindow
+		camManual bool
+	}
+	vpMemo := ui.NewMemo(func() mapVPMemoState {
+		sz := sizeReader.Get()
+		sc := sceneMemo.Get()
+		_ = camRevSig.Get()
+		hasBounds := sz.Width > 4 && sz.Height > 4
+		if !hasBounds {
+			return mapVPMemoState{win: globalMapGeoWindow, camManual: cam.Manual}
 		}
+		localBounds := ui.Rect{X: 0, Y: 0, W: sz.Width, H: sz.Height}
+		vp, win := resolveMapViewportAndWindow(localBounds, sc, expanded, cam)
+		return mapVPMemoState{
+			hasBounds: true,
+			w:         sz.Width,
+			h:         sz.Height,
+			vp:        vp,
+			win:       win,
+			camManual: cam.Manual,
+		}
+	})
 
+	type mapClustersSnap struct {
+		ordered []dashboardMapCluster
+		byKey   map[string]dashboardMapCluster
+	}
+	clustersSnapMemo := ui.NewMemoFunc(func() mapClustersSnap {
+		sc := sceneMemo.Get()
+		selKey := a.sig.dashboardSelectedMapKey.Get()
+		ordered := make([]dashboardMapCluster, 0, len(sc.Clusters))
+		byKey := make(map[string]dashboardMapCluster, len(sc.Clusters))
+		for _, cl := range sc.Clusters {
+			byKey[cl.Key] = cl
+			if cl.Key != selKey && cl.totalRate() <= 0 {
+				ordered = append(ordered, cl)
+			}
+		}
+		for _, cl := range sc.Clusters {
+			if cl.Key != selKey && cl.totalRate() > 0 {
+				ordered = append(ordered, cl)
+			}
+		}
+		if selKey != "" {
+			for _, cl := range sc.Clusters {
+				if cl.Key == selKey {
+					ordered = append(ordered, cl)
+				}
+			}
+		}
+		return mapClustersSnap{ordered: ordered, byKey: byKey}
+	}, nil)
+
+	orderedClustersMemo := ui.NewMemoFunc(func() []dashboardMapCluster {
+		return clustersSnapMemo.Get().ordered
+	}, nil)
+
+	// Overlay declarative interactive buttons positioned from reactive container Size so hover/click/tooltip/a11y work natively.
+	container.Children(func() {
 		// Background gesture layer sits strictly underneath node anchors and floating buttons as a sibling,
 		// so drag-to-pan and double-click-to-zoom never intercept button clicks.
-		ui.Box(c.Key(keyPrefix + "-gestures")).
-			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Background(ui.Transparent).
-			HandleInput(func(ev ui.InputEvent) bool {
-				if !hasBounds {
-					return false
+		ui.Box().
+			Key(keyPrefix + "-gestures").
+			Style(
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
+				s.Background(s.Transparent),
+			).
+			OnPointer(func(ev ui.PointerEvent) {
+				bounds := container.Bounds()
+				if bounds.W <= 4 || bounds.H <= 4 {
+					return
 				}
 				localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
 				innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
-				vp, win := resolveMapViewportAndWindow(localBounds, localScene, expanded, cam)
-				evTime := ev.Time
-				if evTime.IsZero() {
-					evTime = frameNow
-				}
+				vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam)
+				evTime := c.Now()
+				reduceMotion := c.Preferences().ReduceMotion
 				switch ev.Kind {
-				case ui.InputPointerDown:
+				case ui.PointerPress:
 					if ev.Button != 0 {
-						return false
+						return
 					}
 					if ev.Clicks >= 2 {
 						if mapWindowZoomLevel(win) >= 3.4 {
@@ -2026,7 +2099,9 @@ func (a *app) renderDashboardTrajectoryMap(
 							cam.Manual = true
 							cam.LastEditAt = time.Time{}
 						}
-						return true
+						bumpRev(camRevSig)
+						container.Repaint()
+						return
 					}
 					if expanded || (cam.Manual && mapWindowZoomLevel(win) > 1.05) {
 						cam.Dragging = true
@@ -2034,9 +2109,8 @@ func (a *app) renderDashboardTrajectoryMap(
 						cam.DragStartX = ev.X
 						cam.DragStartY = ev.Y
 						cam.DragStartWin = win
-						return true
 					}
-				case ui.InputPointerMove:
+				case ui.PointerMove:
 					if cam.Dragging {
 						dx := ev.X - cam.DragStartX
 						dy := ev.Y - cam.DragStartY
@@ -2051,330 +2125,486 @@ func (a *app) renderDashboardTrajectoryMap(
 							} else {
 								cam.LastEditAt = evTime
 							}
+							bumpRev(camRevSig)
+							container.Repaint()
 						}
-						return true
 					}
-				case ui.InputPointerUp:
+				case ui.PointerRelease:
 					if cam.Dragging {
 						moved := cam.DragMoved
-						if ev.Canceled && moved {
-							cam.Window = cam.DragStartWin
-						}
 						cam.Dragging = false
 						cam.DragMoved = false
-						if moved && !ev.Canceled {
+						if moved {
 							if reduceMotion {
 								cam.LastEditAt = time.Time{}
 							} else {
 								cam.LastEditAt = evTime
 							}
+							bumpRev(camRevSig)
+							container.Repaint()
 						}
-						return true
+					}
+				case ui.PointerCancel:
+					if cam.Dragging {
+						if cam.DragMoved {
+							cam.Window = cam.DragStartWin
+						}
+						cam.Dragging = false
+						cam.DragMoved = false
+						bumpRev(camRevSig)
+						container.Repaint()
 					}
 				}
-				return false
 			})
 
-		if hasBounds {
+		// Interactive hit targets rendered once layout size is known.
+		ui.Show(func() bool { return vpMemo.Get().hasBounds }, func() {
+			const hitSize float32 = 22
 
-			// Interactive clickable bullseye target on Local Origin (shows real city + live Direct stats & filters Direct apps).
-			ox, oy := projectInWindow(scene.Origin.Lon, scene.Origin.Lat, curWin, curVP)
-			const origHit float32 = 22
-			if ox >= -12 && ox <= bounds.W+12 && oy >= -12 && oy <= bounds.H+12 {
-				oLeft := max(0, min(bounds.W-origHit, ox-origHit*0.5))
-				oTop := max(0, min(bounds.H-origHit, oy-origHit*0.5))
-				origTip := formatOriginMapTooltip(scene, cat)
-				origBtn := ui.ButtonBase(c.Key(keyPrefix + "-origin")).
+			// Interactive clickable bullseye target on Local Origin.
+			origPosMemo := ui.NewMemo(func() struct {
+				visible   bool
+				left, top float32
+			} {
+				v := vpMemo.Get()
+				if !v.hasBounds {
+					return struct {
+						visible   bool
+						left, top float32
+					}{}
+				}
+				sc := sceneMemo.Get()
+				ox, oy := projectInWindow(sc.Origin.Lon, sc.Origin.Lat, v.win, v.vp)
+				if ox < -12 || ox > v.w+12 || oy < -12 || oy > v.h+12 {
+					return struct {
+						visible   bool
+						left, top float32
+					}{}
+				}
+				return struct {
+					visible   bool
+					left, top float32
+				}{
+					visible: true,
+					left:    max(0, min(v.w-hitSize, ox-hitSize*0.5)),
+					top:     max(0, min(v.h-hitSize, oy-hitSize*0.5)),
+				}
+			})
+
+			ui.Show(func() bool { return origPosMemo.Get().visible }, func() {
+				ui.ButtonBase().
+					Key(keyPrefix + "-origin").
 					Label(keyPrefix + "-origin").
-					Absolute().Left(oLeft).Top(oTop).Size(origHit, origHit).
-					Radius(dsRadiusPill).Background(ui.Transparent).
-					Tooltip(origTip)
-				if origBtn.Hovered() {
-					a.dashboardHoveredMapKey = dashboardMapOriginDirectKey
-				}
-				if origBtn.Clicked() {
-					if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
-						a.dashboardSelectedMapKey = ""
-						a.dashboardSelectedMapNodeID = ""
-					} else {
-						a.dashboardSelectedMapKey = dashboardMapOriginDirectKey
-						a.dashboardSelectedMapNodeID = ""
-						a.dashboardSelectedLane = ""
-					}
-				}
-			}
+					Tooltip(func() string {
+						return formatOriginMapTooltip(sceneMemo.Get(), a.catalogTracked())
+					}).
+					Style(
+						s.Position(s.Absolute),
+						s.Left(func() s.Length { return s.Px(origPosMemo.Get().left) }),
+						s.Top(func() s.Length { return s.Px(origPosMemo.Get().top) }),
+						s.Width(hitSize), s.Height(hitSize),
+						s.Radius(dsRadiusPill), s.Background(s.Transparent),
+					).
+					OnHover(func(in bool) {
+						if in {
+							a.setDashboardHoveredMap(dashboardMapOriginDirectKey, "")
+						} else if a.dashboardHoveredMapKey == dashboardMapOriginDirectKey {
+							a.setDashboardHoveredMap("", "")
+						}
+					}).
+					OnClick(func() {
+						if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
+							a.setDashboardSelectedMap("", "")
+						} else {
+							a.setDashboardSelectedMap(dashboardMapOriginDirectKey, "")
+							a.setDashboardSelectedLane("")
+						}
+					})
+			})
 
-			renderClusterHitButton := func(cl dashboardMapCluster) {
-				tx, ty := projectInWindow(cl.Lon, cl.Lat, curWin, curVP)
-				if tx < -12 || tx > bounds.W+12 || ty < -12 || ty > bounds.H+12 {
-					return
-				}
-				const hitSize float32 = 22
-				left := tx - hitSize*0.5
-				top := ty - hitSize*0.5
-				if left < 0 {
-					left = 0
-				} else if left > bounds.W-hitSize {
-					left = bounds.W - hitSize
-				}
-				if top < 0 {
-					top = 0
-				} else if top > bounds.H-hitSize {
-					top = bounds.H - hitSize
-				}
+			// Interactive clickable targets for each geographic cluster.
+			ui.For(orderedClustersMemo, func(cl dashboardMapCluster) string { return cl.Key }, func(cl dashboardMapCluster) {
+				clKey := cl.Key
+				btnLabel := keyPrefix + "-node-" + clKey
 
-				btnLabel := keyPrefix + "-node-" + cl.Key
-				tip := formatMapClusterTooltip(cl, cat)
-				btn := ui.ButtonBase(c.Key(btnLabel)).
-					Label(btnLabel).
-					Absolute().Left(left).Top(top).Size(hitSize, hitSize).
-					Radius(dsRadiusPill).Background(ui.Transparent).
-					Tooltip(tip)
-				if btn.Hovered() {
-					a.dashboardHoveredMapKey = cl.Key
-				}
-				if btn.Clicked() {
-					if a.dashboardSelectedMapKey == cl.Key && a.dashboardSelectedMapNodeID == "" {
-						a.dashboardSelectedMapKey = ""
-					} else {
-						a.dashboardSelectedMapKey = cl.Key
-						a.dashboardSelectedMapNodeID = ""
-						a.dashboardSelectedLane = ""
+				clPosMemo := ui.NewMemo(func() struct {
+					visible   bool
+					left, top float32
+				} {
+					v := vpMemo.Get()
+					if !v.hasBounds {
+						return struct {
+							visible   bool
+							left, top float32
+						}{}
 					}
-				}
-			}
-			// Emit idle hit buttons first, then active, and selected last so pointer priority matches visual Z-order.
-			for _, cl := range scene.Clusters {
-				if cl.Key != selectedKey && cl.totalRate() <= 0 {
-					renderClusterHitButton(cl)
-				}
-			}
-			for _, cl := range scene.Clusters {
-				if cl.Key != selectedKey && cl.totalRate() > 0 {
-					renderClusterHitButton(cl)
-				}
-			}
-			if selectedKey != "" {
-				for _, cl := range scene.Clusters {
-					if cl.Key == selectedKey {
-						renderClusterHitButton(cl)
+					cur, ok := clustersSnapMemo.Get().byKey[clKey]
+					if !ok {
+						return struct {
+							visible   bool
+							left, top float32
+						}{}
 					}
-				}
-			}
-		}
+					tx, ty := projectInWindow(cur.Lon, cur.Lat, v.win, v.vp)
+					if tx < -12 || tx > v.w+12 || ty < -12 || ty > v.h+12 {
+						return struct {
+							visible   bool
+							left, top float32
+						}{}
+					}
+					left := tx - hitSize*0.5
+					top := ty - hitSize*0.5
+					if left < 0 {
+						left = 0
+					} else if left > v.w-hitSize {
+						left = v.w - hitSize
+					}
+					if top < 0 {
+						top = 0
+					} else if top > v.h-hitSize {
+						top = v.h - hitSize
+					}
+					return struct {
+						visible   bool
+						left, top float32
+					}{visible: true, left: left, top: top}
+				})
 
-		// Empty state hint when no geolocated proxy nodes are online yet
-		if len(scene.Clusters) == 0 {
-			ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-				AlignItems(ui.Center).Justify(ui.Center).PassThrough().
-				Children(func() {
-					ui.Row(c).Padding(4, 10, 4, 10).Radius(dsRadiusSM).
-						Background(p.card.Alpha(0.88)).Border(1, p.borderSubtle).
-						Children(func() {
-							ui.Text(c, cat.DashboardMapEmptyHint()).
-								FontSize(dsFontCaption).TextColor(p.textMuted).NoWrap()
+				ui.Show(func() bool { return clPosMemo.Get().visible }, func() {
+					ui.ButtonBase().
+						Key(btnLabel).
+						Label(btnLabel).
+						Tooltip(func() string {
+							cur, ok := clustersSnapMemo.Get().byKey[clKey]
+							if !ok {
+								cur = cl
+							}
+							return formatMapClusterTooltip(cur, a.catalogTracked())
+						}).
+						Style(
+							s.Position(s.Absolute),
+							s.Left(func() s.Length { return s.Px(clPosMemo.Get().left) }),
+							s.Top(func() s.Length { return s.Px(clPosMemo.Get().top) }),
+							s.Width(hitSize), s.Height(hitSize),
+							s.Radius(dsRadiusPill), s.Background(s.Transparent),
+						).
+						OnHover(func(in bool) {
+							if in {
+								a.setDashboardHoveredMap(clKey, "")
+							} else if a.dashboardHoveredMapKey == clKey && a.dashboardHoveredMapNodeID == "" {
+								a.setDashboardHoveredMap("", "")
+							}
+						}).
+						OnClick(func() {
+							if a.dashboardSelectedMapKey == clKey && a.dashboardSelectedMapNodeID == "" {
+								a.setDashboardSelectedMap("", "")
+							} else {
+								a.setDashboardSelectedMap(clKey, "")
+								a.setDashboardSelectedLane("")
+							}
 						})
 				})
-		}
+			})
+		})
 
-		// Minimal translucent frosted controls floating in the top-right corner of the map canvas
+		// Empty state hint when no geolocated proxy nodes are online yet.
+		ui.Show(func() bool { return len(sceneMemo.Get().Clusters) == 0 }, func() {
+			ui.Row().
+				Style(
+					s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
+					s.Align(s.Center), s.Justify(s.Center),
+				).
+				PassThrough(true).
+				Children(func() {
+					ui.Row().Style(
+						s.Padding(4, 10, 4, 10), s.Radius(dsRadiusSM),
+						s.Background(pal.card.Alpha(0.88)),
+						s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+					).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().DashboardMapEmptyHint() }).
+							Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.NoWrap(true))
+					})
+				})
+		})
+
+		// Minimal translucent frosted controls floating in the top-right corner of the map canvas.
 		if !expanded {
-			ui.Row(c.Key(keyPrefix + "-controls")).Absolute().Right(8).Top(8).AlignItems(ui.Center).Gap(4).Children(func() {
-				if cam.Manual {
-					fitBtn := mapGlassIconButton(c, "dash-map-compact-fit-btn", "btn-dash-map-compact-fit", cat.DashboardMapFitView(), iconFitView, false, p)
-					if fitBtn.Clicked() {
+			ui.Row().Key(keyPrefix+"-controls").Style(
+				s.Position(s.Absolute), s.Right(8), s.Top(8), s.Align(s.Center), s.Gap(4),
+			).Children(func() {
+				ui.Show(func() bool { return vpMemo.Get().camManual }, func() {
+					mapGlassIconButton(
+						"dash-map-compact-fit-btn",
+						"btn-dash-map-compact-fit",
+						func() string { return a.catalogTracked().DashboardMapFitView() },
+						iconFitView,
+						nil,
+					).OnClick(func() {
 						cam.reset()
-					}
-				}
-				expandBtn := mapGlassIconButton(c, "dash-map-expand-btn", "btn-dash-expand-map", cat.DashboardMapExpand(), iconExpand, false, p)
-				if expandBtn.Clicked() {
-					a.dashboardMapExpanded = true
-					a.dashboardMapExitsScroll.Y = 0
-					a.dashboardExpandedMapCam.reset()
-				}
+						bumpRev(camRevSig)
+						container.Repaint()
+					})
+				})
+				mapGlassIconButton(
+					"dash-map-expand-btn",
+					"btn-dash-expand-map",
+					func() string { return a.catalogTracked().DashboardMapExpand() },
+					iconExpand,
+					nil,
+				).OnClick(func() {
+					a.setDashboardMapExpanded(true)
+				})
 			})
 		} else {
-			zoomLevel := mapWindowZoomLevel(curWin)
-			innerAspect := float32(worldMapAspect)
-			centerX := float32(0)
-			centerY := float32(0)
-			if hasBounds {
-				innerAspect = max(1, bounds.W-8) / max(1, bounds.H-8)
-				centerX = curVP.X + curVP.W*0.5
-				centerY = curVP.Y + curVP.H*0.5
-			}
-			canZoomIn := zoomLevel < 4.45
-			canZoomOut := curWin != globalMapGeoWindow
+			zoomLevelMemo := ui.NewMemo(func() float32 {
+				return mapWindowZoomLevel(vpMemo.Get().win)
+			})
+			canZoomInFn := func() bool { return zoomLevelMemo.Get() < 4.45 }
+			canZoomOutFn := func() bool { return vpMemo.Get().win != globalMapGeoWindow }
 
-			// Smart Fit button: Focus selected path -> Auto-Fit nodes -> Full Global toggle.
-			focusWin, hasFocusTarget := computeFocusPathMapWindow(scene, selectedKey, selectedNodeID, innerAspect)
-			fitTooltip := cat.DashboardMapFitView()
-			fitAction := func() { cam.reset() }
-			if hasFocusTarget && !mapWindowApproxEqual(curWin, focusWin) {
-				fitTooltip = cat.DashboardMapFocusSelected()
-				fitAction = func() {
-					cam.Manual = true
-					cam.Window = focusWin
-					cam.LastEditAt = time.Time{}
+			fitTooltipFn := func() string {
+				cat := a.catalogTracked()
+				v := vpMemo.Get()
+				innerAspect := float32(worldMapAspect)
+				if v.hasBounds {
+					innerAspect = max(1, v.w-8) / max(1, v.h-8)
 				}
-			} else if cam.Manual {
-				fitTooltip = cat.DashboardMapFitView()
-				fitAction = func() { cam.reset() }
-			} else if curWin != globalMapGeoWindow {
-				fitTooltip = cat.DashboardMapResetGlobal()
-				fitAction = func() {
-					cam.Manual = true
-					cam.Window = globalMapGeoWindow
-					cam.LastEditAt = time.Time{}
+				focusWin, hasFocusTarget := computeFocusPathMapWindow(
+					sceneMemo.Get(),
+					a.sig.dashboardSelectedMapKey.Get(),
+					a.sig.dashboardSelectedMapNodeID.Get(),
+					innerAspect,
+				)
+				if hasFocusTarget && !mapWindowApproxEqual(v.win, focusWin) {
+					return cat.DashboardMapFocusSelected()
 				}
+				if v.camManual {
+					return cat.DashboardMapFitView()
+				}
+				if v.win != globalMapGeoWindow {
+					return cat.DashboardMapResetGlobal()
+				}
+				return cat.DashboardMapFitView()
 			}
 
-			ui.Row(c.Key(keyPrefix + "-controls")).Absolute().Right(10).Top(10).AlignItems(ui.Center).Gap(4).Children(func() {
-				if zoomLevel > 1.05 {
-					zoomPill := ui.ButtonBase(c.Key("dash-map-exp-zoom-pill")).
+			ui.Row().Key(keyPrefix+"-controls").Style(
+				s.Position(s.Absolute), s.Right(10), s.Top(10), s.Align(s.Center), s.Gap(4),
+			).Children(func() {
+				ui.Show(func() bool { return zoomLevelMemo.Get() > 1.05 }, func() {
+					ui.ButtonBase().
+						Key("dash-map-exp-zoom-pill").
 						Label("btn-dash-map-zoom-reset").
-						Height(26).Padding(0, 8, 0, 8).Radius(dsRadiusSM).
+						Tooltip(func() string { return a.catalogTracked().DashboardMapFitView() }).
 						Material(glass.Blur{Radius: 8}).
-						AlignItems(ui.Center).Justify(ui.Center).
-						Tooltip(cat.DashboardMapFitView())
-					pillTint := p.card.Alpha(0.68)
-					pillBorder := p.border.Alpha(0.70)
-					if zoomPill.Pressed() {
-						pillTint = p.elevated.Alpha(0.90)
-						pillBorder = p.border
-					} else if zoomPill.Hovered() {
-						pillTint = p.card.Alpha(0.88)
-						pillBorder = p.border
+						Style(
+							s.Height(26), s.Padding(0, 8, 0, 8), s.Radius(dsRadiusSM),
+							s.Align(s.Center), s.Justify(s.Center),
+							s.Background(pal.card.Alpha(0.68)),
+							s.BorderWidth(1), s.BorderColor(pal.border.Alpha(0.70)),
+							s.Hover(s.Background(pal.card.Alpha(0.88)), s.BorderColor(pal.border)),
+							s.Pressed(s.Background(pal.elevated.Alpha(0.90)), s.BorderColor(pal.border)),
+						).
+						OnClick(func() {
+							cam.reset()
+							bumpRev(camRevSig)
+							container.Repaint()
+						}).
+						Children(func() {
+							ui.Text(func() string { return fmt.Sprintf("%.1f×", zoomLevelMemo.Get()) }).
+								Style(s.Font("monospace"), s.FontSize(10.5), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
+						})
+				})
+
+				mapGlassIconButton(
+					"dash-map-exp-zoom-in",
+					"btn-dash-map-zoom-in",
+					func() string { return a.catalogTracked().DashboardMapZoomIn() },
+					iconPlus,
+					func() bool { return !canZoomInFn() },
+				).OnClick(func() {
+					v := vpMemo.Peek()
+					if !v.hasBounds || mapWindowZoomLevel(v.win) >= 4.45 {
+						return
 					}
-					zoomPill.Children(func() {
-						ui.Row(c).FillHeight().Padding(0, 6, 0, 6).Radius(dsRadiusSM).
-							Background(pillTint).Border(1, pillBorder).
-							AlignItems(ui.Center).Justify(ui.Center).
-							Children(func() {
-								ui.Text(c, fmt.Sprintf("%.1f×", zoomLevel)).
-									Font("monospace").FontSize(10.5).FontWeight(600).FontFeatures("tnum").
-									TextColor(p.textMuted).NoWrap()
-							})
-					})
-					if zoomPill.Clicked() {
+					innerAspect := max(1, v.w-8) / max(1, v.h-8)
+					centerX := v.vp.X + v.vp.W*0.5
+					centerY := v.vp.Y + v.vp.H*0.5
+					cam.Window = zoomMapWindowAt(v.win, v.vp, centerX, centerY, 1.45, innerAspect)
+					cam.Manual = true
+					cam.LastEditAt = time.Time{}
+					bumpRev(camRevSig)
+					container.Repaint()
+				})
+
+				mapGlassIconButton(
+					"dash-map-exp-zoom-out",
+					"btn-dash-map-zoom-out",
+					func() string { return a.catalogTracked().DashboardMapZoomOut() },
+					iconMinus,
+					func() bool { return !canZoomOutFn() },
+				).OnClick(func() {
+					v := vpMemo.Peek()
+					if !v.hasBounds || v.win == globalMapGeoWindow {
+						return
+					}
+					innerAspect := max(1, v.w-8) / max(1, v.h-8)
+					centerX := v.vp.X + v.vp.W*0.5
+					centerY := v.vp.Y + v.vp.H*0.5
+					cam.Window = zoomMapWindowAt(v.win, v.vp, centerX, centerY, 1.0/1.45, innerAspect)
+					cam.Manual = true
+					cam.LastEditAt = time.Time{}
+					bumpRev(camRevSig)
+					container.Repaint()
+				})
+
+				mapGlassIconButton(
+					"dash-map-exp-fit",
+					"btn-dash-map-fit",
+					fitTooltipFn,
+					iconFitView,
+					nil,
+				).OnClick(func() {
+					v := vpMemo.Peek()
+					innerAspect := float32(worldMapAspect)
+					if v.hasBounds {
+						innerAspect = max(1, v.w-8) / max(1, v.h-8)
+					}
+					focusWin, hasFocusTarget := computeFocusPathMapWindow(
+						sceneMemo.Peek(),
+						a.sig.dashboardSelectedMapKey.Peek(),
+						a.sig.dashboardSelectedMapNodeID.Peek(),
+						innerAspect,
+					)
+					if hasFocusTarget && !mapWindowApproxEqual(v.win, focusWin) {
+						cam.Manual = true
+						cam.Window = focusWin
+						cam.LastEditAt = time.Time{}
+					} else if cam.Manual {
+						cam.reset()
+					} else if v.win != globalMapGeoWindow {
+						cam.Manual = true
+						cam.Window = globalMapGeoWindow
+						cam.LastEditAt = time.Time{}
+					} else {
 						cam.reset()
 					}
-				}
-
-				btnIn := mapGlassIconButton(c, "dash-map-exp-zoom-in", "btn-dash-map-zoom-in", cat.DashboardMapZoomIn(), iconPlus, !canZoomIn, p)
-				if canZoomIn && btnIn.Clicked() && hasBounds {
-					cam.Window = zoomMapWindowAt(curWin, curVP, centerX, centerY, 1.45, innerAspect)
-					cam.Manual = true
-					cam.LastEditAt = time.Time{}
-				}
-
-				btnOut := mapGlassIconButton(c, "dash-map-exp-zoom-out", "btn-dash-map-zoom-out", cat.DashboardMapZoomOut(), iconMinus, !canZoomOut, p)
-				if canZoomOut && btnOut.Clicked() && hasBounds {
-					cam.Window = zoomMapWindowAt(curWin, curVP, centerX, centerY, 1.0/1.45, innerAspect)
-					cam.Manual = true
-					cam.LastEditAt = time.Time{}
-				}
-
-				btnFit := mapGlassIconButton(c, "dash-map-exp-fit", "btn-dash-map-fit", fitTooltip, iconFitView, false, p)
-				if btnFit.Clicked() {
-					fitAction()
-				}
+					bumpRev(camRevSig)
+					container.Repaint()
+				})
 			})
 		}
 
-		// Minimal bottom-left precision legend strictly aligned with Overview flow colors (Blue=Download, Green=Upload)
-		hasAnyRelay := false
-		for _, cl := range scene.Clusters {
-			if cl.HasRelay && cl.RelayGeo.Valid {
-				hasAnyRelay = true
-				break
+		// Minimal bottom-left precision legend strictly aligned with Overview flow colors.
+		hasAnyRelayMemo := ui.NewMemo(func() bool {
+			sc := sceneMemo.Get()
+			for _, cl := range sc.Clusters {
+				if cl.HasRelay && cl.RelayGeo.Valid {
+					return true
+				}
 			}
-		}
-		if !hasAnyRelay {
-			for _, nd := range scene.Exits {
+			for _, nd := range sc.Exits {
 				if nd.PlotRelay && nd.EntryGeo.Valid {
-					hasAnyRelay = true
-					break
+					return true
 				}
 			}
-		}
-		ui.Row(c).Absolute().Left(8).Bottom(6).
-			Padding(2, 7, 2, 7).Radius(dsRadiusXS).
-			Background(p.card.Alpha(0.88)).Border(1, p.borderSubtle.Alpha(0.75)).
-			AlignItems(ui.Center).Gap(8).PassThrough().
+			return false
+		})
+
+		ui.Row().
+			Style(
+				s.Position(s.Absolute), s.Left(8), s.Bottom(6),
+				s.Padding(2, 7, 2, 7), s.Radius(dsRadiusXS),
+				s.Background(pal.card.Alpha(0.88)),
+				s.BorderWidth(1), s.BorderColor(pal.borderSubtle.Alpha(0.75)),
+				s.Align(s.Center), s.Gap(8),
+			).
+			PassThrough(true).
 			Children(func() {
-				mapOriginLegendItem(c, p, cat.DashboardMapLegendOrigin())
-				if hasAnyRelay {
-					mapRelayLegendItem(c, p, cat.DashboardMapLegendRelay())
-				}
-				mapLegendItem(c, p.accent, cat.DashboardSpeedDownload(), p.textDim)
-				mapLegendItem(c, p.green, cat.DashboardSpeedUpload(), p.textDim)
-				mapLegendItem(c, p.amber, cat.DashboardMapLegendWarp(), p.textDim)
-				mapLegendItem(c, p.red, cat.DashboardMapLegendFault(), p.textDim)
+				mapOriginLegendItem(func() string { return a.catalogTracked().DashboardMapLegendOrigin() })
+				ui.Show(hasAnyRelayMemo.Get, func() {
+					mapRelayLegendItem(func() string { return a.catalogTracked().DashboardMapLegendRelay() })
+				})
+				mapLegendItem(pal.accent, func() string { return a.catalogTracked().DashboardSpeedDownload() }, pal.textDim)
+				mapLegendItem(pal.green, func() string { return a.catalogTracked().DashboardSpeedUpload() }, pal.textDim)
+				mapLegendItem(pal.amber, func() string { return a.catalogTracked().DashboardMapLegendWarp() }, pal.textDim)
+				mapLegendItem(pal.red, func() string { return a.catalogTracked().DashboardMapLegendFault() }, pal.textDim)
 			})
 	})
 }
 
-func mapGlassIconButton(c *ui.Context, key, label, tooltip string, icon *ui.SVG, disabled bool, p palette) ui.Element {
-	btn := ui.ButtonBase(c.Key(key)).
+func mapGlassIconButton(key, label string, tooltip func() string, icon *ui.SVG, disabled func() bool) ui.Element {
+	btn := ui.ButtonBase().
+		Key(key).
 		Label(label).
-		Size(26, 26).Radius(dsRadiusSM).
+		Tooltip(tooltip).
 		Material(glass.Blur{Radius: 8}).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Tooltip(tooltip)
-
-	tint := p.card.Alpha(0.68)
-	borderCol := p.border.Alpha(0.70)
-	iconCol := p.textMuted
-	if disabled {
-		tint = p.card.Alpha(0.45)
-		borderCol = p.borderSubtle.Alpha(0.55)
-		iconCol = p.textDim.Alpha(0.45)
-	} else if btn.Pressed() {
-		tint = p.elevated.Alpha(0.90)
-		borderCol = p.border
-		iconCol = p.text
-	} else if btn.Hovered() {
-		tint = p.card.Alpha(0.88)
-		borderCol = p.border
-		iconCol = p.text
+		Style(
+			s.Width(26), s.Height(26), s.Radius(dsRadiusSM),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Background(pal.card.Alpha(0.68)),
+			s.BorderWidth(1), s.BorderColor(pal.border.Alpha(0.70)),
+			s.Hover(s.Background(pal.card.Alpha(0.88)), s.BorderColor(pal.border)),
+			s.Pressed(s.Background(pal.elevated.Alpha(0.90)), s.BorderColor(pal.border)),
+		)
+	if disabled != nil {
+		btn.AccessDisabled(disabled).Style(
+			s.Background(func() s.Color {
+				if disabled() {
+					return pal.card.Alpha(0.45)
+				}
+				return pal.card.Alpha(0.68)
+			}),
+			s.BorderColor(func() s.Color {
+				if disabled() {
+					return pal.borderSubtle.Alpha(0.55)
+				}
+				return pal.border.Alpha(0.70)
+			}),
+		)
+		btn.Children(func() {
+			ui.Icon(icon).Style(
+				s.Width(13), s.Height(13),
+				s.TextColor(func() s.Color {
+					if disabled() {
+						return pal.textDim.Alpha(0.45)
+					}
+					return pal.textMuted
+				}),
+			)
+		})
+	} else {
+		btn.Children(func() {
+			ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(pal.textMuted))
+		})
 	}
-	btn.Children(func() {
-		ui.Row(c).Fill().Radius(dsRadiusSM).
-			Background(tint).Border(1, borderCol).
-			AlignItems(ui.Center).Justify(ui.Center).
-			Children(func() {
-				ui.Icon(c, icon).Size(13, 13).TextColor(iconCol)
-			})
-	})
 	return btn
 }
 
-func mapOriginLegendItem(c *ui.Context, p palette, label string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(dsRadiusPill).Background(p.card).Border(1.5, p.text)
-		ui.Text(c, label).FontSize(9.5).TextColor(p.textDim).NoWrap()
+func mapOriginLegendItem(label func() string) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(dsRadiusPill), s.Background(pal.card), s.BorderWidth(1.5), s.BorderColor(pal.text))
+		ui.Text(label).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
 	})
 }
 
-func mapRelayLegendItem(c *ui.Context, p palette, label string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-		ui.Box(c).Size(8, 8).Draw(func(pt *ui.Painter, b ui.Rect) {
+func mapRelayLegendItem(label func() string) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+		ui.Box().Style(s.Width(8), s.Height(8)).Draw(func(pt *ui.Painter, b ui.Rect) {
 			cx := b.X + b.W*0.5
 			cy := b.Y + b.H*0.5
 			dm := new(ui.Path)
 			dm.MoveTo(cx, cy-2.8).LineTo(cx+2.8, cy).LineTo(cx, cy+2.8).LineTo(cx-2.8, cy).Close()
-			pt.FillPath(dm, p.card)
-			pt.StrokePath(dm, 1.3, p.textMuted)
+			pt.FillPath(dm, pal.card)
+			pt.StrokePath(dm, 1.3, pal.textMuted)
 		})
-		ui.Text(c, label).FontSize(9.5).TextColor(p.textDim).NoWrap()
+		ui.Text(label).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
 	})
 }
 
-func mapLegendItem(c *ui.Context, dotCol ui.Color, label string, textCol ui.Color) {
-	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-		ui.Box(c).Size(5, 5).Radius(dsRadiusPill).Background(dotCol)
-		ui.Text(c, label).FontSize(9.5).TextColor(textCol).NoWrap()
+func mapLegendItem(dotCol s.Color, label func() string, textCol s.Color) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+		ui.Box().Style(s.Width(5), s.Height(5), s.Radius(dsRadiusPill), s.Background(dotCol))
+		ui.Text(label).Style(s.FontSize(9.5), s.TextColor(textCol), s.NoWrap(true))
 	})
 }
 
@@ -2520,305 +2750,421 @@ func formatMapClusterTooltip(cl dashboardMapCluster, cat interface {
 // renderDashboardExpandedMapOverlay renders UX 3: the full-workspace panoramic trajectory map
 // paired with a live scrollable Active Exits panel, dismissible via Escape or backdrop click.
 func (a *app) renderDashboardExpandedMapOverlay(
-	c *ui.Context,
-	p palette,
-	speedSnap telemetry.SpeedSnapshot,
-	scene dashboardMapScene,
+	dashMemo *ui.Memo[dashboardPageSnapshot],
+	sceneMemo *ui.Memo[dashboardMapScene],
 ) {
-	cat := a.catalog()
-	ui.Overlay(c, func() {
-		if !a.dashboardMapExpanded {
-			return
-		}
-		backdrop := ui.Box(c.Key("dash-map-expand-backdrop")).
-			Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(p.drawerBackdrop(false)).
-			Transition(ui.ElementTransition{
-				Enter: &ui.Motion{Opacity: 0},
-				Exit:  &ui.Motion{Opacity: 0},
-			})
-		if backdrop.Clicked() {
-			a.dashboardMapExpanded = false
-			a.dashboardExpandedMapCam.reset()
-		}
+	ui.Show(a.sig.dashboardMapExpanded.Get, func() {
+		ui.Overlay(func() {
+			ui.Box().
+				Key("dash-map-expand-backdrop").
+				Style(
+					s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+					s.Background(pal.drawerBackdrop(false)),
+					s.Enter(s.Opacity(0)),
+					s.Exit(s.Opacity(0)),
+					ui.Animate(dsDrawerTransition),
+				).
+				OnClick(func() {
+					a.setDashboardMapExpanded(false)
+				})
 
-		leftInset := float32(208)
-		if a.state.SidebarCollapsed {
-			leftInset = 74
-		}
-
-		ui.Column(c.Key("dash-map-expand-wrap")).
-			Absolute().Top(52).Left(leftInset).Right(18).Bottom(18).
-			AlignItems(ui.Stretch).
-			PassThrough().
-			Children(func() {
-				panel := ui.Column(c.Key("dash-map-expand-panel")).
-					Grow(1).Fill().MinHeight(0).
-					Padding(14, 16, 14, 16).Gap(10).
-					Radius(dsRadiusLG).Background(p.card).
-					Border(1, p.border).Shadow(p.popoverShadow()).
-					Transition(ui.ElementTransition{
-						Enter: &ui.Motion{Opacity: 0, Y: -8},
-						Exit:  &ui.Motion{Opacity: 0, Y: -8},
-					}).
-					Modal()
-				if panel.OverlayShortcut(0, ui.KeyEscape) {
-					a.dashboardMapExpanded = false
-					a.dashboardMapExitsScroll.Y = 0
-					a.dashboardExpandedMapCam.reset()
-				}
-				panel.Children(func() {
-					// Panoramic Header
-					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
-							ui.Text(c, cat.DashboardMapExpandedTitle()).
-								FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
-							ui.Box(c).Size(1, 12).Background(p.borderSubtle).Shrink(0)
-							ui.Text(c, fmt.Sprintf("↓ %s · ↑ %s · %s",
-								formatRateCompact(speedSnap.CurrentDownloadBps),
-								formatRateCompact(speedSnap.CurrentUploadBps),
-								cat.DashboardHeaderActiveConns(int(speedSnap.ActiveConns)),
-							)).Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-								TextColor(p.textMuted).SingleLine().Ellipsis("…")
+			ui.Column().
+				Key("dash-map-expand-wrap").
+				Style(
+					s.Position(s.Absolute), s.Top(52), s.Right(18), s.Bottom(18),
+					s.Left(func() s.Length {
+						if a.sig.sidebarCollapsed.Get() {
+							return s.Px(74)
+						}
+						return s.Px(208)
+					}),
+					s.Align(s.Stretch),
+				).
+				PassThrough(true).
+				Children(func() {
+					panel := ui.Column().
+						Key("dash-map-expand-panel").
+						Style(
+							s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
+							s.Padding(14, 16, 14, 16), s.Gap(10),
+							s.Radius(dsRadiusLG), s.Background(pal.card),
+							s.BorderWidth(1), s.BorderColor(pal.border),
+							s.Shadow(pal.popoverShadow()),
+							s.Enter(s.Opacity(0), s.Y(-8)),
+							s.Exit(s.Opacity(0), s.Y(-8)),
+							ui.Animate(dsDrawerTransition),
+						).
+						Modal().
+						OverlayShortcut(0, ui.KeyEscape, func() {
+							a.setDashboardMapExpanded(false)
 						})
 
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-							if a.dashboardSelectedMapKey != "" {
-								btnClear := dashboardLinkButton(c.Key("dash-map-exp-clear"), p, "btn-dash-clear-lane", cat.DashboardClearFilter())
-								if btnClear.Clicked() {
-									a.dashboardSelectedMapKey = ""
-									a.dashboardSelectedMapNodeID = ""
-								}
-							}
-							btnClose := dashboardLinkButton(c.Key("dash-map-exp-close"), p, "btn-dash-close-map-expand", cat.DashboardMapCollapse())
-							if btnClose.Clicked() {
-								a.dashboardMapExpanded = false
-								a.dashboardMapExitsScroll.Y = 0
-								a.dashboardExpandedMapCam.reset()
-							}
-						})
-					})
+					panel.Children(func() {
+						// Panoramic Header
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
+								ui.Text(func() string { return a.catalogTracked().DashboardMapExpandedTitle() }).
+									Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+								ui.Box().Style(s.Width(1), s.Height(12), s.Background(pal.borderSubtle), s.NoShrink(true))
+								ui.Text(func() string {
+									snap := dashMemo.Get().speedSnap
+									return fmt.Sprintf("↓ %s · ↑ %s · %s",
+										formatRateCompact(snap.CurrentDownloadBps),
+										formatRateCompact(snap.CurrentUploadBps),
+										a.catalogTracked().DashboardHeaderActiveConns(int(snap.ActiveConns)),
+									)
+								}).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+									s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"),
+								)
+							})
 
-					// Body: Wide Interactive World Map | 236px Active Exits Panel
-					ui.Row(c).Grow(1).Fill().MinHeight(0).Gap(12).AlignItems(ui.Stretch).Children(func() {
-						a.renderDashboardTrajectoryMap(c, p, scene, true)
-						a.renderDashboardMapExitsPanel(c, p, scene)
+							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+								ui.Show(func() bool { return a.sig.dashboardSelectedMapKey.Get() != "" }, func() {
+									dashboardLinkButton("btn-dash-clear-lane", func() string { return a.catalogTracked().DashboardClearFilter() }).
+										Key("dash-map-exp-clear").
+										OnClick(func() { a.setDashboardSelectedMap("", "") })
+								})
+								dashboardLinkButton("btn-dash-close-map-expand", func() string { return a.catalogTracked().DashboardMapCollapse() }).
+									Key("dash-map-exp-close").
+									OnClick(func() { a.setDashboardMapExpanded(false) })
+							})
+						})
+
+						// Body: Wide Interactive World Map | 236px Active Exits Panel
+						ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch)).Children(func() {
+							a.renderDashboardTrajectoryMap(sceneMemo, true)
+							a.renderDashboardMapExitsPanel(sceneMemo)
+						})
 					})
 				})
-			})
+		})
 	})
 }
 
-func (a *app) renderDashboardMapExitsPanel(c *ui.Context, p palette, scene dashboardMapScene) {
-	cat := a.catalog()
-	ui.Column(c.Key("dash-map-exits-panel")).
-		Width(236).Shrink(0).FillHeight().MinHeight(0).
-		Padding(10, 12, 10, 12).Radius(dsRadiusMD).
-		Background(p.surface).Border(1, p.borderSubtle).
-		Gap(8).
+func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]) {
+	type exitsSnap struct {
+		exits []dashboardMapExitNode
+		byID  map[string]dashboardMapExitNode
+	}
+	exitsMemo := ui.NewMemoFunc(func() exitsSnap {
+		sc := sceneMemo.Get()
+		byID := make(map[string]dashboardMapExitNode, len(sc.Exits))
+		for _, nd := range sc.Exits {
+			byID[nd.NodeID] = nd
+		}
+		return exitsSnap{exits: sc.Exits, byID: byID}
+	}, nil)
+	exitListMemo := ui.NewMemoFunc(func() []dashboardMapExitNode {
+		return exitsMemo.Get().exits
+	}, nil)
+
+	ui.Column().
+		Key("dash-map-exits-panel").
+		Style(
+			s.Width(236), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0),
+			s.Padding(10, 12, 10, 12), s.Radius(dsRadiusMD),
+			s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+			s.Gap(8),
+		).
 		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Shrink(0).Children(func() {
-				ui.Text(c, cat.DashboardMapExitsTitle()).
-					FontSize(dsFontBody).FontWeight(600).TextColor(p.text).NoWrap()
-				exitCount := len(scene.Exits)
-				if scene.DirectRateBps > 0 || scene.DirectConns > 0 {
-					exitCount++
-				}
-				if scene.TailnetRateBps > 0 || scene.TailnetConns > 0 {
-					exitCount++
-				}
-				ui.Text(c, fmt.Sprintf("%d", exitCount)).
-					Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6), s.NoShrink(true)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardMapExitsTitle() }).
+					Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+				ui.Text(func() string {
+					sc := sceneMemo.Get()
+					exitCount := len(sc.Exits)
+					if sc.DirectRateBps > 0 || sc.DirectConns > 0 {
+						exitCount++
+					}
+					if sc.TailnetRateBps > 0 || sc.TailnetConns > 0 {
+						exitCount++
+					}
+					return fmt.Sprintf("%d", exitCount)
+				}).Style(s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 			})
 
-			ui.Scroll(c.Key("dash-map-exits-scroll")).
-				TrackScroll(&a.dashboardMapExitsScroll).
-				Grow(1).Fill().MinHeight(0).
+			ui.ScrollView().
+				Key("dash-map-exits-scroll").
+				TrackScroll(a.dashboardMapExitsScroll).
+				Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).
 				Children(func() {
-					ui.Column(c).FillWidth().Gap(5).Children(func() {
-						if len(scene.Exits) == 0 && scene.DirectRateBps <= 0 && scene.TailnetRateBps <= 0 {
-							ui.Text(c, cat.DashboardMapEmptyHint()).
-								FontSize(dsFontCaption).TextColor(p.textDim)
-							return
-						}
+					ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+						ui.Show(func() bool {
+							sc := sceneMemo.Get()
+							return len(sc.Exits) == 0 && sc.DirectRateBps <= 0 && sc.TailnetRateBps <= 0
+						}, func() {
+							ui.Text(func() string { return a.catalogTracked().DashboardMapEmptyHint() }).
+								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
+						})
 
-						// Render every running/active exit node individually (unfolded) sorted by live throughput desc.
-						for _, nd := range scene.Exits {
-							isSel := a.dashboardSelectedMapNodeID == nd.NodeID ||
-								(a.dashboardSelectedMapNodeID == "" && a.dashboardSelectedMapKey == nd.ClusterKey)
-							bg := p.card
-							border := p.borderSubtle
-							if isSel {
-								bg = p.accentBg
-								border = p.accent
-							}
-							row := ui.ButtonBase(c.Key("dash-map-exit-" + nd.NodeID)).
-								Label("dash-map-exit-" + nd.NodeID).
-								FillWidth().Padding(7, 8, 7, 8).Radius(dsRadiusSM).
-								Background(bg).Border(1, border)
-							if !isSel {
-								if row.Pressed() {
-									row.Background(p.elevated)
-								} else if row.Hovered() {
-									row.Background(p.cardHover).Border(1, p.border)
+						ui.For(exitListMemo, func(nd dashboardMapExitNode) string { return nd.NodeID }, func(nd dashboardMapExitNode) {
+							nodeID := nd.NodeID
+							ndMemo := ui.NewMemoFunc(func() dashboardMapExitNode {
+								if cur, ok := exitsMemo.Get().byID[nodeID]; ok {
+									return cur
 								}
+								return nd
+							}, nil)
+
+							isSelFn := func() bool {
+								selNode := a.sig.dashboardSelectedMapNodeID.Get()
+								selKey := a.sig.dashboardSelectedMapKey.Get()
+								cur := ndMemo.Get()
+								return selNode == nodeID || (selNode == "" && selKey == cur.ClusterKey)
 							}
-							if row.Hovered() {
-								a.dashboardHoveredMapKey = nd.ClusterKey
-								a.dashboardHoveredMapNodeID = nd.NodeID
-							}
-							if row.Clicked() {
-								if a.dashboardSelectedMapNodeID == nd.NodeID {
-									a.dashboardSelectedMapKey = ""
-									a.dashboardSelectedMapNodeID = ""
-								} else {
-									a.dashboardSelectedMapKey = nd.ClusterKey
-									a.dashboardSelectedMapNodeID = nd.NodeID
-									a.dashboardSelectedLane = ""
-								}
-							}
-							row.Children(func() {
-								ui.Column(c).FillWidth().Gap(3).Children(func() {
-									ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
-										ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
-											renderDashboardRegionBadge(c, p, nd.CountryCode)
-											ui.Text(c, nd.Name).
-												FontSize(dsFontCaption).FontWeight(600).TextColor(p.text).SingleLine().Ellipsis("…")
-										})
-										rateText := "—"
-										rateCol := p.textDim
-										if nd.totalRate() > 0 {
-											rateText = formatRateCompact(nd.totalRate())
-											flow := computeMapArcFlowMode(nd.DownloadBps, nd.UploadBps)
-											rateCol = p.accentText
-											if nd.IsBroken {
-												rateCol = p.redText
-											} else if flow.PrimaryUpload {
-												rateCol = p.greenText
-											}
+
+							rowHovered := ui.NewSignal(false)
+							ui.ButtonBase().
+								Key("dash-map-exit-"+nodeID).
+								Label("dash-map-exit-"+nodeID).
+								Style(
+									s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Radius(dsRadiusSM),
+									s.BorderWidth(1),
+									s.Background(func() s.Color {
+										if isSelFn() {
+											return pal.accentBg
 										}
-										ui.Text(c, rateText).
-											Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
-											TextColor(rateCol).NoWrap().Shrink(0)
-									})
-
-									ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
-										locBase, locWarp := nd.locationParts()
-										if locWarp == "" {
-											ui.Text(c, locBase).FontSize(dsFontMicro).TextColor(p.textMuted).SingleLine().Ellipsis("…")
-										} else {
-											ui.Row(c).AlignItems(ui.Center).Gap(3).MinWidth(0).Shrink(1).Children(func() {
-												if locBase != "" {
-													ui.Text(c, locBase).FontSize(dsFontMicro).TextColor(p.textMuted).NoWrap().Shrink(0)
-												}
-												ui.Text(c, locWarp).FontSize(dsFontMicro).TextColor(p.amberText).SingleLine().Ellipsis("…")
+										if rowHovered.Get() {
+											return pal.cardHover
+										}
+										return pal.card
+									}),
+									s.BorderColor(func() s.Color {
+										if isSelFn() {
+											return pal.accent
+										}
+										if rowHovered.Get() {
+											return pal.border
+										}
+										return pal.borderSubtle
+									}),
+								).
+								OnHover(func(in bool) {
+									rowHovered.Set(in)
+									cur := ndMemo.Peek()
+									if in {
+										a.setDashboardHoveredMap(cur.ClusterKey, nodeID)
+									} else if a.dashboardHoveredMapNodeID == nodeID {
+										a.setDashboardHoveredMap("", "")
+									}
+								}).
+								OnClick(func() {
+									cur := ndMemo.Peek()
+									if a.dashboardSelectedMapNodeID == nodeID {
+										a.setDashboardSelectedMap("", "")
+									} else {
+										a.setDashboardSelectedMap(cur.ClusterKey, nodeID)
+										a.setDashboardSelectedLane("")
+									}
+								}).
+								Children(func() {
+									ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+										ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+											ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+												ui.DynamicOn(func() string { return ndMemo.Get().CountryCode }, func(cc string) {
+													renderDashboardRegionBadge(cc)
+												})
+												ui.Text(func() string { return ndMemo.Get().Name }).
+													Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 											})
-										}
+											ui.Text(func() string {
+												cur := ndMemo.Get()
+												if cur.totalRate() > 0 {
+													return formatRateCompact(cur.totalRate())
+												}
+												return "—"
+											}).Style(
+												s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+												s.TextColor(func() s.Color {
+													cur := ndMemo.Get()
+													if cur.totalRate() <= 0 {
+														return pal.textDim
+													}
+													if cur.IsBroken {
+														return pal.redText
+													}
+													if computeMapArcFlowMode(cur.DownloadBps, cur.UploadBps).PrimaryUpload {
+														return pal.greenText
+													}
+													return pal.accentText
+												}),
+												s.NoWrap(true), s.NoShrink(true),
+											)
+										})
 
-										ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-											if nd.IsBroken {
-												tagPill(c, cat.DashboardMapFaultStatus(), p.redText, p.redBg)
-											}
-											if nd.HasEWMA && nd.EWMAMs > 0 {
-												ui.Text(c, fmt.Sprintf("%dms", nd.EWMAMs)).
-													Font("monospace").FontSize(dsFontMicro).FontFeatures("tnum").
-													TextColor(dashboardLatencyColor(nd.EWMAMs, p)).NoWrap()
-											}
+										ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+											ui.Row().Style(s.Align(s.Center), s.Gap(3), s.MinWidth(0), s.Shrink(1)).Children(func() {
+												ui.Show(func() bool {
+													base, _ := ndMemo.Get().locationParts()
+													return base != ""
+												}, func() {
+													ui.Text(func() string {
+														base, _ := ndMemo.Get().locationParts()
+														return base
+													}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+												})
+												ui.Show(func() bool {
+													_, warpHop := ndMemo.Get().locationParts()
+													return warpHop != ""
+												}, func() {
+													ui.Text(func() string {
+														_, warpHop := ndMemo.Get().locationParts()
+														return warpHop
+													}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.amberText), s.SingleLine(true), s.Ellipsis("…"))
+												})
+											})
+
+											ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+												ui.Show(func() bool { return ndMemo.Get().IsBroken }, func() {
+													tagPill(func() string { return a.catalogTracked().DashboardMapFaultStatus() }, pal.redText, pal.redBg)
+												})
+												ui.Show(func() bool {
+													cur := ndMemo.Get()
+													return cur.HasEWMA && cur.EWMAMs > 0
+												}, func() {
+													ui.Text(func() string { return fmt.Sprintf("%dms", ndMemo.Get().EWMAMs) }).
+														Style(
+															s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"),
+															s.TextColor(func() s.Color { return dashboardLatencyColor(ndMemo.Get().EWMAMs) }),
+															s.NoWrap(true),
+														)
+												})
+											})
 										})
 									})
 								})
-							})
-						}
+						})
 
-						if scene.DirectRateBps > 0 || scene.DirectConns > 0 {
-							a.renderMapLocalExitRow(c, p, scene, false)
-						}
-						if scene.TailnetRateBps > 0 || scene.TailnetConns > 0 {
-							a.renderMapLocalExitRow(c, p, scene, true)
-						}
+						ui.Show(func() bool {
+							sc := sceneMemo.Get()
+							return sc.DirectRateBps > 0 || sc.DirectConns > 0
+						}, func() {
+							a.renderMapLocalExitRow(sceneMemo, false)
+						})
+						ui.Show(func() bool {
+							sc := sceneMemo.Get()
+							return sc.TailnetRateBps > 0 || sc.TailnetConns > 0
+						}, func() {
+							a.renderMapLocalExitRow(sceneMemo, true)
+						})
 					})
 				})
 		})
 }
 
-func (a *app) renderMapLocalExitRow(c *ui.Context, p palette, scene dashboardMapScene, isTailnet bool) {
-	cat := a.catalog()
-	isSel := a.dashboardSelectedMapKey == dashboardMapOriginDirectKey
-	bg := p.card
-	border := p.borderSubtle
-	localFlow := computeMapArcFlowMode(scene.DirectDownloadBps, scene.DirectUploadBps)
-	if isTailnet {
-		localFlow = computeMapArcFlowMode(scene.TailnetDownloadBps, scene.TailnetUploadBps)
-	}
-	rateCol := p.accentText
-	if localFlow.PrimaryUpload {
-		rateCol = p.greenText
-	}
-	if isSel {
-		bg = p.accentBg
-		border = p.accent
-		if localFlow.PrimaryUpload {
-			border = p.green
-		}
-	}
+func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTailnet bool) {
 	key := "dash-map-exit-ORIGIN_DIRECT"
-	regionCode := scene.Origin.CountryCode
-	if regionCode == "" {
-		regionCode = "LAN"
-	}
-	title := cat.DashboardLaneDirect()
-	sub := cat.DashboardMapLegendOrigin()
-	if scene.Origin.City != "" {
-		sub = sub + " · " + scene.Origin.City
-	}
-	rate := scene.DirectRateBps
 	if isTailnet {
 		key = "dash-map-exit-TAILNET"
-		regionCode = "MESH"
-		title = cat.DashboardLaneTailnet()
-		rate = scene.TailnetRateBps
 	}
 
-	row := ui.ButtonBase(c.Key(key)).
+	flowUploadFn := func() bool {
+		sc := sceneMemo.Get()
+		if isTailnet {
+			return computeMapArcFlowMode(sc.TailnetDownloadBps, sc.TailnetUploadBps).PrimaryUpload
+		}
+		return computeMapArcFlowMode(sc.DirectDownloadBps, sc.DirectUploadBps).PrimaryUpload
+	}
+	isSelFn := func() bool { return a.sig.dashboardSelectedMapKey.Get() == dashboardMapOriginDirectKey }
+
+	rowHovered := ui.NewSignal(false)
+	ui.ButtonBase().
+		Key(key).
 		Label(key).
-		FillWidth().Padding(7, 8, 7, 8).Radius(dsRadiusSM).
-		Background(bg).Border(1, border)
-	if !isSel {
-		if row.Pressed() {
-			row.Background(p.elevated)
-		} else if row.Hovered() {
-			row.Background(p.cardHover).Border(1, p.border)
-		}
-	}
-	if row.Hovered() {
-		a.dashboardHoveredMapKey = dashboardMapOriginDirectKey
-	}
-	if row.Clicked() {
-		if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
-			a.dashboardSelectedMapKey = ""
-			a.dashboardSelectedMapNodeID = ""
-		} else {
-			a.dashboardSelectedMapKey = dashboardMapOriginDirectKey
-			a.dashboardSelectedMapNodeID = ""
-			a.dashboardSelectedLane = ""
-		}
-	}
-	row.Children(func() {
-		ui.Column(c).FillWidth().Gap(3).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
-					renderDashboardRegionBadge(c, p, regionCode)
-					ui.Text(c, title).FontSize(dsFontCaption).FontWeight(600).TextColor(p.text).SingleLine().Ellipsis("…")
-				})
-				rateText := "—"
-				if rate > 0 {
-					rateText = formatRateCompact(rate)
+		Style(
+			s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Radius(dsRadiusSM),
+			s.BorderWidth(1),
+			s.Background(func() s.Color {
+				if isSelFn() {
+					return pal.accentBg
 				}
-				ui.Text(c, rateText).
-					Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
-					TextColor(rateCol).NoWrap().Shrink(0)
+				if rowHovered.Get() {
+					return pal.cardHover
+				}
+				return pal.card
+			}),
+			s.BorderColor(func() s.Color {
+				if isSelFn() {
+					if flowUploadFn() {
+						return pal.green
+					}
+					return pal.accent
+				}
+				if rowHovered.Get() {
+					return pal.border
+				}
+				return pal.borderSubtle
+			}),
+		).
+		OnHover(func(in bool) {
+			rowHovered.Set(in)
+			if in {
+				a.setDashboardHoveredMap(dashboardMapOriginDirectKey, "")
+			} else if a.dashboardHoveredMapKey == dashboardMapOriginDirectKey {
+				a.setDashboardHoveredMap("", "")
+			}
+		}).
+		OnClick(func() {
+			if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
+				a.setDashboardSelectedMap("", "")
+			} else {
+				a.setDashboardSelectedMap(dashboardMapOriginDirectKey, "")
+				a.setDashboardSelectedLane("")
+			}
+		}).
+		Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						ui.DynamicOn(func() string {
+							if isTailnet {
+								return "MESH"
+							}
+							cc := sceneMemo.Get().Origin.CountryCode
+							if cc == "" {
+								return "LAN"
+							}
+							return cc
+						}, func(code string) {
+							renderDashboardRegionBadge(code)
+						})
+						ui.Text(func() string {
+							cat := a.catalogTracked()
+							if isTailnet {
+								return cat.DashboardLaneTailnet()
+							}
+							return cat.DashboardLaneDirect()
+						}).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+					})
+					ui.Text(func() string {
+						sc := sceneMemo.Get()
+						rate := sc.DirectRateBps
+						if isTailnet {
+							rate = sc.TailnetRateBps
+						}
+						if rate > 0 {
+							return formatRateCompact(rate)
+						}
+						return "—"
+					}).Style(
+						s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+						s.TextColor(func() s.Color {
+							if flowUploadFn() {
+								return pal.greenText
+							}
+							return pal.accentText
+						}),
+						s.NoWrap(true), s.NoShrink(true),
+					)
+				})
+				ui.Text(func() string {
+					sub := a.catalogTracked().DashboardMapLegendOrigin()
+					if city := sceneMemo.Get().Origin.City; city != "" {
+						return sub + " · " + city
+					}
+					return sub
+				}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
 			})
-			ui.Text(c, sub).FontSize(dsFontMicro).TextColor(p.textMuted).SingleLine().Ellipsis("…")
 		})
-	})
 }

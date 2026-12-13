@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -8,8 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/config"
@@ -89,11 +87,27 @@ func (f *dashboardSelectionFilter) matchesNode(nodeID string) bool {
 }
 
 type fanoutBranchVisual struct {
-	Color  ui.Color
+	Color  s.Color
 	Dashed bool
 	Width  float32
 	Alpha  float32
 	Active bool
+}
+
+type dashboardPageSnapshot struct {
+	speedSnap          telemetry.SpeedSnapshot
+	todayDL            uint64
+	todayUL            uint64
+	poolOnline         int
+	poolTotal          int
+	total24h           int64
+	blocked24h         int64
+	lanes              []dashboardLaneItem
+	lanesByID          map[string]dashboardLaneItem
+	poolNodes          []dashboardPoolNodeItem
+	poolByID           map[string]dashboardPoolNodeItem
+	mapScene           dashboardMapScene
+	unresolvedFailures int
 }
 
 type fanoutLayoutSpec struct {
@@ -456,554 +470,708 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 	return items
 }
 
-func (a *app) dashboardLaneLabelByID(laneID string) string {
-	cat := a.catalog()
-	switch laneID {
-	case "", telemetry.LaneIDFinal:
-		return cat.DashboardLaneFallback()
-	case telemetry.LaneIDTailnet:
-		return cat.DashboardLaneTailnet()
-	}
-	for _, r := range a.state.RoutingRules {
-		if r.ID == laneID {
-			return a.localizedRuleName(r)
+func (a *app) renderDashboardPage() {
+	dashMemo := ui.NewMemoFunc(func() dashboardPageSnapshot {
+		_ = a.sig.telemetryRev.Get()
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.services.Get()
+		_ = a.sig.runningIDs.Get()
+		_ = a.sig.routingRules.Get()
+		_ = a.sig.routingFinal.Get()
+		_ = a.sig.serviceStatusRev.Get()
+		_ = a.sig.gatewayStatusRev.Get()
+		_ = a.sig.trafficMode.Get()
+		_ = a.sig.tailnetRev.Get()
+		_ = a.sig.language.Get()
+		topoView := a.sig.dashboardTopologyView.Get()
+		mapExp := a.sig.dashboardMapExpanded.Get()
+		selMapKey := a.sig.dashboardSelectedMapKey.Get()
+
+		var speedSnap telemetry.SpeedSnapshot
+		var laneStats map[string]telemetry.LaneTrafficStats
+		var outboundStats map[string]telemetry.OutboundTrafficStats
+		var todayDL, todayUL uint64
+		if a.traffic != nil {
+			speedSnap = a.traffic.SpeedSnapshot()
+			laneStats = a.traffic.LaneSnapshot()
+			outboundStats = a.traffic.OutboundTrafficSnapshot()
+			todayDL, todayUL = a.traffic.TodayTotal()
 		}
-	}
-	if a.traffic != nil {
-		if cached := a.traffic.LaneName(laneID); cached != "" {
-			return cached
+
+		var running map[string]bool
+		if a.mgr != nil {
+			running = a.mgr.RunningServiceIDs()
 		}
-	}
-	return laneID
-}
-
-func (a *app) dashboardAppDisplayName(appName string) string {
-	cat := a.catalog()
-	switch appName {
-	case telemetry.AppNameSystem, "":
-		return cat.DashboardAppSystem()
-	case telemetry.AppNameLAN:
-		return cat.DashboardAppLAN()
-	default:
-		return appName
-	}
-}
-
-func (a *app) renderDashboardPage(c *ui.Context, p palette) {
-	cat := a.catalog()
-
-	var speedSnap telemetry.SpeedSnapshot
-	var laneStats map[string]telemetry.LaneTrafficStats
-	var outboundStats map[string]telemetry.OutboundTrafficStats
-	var todayDL, todayUL uint64
-	if a.traffic != nil {
-		speedSnap = a.traffic.SpeedSnapshot()
-		laneStats = a.traffic.LaneSnapshot()
-		outboundStats = a.traffic.OutboundTrafficSnapshot()
-		todayDL, todayUL = a.traffic.TodayTotal()
-	}
-
-	// Reset per-frame map hover before building map nodes and side-panel rows.
-	a.dashboardHoveredMapKey = ""
-	a.dashboardHoveredMapNodeID = ""
-
-	var running map[string]bool
-	if a.mgr != nil {
-		running = a.mgr.RunningServiceIDs()
-	}
-	poolOnline, poolTotal := 0, 0
-	for _, svc := range a.state.Services {
-		if svc.IsBuiltinWarp() {
-			continue
-		}
-		poolTotal++
-		if running[svc.ID] {
-			poolOnline++
-		}
-	}
-
-	var total24h, blocked24h int64
-	if a.blocker != nil && a.blocker.Logger() != nil {
-		total24h, blocked24h = a.blocker.Logger().Get24hStatsSummary(time.Now())
-	}
-
-	lanes := a.buildDashboardLanes(laneStats, running, blocked24h, total24h)
-	poolNodes := a.buildDashboardPoolNodes(running)
-	mapViewActive := a.dashboardTopologyView() == dashboardTopologyViewMap
-
-	var mapScene dashboardMapScene
-	if mapViewActive || a.dashboardMapExpanded || a.dashboardSelectedMapKey != "" {
-		mapScene = a.buildDashboardMapScene(poolNodes, lanes, outboundStats)
-	}
-
-	// Clear stale selected lane or map cluster if its rule/node disappeared.
-	var selectedLane *dashboardLaneItem
-	if a.dashboardSelectedLane != "" {
-		for i := range lanes {
-			if lanes[i].ID == a.dashboardSelectedLane {
-				selectedLane = &lanes[i]
-				break
+		poolOnline, poolTotal := 0, 0
+		for _, svc := range a.state.Services {
+			if svc.IsBuiltinWarp() {
+				continue
+			}
+			poolTotal++
+			if running[svc.ID] {
+				poolOnline++
 			}
 		}
-		if selectedLane == nil {
-			a.dashboardSelectedLane = ""
-		}
-	}
 
-	var selectedMapCluster *dashboardMapCluster
-	originDirectSelected := a.dashboardSelectedMapKey == dashboardMapOriginDirectKey
-	if a.dashboardSelectedMapKey != "" && !originDirectSelected {
-		for i := range mapScene.Clusters {
-			if mapScene.Clusters[i].Key == a.dashboardSelectedMapKey {
-				selectedMapCluster = &mapScene.Clusters[i]
-				break
+		var total24h, blocked24h int64
+		if a.blocker != nil && a.blocker.Logger() != nil {
+			total24h, blocked24h = a.blocker.Logger().Get24hStatsSummary(time.Now())
+		}
+
+		lanes := a.buildDashboardLanes(laneStats, running, blocked24h, total24h)
+		lanesByID := make(map[string]dashboardLaneItem, len(lanes))
+		for _, l := range lanes {
+			lanesByID[l.ID] = l
+		}
+		poolNodes := a.buildDashboardPoolNodes(running)
+		poolByID := make(map[string]dashboardPoolNodeItem, len(poolNodes))
+		for _, pn := range poolNodes {
+			poolByID[pn.Service.ID] = pn
+		}
+
+		var mapScene dashboardMapScene
+		if topoView == dashboardTopologyViewMap || mapExp || selMapKey != "" {
+			mapScene = a.buildDashboardMapScene(poolNodes, lanes, outboundStats)
+		}
+
+		unresolvedFailures := 0
+		if a.failureMonitor != nil {
+			unresolvedFailures = len(a.failureMonitor.ListUnresolved())
+		}
+
+		return dashboardPageSnapshot{
+			speedSnap:          speedSnap,
+			todayDL:            todayDL,
+			todayUL:            todayUL,
+			poolOnline:         poolOnline,
+			poolTotal:          poolTotal,
+			total24h:           total24h,
+			blocked24h:         blocked24h,
+			lanes:              lanes,
+			lanesByID:          lanesByID,
+			poolNodes:          poolNodes,
+			poolByID:           poolByID,
+			mapScene:           mapScene,
+			unresolvedFailures: unresolvedFailures,
+		}
+	}, nil)
+
+	sceneMemo := ui.NewMemoFunc(func() dashboardMapScene {
+		return dashMemo.Get().mapScene
+	}, nil)
+
+	// Purely derive active cross-filter selection; clear stale selections in Watch rather than during memo evaluation.
+	ui.WatchFunc(dashMemo.Get, func(snap, _ dashboardPageSnapshot) {
+		if selLane := a.sig.dashboardSelectedLane.Peek(); selLane != "" {
+			if _, ok := snap.lanesByID[selLane]; !ok {
+				a.setDashboardSelectedLane("")
 			}
 		}
-		if selectedMapCluster == nil {
-			a.dashboardSelectedMapKey = ""
-		}
-	}
-
-	var selFilter *dashboardSelectionFilter
-	if selectedLane != nil {
-		nodeSet := make(map[string]bool, len(selectedLane.CandidateNodeID))
-		for _, id := range selectedLane.CandidateNodeID {
-			nodeSet[id] = true
-		}
-		selFilter = &dashboardSelectionFilter{
-			Label:   selectedLane.Name,
-			LaneIDs: map[string]bool{selectedLane.ID: true},
-			NodeIDs: nodeSet,
-		}
-	} else if originDirectSelected {
-		laneSet := make(map[string]bool, len(mapScene.DirectLaneIDs)+len(mapScene.TailnetLaneIDs))
-		for _, id := range mapScene.DirectLaneIDs {
-			laneSet[id] = true
-		}
-		for _, id := range mapScene.TailnetLaneIDs {
-			laneSet[id] = true
-		}
-		label := cat.DashboardLaneDirect()
-		if mapScene.Origin.City != "" {
-			label = label + " · " + mapScene.Origin.City
-		}
-		selFilter = &dashboardSelectionFilter{
-			Label:   label,
-			LaneIDs: laneSet,
-		}
-	} else if selectedMapCluster != nil {
-		laneSet := make(map[string]bool, len(selectedMapCluster.LaneIDs))
-		nodeSet := make(map[string]bool, len(selectedMapCluster.NodeIDs))
-		label := selectedMapCluster.displayName()
-		if a.dashboardSelectedMapNodeID != "" {
-			matchedSingle := false
-			for _, en := range selectedMapCluster.Nodes {
-				if en.NodeID == a.dashboardSelectedMapNodeID {
-					matchedSingle = true
-					label = en.Name
-					nodeSet[en.NodeID] = true
-					for _, lid := range en.LaneIDs {
-						laneSet[lid] = true
-					}
+		selMapKey := a.sig.dashboardSelectedMapKey.Peek()
+		selMapNode := a.sig.dashboardSelectedMapNodeID.Peek()
+		if selMapKey != "" && selMapKey != dashboardMapOriginDirectKey {
+			var foundCluster *dashboardMapCluster
+			for i := range snap.mapScene.Clusters {
+				if snap.mapScene.Clusters[i].Key == selMapKey {
+					foundCluster = &snap.mapScene.Clusters[i]
 					break
 				}
 			}
-			if !matchedSingle {
-				a.dashboardSelectedMapNodeID = ""
+			if foundCluster == nil {
+				a.setDashboardSelectedMap("", "")
+			} else if selMapNode != "" {
+				matched := false
+				for _, en := range foundCluster.Nodes {
+					if en.NodeID == selMapNode {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					a.setDashboardSelectedMap(selMapKey, "")
+				}
 			}
 		}
-		if a.dashboardSelectedMapNodeID == "" {
-			for _, id := range selectedMapCluster.LaneIDs {
+	}, nil)
+
+	selFilterMemo := ui.NewMemoFunc(func() *dashboardSelectionFilter {
+		snap := dashMemo.Get()
+		cat := a.catalogTracked()
+		selLaneID := a.sig.dashboardSelectedLane.Get()
+		selMapKey := a.sig.dashboardSelectedMapKey.Get()
+		selMapNodeID := a.sig.dashboardSelectedMapNodeID.Get()
+
+		if selLaneID != "" {
+			if lane, ok := snap.lanesByID[selLaneID]; ok {
+				nodeSet := make(map[string]bool, len(lane.CandidateNodeID))
+				for _, id := range lane.CandidateNodeID {
+					nodeSet[id] = true
+				}
+				return &dashboardSelectionFilter{
+					Label:   lane.Name,
+					LaneIDs: map[string]bool{lane.ID: true},
+					NodeIDs: nodeSet,
+				}
+			}
+		}
+		if selMapKey == dashboardMapOriginDirectKey {
+			laneSet := make(map[string]bool, len(snap.mapScene.DirectLaneIDs)+len(snap.mapScene.TailnetLaneIDs))
+			for _, id := range snap.mapScene.DirectLaneIDs {
 				laneSet[id] = true
 			}
-			for _, id := range selectedMapCluster.NodeIDs {
-				nodeSet[id] = true
+			for _, id := range snap.mapScene.TailnetLaneIDs {
+				laneSet[id] = true
+			}
+			label := cat.DashboardLaneDirect()
+			if snap.mapScene.Origin.City != "" {
+				label = label + " · " + snap.mapScene.Origin.City
+			}
+			return &dashboardSelectionFilter{
+				Label:   label,
+				LaneIDs: laneSet,
 			}
 		}
-		selFilter = &dashboardSelectionFilter{
-			Label:   label,
-			LaneIDs: laneSet,
-			NodeIDs: nodeSet,
+		if selMapKey != "" {
+			for i := range snap.mapScene.Clusters {
+				cl := &snap.mapScene.Clusters[i]
+				if cl.Key != selMapKey {
+					continue
+				}
+				laneSet := make(map[string]bool, len(cl.LaneIDs))
+				nodeSet := make(map[string]bool, len(cl.NodeIDs))
+				label := cl.displayName()
+				matchedSingle := false
+				if selMapNodeID != "" {
+					for _, en := range cl.Nodes {
+						if en.NodeID == selMapNodeID {
+							matchedSingle = true
+							label = en.Name
+							nodeSet[en.NodeID] = true
+							for _, lid := range en.LaneIDs {
+								laneSet[lid] = true
+							}
+							break
+						}
+					}
+				}
+				if !matchedSingle {
+					for _, id := range cl.LaneIDs {
+						laneSet[id] = true
+					}
+					for _, id := range cl.NodeIDs {
+						nodeSet[id] = true
+					}
+				}
+				return &dashboardSelectionFilter{
+					Label:   label,
+					LaneIDs: laneSet,
+					NodeIDs: nodeSet,
+				}
+			}
 		}
-	}
+		return nil
+	}, nil)
 
-	unresolvedFailures := 0
-	if a.failureMonitor != nil {
-		unresolvedFailures = len(a.failureMonitor.ListUnresolved())
-	}
-
-	ui.Column(c.Key("dashboard-page")).Grow(1).Fill().MinHeight(0).Children(func() {
+	ui.Column().Key("dashboard-page").Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		// Page Header: Title + lightweight global summary | on-demand anomaly capsule when failures exist
-		var headerRight func()
-		if unresolvedFailures > 0 {
-			headerRight = func() {
-				btn := ui.ButtonBase(c.Key("btn-dash-open-failures")).
-					Label("btn-dash-open-failures").
-					AlignItems(ui.Center).Gap(6).
-					Height(26).Padding(0, 10, 0, 9).Radius(dsRadiusPill).
-					Background(p.redBg).Border(1, p.red.Alpha(0.28))
-				if btn.Pressed() {
-					btn.Background(p.red.Alpha(0.22))
-				} else if btn.Hovered() {
-					btn.Background(p.red.Alpha(0.16)).Border(1, p.red.Alpha(0.45))
-				}
-				btn.Children(func() {
-					ui.Icon(c, iconAlert).Size(12, 12).TextColor(p.redText)
-					ui.Text(c, cat.DashboardFailureAlertPill(unresolvedFailures)).
-						FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").TextColor(p.redText).NoWrap()
-				})
-				if btn.Clicked() {
-					a.dashboardFailureDrawerOpen = !a.dashboardFailureDrawerOpen
-					a.dashboardFailureScroll.Y = 0
-				}
-			}
-		}
-
-		dsPageHeader(c, p, "dashboard-header", false, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
-				dsPageTitle(c, p, cat.NavDashboard())
-				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
-					btnConns := ui.ButtonBase(c.Key("btn-dash-open-active-conns")).
+		dsPageHeader("dashboard-header", false, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				dsPageTitle(func() string { return a.catalogTracked().NavDashboard() })
+				ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
+					ui.ButtonBase().
+						Key("btn-dash-open-active-conns").
 						Label("btn-dash-open-active-conns").
-						Padding(2, 6, 2, 6).Radius(dsRadiusXS).
-						Background(ui.Transparent).
-						Tooltip(cat.DashboardHeaderActiveConnsTooltip())
-					connFg := p.textMuted
-					if btnConns.Pressed() {
-						btnConns.Background(p.borderSubtle)
-						connFg = p.accentText
-					} else if btnConns.Hovered() {
-						btnConns.Background(p.elevated)
-						connFg = p.accentText
-					}
-					btnConns.Children(func() {
-						ui.Text(c, cat.DashboardHeaderActiveConns(int(speedSnap.ActiveConns))).
-							FontSize(dsFontBody).FontFeatures("tnum").TextColor(connFg).NoWrap()
-					})
-					if btnConns.Clicked() {
-						a.insightsSubTab = 2
-						a.insightsConnsPaused = false
-						a.insightsConnsFrozen = nil
-						a.insightsConnsScroll.Y = 0
-						a.activeTab = TabInsights
-					}
+						Tooltip(func() string { return a.catalogTracked().DashboardHeaderActiveConnsTooltip() }).
+						Style(
+							s.Padding(2, 6, 2, 6), s.Radius(dsRadiusXS),
+							s.Background(s.Transparent), s.TextColor(pal.textMuted),
+							s.Hover(s.Background(pal.elevated), s.TextColor(pal.accentText)),
+							s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.accentText)),
+						).
+						OnClick(func() {
+							a.setInsightsSubTab(2)
+							a.insightsConnsPaused = false
+							if a.sig.insightsConnsPaused != nil {
+								a.sig.insightsConnsPaused.Set(false)
+							}
+							a.insightsConnsFrozen = nil
+							if a.insightsConnsScroll != nil {
+								a.insightsConnsScroll.ScrollTo(0, 0)
+							}
+							a.setActiveTab(TabInsights)
+						}).
+						Children(func() {
+							ui.Text(func() string {
+								return a.catalogTracked().DashboardHeaderActiveConns(int(dashMemo.Get().speedSnap.ActiveConns))
+							}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.NoWrap(true))
+						})
 
-					ui.Text(c, "·").FontSize(dsFontBody).TextColor(p.textDim).NoWrap()
-					restParts := []string{
-						cat.DashboardHeaderTodayTotal(formatBytesCompact(todayDL + todayUL)),
-						cat.DashboardHeaderPool(poolOnline, poolTotal),
-					}
-					ui.Text(c, strings.Join(restParts, " · ")).
-						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
+					ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(func() string {
+						snap := dashMemo.Get()
+						cat := a.catalogTracked()
+						return cat.DashboardHeaderTodayTotal(formatBytesCompact(snap.todayDL+snap.todayUL)) +
+							" · " + cat.DashboardHeaderPool(snap.poolOnline, snap.poolTotal)
+					}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
 				})
 			})
-		}, headerRight)
+		}, func() {
+			ui.Show(func() bool { return dashMemo.Get().unresolvedFailures > 0 }, func() {
+				ui.ButtonBase().
+					Key("btn-dash-open-failures").
+					Label("btn-dash-open-failures").
+					Style(
+						s.Align(s.Center), s.Gap(6),
+						s.Height(26), s.Padding(0, 10, 0, 9), s.Radius(dsRadiusPill),
+						s.Background(pal.redBg), s.BorderWidth(1), s.BorderColor(pal.red.Alpha(0.28)),
+						s.Hover(s.Background(pal.red.Alpha(0.16)), s.BorderColor(pal.red.Alpha(0.45))),
+						s.Pressed(s.Background(pal.red.Alpha(0.22))),
+					).
+					OnClick(func() {
+						a.setDashboardFailureDrawerOpen(!a.dashboardFailureDrawerOpen)
+					}).
+					Children(func() {
+						ui.Icon(iconAlert).Style(s.Width(12), s.Height(12), s.TextColor(pal.redText))
+						ui.Text(func() string {
+							return a.catalogTracked().DashboardFailureAlertPill(dashMemo.Get().unresolvedFailures)
+						}).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.redText), s.NoWrap(true))
+					})
+			})
+		})
 
 		// Main dashboard workspace: 1 (Topology + Sparkline Hub) + 1x2 (App Traffic | Proxy Pool)
-		ui.Column(c.Key("dashboard-body")).
-			Grow(1).Fill().MinHeight(0).
-			Background(p.bg).
-			Padding(16, 20, 18, 20).Gap(14).
+		ui.Column().
+			Key("dashboard-body").
+			Style(
+				s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
+				s.Background(pal.bg),
+				s.Padding(16, 20, 18, 20), s.Gap(14),
+			).
 			Children(func() {
-				// 1. Top Module: Left-to-Right Fan-Out Multi-Lane Topology / Global Trajectory Map with integrated 60s Sparkline Hub
-				a.renderDashboardTopologyCard(c, p, speedSnap, lanes, mapScene, total24h, blocked24h, false)
+				a.renderDashboardTopologyCard(dashMemo, sceneMemo, false)
 
-				// 2. Lower Module: Spacious 1x2 Primary Tables (Historical App Traffic | Proxy Pool EWMA Scoring)
-				ui.Row(c.Key("dashboard-lower-row")).Grow(1).MinHeight(220).FillWidth().AlignItems(ui.Stretch).Gap(14).Children(func() {
-					a.renderDashboardAppTrafficCard(c, p, selFilter)
-					a.renderDashboardEwmaTableCard(c, p, poolNodes, poolTotal, selFilter)
-				})
+				ui.Row().
+					Key("dashboard-lower-row").
+					Style(s.Grow(1), s.MinHeight(220), s.Width(s.Fill), s.Align(s.Stretch), s.Gap(14)).
+					Children(func() {
+						a.renderDashboardAppTrafficCard(selFilterMemo)
+						a.renderDashboardEwmaTableCard(dashMemo, selFilterMemo)
+					})
 			})
 	})
 
 	// Expanded full-workspace overlays when user unfolds stacked lanes or expands global trajectory map
-	a.renderDashboardExpandedOverlay(c, p, speedSnap, lanes, mapScene, total24h, blocked24h)
-	a.renderDashboardExpandedMapOverlay(c, p, speedSnap, mapScene)
+	a.renderDashboardExpandedOverlay(dashMemo, sceneMemo)
+	a.renderDashboardExpandedMapOverlay(dashMemo, sceneMemo)
 }
 
 func (a *app) renderDashboardExpandedOverlay(
-	c *ui.Context,
-	p palette,
-	speedSnap telemetry.SpeedSnapshot,
-	lanes []dashboardLaneItem,
-	mapScene dashboardMapScene,
-	total24h, blocked24h int64,
+	dashMemo *ui.Memo[dashboardPageSnapshot],
+	sceneMemo *ui.Memo[dashboardMapScene],
 ) {
-	ui.Overlay(c, func() {
-		if !a.dashboardLanesExpanded {
-			return
-		}
-		backdrop := ui.Box(c.Key("dash-expand-backdrop")).
-			Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(p.drawerBackdrop(false)).
-			Transition(ui.ElementTransition{
-				Enter: &ui.Motion{Opacity: 0},
-				Exit:  &ui.Motion{Opacity: 0},
-			})
-		if backdrop.Clicked() {
-			a.dashboardLanesExpanded = false
-		}
+	ui.Show(a.sig.dashboardLanesExpanded.Get, func() {
+		ui.Overlay(func() {
+			ui.Box().
+				Key("dash-expand-backdrop").
+				Style(
+					s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+					s.Background(pal.drawerBackdrop(false)),
+					s.Enter(s.Opacity(0)),
+					s.Exit(s.Opacity(0)),
+					ui.Animate(dsDrawerTransition),
+				).
+				OnClick(func() { a.setDashboardLanesExpanded(false) })
 
-		leftInset := float32(208)
-		if a.state.SidebarCollapsed {
-			leftInset = 74
-		}
-		// Compute tight natural card height for all lanes so the expanded topology floats
-		// vertically centered in the workspace and caps cleanly to 100% viewport height with scroll.
-		contentH := float32(len(lanes))*dashExpandedRowH + float32(max(0, len(lanes)-1))*dashExpandedRowGap
-		bodyH := contentH
-		if bodyH < 196 {
-			bodyH = 196
-		}
-		idealCardH := bodyH + 64 // header (~22px) + card vertical padding (28px) + gap (10px) + borders/slack (4px)
+			ui.Column().
+				Key("dash-expand-wrap").
+				Style(
+					s.Position(s.Absolute), s.Top(52), s.Right(18), s.Bottom(18),
+					s.Left(func() s.Length {
+						if a.sig.sidebarCollapsed.Get() {
+							return s.Px(74)
+						}
+						return s.Px(208)
+					}),
+					s.Justify(s.Center), s.Align(s.Stretch),
+				).
+				PassThrough(true).
+				Children(func() {
+					panel := ui.Column().
+						Key("dash-expand-panel").
+						Style(
+							s.Width(s.Fill),
+							s.Height(func() s.Length {
+								n := len(dashMemo.Get().lanes)
+								contentH := float32(n)*dashExpandedRowH + float32(max(0, n-1))*dashExpandedRowGap
+								if contentH < 196 {
+									contentH = 196
+								}
+								return s.Px(contentH + 64)
+							}),
+							s.MaxHeight(s.Percent(100)),
+							s.Enter(s.Opacity(0), s.Y(-8)),
+							s.Exit(s.Opacity(0), s.Y(-8)),
+							ui.Animate(dsDrawerTransition),
+						).
+						Modal().
+						OverlayShortcut(0, ui.KeyEscape, func() {
+							a.setDashboardLanesExpanded(false)
+						})
 
-		ui.Column(c.Key("dash-expand-wrap")).
-			Absolute().Top(52).Left(leftInset).Right(18).Bottom(18).
-			Justify(ui.Center).AlignItems(ui.Stretch).
-			PassThrough().
-			Children(func() {
-				panel := ui.Column(c.Key("dash-expand-panel")).
-					FillWidth().Height(idealCardH).MaxHeightPercent(100).
-					Transition(ui.ElementTransition{
-						Enter: &ui.Motion{Opacity: 0, Y: -8},
-						Exit:  &ui.Motion{Opacity: 0, Y: -8},
-					}).
-					Modal()
-				if panel.OverlayShortcut(0, ui.KeyEscape) {
-					a.dashboardLanesExpanded = false
-					a.dashboardExpandedScroll.Y = 0
-				}
-				panel.Children(func() {
-					a.renderDashboardTopologyCard(c, p, speedSnap, lanes, mapScene, total24h, blocked24h, true)
+					panel.Children(func() {
+						a.renderDashboardTopologyCard(dashMemo, sceneMemo, true)
+					})
 				})
-			})
+		})
 	})
 }
 
 func (a *app) renderDashboardTopologyCard(
-	c *ui.Context,
-	p palette,
-	speedSnap telemetry.SpeedSnapshot,
-	lanes []dashboardLaneItem,
-	mapScene dashboardMapScene,
-	total24h, blocked24h int64,
+	dashMemo *ui.Memo[dashboardPageSnapshot],
+	sceneMemo *ui.Memo[dashboardMapScene],
 	expanded bool,
 ) {
-	cat := a.catalog()
 	key := "dash-topology-card"
 	if expanded {
 		key = "dash-topology-card-expanded"
 	}
-	showMap := !expanded && a.dashboardTopologyView() == dashboardTopologyViewMap
 
-	blockRate := 0.0
-	if total24h > 0 {
-		blockRate = float64(blocked24h) / float64(total24h) * 100.0
-	}
-	blockCol := p.textMuted
-	if blocked24h > 0 {
-		blockCol = p.redText
+	showMapFn := func() bool {
+		return !expanded && a.sig.dashboardTopologyView.Get() == dashboardTopologyViewMap
 	}
 
-	card := ui.Column(c.Key(key)).
-		FillWidth().Padding(14, 16, 14, 16).Gap(10).
-		Radius(dsRadiusLG).Background(p.card)
+	hasStackMemo := ui.NewMemo(func() bool {
+		return len(dashMemo.Get().lanes) > dashboardVisibleLanes
+	})
+	visibleLanesMemo := ui.NewMemoFunc(func() []dashboardLaneItem {
+		lanes := dashMemo.Get().lanes
+		if !expanded && len(lanes) > dashboardVisibleLanes {
+			return lanes[:dashboardVisibleLanes]
+		}
+		return lanes
+	}, nil)
+	stackedLanesMemo := ui.NewMemoFunc(func() []dashboardLaneItem {
+		lanes := dashMemo.Get().lanes
+		if !expanded && len(lanes) > dashboardVisibleLanes {
+			return lanes[dashboardVisibleLanes:]
+		}
+		return nil
+	}, nil)
+
+	cardStyle := s.Of(
+		s.Width(s.Fill), s.Padding(14, 16, 14, 16), s.Gap(10),
+		s.Radius(dsRadiusLG), s.Background(pal.card), s.BorderWidth(1),
+	)
 	if expanded {
-		card.Grow(1).FillHeight().MinHeight(0).Border(1, p.border).Shadow(p.popoverShadow())
+		cardStyle = s.Of(cardStyle, s.Grow(1), s.Height(s.Fill), s.MinHeight(0), s.BorderColor(pal.border), s.Shadow(pal.popoverShadow()))
 	} else {
-		card.Height(248).Border(1, p.cardBorder()).Shadow(p.cardShadow()).Shrink(0)
+		cardStyle = s.Of(cardStyle, s.Height(248), s.BorderColor(pal.cardBorder()), s.Shadow(pal.cardShadow()), s.NoShrink(true))
 	}
 
-	hasStack := len(lanes) > dashboardVisibleLanes
-	visible := lanes
-	var stacked []dashboardLaneItem
-	if !expanded && hasStack {
-		visible = lanes[:dashboardVisibleLanes]
-		stacked = lanes[dashboardVisibleLanes:]
+	activePillShadow := s.BoxShadow{
+		Y: 1, Blur: 2,
+		Color: s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(0, 0, 0, 0.28)),
 	}
 
-	card.Children(func() {
-		// Card Header: [Routing | Global Map] segmented switcher (top-left) | lightweight DNS & 24h block summary | contextual clear/collapse
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Shrink(1).Children(func() {
+	ui.Column().Key(key).Style(cardStyle).Children(func() {
+		// Card Header
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
 				if expanded {
-					ui.Text(c, cat.DashboardTopologyTitle()).
-						FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap().
-						Tooltip(cat.DashboardTopologyHint())
+					ui.Text(func() string { return a.catalogTracked().DashboardTopologyTitle() }).
+						Tooltip(func() string { return a.catalogTracked().DashboardTopologyHint() }).
+						Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 				} else {
-					ui.Row(c.Key("dash-topology-view-toggle")).
-						Padding(2, 2, 2, 2).Radius(dsRadiusSM).
-						Background(p.elevated).Border(1, p.borderSubtle).
-						AlignItems(ui.Center).Gap(2).Shrink(0).
-						Children(func() {
-							renderViewOpt := func(optKey, a11yLabel, title, tip string, active bool, targetView string) {
-								btn := ui.ButtonBase(c.Key(optKey)).
-									Label(a11yLabel).
-									Padding(2, 9, 2, 9).Radius(dsRadiusXS).
-									AlignItems(ui.Center).Justify(ui.Center)
-								if tip != "" {
-									btn.Tooltip(tip)
-								}
-								fg := p.textMuted
-								if active {
-									if p.dark {
-										btn.Background(p.card).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.28))
-									} else {
-										btn.Background(p.card).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
-									}
-									fg = p.text
-								} else {
-									btn.Background(ui.Transparent)
-									if btn.Hovered() {
-										fg = p.text
-									}
-								}
-								btn.Children(func() {
-									ui.Text(c, title).FontSize(dsFontCaption).FontWeight(600).TextColor(fg).NoWrap()
-								})
-								if btn.Clicked() {
-									a.setDashboardTopologyView(targetView)
-								}
+					ui.Row().Key("dash-topology-view-toggle").Style(
+						s.Padding(2, 2, 2, 2), s.Radius(dsRadiusSM),
+						s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+						s.Align(s.Center), s.Gap(2), s.NoShrink(true),
+					).Children(func() {
+						renderViewOpt := func(optKey, a11yLabel string, titleFn, tipFn func() string, activeFn func() bool, targetView string) {
+							btn := ui.ButtonBase().
+								Key(optKey).
+								Label(a11yLabel).
+								Style(
+									s.Padding(2, 9, 2, 9), s.Radius(dsRadiusXS),
+									s.Align(s.Center), s.Justify(s.Center),
+									s.Background(func() s.Color {
+										if activeFn() {
+											return pal.card
+										}
+										return s.Transparent
+									}),
+									s.Shadow(func() s.BoxShadow {
+										if activeFn() {
+											return activePillShadow
+										}
+										return s.BoxShadow{}
+									}),
+									s.TextColor(func() s.Color {
+										if activeFn() {
+											return pal.text
+										}
+										return pal.textMuted
+									}),
+									s.Hover(s.TextColor(pal.text)),
+								).
+								OnClick(func() { a.setDashboardTopologyView(targetView) })
+							if tipFn != nil {
+								btn.Tooltip(tipFn)
 							}
-							renderViewOpt("dash-view-lanes", "btn-dash-view-lanes", cat.DashboardTopologyViewLanes(), cat.DashboardTopologyHint(), !showMap, dashboardTopologyViewLanes)
-							renderViewOpt("dash-view-map", "btn-dash-view-map", cat.DashboardTopologyViewMap(), "", showMap, dashboardTopologyViewMap)
-						})
+							btn.Children(func() {
+								ui.Text(titleFn).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.NoWrap(true))
+							})
+						}
+						renderViewOpt(
+							"dash-view-lanes", "btn-dash-view-lanes",
+							func() string { return a.catalogTracked().DashboardTopologyViewLanes() },
+							func() string { return a.catalogTracked().DashboardTopologyHint() },
+							func() bool { return !showMapFn() },
+							dashboardTopologyViewLanes,
+						)
+						renderViewOpt(
+							"dash-view-map", "btn-dash-view-map",
+							func() string { return a.catalogTracked().DashboardTopologyViewMap() },
+							nil,
+							showMapFn,
+							dashboardTopologyViewMap,
+						)
+					})
 				}
-				ui.Box(c).Size(1, 12).Background(p.borderSubtle).Shrink(0)
-				ui.Row(c).AlignItems(ui.Center).Gap(5).MinWidth(0).Shrink(1).Children(func() {
-					ui.Text(c, cat.DashboardHubDNSLabel()).FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
-					ui.Text(c, cat.DashboardHubDNSValue()).FontSize(dsFontCaption).FontWeight(500).TextColor(p.textMuted).NoWrap()
-					ui.Text(c, "·").FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
-					ui.Text(c, cat.DashboardHubBlockedLabel()).FontSize(dsFontCaption).TextColor(p.textDim).NoWrap()
-					ui.Text(c, fmt.Sprintf("%s (%.1f%%)", formatCompactInt(blocked24h), blockRate)).
-						Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
-						TextColor(blockCol).SingleLine().Ellipsis("…")
+
+				ui.Box().Style(s.Width(1), s.Height(12), s.Background(pal.borderSubtle), s.NoShrink(true))
+				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.MinWidth(0), s.Shrink(1)).Children(func() {
+					ui.Text(func() string { return a.catalogTracked().DashboardHubDNSLabel() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(func() string { return a.catalogTracked().DashboardHubDNSValue() }).Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+					ui.Text("·").Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(func() string { return a.catalogTracked().DashboardHubBlockedLabel() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim), s.NoWrap(true))
+					ui.Text(func() string {
+						snap := dashMemo.Get()
+						blockRate := 0.0
+						if snap.total24h > 0 {
+							blockRate = float64(snap.blocked24h) / float64(snap.total24h) * 100.0
+						}
+						return fmt.Sprintf("%s (%.1f%%)", formatCompactInt(snap.blocked24h), blockRate)
+					}).Style(
+						s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+						s.TextColor(func() s.Color {
+							if dashMemo.Get().blocked24h > 0 {
+								return pal.redText
+							}
+							return pal.textMuted
+						}),
+						s.SingleLine(true), s.Ellipsis("…"),
+					)
 				})
 			})
 
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-				if a.dashboardSelectedLane != "" || a.dashboardSelectedMapKey != "" {
-					btnReset := dashboardLinkButton(c.Key(key+"-reset"), p, "btn-dash-clear-lane", cat.DashboardClearFilter())
-					if btnReset.Clicked() {
-						a.dashboardSelectedLane = ""
-						a.dashboardSelectedMapKey = ""
-						a.dashboardSelectedMapNodeID = ""
-					}
-				}
-				if expanded && hasStack {
-					btnToggle := dashboardLinkButton(c.Key(key+"-toggle"), p, "btn-dash-toggle-expand", cat.DashboardCollapseStack())
-					if btnToggle.Clicked() {
-						a.dashboardLanesExpanded = false
-						a.dashboardExpandedScroll.Y = 0
-					}
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				ui.Show(func() bool {
+					return a.sig.dashboardSelectedLane.Get() != "" || a.sig.dashboardSelectedMapKey.Get() != ""
+				}, func() {
+					dashboardLinkButton("btn-dash-clear-lane", func() string { return a.catalogTracked().DashboardClearFilter() }).
+						Key(key + "-reset").
+						OnClick(func() {
+							a.setDashboardSelectedLane("")
+							a.setDashboardSelectedMap("", "")
+						})
+				})
+				if expanded {
+					ui.Show(hasStackMemo.Get, func() {
+						dashboardLinkButton("btn-dash-toggle-expand", func() string { return a.catalogTracked().DashboardCollapseStack() }).
+							Key(key + "-toggle").
+							OnClick(func() { a.setDashboardLanesExpanded(false) })
+					})
 				}
 			})
 		})
 
 		// Fan-Out Body: 210px Pure Inbound Hub (with 60s Sparkline) | (Global Map OR 88px Sankey Connector + Parallel Lanes)
-		bodyRow := ui.Row(c).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch)
-		if showMap {
-			bodyRow.Gap(12)
-		}
-		bodyRow.Children(func() {
-			// Left Unified Entry Hub
-			a.renderDashboardInboundHub(c, p, speedSnap, expanded)
-
-			if showMap {
-				a.renderDashboardTrajectoryMap(c, p, mapScene, false)
-				return
-			}
-
-			// Compute max live rate across displayed lanes for Sankey stroke scaling
-			var maxLaneRate float64
-			for _, l := range visible {
-				if r := l.DownloadBps + l.UploadBps; r > maxLaneRate {
-					maxLaneRate = r
+		ui.Row().Style(
+			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch),
+			s.Gap(func() float32 {
+				if showMapFn() {
+					return 12
 				}
-			}
-			var stackedRate float64
-			for _, s := range stacked {
-				stackedRate += s.DownloadBps + s.UploadBps
-			}
-			if !expanded && stackedRate > maxLaneRate {
-				maxLaneRate = stackedRate
+				return 0
+			}),
+		).Children(func() {
+			a.renderDashboardInboundHub(dashMemo, expanded)
+
+			if !expanded {
+				ui.Show(showMapFn, func() {
+					a.renderDashboardTrajectoryMap(sceneMemo, false)
+				})
 			}
 
-			// Dynamic Sankey-weighted Fan-Out Bezier Connector
-			branches := make([]fanoutBranchVisual, 0, len(visible)+1)
-			for _, l := range visible {
-				branches = append(branches, computeFanoutBranchVisual(l, maxLaneRate, a.dashboardSelectedLane, p))
-			}
-			if !expanded && len(stacked) > 0 {
-				stackBranch := fanoutBranchVisual{
-					Color:  p.textDim,
-					Dashed: true,
-					Width:  1.1,
-					Alpha:  0.26,
-					Active: stackedRate > 0,
+			ui.Show(func() bool { return !showMapFn() }, func() {
+				// Dynamic Sankey-weighted Fan-Out Bezier Connector
+				type fanoutDrawData struct {
+					branches []fanoutBranchVisual
+					spec     fanoutLayoutSpec
 				}
-				if stackedRate > 0 && maxLaneRate > 0 {
-					ratio := float32(math.Sqrt(math.Min(1.0, stackedRate/maxLaneRate)))
-					stackBranch.Width = 1.4 + ratio*1.6
-					stackBranch.Alpha = 0.50 + ratio*0.30
-					stackBranch.Color = p.accent
-				}
-				if a.dashboardSelectedLane != "" {
-					stackBranch.Alpha *= 0.35
-				}
-				branches = append(branches, stackBranch)
-			}
-			layoutSpec := fanoutLayoutSpec{
-				Expanded:     expanded,
-				VisibleCount: len(visible),
-				HasStack:     !expanded && len(stacked) > 0,
-				RowHeight:    dashCollapsedRowH,
-				RowGap:       dashCollapsedRowGap,
-				DeckTotalH:   dashDeckTotalH,
-				DeckCenterY:  dashDeckBtnH * 0.5,
-			}
-			if expanded {
-				layoutSpec.RowHeight = dashExpandedRowH
-				layoutSpec.RowGap = dashExpandedRowGap
-				layoutSpec.ScrollY = a.dashboardExpandedScroll.Y
-			}
-			drawFanoutConnector(c.Key(key+"-fanout"), branches, layoutSpec, p.border)
+				fanoutMemo := ui.NewMemoFunc(func() fanoutDrawData {
+					vis := visibleLanesMemo.Get()
+					stk := stackedLanesMemo.Get()
+					selLane := a.sig.dashboardSelectedLane.Get()
 
-			// Right Parallel Routing Lanes Stack
-			if expanded {
-				ui.Scroll(c.Key("dash-lanes-expanded-scroll")).
-					TrackScroll(&a.dashboardExpandedScroll).
-					Grow(1).MinWidth(0).FillHeight().
-					Children(func() {
-						ui.Column(c).FillWidth().MinHeightPercent(100).Justify(ui.Center).Gap(dashExpandedRowGap).Padding(0, 2, 0, 0).Children(func() {
-							for _, lane := range lanes {
-								a.renderDashboardLaneRow(c, p, lane, true)
+					var maxLaneRate float64
+					for _, l := range vis {
+						if r := l.DownloadBps + l.UploadBps; r > maxLaneRate {
+							maxLaneRate = r
+						}
+					}
+					var stackedRate float64
+					for _, st := range stk {
+						stackedRate += st.DownloadBps + st.UploadBps
+					}
+					if !expanded && stackedRate > maxLaneRate {
+						maxLaneRate = stackedRate
+					}
+
+					branches := make([]fanoutBranchVisual, 0, len(vis)+1)
+					for _, l := range vis {
+						branches = append(branches, computeFanoutBranchVisual(l, maxLaneRate, selLane))
+					}
+					if !expanded && len(stk) > 0 {
+						stackBranch := fanoutBranchVisual{
+							Color:  pal.textDim,
+							Dashed: true,
+							Width:  1.1,
+							Alpha:  0.26,
+							Active: stackedRate > 0,
+						}
+						if stackedRate > 0 && maxLaneRate > 0 {
+							ratio := float32(math.Sqrt(math.Min(1.0, stackedRate/maxLaneRate)))
+							stackBranch.Width = 1.4 + ratio*1.6
+							stackBranch.Alpha = 0.50 + ratio*0.30
+							stackBranch.Color = pal.accent
+						}
+						if selLane != "" {
+							stackBranch.Alpha *= 0.35
+						}
+						branches = append(branches, stackBranch)
+					}
+					spec := fanoutLayoutSpec{
+						Expanded:     expanded,
+						VisibleCount: len(vis),
+						HasStack:     !expanded && len(stk) > 0,
+						RowHeight:    dashCollapsedRowH,
+						RowGap:       dashCollapsedRowGap,
+						DeckTotalH:   dashDeckTotalH,
+						DeckCenterY:  dashDeckBtnH * 0.5,
+					}
+					if expanded {
+						spec.RowHeight = dashExpandedRowH
+						spec.RowGap = dashExpandedRowGap
+						if a.dashboardExpandedScroll != nil {
+							spec.ScrollY = a.dashboardExpandedScroll.Y()
+						}
+					}
+					return fanoutDrawData{branches: branches, spec: spec}
+				}, nil)
+
+				fanoutBox := ui.Box().
+					Key(key+"-fanout").
+					Style(s.Width(dashFanoutWidth), s.NoShrink(true), s.Height(s.Fill)).
+					Draw(func(pt *ui.Painter, bounds ui.Rect) {
+						data := fanoutMemo.Peek()
+						n := len(data.branches)
+						if n == 0 || bounds.W <= 0 || bounds.H <= 0 {
+							return
+						}
+						targetOffsets := computeFanoutTargetYs(data.spec, bounds.H)
+						if len(targetOffsets) < n {
+							n = len(targetOffsets)
+						}
+						x0 := bounds.X
+						x1 := bounds.X + bounds.W
+						c1x := x0 + bounds.W*0.50
+						c2x := x0 + bounds.W*0.50
+						midY := bounds.Y + bounds.H*0.5
+
+						pt.Clip(bounds, 0, func() {
+							drawBranch := func(i int) {
+								b := data.branches[i]
+								targetY := bounds.Y + targetOffsets[i]
+								if targetY < bounds.Y-32 || targetY > bounds.Y+bounds.H+32 {
+									return
+								}
+								path := new(ui.Path)
+								path.MoveTo(x0, midY).CubeTo(c1x, midY, c2x, targetY, x1, targetY)
+								path.Cap(ui.RoundCap)
+								if b.Dashed {
+									path.Dash(0, 4, 3)
+								}
+								strokeCol := b.Color.Alpha(b.Alpha)
+								pt.StrokePath(path, b.Width, strokeCol)
+								if targetY >= bounds.Y && targetY <= bounds.Y+bounds.H {
+									dotR := float32(1.4)
+									if b.Active {
+										dotR = float32(math.Max(2.0, float64(b.Width)*0.75))
+									}
+									pt.FillPath(new(ui.Path).Circle(x1-1.5, targetY, dotR), strokeCol)
+								}
 							}
+							for i := 0; i < n; i++ {
+								if !data.branches[i].Active {
+									drawBranch(i)
+								}
+							}
+							for i := 0; i < n; i++ {
+								if data.branches[i].Active {
+									drawBranch(i)
+								}
+							}
+							pt.FillPath(new(ui.Path).Circle(x0+1.5, midY, 2.4), pal.border)
 						})
 					})
-			} else {
-				ui.Column(c.Key("dash-lanes-collapsed")).
-					Grow(1).MinWidth(0).FillHeight().Justify(ui.SpaceBetween).Gap(dashCollapsedRowGap).
-					Children(func() {
-						for _, lane := range visible {
-							a.renderDashboardLaneRow(c, p, lane, false)
-						}
-						if len(stacked) > 0 {
-							a.renderDashboardStackedDeck(c, p, stacked)
-						}
-					})
-			}
+				ui.Effect(func() {
+					_ = fanoutMemo.Get()
+					fanoutBox.Repaint()
+				})
+
+				// Right Parallel Routing Lanes Stack
+				if expanded {
+					ui.ScrollView().
+						Key("dash-lanes-expanded-scroll").
+						TrackScroll(a.dashboardExpandedScroll).
+						Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).
+						Children(func() {
+							ui.Column().Style(
+								s.Width(s.Fill), s.MinHeight(s.Percent(100)),
+								s.Justify(s.Center), s.Gap(dashExpandedRowGap), s.Padding(0, 2, 0, 0),
+							).Children(func() {
+								ui.For(visibleLanesMemo, func(l dashboardLaneItem) string { return l.ID }, func(l dashboardLaneItem) {
+									a.renderDashboardLaneRow(dashMemo, l, true)
+								})
+							})
+						})
+				} else {
+					ui.Column().
+						Key("dash-lanes-collapsed").
+						Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.SpaceBetween), s.Gap(dashCollapsedRowGap)).
+						Children(func() {
+							ui.For(visibleLanesMemo, func(l dashboardLaneItem) string { return l.ID }, func(l dashboardLaneItem) {
+								a.renderDashboardLaneRow(dashMemo, l, false)
+							})
+							ui.Show(func() bool { return len(stackedLanesMemo.Get()) > 0 }, func() {
+								a.renderDashboardStackedDeck(stackedLanesMemo)
+							})
+						})
+				}
+			})
 		})
 	})
 }
 
-func computeFanoutBranchVisual(lane dashboardLaneItem, maxRate float64, selectedLane string, p palette) fanoutBranchVisual {
+func computeFanoutBranchVisual(lane dashboardLaneItem, maxRate float64, selectedLane string) fanoutBranchVisual {
 	var v fanoutBranchVisual
 	rate := lane.DownloadBps + lane.UploadBps
 	switch {
 	case lane.IsBlock:
 		v = fanoutBranchVisual{
-			Color:  p.red,
+			Color:  pal.red,
 			Dashed: true,
 			Width:  1.25,
 			Alpha:  0.22,
@@ -1019,15 +1187,14 @@ func computeFanoutBranchVisual(lane dashboardLaneItem, maxRate float64, selected
 		}
 		ratio := float32(math.Sqrt(norm))
 		v = fanoutBranchVisual{
-			Color:  laneStrokeColor(lane, p),
+			Color:  laneStrokeColor(lane),
 			Width:  1.6 + ratio*2.2,
 			Alpha:  0.64 + ratio*0.31,
 			Active: true,
 		}
 	default:
-		// Idle 0 B/s lane fades to a quiet thin gray hairline so active traffic paths stand out immediately.
 		v = fanoutBranchVisual{
-			Color:  p.textDim,
+			Color:  pal.textDim,
 			Width:  1.0,
 			Alpha:  0.20,
 			Active: false,
@@ -1039,8 +1206,8 @@ func computeFanoutBranchVisual(lane dashboardLaneItem, maxRate float64, selected
 			v.Alpha = float32(math.Min(1.0, float64(v.Alpha)+0.22))
 			v.Width += 0.45
 			v.Active = true
-			if v.Color == p.textDim {
-				v.Color = laneStrokeColor(lane, p)
+			if v.Color == pal.textDim {
+				v.Color = laneStrokeColor(lane)
 			}
 		} else {
 			v.Alpha *= 0.35
@@ -1050,109 +1217,133 @@ func computeFanoutBranchVisual(lane dashboardLaneItem, maxRate float64, selected
 }
 
 func (a *app) renderDashboardInboundHub(
-	c *ui.Context,
-	p palette,
-	speedSnap telemetry.SpeedSnapshot,
+	dashMemo *ui.Memo[dashboardPageSnapshot],
 	expanded bool,
 ) {
-	cat := a.catalog()
-	mode := a.getTrafficMode()
-	modeLabel := cat.DashboardHubModePort()
-	ifaceLine := "Loopback · " + a.dashboardGatewayAddr()
-	switch mode {
-	case "tun":
-		modeLabel = cat.DashboardHubModeTun()
-		ifaceLine = a.tunInterfaceName() + " · " + a.dashboardGatewayAddr()
-	case "sysproxy":
-		modeLabel = cat.DashboardHubModeSysproxy()
-		ifaceLine = "SysProxy · " + a.dashboardGatewayAddr()
-	}
-
-	gwDot := p.textDim.Alpha(0.5)
-	if a.getGateway() != nil {
-		gwDot = p.green
-	} else if a.isGatewayStarting() {
-		gwDot = p.amber
-	}
-
-	peak := math.Max(speedSnap.PeakDownloadBps, speedSnap.PeakUploadBps)
-	dlCol := p.accentText
-	if speedSnap.CurrentDownloadBps <= 0 {
-		dlCol = p.textDim.Alpha(0.65)
-	}
-	ulCol := p.greenText
-	if speedSnap.CurrentUploadBps <= 0 {
-		ulCol = p.textDim.Alpha(0.65)
-	}
-
 	buildHubCard := func(hubKey string, fixedH float32) {
-		hub := ui.Column(c.Key(hubKey)).
-			Width(210).Shrink(0).
-			Padding(10, 12, 10, 12).Radius(dsRadiusMD).
-			Background(p.surface).Border(1, p.borderSubtle).
-			Justify(ui.SpaceBetween).Gap(8)
+		hubStyle := s.Of(
+			s.Width(210), s.NoShrink(true),
+			s.Padding(10, 12, 10, 12), s.Radius(dsRadiusMD),
+			s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+			s.Justify(s.SpaceBetween), s.Gap(8),
+		)
 		if fixedH > 0 {
-			hub.Height(fixedH)
+			hubStyle = s.Of(hubStyle, s.Height(fixedH))
 		} else {
-			hub.FillHeight()
+			hubStyle = s.Of(hubStyle, s.Height(s.Fill))
 		}
-		hub.Children(func() {
+
+		ui.Column().Key(hubKey).Style(hubStyle).Children(func() {
 			// Mode & interface
-			ui.Column(c).Gap(2).Shrink(0).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					statusDot(c, gwDot)
-					ui.Text(c, modeLabel).FontSize(dsFontSectionTitle).FontWeight(700).TextColor(p.text).SingleLine().Ellipsis("…")
+			ui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					statusDot(func() s.Color {
+						_ = dashMemo.Get()
+						if a.getGateway() != nil {
+							return pal.green
+						}
+						if a.isGatewayStarting() {
+							return pal.amber
+						}
+						return pal.textDim.Alpha(0.5)
+					})
+					ui.Text(func() string {
+						cat := a.catalogTracked()
+						switch a.sig.trafficMode.Get() {
+						case "tun":
+							return cat.DashboardHubModeTun()
+						case "sysproxy":
+							return cat.DashboardHubModeSysproxy()
+						default:
+							return cat.DashboardHubModePort()
+						}
+					}).Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Bold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 				})
-				ui.Text(c, ifaceLine).Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim).SingleLine().Ellipsis("…")
+				ui.Text(func() string {
+					_ = dashMemo.Get()
+					switch a.sig.trafficMode.Get() {
+					case "tun":
+						return a.tunInterfaceName() + " · " + a.dashboardGatewayAddr()
+					case "sysproxy":
+						return "SysProxy · " + a.dashboardGatewayAddr()
+					default:
+						return "Loopback · " + a.dashboardGatewayAddr()
+					}
+				}).Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 			})
 
 			// Live throughput readout
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Shrink(0).Children(func() {
-				ui.Text(c, "↓ "+formatRateCompact(speedSnap.CurrentDownloadBps)).
-					Font("monospace").FontSize(dsFontBody).FontWeight(700).FontFeatures("tnum").TextColor(dlCol).NoWrap()
-				ui.Text(c, "↑ "+formatRateCompact(speedSnap.CurrentUploadBps)).
-					Font("monospace").FontSize(dsFontBody).FontWeight(700).FontFeatures("tnum").TextColor(ulCol).NoWrap()
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6), s.NoShrink(true)).Children(func() {
+				ui.Text(func() string { return "↓ " + formatRateCompact(dashMemo.Get().speedSnap.CurrentDownloadBps) }).Style(
+					s.Font("monospace"), s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.FontFeatures("tnum"),
+					s.TextColor(func() s.Color {
+						if dashMemo.Get().speedSnap.CurrentDownloadBps <= 0 {
+							return pal.textDim.Alpha(0.65)
+						}
+						return pal.accentText
+					}),
+					s.NoWrap(true),
+				)
+				ui.Text(func() string { return "↑ " + formatRateCompact(dashMemo.Get().speedSnap.CurrentUploadBps) }).Style(
+					s.Font("monospace"), s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.FontFeatures("tnum"),
+					s.TextColor(func() s.Color {
+						if dashMemo.Get().speedSnap.CurrentUploadBps <= 0 {
+							return pal.textDim.Alpha(0.65)
+						}
+						return pal.greenText
+					}),
+					s.NoWrap(true),
+				)
 			})
 
 			// Integrated 60s Smooth Area Sparkline
-			samples := append([]telemetry.SpeedSample(nil), speedSnap.Samples...)
-			sparkDL := p.accent
-			sparkUL := p.green
-			sparkBase := p.borderSubtle
-			ui.Column(c).Grow(1).FillWidth().MinHeight(58).
-				Padding(6, 8, 5, 8).Radius(dsRadiusSM).
-				Background(p.card).Border(1, p.borderSubtle.Alpha(0.75)).Gap(4).
-				Children(func() {
-					ui.Box(c.Key(hubKey+"-sparkline")).Grow(1).FillWidth().MinHeight(36).Draw(func(pt *ui.Painter, bounds ui.Rect) {
-						drawSpeedSparkline(pt, bounds, samples, sparkDL, sparkUL, sparkBase)
+			ui.Column().Style(
+				s.Grow(1), s.Width(s.Fill), s.MinHeight(58),
+				s.Padding(6, 8, 5, 8), s.Radius(dsRadiusSM),
+				s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle.Alpha(0.75)), s.Gap(4),
+			).Children(func() {
+				sparkBox := ui.Box().
+					Key(hubKey+"-sparkline").
+					Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(36)).
+					Draw(func(pt *ui.Painter, bounds ui.Rect) {
+						samples := dashMemo.Peek().speedSnap.Samples
+						drawSpeedSparkline(pt, bounds, samples, pal.accent, pal.green, pal.borderSubtle)
 					})
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Shrink(0).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-								ui.Box(c).Size(5, 5).Radius(dsRadiusPill).Background(p.accent)
-								ui.Text(c, cat.DashboardSpeedDownload()).FontSize(9.5).TextColor(p.textDim).NoWrap()
-							})
-							ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-								ui.Box(c).Size(5, 5).Radius(dsRadiusPill).Background(p.green)
-								ui.Text(c, cat.DashboardSpeedUpload()).FontSize(9.5).TextColor(p.textDim).NoWrap()
-							})
-						})
-						peakLabel := "60s"
-						if peak > 0 {
-							peakLabel = cat.DashboardSpeedPeak(formatRateCompact(peak))
-						}
-						ui.Text(c, peakLabel).Font("monospace").FontSize(9.5).FontFeatures("tnum").TextColor(p.textDim).SingleLine().Ellipsis("…")
-					})
+				ui.Effect(func() {
+					_ = dashMemo.Get()
+					sparkBox.Repaint()
 				})
+
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6), s.NoShrink(true)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+							ui.Box().Style(s.Size(5, 5), s.Radius(dsRadiusPill), s.Background(pal.accent))
+							ui.Text(func() string { return a.catalogTracked().DashboardSpeedDownload() }).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
+						})
+						ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+							ui.Box().Style(s.Size(5, 5), s.Radius(dsRadiusPill), s.Background(pal.green))
+							ui.Text(func() string { return a.catalogTracked().DashboardSpeedUpload() }).Style(s.FontSize(9.5), s.TextColor(pal.textDim), s.NoWrap(true))
+						})
+					})
+					ui.Text(func() string {
+						sp := dashMemo.Get().speedSnap
+						peak := math.Max(sp.PeakDownloadBps, sp.PeakUploadBps)
+						if peak > 0 {
+							return a.catalogTracked().DashboardSpeedPeak(formatRateCompact(peak))
+						}
+						return "60s"
+					}).Style(s.Font("monospace"), s.FontSize(9.5), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
+				})
+			})
 		})
 	}
 
 	if expanded {
-		ui.Column(c.Key("dash-inbound-hub-exp-wrap")).
-			Width(210).Shrink(0).FillHeight().Justify(ui.Center).
-			Children(func() {
-				buildHubCard("dash-inbound-hub-exp", 190)
-			})
+		ui.Column().Key("dash-inbound-hub-exp-wrap").Style(
+			s.Width(210), s.NoShrink(true), s.Height(s.Fill), s.Justify(s.Center),
+		).Children(func() {
+			buildHubCard("dash-inbound-hub-exp", 190)
+		})
 		return
 	}
 	buildHubCard("dash-inbound-hub", 0)
@@ -1203,275 +1394,314 @@ func computeFanoutTargetYs(spec fanoutLayoutSpec, boundsH float32) []float32 {
 	return ys
 }
 
-func drawFanoutConnector(c *ui.Context, branches []fanoutBranchVisual, spec fanoutLayoutSpec, hubAnchorCol ui.Color) {
-	// Copy slice so the Draw closure owns immutable value data.
-	localBranches := append([]fanoutBranchVisual(nil), branches...)
-	ui.Box(c).Width(dashFanoutWidth).Shrink(0).FillHeight().Draw(func(pt *ui.Painter, bounds ui.Rect) {
-		n := len(localBranches)
-		if n == 0 || bounds.W <= 0 || bounds.H <= 0 {
-			return
+func (a *app) renderDashboardLaneRow(dashMemo *ui.Memo[dashboardPageSnapshot], initial dashboardLaneItem, expanded bool) {
+	laneID := initial.ID
+	laneMemo := ui.NewMemoFunc(func() dashboardLaneItem {
+		if cur, ok := dashMemo.Get().lanesByID[laneID]; ok {
+			return cur
 		}
-		targetOffsets := computeFanoutTargetYs(spec, bounds.H)
-		if len(targetOffsets) < n {
-			n = len(targetOffsets)
+		return initial
+	}, nil)
+
+	isSelFn := func() bool { return a.sig.dashboardSelectedLane.Get() == laneID }
+	textAlphaFn := func() float32 {
+		sel := a.sig.dashboardSelectedLane.Get()
+		if sel != "" && sel != laneID {
+			return 0.45
 		}
-		x0 := bounds.X
-		x1 := bounds.X + bounds.W
-		c1x := x0 + bounds.W*0.50
-		c2x := x0 + bounds.W*0.50
-		midY := bounds.Y + bounds.H*0.5
-
-		pt.Clip(bounds, 0, func() {
-			drawBranch := func(i int) {
-				b := localBranches[i]
-				targetY := bounds.Y + targetOffsets[i]
-				if targetY < bounds.Y-32 || targetY > bounds.Y+bounds.H+32 {
-					return
-				}
-				path := new(ui.Path)
-				path.MoveTo(x0, midY).CubeTo(c1x, midY, c2x, targetY, x1, targetY)
-				path.Cap(ui.RoundCap)
-				if b.Dashed {
-					path.Dash(0, 4, 3)
-				}
-				strokeCol := b.Color.Alpha(b.Alpha)
-				pt.StrokePath(path, b.Width, strokeCol)
-				// Crisp attachment dot at rule entry edge when inside viewport
-				if targetY >= bounds.Y && targetY <= bounds.Y+bounds.H {
-					dotR := float32(1.4)
-					if b.Active {
-						dotR = float32(math.Max(2.0, float64(b.Width)*0.75))
-					}
-					pt.FillPath(new(ui.Path).Circle(x1-1.5, targetY, dotR), strokeCol)
-				}
-			}
-			// Draw idle curves first, then active curves on top so live flows stay visually clear.
-			for i := 0; i < n; i++ {
-				if !localBranches[i].Active {
-					drawBranch(i)
-				}
-			}
-			for i := 0; i < n; i++ {
-				if localBranches[i].Active {
-					drawBranch(i)
-				}
-			}
-			// Unified hub exit anchor dot
-			pt.FillPath(new(ui.Path).Circle(x0+1.5, midY, 2.4), hubAnchorCol)
-		})
-	})
-}
-
-func (a *app) renderDashboardLaneRow(c *ui.Context, p palette, lane dashboardLaneItem, expanded bool) {
-	cat := a.catalog()
-	isSel := a.dashboardSelectedLane == lane.ID
-	isDim := a.dashboardSelectedLane != "" && !isSel
+		return 1.0
+	}
 
 	rowH := dashCollapsedRowH
-	if expanded {
-		rowH = dashExpandedRowH
-	}
-
-	bg := p.surface
-	border := p.borderSubtle
-	if isSel {
-		bg = p.accentBg
-		border = p.accent
-	}
-
 	keyPrefix := "dash-lane-"
 	if expanded {
+		rowH = dashExpandedRowH
 		keyPrefix = "dash-lane-exp-"
 	}
-	btn := ui.ButtonBase(c.Key(keyPrefix+lane.ID)).
-		Label("dash-lane-"+lane.ID).
-		FillWidth().Height(rowH).PaddingX(10).Radius(dsRadiusSM).
-		Background(bg).Border(1, border)
-	if !isSel {
-		if btn.Pressed() {
-			btn.Background(p.elevated)
-		} else if btn.Hovered() {
-			btn.Background(p.cardHover).Border(1, p.border)
-		}
-	}
 
-	dotCol := laneStatusDotColor(lane, p)
-	textAlpha := float32(1.0)
-	if isDim {
-		textAlpha = 0.45
-	}
+	hovered := ui.NewSignal(false)
+	ui.ButtonBase().
+		Key(keyPrefix+laneID).
+		Label("dash-lane-"+laneID).
+		Style(
+			s.Width(s.Fill), s.Height(rowH), s.PaddingX(10), s.Radius(dsRadiusSM),
+			s.BorderWidth(1),
+			s.Background(func() s.Color {
+				if isSelFn() {
+					return pal.accentBg
+				}
+				if hovered.Get() {
+					return pal.cardHover
+				}
+				return pal.surface
+			}),
+			s.BorderColor(func() s.Color {
+				if isSelFn() {
+					return pal.accent
+				}
+				if hovered.Get() {
+					return pal.border
+				}
+				return pal.borderSubtle
+			}),
+		).
+		OnHover(func(in bool) { hovered.Set(in) }).
+		OnClick(func() {
+			if a.dashboardSelectedLane == laneID {
+				a.setDashboardSelectedLane("")
+			} else {
+				a.setDashboardSelectedLane(laneID)
+			}
+			if expanded {
+				a.setDashboardLanesExpanded(false)
+			}
+		}).
+		Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				// Col 1: Status dot + Rule Name (128px)
+				ui.Row().Style(s.Width(128), s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+					statusDot(func() s.Color { return laneStatusDotColor(laneMemo.Get()).Alpha(textAlphaFn()) })
+					ui.Text(func() string { return laneMemo.Get().Name }).Style(
+						s.FontSize(dsFontBody), s.FontWeight(s.Semibold),
+						s.TextColor(func() s.Color { return pal.text.Alpha(textAlphaFn()) }),
+						s.SingleLine(true), s.Ellipsis("…"),
+					)
+				})
 
-	btn.Children(func() {
-		ui.Row(c).Fill().AlignItems(ui.Center).Gap(10).Children(func() {
-			// Col 1: Status dot + Rule Name (128px)
-			ui.Row(c).Width(128).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
-				statusDot(c, dotCol.Alpha(textAlpha))
-				ui.Text(c, lane.Name).FontSize(dsFontBody).FontWeight(600).
-					TextColor(p.text.Alpha(textAlpha)).SingleLine().Ellipsis("…")
-			})
+				// Col 2: 16x11 SVG Flag + Primary Node + WARP Badge + EWMA (flex grow)
+				ui.Row().Style(s.Grow(1), s.MinWidth(130), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.DynamicOn(func() string { return laneMemo.Get().RegionCode }, func(code string) {
+						renderDashboardRegionBadge(code)
+					})
+					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(5)).Children(func() {
+						ui.Text(func() string { return laneMemo.Get().PrimaryNode }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold),
+							s.TextColor(func() s.Color { return pal.text.Alpha(textAlphaFn()) }),
+							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+						)
+						ui.Show(func() bool { return laneMemo.Get().PrimaryWarpBadge != "" }, func() {
+							renderDashboardWarpBadge(func() string { return laneMemo.Get().PrimaryWarpBadge }, textAlphaFn)
+						})
+						ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
+							ui.Text(func() string { return "· " + a.catalogTracked().DashboardLaneDualBlock() }).Style(
+								s.FontSize(dsFontMicro),
+								s.TextColor(func() s.Color { return pal.textDim.Alpha(textAlphaFn()) }),
+								s.NoWrap(true), s.NoShrink(true),
+							)
+						})
+						ui.Show(func() bool {
+							cur := laneMemo.Get()
+							return !cur.IsBlock && cur.EWMAMs > 0
+						}, func() {
+							ui.Text(func() string { return fmt.Sprintf("· %d ms", laneMemo.Get().EWMAMs) }).Style(
+								s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+								s.TextColor(func() s.Color { return dashboardLatencyColor(laneMemo.Get().EWMAMs).Alpha(textAlphaFn()) }),
+								s.NoWrap(true), s.NoShrink(true),
+							)
+						})
+					})
+				})
 
-			// Col 2: 16x11 SVG Flag + Primary Node + WARP Badge + EWMA (flex grow)
-			ui.Row(c).Grow(1).MinWidth(130).AlignItems(ui.Center).Gap(6).Children(func() {
-				renderDashboardRegionBadge(c, p, lane.RegionCode)
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(5).Children(func() {
-					ui.Text(c, lane.PrimaryNode).Font("monospace").FontSize(dsFontCaption).FontWeight(600).
-						TextColor(p.text.Alpha(textAlpha)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-					if lane.PrimaryWarpBadge != "" {
-						renderDashboardWarpBadge(c, p, lane.PrimaryWarpBadge, textAlpha)
-					}
-					if lane.IsBlock {
-						ui.Text(c, "· "+cat.DashboardLaneDualBlock()).FontSize(dsFontMicro).
-							TextColor(p.textDim.Alpha(textAlpha)).NoWrap().Shrink(0)
-					} else if lane.EWMAMs > 0 {
-						ui.Text(c, fmt.Sprintf("· %d ms", lane.EWMAMs)).Font("monospace").FontSize(dsFontCaption).
-							FontFeatures("tnum").TextColor(dashboardLatencyColor(lane.EWMAMs, p).Alpha(textAlpha)).NoWrap().Shrink(0)
-					}
+				// Col 3: Live download + upload speed, or block hits (164px)
+				ui.Row().Style(s.Width(164), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
+						ui.Text(func() string {
+							return a.catalogTracked().DashboardLaneBlockedCount(formatCompactInt(laneMemo.Get().BlockedHits))
+						}).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+							s.TextColor(func() s.Color {
+								alpha := textAlphaFn()
+								if laneMemo.Get().BlockedHits > 0 {
+									return pal.redText.Alpha(alpha)
+								}
+								return pal.textDim.Alpha(0.5 * alpha)
+							}),
+							s.NoWrap(true),
+						)
+					})
+					ui.Show(func() bool {
+						cur := laneMemo.Get()
+						return !cur.IsBlock && cur.DownloadBps <= 0 && cur.UploadBps <= 0
+					}, func() {
+						ui.Text("—").Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption),
+							s.TextColor(func() s.Color { return pal.textDim.Alpha(0.45 * textAlphaFn()) }),
+							s.NoWrap(true),
+						)
+					})
+					ui.Show(func() bool {
+						cur := laneMemo.Get()
+						return !cur.IsBlock && (cur.DownloadBps > 0 || cur.UploadBps > 0)
+					}, func() {
+						ui.Text(func() string { return "↓ " + formatRateCompact(laneMemo.Get().DownloadBps) }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+							s.TextColor(func() s.Color {
+								alpha := textAlphaFn()
+								if laneMemo.Get().DownloadBps > 0 {
+									return pal.accentText.Alpha(alpha)
+								}
+								return pal.textDim.Alpha(0.45 * alpha)
+							}),
+							s.NoWrap(true),
+						)
+						ui.Text(func() string { return "↑ " + formatRateCompact(laneMemo.Get().UploadBps) }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+							s.TextColor(func() s.Color {
+								alpha := textAlphaFn()
+								if laneMemo.Get().UploadBps > 0 {
+									return pal.greenText.Alpha(alpha)
+								}
+								return pal.textDim.Alpha(0.45 * alpha)
+							}),
+							s.NoWrap(true),
+						)
+					})
+				})
+
+				// Col 4: Today's download / upload traffic, or block rate (146px)
+				ui.Row().Style(s.Width(146), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).Children(func() {
+					ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
+						ui.Text(func() string {
+							return a.catalogTracked().DashboardLaneBlockedRate(fmt.Sprintf("%.1f", laneMemo.Get().BlockedRatePct))
+						}).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
+							s.NoWrap(true),
+						)
+					})
+					ui.Show(func() bool { return !laneMemo.Get().IsBlock }, func() {
+						ui.Text(func() string { return formatBytesCompact(laneMemo.Get().TodayDownload) }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
+							s.NoWrap(true),
+						)
+						ui.Text("/").Style(
+							s.Font("monospace"), s.FontSize(dsFontMicro),
+							s.TextColor(func() s.Color { return pal.textDim.Alpha(textAlphaFn()) }),
+							s.NoWrap(true),
+						)
+						ui.Text(func() string { return formatBytesCompact(laneMemo.Get().TodayUpload) }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
+							s.NoWrap(true),
+						)
+					})
 				})
 			})
-
-			// Col 3: Live download + upload speed, or block hits (164px)
-			ui.Row(c).Width(164).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(func() {
-				if lane.IsBlock {
-					col := p.textDim.Alpha(0.5 * textAlpha)
-					if lane.BlockedHits > 0 {
-						col = p.redText.Alpha(textAlpha)
-					}
-					ui.Text(c, cat.DashboardLaneBlockedCount(formatCompactInt(lane.BlockedHits))).
-						Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
-						TextColor(col).NoWrap()
-				} else if lane.DownloadBps <= 0 && lane.UploadBps <= 0 {
-					ui.Text(c, "—").
-						Font("monospace").FontSize(dsFontCaption).
-						TextColor(p.textDim.Alpha(0.45 * textAlpha)).NoWrap()
-				} else {
-					dlCol := p.textDim.Alpha(0.45 * textAlpha)
-					if lane.DownloadBps > 0 {
-						dlCol = p.accentText.Alpha(textAlpha)
-					}
-					ulCol := p.textDim.Alpha(0.45 * textAlpha)
-					if lane.UploadBps > 0 {
-						ulCol = p.greenText.Alpha(textAlpha)
-					}
-					ui.Text(c, "↓ "+formatRateCompact(lane.DownloadBps)).
-						Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
-						TextColor(dlCol).NoWrap()
-					ui.Text(c, "↑ "+formatRateCompact(lane.UploadBps)).
-						Font("monospace").FontSize(dsFontCaption).FontWeight(600).FontFeatures("tnum").
-						TextColor(ulCol).NoWrap()
-				}
-			})
-
-			// Col 4: Today's download / upload traffic, or block rate (146px)
-			ui.Row(c).Width(146).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(3).Children(func() {
-				if lane.IsBlock {
-					ui.Text(c, cat.DashboardLaneBlockedRate(fmt.Sprintf("%.1f", lane.BlockedRatePct))).
-						Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-						TextColor(p.textMuted.Alpha(textAlpha)).NoWrap()
-				} else {
-					ui.Text(c, formatBytesCompact(lane.TodayDownload)).
-						Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-						TextColor(p.textMuted.Alpha(textAlpha)).NoWrap()
-					ui.Text(c, "/").
-						Font("monospace").FontSize(dsFontMicro).
-						TextColor(p.textDim.Alpha(textAlpha)).NoWrap()
-					ui.Text(c, formatBytesCompact(lane.TodayUpload)).
-						Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-						TextColor(p.textMuted.Alpha(textAlpha)).NoWrap()
-				}
-			})
 		})
-	})
-
-	if btn.Clicked() {
-		if a.dashboardSelectedLane == lane.ID {
-			a.dashboardSelectedLane = ""
-		} else {
-			a.dashboardSelectedLane = lane.ID
-		}
-		if expanded {
-			a.dashboardLanesExpanded = false
-			a.dashboardExpandedScroll.Y = 0
-		}
-	}
 }
 
-func (a *app) renderDashboardStackedDeck(c *ui.Context, p palette, stacked []dashboardLaneItem) {
-	cat := a.catalog()
-	var sumDLRate, sumULRate float64
-	var sumDLBytes, sumULBytes uint64
-	names := make([]string, 0, len(stacked))
-	for _, s := range stacked {
-		sumDLRate += s.DownloadBps
-		sumULRate += s.UploadBps
-		sumDLBytes += s.TodayDownload
-		sumULBytes += s.TodayUpload
-		names = append(names, s.Name)
+func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneItem]) {
+	type stackSummary struct {
+		count        int
+		previewNames string
+		sumDLRate    float64
+		sumULRate    float64
+		sumDLBytes   uint64
+		sumULBytes   uint64
 	}
-	previewNames := strings.Join(names, " · ")
+	sumMemo := ui.NewMemo(func() stackSummary {
+		stacked := stackedMemo.Get()
+		var out stackSummary
+		out.count = len(stacked)
+		names := make([]string, 0, len(stacked))
+		for _, item := range stacked {
+			out.sumDLRate += item.DownloadBps
+			out.sumULRate += item.UploadBps
+			out.sumDLBytes += item.TodayDownload
+			out.sumULBytes += item.TodayUpload
+			names = append(names, item.Name)
+		}
+		out.previewNames = strings.Join(names, " · ")
+		return out
+	})
 
-	ui.Column(c.Key("dash-stacked-wrap")).FillWidth().AlignItems(ui.Center).Shrink(0).Children(func() {
-		btn := ui.ButtonBase(c.Key("btn-dash-unstack")).
+	ui.Column().Key("dash-stacked-wrap").Style(s.Width(s.Fill), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.ButtonBase().
+			Key("btn-dash-unstack").
 			Label("btn-dash-unstack").
-			FillWidth().Height(dashDeckBtnH).PaddingX(10).Radius(dsRadiusSM).
-			Background(p.card).Border(1, p.border)
-		if btn.Pressed() {
-			btn.Background(p.elevated)
-		} else if btn.Hovered() {
-			btn.Background(p.cardHover).Border(1, p.accent)
-		}
-		btn.Children(func() {
-			ui.Row(c).Fill().AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Row(c).Width(128).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
-					hollowStatusDot(c, p.textDim)
-					ui.Text(c, cat.DashboardStackedLabel(len(stacked))).
-						FontSize(dsFontBody).FontWeight(600).TextColor(p.text).SingleLine().Ellipsis("…")
+			Style(
+				s.Width(s.Fill), s.Height(dashDeckBtnH), s.PaddingX(10), s.Radius(dsRadiusSM),
+				s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
+				s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.accent)),
+				s.Pressed(s.Background(pal.elevated)),
+			).
+			OnClick(func() {
+				if a.dashboardExpandedScroll != nil {
+					a.dashboardExpandedScroll.ScrollTo(0, 0)
+				}
+				a.setDashboardLanesExpanded(true)
+			}).
+			Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Row().Style(s.Width(128), s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+						hollowStatusDot(pal.textDim)
+						ui.Text(func() string {
+							return a.catalogTracked().DashboardStackedLabel(sumMemo.Get().count)
+						}).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+					})
+					ui.Text(func() string { return sumMemo.Get().previewNames }).
+						Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+					ui.Row().Style(s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Show(func() bool {
+							st := sumMemo.Get()
+							return st.sumDLRate <= 0 && st.sumULRate <= 0
+						}, func() {
+							ui.Text("—").Style(s.Font("monospace"), s.FontSize(dsFontCaption), s.TextColor(pal.textDim.Alpha(0.45)), s.NoWrap(true))
+						})
+						ui.Show(func() bool {
+							st := sumMemo.Get()
+							return st.sumDLRate > 0 || st.sumULRate > 0
+						}, func() {
+							ui.Text(func() string { return "↓ " + formatRateCompact(sumMemo.Get().sumDLRate) }).Style(
+								s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+								s.TextColor(func() s.Color {
+									if sumMemo.Get().sumDLRate > 0 {
+										return pal.accentText
+									}
+									return pal.textDim.Alpha(0.45)
+								}),
+								s.NoWrap(true),
+							)
+							ui.Text(func() string { return "↑ " + formatRateCompact(sumMemo.Get().sumULRate) }).Style(
+								s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+								s.TextColor(func() s.Color {
+									if sumMemo.Get().sumULRate > 0 {
+										return pal.greenText
+									}
+									return pal.textDim.Alpha(0.45)
+								}),
+								s.NoWrap(true),
+							)
+						})
+					})
+					ui.Row().Style(s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).Children(func() {
+						ui.Text(func() string { return formatBytesCompact(sumMemo.Get().sumDLBytes) }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
+						)
+						ui.Text("/").Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.NoWrap(true))
+						ui.Text(func() string { return formatBytesCompact(sumMemo.Get().sumULBytes) }).Style(
+							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
+						)
+					})
+					ui.Text(func() string { return a.catalogTracked().DashboardUnstackAction() }).
+						Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true), s.NoShrink(true))
 				})
-				ui.Text(c, previewNames).FontSize(dsFontMicro).TextColor(p.textDim).
-					SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				ui.Row(c).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(func() {
-					if sumDLRate <= 0 && sumULRate <= 0 {
-						ui.Text(c, "—").Font("monospace").FontSize(dsFontCaption).
-							TextColor(p.textDim.Alpha(0.45)).NoWrap()
-					} else {
-						dlCol := p.textDim.Alpha(0.45)
-						if sumDLRate > 0 {
-							dlCol = p.accentText
-						}
-						ulCol := p.textDim.Alpha(0.45)
-						if sumULRate > 0 {
-							ulCol = p.greenText
-						}
-						ui.Text(c, "↓ "+formatRateCompact(sumDLRate)).Font("monospace").FontSize(dsFontCaption).FontWeight(600).
-							FontFeatures("tnum").TextColor(dlCol).NoWrap()
-						ui.Text(c, "↑ "+formatRateCompact(sumULRate)).Font("monospace").FontSize(dsFontCaption).FontWeight(600).
-							FontFeatures("tnum").TextColor(ulCol).NoWrap()
-					}
-				})
-				ui.Row(c).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(3).Children(func() {
-					ui.Text(c, formatBytesCompact(sumDLBytes)).Font("monospace").FontSize(dsFontCaption).
-						FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
-					ui.Text(c, "/").Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim).NoWrap()
-					ui.Text(c, formatBytesCompact(sumULBytes)).Font("monospace").FontSize(dsFontCaption).
-						FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
-				})
-				ui.Text(c, cat.DashboardUnstackAction()).FontSize(dsFontCaption).FontWeight(600).
-					TextColor(p.accentText).NoWrap().Shrink(0)
 			})
-		})
-		if btn.Clicked() {
-			a.dashboardLanesExpanded = true
-			a.dashboardExpandedScroll.Y = 0
-		}
 
 		// Subtle layered deck edges peeking underneath ("叠起方式")
-		ui.Box(c).WidthPercent(97).Height(3).
-			Background(p.surface).
-			BorderWidth(0, 1, 1, 1).BorderColor(p.borderSubtle).
-			Radius(2)
-		ui.Box(c).WidthPercent(94).Height(3).
-			Background(p.elevated).
-			BorderWidth(0, 1, 1, 1).BorderColor(p.borderSubtle).
-			Radius(2)
+		ui.Box().Style(
+			s.Width(s.Percent(97)), s.Height(3),
+			s.Background(pal.surface),
+			s.BorderWidth(0, 1, 1, 1), s.BorderColor(pal.borderSubtle),
+			s.Radius(2),
+		)
+		ui.Box().Style(
+			s.Width(s.Percent(94)), s.Height(3),
+			s.Background(pal.elevated),
+			s.BorderWidth(0, 1, 1, 1), s.BorderColor(pal.borderSubtle),
+			s.Radius(2),
+		)
 	})
 }
 
@@ -1515,7 +1745,7 @@ func appendSmoothCurve(path *ui.Path, pts [][2]float32, minY, maxY float32) {
 	}
 }
 
-func drawSpeedSparkline(pt *ui.Painter, bounds ui.Rect, samples []telemetry.SpeedSample, dlCol, ulCol, baseCol ui.Color) {
+func drawSpeedSparkline(pt *ui.Painter, bounds ui.Rect, samples []telemetry.SpeedSample, dlCol, ulCol, baseCol s.Color) {
 	if bounds.W <= 4 || bounds.H <= 6 {
 		return
 	}
@@ -1537,22 +1767,22 @@ func drawSpeedSparkline(pt *ui.Painter, bounds ui.Rect, samples []telemetry.Spee
 	}
 
 	var peak float64
-	for _, s := range samples {
-		if s.DownloadBps > peak {
-			peak = s.DownloadBps
+	for _, sample := range samples {
+		if sample.DownloadBps > peak {
+			peak = sample.DownloadBps
 		}
-		if s.UploadBps > peak {
-			peak = s.UploadBps
+		if sample.UploadBps > peak {
+			peak = sample.UploadBps
 		}
 	}
 	maxY := math.Max(peak*1.14, 64*1024)
 
 	dlPts := make([][2]float32, n)
 	ulPts := make([][2]float32, n)
-	for i, s := range samples {
+	for i, sample := range samples {
 		x := x0 + (float32(i)/float32(n-1))*plotW
-		dlY := y0 + plotH - float32(math.Min(1.0, s.DownloadBps/maxY))*plotH
-		ulY := y0 + plotH - float32(math.Min(1.0, s.UploadBps/maxY))*plotH
+		dlY := y0 + plotH - float32(math.Min(1.0, sample.DownloadBps/maxY))*plotH
+		ulY := y0 + plotH - float32(math.Min(1.0, sample.UploadBps/maxY))*plotH
 		dlPts[i] = [2]float32{x, dlY}
 		ulPts[i] = [2]float32{x, ulY}
 	}
@@ -1589,122 +1819,157 @@ func drawSpeedSparkline(pt *ui.Painter, bounds ui.Rect, samples []telemetry.Spee
 	}
 }
 
-func (a *app) renderDashboardFailureDrawer(c *ui.Context, p palette) {
-	cat := a.catalog()
-	ui.Overlay(c, func() {
-		if !a.dashboardFailureDrawerOpen {
-			return
-		}
-		var failures []telemetry.AggregatedFailure
-		if a.failureMonitor != nil {
-			failures = a.failureMonitor.ListUnresolved()
-		}
-		unresolved := len(failures)
+func (a *app) renderDashboardFailureDrawer() {
+	ui.Show(a.sig.dashboardFailureDrawerOpen.Get, func() {
+		ui.Overlay(func() {
+			type failDrawerSnap struct {
+				list  []telemetry.AggregatedFailure
+				byKey map[string]telemetry.AggregatedFailure
+			}
+			failMemo := ui.NewMemoFunc(func() failDrawerSnap {
+				_ = a.sig.insightsRev.Get()
+				_ = a.sig.telemetryRev.Get()
+				var list []telemetry.AggregatedFailure
+				if a.failureMonitor != nil {
+					list = a.failureMonitor.ListUnresolved()
+				}
+				byKey := make(map[string]telemetry.AggregatedFailure, len(list))
+				for _, it := range list {
+					byKey[it.Target] = it
+				}
+				return failDrawerSnap{list: list, byKey: byKey}
+			}, nil)
+			listMemo := ui.NewMemoFunc(func() []telemetry.AggregatedFailure {
+				return failMemo.Get().list
+			}, nil)
 
-		dsDrawerShell(c, p, dsDrawerSpec{
-			BackdropKey: "dash-failure-drawer-backdrop",
-			PanelKey:    "dash-failure-drawer-panel",
-			Modal:       true,
-			OnDismiss:   func() { a.dashboardFailureDrawerOpen = false },
-		}, func() {
-			dsDrawerHeader(c, p, func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
-					ui.Text(c, cat.DashboardFailureTitle()).FontSize(dsFontDrawerTitle).FontWeight(700).TextColor(p.text).NoWrap()
-					if unresolved > 0 {
-						tagPill(c, cat.DashboardFailureUnresolved(unresolved), p.redText, p.redBg)
-					} else {
-						tagPill(c, cat.DashboardFailureAllClear(), p.greenText, p.greenBg)
-					}
-				})
+			dsDrawerShell(dsDrawerSpec{
+				BackdropKey: "dash-failure-drawer-backdrop",
+				PanelKey:    "dash-failure-drawer-panel",
+				Modal:       true,
+				OnDismiss:   func() { a.setDashboardFailureDrawerOpen(false) },
 			}, func() {
-				btnClose := quietRowIconButton(c.Key("btn-dash-fm-close"), p, iconClose, cat.NodeDrawerClose(), false, false).
-					Tooltip(cat.NodeDrawerClose())
-				if btnClose.Clicked() {
-					a.dashboardFailureDrawerOpen = false
-				}
-			})
-
-			dsDrawerBody(c, p, "dash-failure-drawer-scroll", &a.dashboardFailureScroll, func() {
-				if unresolved == 0 {
-					ui.Column(c).Grow(1).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(40, 16, 40, 16).Children(func() {
-						ui.Text(c, cat.DashboardFailureEmpty()).FontSize(dsFontBody).TextColor(p.textDim)
-					})
-					return
-				}
-
-				for i, item := range failures {
-					targetLabel := item.Target
-					if item.Port > 0 {
-						targetLabel = fmt.Sprintf("%s:%d", item.Target, item.Port)
-					}
-					catLabel := cat.DashboardFailureCatProxy()
-					switch item.Category {
-					case telemetry.FailureDirect:
-						catLabel = cat.DashboardFailureCatDirect()
-					case telemetry.FailureDNS:
-						catLabel = cat.DashboardFailureCatDNS()
-					}
-					origRule := strings.TrimSpace(item.OriginalRule)
-					if origRule == "" {
-						origRule = cat.DashboardLaneFallback()
-					}
-					suggestLabel := cat.DashboardFailureSuggestProxy()
-					if item.RecommendedAction == "DIRECT" {
-						suggestLabel = cat.DashboardFailureSuggestDirect()
-					}
-
-					ui.Row(c.Key(fmt.Sprintf("dash-fm-%d-%s", i, item.Target))).
-						FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).
-						Padding(10, 12, 10, 12).Radius(dsRadiusMD).
-						Background(p.card).Border(1, p.cardBorder()).
-						Children(func() {
-							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-								ui.Text(c, targetLabel).Font("monospace").FontSize(dsFontBody).FontWeight(600).
-									TextColor(p.text).SingleLine().Ellipsis("…")
-								ui.Text(c, cat.DashboardFailureSub(catLabel, item.FailCount, origRule)).
-									FontSize(dsFontMicro).TextColor(p.textMuted).SingleLine().Ellipsis("…")
-								if item.LastError != "" {
-									ui.Text(c, item.LastError).Font("monospace").FontSize(dsFontMicro).
-										TextColor(p.textDim).SingleLine().Ellipsis("…")
-								}
-							})
-
-							btnFix := compactStripButton(c.Key(fmt.Sprintf("btn-dash-fm-fix-%d", i)), p, "btn-dash-fm-fix-"+item.Target, suggestLabel, p.accentText)
-							if btnFix.Clicked() {
-								a.dashboardFailureDrawerOpen = false
-								a.openCreateRuleDialogWithTarget(item.Target, item.RecommendedAction)
-							}
+				dsDrawerHeader(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().DashboardFailureTitle() }).
+							Style(s.FontSize(dsFontDrawerTitle), s.FontWeight(s.Bold), s.TextColor(pal.text), s.NoWrap(true))
+						ui.Show(func() bool { return len(listMemo.Get()) > 0 }, func() {
+							tagPill(func() string { return a.catalogTracked().DashboardFailureUnresolved(len(listMemo.Get())) }, pal.redText, pal.redBg)
 						})
-				}
-			})
-
-			dsDrawerFooter(c, p, func() {
-				if unresolved > 0 {
-					btnDismiss := ui.ButtonBase(c.Key("btn-dash-fm-dismiss-all")).
-						Label("btn-dash-fm-dismiss-all").
-						Height(dsHeightRowAction).Padding(0, 10, 0, 10).Radius(dsRadiusSM).
-						Background(ui.Transparent).
-						AlignItems(ui.Center).Justify(ui.Center)
-					if btnDismiss.Pressed() {
-						btnDismiss.Background(p.elevated)
-					} else if btnDismiss.Hovered() {
-						btnDismiss.Background(p.cardHover)
-					}
-					btnDismiss.Children(func() {
-						ui.Text(c, cat.DashboardFailureDismissAll()).FontSize(dsFontCaption).FontWeight(500).TextColor(p.textMuted).NoWrap()
+						ui.Show(func() bool { return len(listMemo.Get()) == 0 }, func() {
+							tagPill(func() string { return a.catalogTracked().DashboardFailureAllClear() }, pal.greenText, pal.greenBg)
+						})
 					})
-					if btnDismiss.Clicked() && a.failureMonitor != nil {
-						a.failureMonitor.ResolveAll()
-						a.dashboardFailureDrawerOpen = false
-					}
-				}
-			}, func() {
-				btnInsights := dashboardLinkButton(c.Key("btn-dash-fm-open-insights"), p, "btn-dash-fm-open-insights", cat.DashboardFailureOpenInsights())
-				if btnInsights.Clicked() {
-					a.dashboardFailureDrawerOpen = false
-					a.insightsSubTab = 0
-					a.activeTab = TabInsights
-				}
+				}, func() {
+					quietRowIconButton(iconClose, func() string { return a.catalogTracked().NodeDrawerClose() }, false, false).
+						Key("btn-dash-fm-close").
+						Tooltip(func() string { return a.catalogTracked().NodeDrawerClose() }).
+						OnClick(func() { a.setDashboardFailureDrawerOpen(false) })
+				})
+
+				dsDrawerBody("dash-failure-drawer-scroll", a.dashboardFailureScroll, func() {
+					ui.Show(func() bool { return len(listMemo.Get()) == 0 }, func() {
+						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(40, 16, 40, 16)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().DashboardFailureEmpty() }).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
+						})
+					})
+
+					ui.Show(func() bool { return len(listMemo.Get()) > 0 }, func() {
+						ui.For(listMemo, func(it telemetry.AggregatedFailure) string { return it.Target }, func(it telemetry.AggregatedFailure) {
+							target := it.Target
+							itemMemo := ui.NewMemoFunc(func() telemetry.AggregatedFailure {
+								if cur, ok := failMemo.Get().byKey[target]; ok {
+									return cur
+								}
+								return it
+							}, nil)
+
+							ui.Row().Key("dash-fm-"+target).Style(
+								s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10),
+								s.Padding(10, 12, 10, 12), s.Radius(dsRadiusMD),
+								s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.cardBorder()),
+							).Children(func() {
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+									ui.Text(func() string {
+										cur := itemMemo.Get()
+										if cur.Port > 0 {
+											return fmt.Sprintf("%s:%d", cur.Target, cur.Port)
+										}
+										return cur.Target
+									}).Style(s.Font("monospace"), s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+
+									ui.Text(func() string {
+										cur := itemMemo.Get()
+										cat := a.catalogTracked()
+										catLabel := cat.DashboardFailureCatProxy()
+										switch cur.Category {
+										case telemetry.FailureDirect:
+											catLabel = cat.DashboardFailureCatDirect()
+										case telemetry.FailureDNS:
+											catLabel = cat.DashboardFailureCatDNS()
+										}
+										origRule := strings.TrimSpace(cur.OriginalRule)
+										if origRule == "" {
+											origRule = cat.DashboardLaneFallback()
+										}
+										return cat.DashboardFailureSub(catLabel, cur.FailCount, origRule)
+									}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+
+									ui.Show(func() bool { return itemMemo.Get().LastError != "" }, func() {
+										ui.Text(func() string { return itemMemo.Get().LastError }).
+											Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
+									})
+								})
+
+								compactStripButton("btn-dash-fm-fix-"+target, func() string {
+									cat := a.catalogTracked()
+									if itemMemo.Get().RecommendedAction == "DIRECT" {
+										return cat.DashboardFailureSuggestDirect()
+									}
+									return cat.DashboardFailureSuggestProxy()
+								}, pal.accentText).
+									Key("btn-dash-fm-fix-" + target).
+									OnClick(func() {
+										cur := itemMemo.Peek()
+										a.setDashboardFailureDrawerOpen(false)
+										a.openCreateRuleDialogWithTarget(cur.Target, cur.RecommendedAction)
+									})
+							})
+						})
+					})
+				})
+
+				dsDrawerFooter(func() {
+					ui.Show(func() bool { return len(listMemo.Get()) > 0 }, func() {
+						ui.ButtonBase().
+							Key("btn-dash-fm-dismiss-all").
+							Label("btn-dash-fm-dismiss-all").
+							Style(
+								s.Height(dsHeightRowAction), s.Padding(0, 10, 0, 10), s.Radius(dsRadiusSM),
+								s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center),
+								s.Hover(s.Background(pal.cardHover)),
+								s.Pressed(s.Background(pal.elevated)),
+							).
+							OnClick(func() {
+								if a.failureMonitor != nil {
+									a.failureMonitor.ResolveAll()
+								}
+								a.setDashboardFailureDrawerOpen(false)
+							}).
+							Children(func() {
+								ui.Text(func() string { return a.catalogTracked().DashboardFailureDismissAll() }).
+									Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+							})
+					})
+				}, func() {
+					dashboardLinkButton("btn-dash-fm-open-insights", func() string { return a.catalogTracked().DashboardFailureOpenInsights() }).
+						Key("btn-dash-fm-open-insights").
+						OnClick(func() {
+							a.setDashboardFailureDrawerOpen(false)
+							a.setInsightsSubTab(0)
+							a.setActiveTab(TabInsights)
+						})
+				})
 			})
 		})
 	})
@@ -1715,267 +1980,321 @@ const (
 	dashTableRowH       float32 = 46
 )
 
-func (a *app) renderDashboardAppTrafficCard(c *ui.Context, p palette, selFilter *dashboardSelectionFilter) {
-	cat := a.catalog()
-	rangeLabel := cat.DashboardAppsRangeToday()
+func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSelectionFilter]) {
+	type appsCardSnap struct {
+		totalBytes uint64
+		apps       []telemetry.AppTrafficItem
+		byName     map[string]telemetry.AppTrafficItem
+		maxTot     uint64
+		lastApp    string
+	}
+	appsSnapMemo := ui.NewMemoFunc(func() appsCardSnap {
+		_ = a.sig.telemetryRev.Get()
+		var summary telemetry.AppTrafficSummary
+		if a.traffic != nil {
+			summary = a.traffic.AppHistory(1)
+		}
+		disp := summary.Apps
+		if len(disp) > dashboardMaxAppRows {
+			disp = disp[:dashboardMaxAppRows]
+		}
+		byName := make(map[string]telemetry.AppTrafficItem, len(disp))
+		var maxTot uint64 = 1
+		var lastApp string
+		for _, it := range disp {
+			byName[it.AppName] = it
+			if tot := it.Download + it.Upload; tot > maxTot {
+				maxTot = tot
+			}
+			lastApp = it.AppName
+		}
+		return appsCardSnap{
+			totalBytes: summary.TotalDownload + summary.TotalUpload,
+			apps:       disp,
+			byName:     byName,
+			maxTot:     maxTot,
+			lastApp:    lastApp,
+		}
+	}, nil)
+	appsListMemo := ui.NewMemoFunc(func() []telemetry.AppTrafficItem {
+		return appsSnapMemo.Get().apps
+	}, nil)
 
-	var summary telemetry.AppTrafficSummary
-	if a.traffic != nil {
-		summary = a.traffic.AppHistory(1)
-	}
-	subText := fmt.Sprintf("%s %s", rangeLabel, formatBytesCompact(summary.TotalDownload+summary.TotalUpload))
-	if selFilter != nil {
-		subText = cat.DashboardAppsFocus(selFilter.Label, rangeLabel)
-	}
+	card := ui.Column().
+		Key("dash-apps-card").
+		Style(
+			s.Grow(108), s.Basis(0), s.MinWidth(0), s.Height(s.Fill),
+			s.Padding(14, 16, 14, 16), s.Radius(dsRadiusLG),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.cardBorder()), s.Shadow(pal.cardShadow()),
+			s.Gap(8),
+		)
+	a.dashboardAppsCardEl = card
+	cardSize := card.Size()
 
-	cardW := a.dashboardAppsCardHandle.Bounds(c).W
-	if cardW <= 0 {
-		// Conservative default before first layout pass commits bounds (matches 900px default window).
-		cardW = 320
+	type appsLayoutMetrics struct {
+		showShare   bool
+		showLane    bool
+		laneColW    float32
+		trafficColW float32
+		rowGap      float32
 	}
-	innerRowW := cardW - 44 // card horizontal padding (32) + row horizontal padding (12)
-	showShare := innerRowW >= 355
-	showLane := innerRowW >= 255
-	laneColW := float32(66)
-	trafficColW := float32(106)
-	rowGap := float32(6)
-	if innerRowW >= 355 {
-		laneColW = 78
-		trafficColW = 124
-		rowGap = 8
-	}
+	metricsMemo := ui.NewMemo(func() appsLayoutMetrics {
+		cardW := cardSize.Get().Width
+		if cardW <= 0 {
+			cardW = 320
+		}
+		innerRowW := cardW - 44
+		m := appsLayoutMetrics{
+			showShare:   innerRowW >= 355,
+			showLane:    innerRowW >= 255,
+			laneColW:    66,
+			trafficColW: 106,
+			rowGap:      6,
+		}
+		if innerRowW >= 355 {
+			m.laneColW = 78
+			m.trafficColW = 124
+			m.rowGap = 8
+		}
+		return m
+	})
 
-	ui.Column(c.Key("dash-apps-card")).
-		Bind(&a.dashboardAppsCardHandle).
-		Grow(108).Basis(0).MinWidth(0).FillHeight().
-		Padding(14, 16, 14, 16).Radius(dsRadiusLG).
-		Background(p.card).Border(1, p.cardBorder()).Shadow(p.cardShadow()).
-		Gap(8).
-		Children(func() {
-			// Header + Full Stats Link
-			ui.Row(c).Height(22).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Shrink(1).Children(func() {
-					ui.Text(c, cat.DashboardAppsTitle()).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
-					ui.Text(c, subText).FontSize(dsFontCaption).FontFeatures("tnum").TextColor(p.textDim).SingleLine().Ellipsis("…")
-				})
-				btnFullStats := dashboardLinkButton(c.Key("btn-dash-full-traffic-stats"), p, "btn-dash-full-traffic-stats", cat.DashboardAppsFullStats())
-				if btnFullStats.Clicked() {
-					a.insightsSubTab = 1
-					a.insightsTrafficRange = 0
-					a.insightsTrafficDim = 0
-					a.insightsTrafficScroll.Y = 0
-					a.activeTab = TabInsights
-				}
+	card.Children(func() {
+		// Header + Full Stats Link
+		ui.Row().Style(s.Height(22), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardAppsTitle() }).
+					Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+				ui.Text(func() string {
+					cat := a.catalogTracked()
+					rangeLabel := cat.DashboardAppsRangeToday()
+					if sf := selFilterMemo.Get(); sf != nil {
+						return cat.DashboardAppsFocus(sf.Label, rangeLabel)
+					}
+					return fmt.Sprintf("%s %s", rangeLabel, formatBytesCompact(appsSnapMemo.Get().totalBytes))
+				}).Style(s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 			})
-
-			// Table Header
-			ui.Row(c.Key("dash-apps-thead")).Label("dash-apps-thead").
-				FillWidth().Height(22).Padding(0, 6, 6, 6).Gap(rowGap).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).Shrink(0).
-				Children(func() {
-					ui.Text(c, cat.DashboardAppsColApp()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Grow(1).MinWidth(104).SingleLine().Ellipsis("…")
-					if showLane {
-						ui.Text(c, cat.DashboardAppsColLane()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(laneColW).SingleLine().Ellipsis("…").Shrink(0)
+			dashboardLinkButton("btn-dash-full-traffic-stats", func() string { return a.catalogTracked().DashboardAppsFullStats() }).
+				Key("btn-dash-full-traffic-stats").
+				OnClick(func() {
+					a.setInsightsSubTab(1)
+					a.insightsTrafficRange = 0
+					if a.sig.insightsTrafficRange != nil {
+						a.sig.insightsTrafficRange.Set(0)
 					}
-					if showShare {
-						ui.Text(c, cat.DashboardAppsColShare()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(56).NoWrap().Shrink(0)
+					a.insightsTrafficDim = 0
+					if a.sig.insightsTrafficDim != nil {
+						a.sig.insightsTrafficDim.Set(0)
 					}
-					ui.Text(c, cat.DashboardAppsColTraffic()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(trafficColW).TextAlign(ui.End).NoWrap().Shrink(0)
+					if a.insightsTrafficScroll != nil {
+						a.insightsTrafficScroll.ScrollTo(0, 0)
+					}
+					a.setActiveTab(TabInsights)
 				})
+		})
 
-			if len(summary.Apps) == 0 {
-				ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, cat.DashboardAppsEmpty()).FontSize(dsFontCaption).TextColor(p.textDim)
-				})
-				return
-			}
+		// Table Header
+		ui.Row().Key("dash-apps-thead").Label("dash-apps-thead").Style(
+			s.Width(s.Fill), s.Height(22), s.Padding(0, 6, 6, 6),
+			s.Gap(func() float32 { return metricsMemo.Get().rowGap }),
+			s.Align(s.Center),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle), s.NoShrink(true),
+		).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().DashboardAppsColApp() }).
+				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Grow(1), s.MinWidth(104), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Show(func() bool { return metricsMemo.Get().showLane }, func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardAppsColLane() }).Style(
+					s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim),
+					s.Width(func() s.Length { return s.Px(metricsMemo.Get().laneColW) }),
+					s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true),
+				)
+			})
+			ui.Show(func() bool { return metricsMemo.Get().showShare }, func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardAppsColShare() }).
+					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(56), s.NoWrap(true), s.NoShrink(true))
+			})
+			ui.Text(func() string { return a.catalogTracked().DashboardAppsColTraffic() }).Style(
+				s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim),
+				s.Width(func() s.Length { return s.Px(metricsMemo.Get().trafficColW) }),
+				s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true),
+			)
+		})
 
-			displayApps := summary.Apps
-			if len(displayApps) > dashboardMaxAppRows {
-				displayApps = displayApps[:dashboardMaxAppRows]
-			}
+		ui.Show(func() bool { return len(appsListMemo.Get()) == 0 }, func() {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardAppsEmpty() }).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
+			})
+		})
 
-			var maxTot uint64 = 1
-			for _, appItem := range displayApps {
-				if tot := appItem.Download + appItem.Upload; tot > maxTot {
-					maxTot = tot
-				}
-			}
-
-			ui.Scroll(c.Key("dash-apps-scroll")).
-				TrackScroll(&a.dashboardAppsScroll).
-				Grow(1).Fill().MinHeight(0).
+		ui.Show(func() bool { return len(appsListMemo.Get()) > 0 }, func() {
+			ui.ScrollView().
+				Key("dash-apps-scroll").
+				TrackScroll(a.dashboardAppsScroll).
+				Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).
 				Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
-						for idx, appItem := range displayApps {
-							tot := appItem.Download + appItem.Upload
-							dlRatio := float32(appItem.Download) / float32(maxTot)
-							ulRatio := float32(appItem.Upload) / float32(maxTot)
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						ui.For(appsListMemo, func(it telemetry.AppTrafficItem) string { return it.AppName }, func(it telemetry.AppTrafficItem) {
+							rawName := it.AppName
+							itemMemo := ui.NewMemoFunc(func() telemetry.AppTrafficItem {
+								if cur, ok := appsSnapMemo.Get().byName[rawName]; ok {
+									return cur
+								}
+								return it
+							}, nil)
 
-							match := false
-							if selFilter != nil {
-								if selFilter.matchesLane(appItem.PrimaryLaneID) {
-									match = true
-								} else {
-									for lid, bytes := range appItem.ByLane {
-										if bytes > 0 && selFilter.matchesLane(lid) {
-											match = true
-											break
-										}
+							matchMemo := ui.NewMemo(func() bool {
+								sf := selFilterMemo.Get()
+								if sf == nil {
+									return false
+								}
+								cur := itemMemo.Get()
+								if sf.matchesLane(cur.PrimaryLaneID) {
+									return true
+								}
+								for lid, bytes := range cur.ByLane {
+									if bytes > 0 && sf.matchesLane(lid) {
+										return true
 									}
 								}
-							}
-							muted := selFilter != nil && !match
-							alpha := float32(1.0)
-							if muted {
-								alpha = 0.4
-							}
-
-							rowBg := ui.Transparent
-							if match {
-								rowBg = p.accentBg
-							}
-							dispName := a.dashboardAppDisplayName(appItem.AppName)
-							laneLbl := a.dashboardLaneLabelByID(appItem.PrimaryLaneID)
-
-							row := ui.Row(c.Key("dash-app-row-"+appItem.AppName)).
-								Label("dash-app-row-"+appItem.AppName).
-								FillWidth().Height(dashTableRowH).Padding(0, 6, 0, 6).Gap(rowGap).AlignItems(ui.Center).
-								Background(rowBg).Radius(dsRadiusXS)
-							if idx < len(displayApps)-1 {
-								row.BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle.Alpha(0.55))
-							}
-							row.Children(func() {
-								// App icon / tinted monogram + name (protected minimum width so first column never collapses)
-								ui.Row(c).Grow(1).MinWidth(104).AlignItems(ui.Center).Gap(8).Children(func() {
-									renderDashboardAppBadge(c, p, appItem.AppName, dispName, alpha)
-									ui.Text(c, dispName).FontSize(dsFontBody).FontWeight(600).
-										TextColor(p.text.Alpha(alpha)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-								})
-
-								// Primary lane tag (shown unless ultra-narrow)
-								if showLane {
-									ui.Row(c).Width(laneColW).Shrink(0).AlignItems(ui.Center).Children(func() {
-										ui.Row(c).Padding(2, 5, 2, 5).Radius(dsRadiusXS).Background(p.elevated).MinWidth(0).Shrink(1).
-											Children(func() {
-												ui.Text(c, laneLbl).FontSize(dsFontMicro).TextColor(p.textMuted.Alpha(alpha)).
-													SingleLine().Ellipsis("…")
-											})
-									})
+								return false
+							})
+							alphaFn := func() float32 {
+								if selFilterMemo.Get() != nil && !matchMemo.Get() {
+									return 0.4
 								}
+								return 1.0
+							}
+							dispNameFn := func() string { return a.dashboardAppDisplayName(rawName) }
 
-								// Dual DL/UL share bar (shown when card has room beyond core columns)
-								if showShare {
-									ui.Box(c).Width(56).Height(5).Shrink(0).Draw(func(pt *ui.Painter, bounds ui.Rect) {
-										pt.Fill(bounds, p.elevated, 2.5)
-										dlW := bounds.W * dlRatio
-										ulW := bounds.W * ulRatio
-										if dlW > 0 {
-											if dlW < 2 {
-												dlW = 2
-											}
-											pt.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, W: dlW, H: bounds.H}, p.accent.Alpha(alpha), 2.5)
+							ui.Row().
+								Key("dash-app-row-"+rawName).
+								Label("dash-app-row-"+rawName).
+								Style(
+									s.Width(s.Fill), s.Height(dashTableRowH), s.Padding(0, 6, 0, 6),
+									s.Gap(func() float32 { return metricsMemo.Get().rowGap }),
+									s.Align(s.Center), s.Radius(dsRadiusXS),
+									s.Background(func() s.Color {
+										if matchMemo.Get() {
+											return pal.accentBg
 										}
-										if ulW > 0 {
-											startX := bounds.X + dlW
-											rem := bounds.W - dlW
-											if ulW > rem {
-												ulW = rem
+										return s.Transparent
+									}),
+									s.BorderWidth(0, 0, 1, 0),
+									s.BorderColor(func() s.Color {
+										if appsSnapMemo.Get().lastApp == rawName {
+											return s.Transparent
+										}
+										return pal.borderSubtle.Alpha(0.55)
+									}),
+								).
+								Children(func() {
+									// App icon / tinted monogram + name
+									ui.Row().Style(s.Grow(1), s.MinWidth(104), s.Align(s.Center), s.Gap(8)).Children(func() {
+										renderDashboardAppBadgeReactive(rawName, dispNameFn, alphaFn)
+										ui.Text(dispNameFn).Style(
+											s.FontSize(dsFontBody), s.FontWeight(s.Semibold),
+											s.TextColor(func() s.Color { return pal.text.Alpha(alphaFn()) }),
+											s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+										)
+									})
+
+									// Primary lane tag
+									ui.Show(func() bool { return metricsMemo.Get().showLane }, func() {
+										ui.Row().Style(
+											s.Width(func() s.Length { return s.Px(metricsMemo.Get().laneColW) }),
+											s.NoShrink(true), s.Align(s.Center),
+										).Children(func() {
+											ui.Row().Style(s.Padding(2, 5, 2, 5), s.Radius(dsRadiusXS), s.Background(pal.elevated), s.MinWidth(0), s.Shrink(1)).Children(func() {
+												ui.Text(func() string {
+													_ = a.sig.routingRules.Get()
+													return a.dashboardLaneLabelByID(itemMemo.Get().PrimaryLaneID)
+												}).Style(
+													s.FontSize(dsFontMicro),
+													s.TextColor(func() s.Color { return pal.textMuted.Alpha(alphaFn()) }),
+													s.SingleLine(true), s.Ellipsis("…"),
+												)
+											})
+										})
+									})
+
+									// Dual DL/UL share bar
+									ui.Show(func() bool { return metricsMemo.Get().showShare }, func() {
+										type barSpec struct {
+											dlRatio float32
+											ulRatio float32
+											alpha   float32
+										}
+										barMemo := ui.NewMemo(func() barSpec {
+											cur := itemMemo.Get()
+											maxTot := appsSnapMemo.Get().maxTot
+											if maxTot == 0 {
+												maxTot = 1
+											}
+											return barSpec{
+												dlRatio: float32(cur.Download) / float32(maxTot),
+												ulRatio: float32(cur.Upload) / float32(maxTot),
+												alpha:   alphaFn(),
+											}
+										})
+										barBox := ui.Box().Style(s.Width(56), s.Height(5), s.NoShrink(true)).Draw(func(pt *ui.Painter, bounds ui.Rect) {
+											sp := barMemo.Peek()
+											pt.Fill(bounds, pal.elevated, 2.5)
+											dlW := bounds.W * sp.dlRatio
+											ulW := bounds.W * sp.ulRatio
+											if dlW > 0 {
+												if dlW < 2 {
+													dlW = 2
+												}
+												pt.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, W: dlW, H: bounds.H}, pal.accent.Alpha(sp.alpha), 2.5)
 											}
 											if ulW > 0 {
-												pt.Fill(ui.Rect{X: startX, Y: bounds.Y, W: ulW, H: bounds.H}, p.green.Alpha(alpha), 2.5)
+												startX := bounds.X + dlW
+												rem := bounds.W - dlW
+												if ulW > rem {
+													ulW = rem
+												}
+												if ulW > 0 {
+													pt.Fill(ui.Rect{X: startX, Y: bounds.Y, W: ulW, H: bounds.H}, pal.green.Alpha(sp.alpha), 2.5)
+												}
 											}
-										}
+										})
+										ui.Effect(func() {
+											_ = barMemo.Get()
+											barBox.Repaint()
+										})
 									})
-								}
 
-								// Two-line Traffic readout: bold Total on line 1, crisp DL / UL on line 2
-								ui.Column(c).Width(trafficColW).Shrink(0).AlignItems(ui.End).Gap(1).Children(func() {
-									ui.Text(c, formatBytesCompact(tot)).
-										Font("monospace").FontSize(dsFontBody).FontWeight(700).FontFeatures("tnum").
-										TextColor(p.text.Alpha(alpha)).NoWrap()
-									ui.Text(c, fmt.Sprintf("↓%s / ↑%s", formatBytesCompact(appItem.Download), formatBytesCompact(appItem.Upload))).
-										Font("monospace").FontSize(dsFontMicro).FontFeatures("tnum").
-										TextColor(p.textDim.Alpha(alpha)).SingleLine().Ellipsis("…")
+									// Two-line Traffic readout
+									ui.Column().Style(
+										s.Width(func() s.Length { return s.Px(metricsMemo.Get().trafficColW) }),
+										s.NoShrink(true), s.Align(s.End), s.Gap(1),
+									).Children(func() {
+										ui.Text(func() string {
+											cur := itemMemo.Get()
+											return formatBytesCompact(cur.Download + cur.Upload)
+										}).Style(
+											s.Font("monospace"), s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.FontFeatures("tnum"),
+											s.TextColor(func() s.Color { return pal.text.Alpha(alphaFn()) }),
+											s.NoWrap(true),
+										)
+										ui.Text(func() string {
+											cur := itemMemo.Get()
+											return fmt.Sprintf("↓%s / ↑%s", formatBytesCompact(cur.Download), formatBytesCompact(cur.Upload))
+										}).Style(
+											s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"),
+											s.TextColor(func() s.Color { return pal.textDim.Alpha(alphaFn()) }),
+											s.SingleLine(true), s.Ellipsis("…"),
+										)
+									})
 								})
-							})
-						}
+						})
 					})
 				})
 		})
+	})
 }
 
-func renderDashboardAppBadge(c *ui.Context, p palette, rawName, dispName string, alpha float32) {
-	if rawName == telemetry.AppNameSystem || rawName == "" {
-		ui.Row(c).Size(24, 24).Radius(6).Background(p.elevated).
-			Border(1, p.borderSubtle.Alpha(0.8)).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-			Children(func() {
-				ui.Icon(c, iconTerminal).Size(12, 12).TextColor(p.textMuted.Alpha(alpha))
-			})
-		return
-	}
-	if rawName == telemetry.AppNameLAN {
-		ui.Row(c).Size(24, 24).Radius(6).Background(p.elevated).
-			Border(1, p.borderSubtle.Alpha(0.8)).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-			Children(func() {
-				ui.Icon(c, iconNavTailnet).Size(12, 12).TextColor(p.textMuted.Alpha(alpha))
-			})
-		return
-	}
-	bg, fg := appBadgeColors(dispName, p)
-	ui.Row(c).Size(24, 24).Radius(6).Background(bg.Alpha(alpha)).
-		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-		Children(func() {
-			ui.Text(c, appMonogram(dispName)).FontSize(10).FontWeight(700).TextColor(fg.Alpha(alpha)).NoWrap()
-		})
-}
-
-func appBadgeColors(name string, p palette) (bg, fg ui.Color) {
-	var h uint32 = 2166136261
-	for i := 0; i < len(name); i++ {
-		h ^= uint32(name[i])
-		h *= 16777619
-	}
-	if p.dark {
-		swatches := [][2]ui.Color{
-			{ui.RGBA(59, 130, 246, 0.18), ui.RGB(147, 197, 253)},
-			{ui.RGBA(16, 185, 129, 0.18), ui.RGB(110, 231, 183)},
-			{ui.RGBA(168, 85, 247, 0.18), ui.RGB(216, 180, 254)},
-			{ui.RGBA(245, 158, 11, 0.18), ui.RGB(252, 211, 77)},
-			{ui.RGBA(236, 72, 153, 0.18), ui.RGB(249, 168, 212)},
-			{ui.RGBA(6, 182, 212, 0.18), ui.RGB(103, 232, 249)},
-		}
-		pair := swatches[h%uint32(len(swatches))]
-		return pair[0], pair[1]
-	}
-	swatches := [][2]ui.Color{
-		{ui.RGB(238, 244, 255), ui.RGB(37, 99, 235)},
-		{ui.RGB(236, 253, 245), ui.RGB(5, 150, 105)},
-		{ui.RGB(245, 243, 255), ui.RGB(124, 58, 237)},
-		{ui.RGB(255, 247, 237), ui.RGB(194, 65, 12)},
-		{ui.RGB(253, 242, 248), ui.RGB(190, 24, 93)},
-		{ui.RGB(236, 254, 255), ui.RGB(14, 116, 144)},
-	}
-	pair := swatches[h%uint32(len(swatches))]
-	return pair[0], pair[1]
-}
-
-func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []dashboardPoolNodeItem, poolTotal int, selFilter *dashboardSelectionFilter) {
-	cat := a.catalog()
-
-	anyTripped := false
-	for _, n := range nodes {
-		if n.Running && n.CircuitState != telemetry.CircuitClosed {
-			anyTripped = true
-			break
-		}
-	}
-
-	cardW := a.dashboardEwmaCardHandle.Bounds(c).W
-	if cardW <= 0 {
-		cardW = 305
-	}
-	innerRowW := cardW - 44 // card horizontal padding (32) + row horizontal padding (12)
+func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapshot], selFilterMemo *ui.Memo[*dashboardSelectionFilter]) {
 	const (
 		ewmaColW    float32 = 50
 		srColW      float32 = 44
@@ -1984,346 +2303,505 @@ func (a *app) renderDashboardEwmaTableCard(c *ui.Context, p palette, nodes []das
 		actionColW  float32 = 28
 		ewmaGap     float32 = 6
 	)
-	// Always protect >= 104px for the Node/Engine first column; surface secondary columns as width permits,
-	// while ensuring Circuit status is always visible whenever any node has tripped.
-	showCircuit := anyTripped || innerRowW >= 365
-	budgetLeft := innerRowW - 104 - ewmaColW - actionColW - ewmaGap*2
-	if showCircuit {
-		budgetLeft -= circuitColW + ewmaGap
+
+	nodesListMemo := ui.NewMemoFunc(func() []dashboardPoolNodeItem {
+		return dashMemo.Get().poolNodes
+	}, nil)
+	lastNodeIDMemo := ui.NewMemo(func() string {
+		nodes := dashMemo.Get().poolNodes
+		if len(nodes) == 0 {
+			return ""
+		}
+		return nodes[len(nodes)-1].Service.ID
+	})
+
+	card := ui.Column().
+		Key("dash-ewma-card").
+		Style(
+			s.Grow(100), s.Basis(0), s.MinWidth(0), s.Height(s.Fill),
+			s.Padding(14, 16, 14, 16), s.Radius(dsRadiusLG),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.cardBorder()), s.Shadow(pal.cardShadow()),
+			s.Gap(8),
+		)
+	a.dashboardEwmaCardEl = card
+	cardSize := card.Size()
+
+	type ewmaCols struct {
+		showSR      bool
+		showScore   bool
+		showCircuit bool
 	}
-	showSR := budgetLeft >= srColW+ewmaGap
-	if showSR {
-		budgetLeft -= srColW + ewmaGap
-	}
-	showScore := budgetLeft >= scoreColW+ewmaGap
-
-	ui.Column(c.Key("dash-ewma-card")).
-		Bind(&a.dashboardEwmaCardHandle).
-		Grow(100).Basis(0).MinWidth(0).FillHeight().
-		Padding(14, 16, 14, 16).Radius(dsRadiusLG).
-		Background(p.card).Border(1, p.cardBorder()).Shadow(p.cardShadow()).
-		Gap(8).
-		Children(func() {
-			// Header
-			ui.Row(c).Height(22).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Shrink(0).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Shrink(1).Children(func() {
-					ui.Text(c, cat.DashboardEwmaTitle()).FontSize(dsFontSectionTitle).FontWeight(600).TextColor(p.text).NoWrap()
-					helpBtn := ui.ButtonBase(c.Key("btn-dash-ewma-help")).
-						Label("btn-dash-ewma-help").
-						Size(18, 18).Radius(dsRadiusPill).
-						AlignItems(ui.Center).Justify(ui.Center).
-						Background(p.elevated).Border(1, p.borderSubtle).
-						Tooltip(cat.DashboardEwmaFormula())
-					if helpBtn.Pressed() {
-						helpBtn.Background(p.borderSubtle)
-					} else if helpBtn.Hovered() {
-						helpBtn.Background(p.cardHover).Border(1, p.border)
-					}
-					helpBtn.Children(func() {
-						ui.Text(c, "?").FontSize(10).FontWeight(700).TextColor(p.textMuted).NoWrap()
-					})
-					if helpBtn.Clicked() {
-						a.dashboardEwmaHelpOpen = !a.dashboardEwmaHelpOpen
-					}
-					dsHelpPopover(c, p, helpBtn, &a.dashboardEwmaHelpOpen, 300, ui.AnchorBottomStart, ui.AnchorTopStart, func() {
-						ui.Text(c, cat.DashboardEwmaHelpTitle()).FontSize(dsFontBody).FontWeight(700).TextColor(p.text)
-						ui.Row(c).Padding(4, 8, 4, 8).Radius(dsRadiusXS).Background(p.codeBg).Border(1, p.borderSubtle).Children(func() {
-							ui.Text(c, cat.DashboardEwmaFormula()).Font("monospace").FontSize(dsFontMicro).TextColor(p.accentText)
-						})
-						ui.Text(c, cat.DashboardEwmaHelpDesc()).FontSize(dsFontCaption).TextColor(p.textMuted).LineHeight(dsLineHeightBody)
-					})
-				})
-				btnNodes := dashboardLinkButton(c.Key("btn-dash-manage-nodes"), p, "btn-dash-manage-nodes", cat.DashboardManageNodes())
-				if btnNodes.Clicked() {
-					a.activeTab = TabNodes
-				}
-			})
-
-			// Table Header
-			ui.Row(c.Key("dash-ewma-thead")).Label("dash-ewma-thead").
-				FillWidth().Height(22).Padding(0, 6, 6, 6).Gap(ewmaGap).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle).Shrink(0).
-				Children(func() {
-					ui.Text(c, cat.DashboardEwmaColNode()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Grow(1).MinWidth(104).SingleLine().Ellipsis("…")
-					ui.Text(c, cat.DashboardEwmaColEWMA()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(ewmaColW).TextAlign(ui.End).NoWrap().Shrink(0)
-					if showSR {
-						ui.Text(c, cat.DashboardEwmaColSR()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(srColW).TextAlign(ui.End).NoWrap().Shrink(0)
-					}
-					if showScore {
-						ui.Text(c, cat.DashboardEwmaColScore()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(scoreColW).TextAlign(ui.End).NoWrap().Shrink(0)
-					}
-					if showCircuit {
-						ui.Text(c, cat.DashboardEwmaColCircuit()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(circuitColW).TextAlign(ui.End).NoWrap().Shrink(0)
-					}
-					ui.Text(c, cat.DashboardEwmaColAction()).FontSize(dsFontMicro).FontWeight(500).TextColor(p.textDim).Width(actionColW).TextAlign(ui.End).NoWrap().Shrink(0)
-				})
-
-			if len(nodes) == 0 {
-				ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(6).Children(func() {
-					emptyMsg := cat.DashboardEwmaEmpty()
-					if poolTotal > 0 {
-						emptyMsg = cat.DashboardEwmaEmptyRunning()
-					}
-					ui.Text(c, emptyMsg).FontSize(dsFontCaption).TextColor(p.textDim)
-					if poolTotal > 0 {
-						btnGoNodes := dashboardLinkButton(c.Key("btn-dash-empty-open-nodes"), p, "btn-dash-empty-open-nodes", cat.DashboardManageNodes())
-						if btnGoNodes.Clicked() {
-							a.activeTab = TabNodes
-						}
-					}
-				})
-				return
+	colsMemo := ui.NewMemo(func() ewmaCols {
+		anyTripped := false
+		for _, n := range dashMemo.Get().poolNodes {
+			if n.Running && n.CircuitState != telemetry.CircuitClosed {
+				anyTripped = true
+				break
 			}
+		}
+		cardW := cardSize.Get().Width
+		if cardW <= 0 {
+			cardW = 305
+		}
+		innerRowW := cardW - 44
+		showCircuit := anyTripped || innerRowW >= 365
+		budgetLeft := innerRowW - 104 - ewmaColW - actionColW - ewmaGap*2
+		if showCircuit {
+			budgetLeft -= circuitColW + ewmaGap
+		}
+		showSR := budgetLeft >= srColW+ewmaGap
+		if showSR {
+			budgetLeft -= srColW + ewmaGap
+		}
+		showScore := budgetLeft >= scoreColW+ewmaGap
+		return ewmaCols{showSR: showSR, showScore: showScore, showCircuit: showCircuit}
+	})
 
-			ui.Scroll(c.Key("dash-ewma-scroll")).
-				TrackScroll(&a.dashboardEwmaScroll).
-				Grow(1).Fill().MinHeight(0).
+	card.Children(func() {
+		// Header
+		ui.Row().Style(s.Height(22), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardEwmaTitle() }).
+					Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+
+				helpBtn := ui.ButtonBase().
+					Key("btn-dash-ewma-help").
+					Label("btn-dash-ewma-help").
+					Tooltip(func() string { return a.catalogTracked().DashboardEwmaFormula() }).
+					Style(
+						s.Size(18, 18), s.Radius(dsRadiusPill),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+						s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.border)),
+						s.Pressed(s.Background(pal.borderSubtle)),
+					).
+					OnClick(func() {
+						a.setDashboardEwmaHelpOpen(!a.sig.dashboardEwmaHelpOpen.Peek())
+					}).
+					Children(func() {
+						ui.Text("?").Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textMuted), s.NoWrap(true))
+					})
+
+				dsHelpPopover(helpBtn, a.sig.dashboardEwmaHelpOpen, 300, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
+					ui.Text(func() string { return a.catalogTracked().DashboardEwmaHelpTitle() }).
+						Style(s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.TextColor(pal.text))
+					ui.Row().Style(s.Padding(4, 8, 4, 8), s.Radius(dsRadiusXS), s.Background(pal.codeBg), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().DashboardEwmaFormula() }).
+							Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.accentText))
+					})
+					ui.Text(func() string { return a.catalogTracked().DashboardEwmaHelpDesc() }).
+						Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(dsLineHeightBody))
+				})
+				ui.Watch(a.sig.dashboardEwmaHelpOpen.Get, func(v, _ bool) {
+					a.dashboardEwmaHelpOpen = v
+				})
+			})
+			dashboardLinkButton("btn-dash-manage-nodes", func() string { return a.catalogTracked().DashboardManageNodes() }).
+				Key("btn-dash-manage-nodes").
+				OnClick(func() { a.setActiveTab(TabNodes) })
+		})
+
+		// Table Header
+		ui.Row().Key("dash-ewma-thead").Label("dash-ewma-thead").Style(
+			s.Width(s.Fill), s.Height(22), s.Padding(0, 6, 6, 6), s.Gap(ewmaGap), s.Align(s.Center),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle), s.NoShrink(true),
+		).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().DashboardEwmaColNode() }).
+				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Grow(1), s.MinWidth(104), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(func() string { return a.catalogTracked().DashboardEwmaColEWMA() }).
+				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(ewmaColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
+			ui.Show(func() bool { return colsMemo.Get().showSR }, func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardEwmaColSR() }).
+					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(srColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
+			})
+			ui.Show(func() bool { return colsMemo.Get().showScore }, func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardEwmaColScore() }).
+					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(scoreColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
+			})
+			ui.Show(func() bool { return colsMemo.Get().showCircuit }, func() {
+				ui.Text(func() string { return a.catalogTracked().DashboardEwmaColCircuit() }).
+					Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(circuitColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
+			})
+			ui.Text(func() string { return a.catalogTracked().DashboardEwmaColAction() }).
+				Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.Width(actionColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true))
+		})
+
+		ui.Show(func() bool { return len(nodesListMemo.Get()) == 0 }, func() {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(func() string {
+					cat := a.catalogTracked()
+					if dashMemo.Get().poolTotal > 0 {
+						return cat.DashboardEwmaEmptyRunning()
+					}
+					return cat.DashboardEwmaEmpty()
+				}).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
+				ui.Show(func() bool { return dashMemo.Get().poolTotal > 0 }, func() {
+					dashboardLinkButton("btn-dash-empty-open-nodes", func() string { return a.catalogTracked().DashboardManageNodes() }).
+						Key("btn-dash-empty-open-nodes").
+						OnClick(func() { a.setActiveTab(TabNodes) })
+				})
+			})
+		})
+
+		ui.Show(func() bool { return len(nodesListMemo.Get()) > 0 }, func() {
+			ui.ScrollView().
+				Key("dash-ewma-scroll").
+				TrackScroll(a.dashboardEwmaScroll).
+				Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).
 				Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
-						for idx, n := range nodes {
-							svc := n.Service
-							match := selFilter != nil && selFilter.matchesNode(svc.ID)
-							muted := selFilter != nil && !match
-							alpha := float32(1.0)
-							if muted {
-								alpha = 0.4
-							}
-							rowAlpha := alpha
-							if !n.Running {
-								rowAlpha *= 0.62
-							}
-
-							rowBg := ui.Transparent
-							if match {
-								rowBg = p.accentBg
-							}
-
-							dotCol := p.textDim.Alpha(0.4)
-							if n.Running {
-								switch n.CircuitState {
-								case telemetry.CircuitOpen:
-									dotCol = p.red
-								case telemetry.CircuitHalfOpen:
-									dotCol = p.amber
-								default:
-									dotCol = p.green
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						ui.For(nodesListMemo, func(n dashboardPoolNodeItem) string { return n.Service.ID }, func(n dashboardPoolNodeItem) {
+							svcID := n.Service.ID
+							nodeMemo := ui.NewMemoFunc(func() dashboardPoolNodeItem {
+								if cur, ok := dashMemo.Get().poolByID[svcID]; ok {
+									return cur
 								}
-							}
+								return n
+							}, nil)
 
-							ewmaStr := "—"
-							ewmaCol := p.textDim
-							if n.HasEWMA {
-								ewmaStr = fmt.Sprintf("%d ms", n.EWMAMs)
-								if n.Running && n.CircuitState == telemetry.CircuitOpen {
-									ewmaCol = p.redText
-								} else {
-									ewmaCol = dashboardLatencyColor(n.EWMAMs, p)
+							matchFn := func() bool {
+								sf := selFilterMemo.Get()
+								return sf != nil && sf.matchesNode(svcID)
+							}
+							alphaFn := func() float32 {
+								sf := selFilterMemo.Get()
+								if sf != nil && !sf.matchesNode(svcID) {
+									return 0.4
 								}
+								return 1.0
 							}
-
-							srStr := "—"
-							srCol := p.textDim
-							if n.HasDials {
-								srStr = fmt.Sprintf("%.1f%%", n.SuccessRate)
-								switch {
-								case n.SuccessRate < 80:
-									srCol = p.redText
-								case n.SuccessRate < 95:
-									srCol = p.amberText
-								default:
-									srCol = p.text
+							rowAlphaFn := func() float32 {
+								al := alphaFn()
+								if !nodeMemo.Get().Running {
+									al *= 0.62
 								}
+								return al
 							}
 
-							scoreStr := "—"
-							if n.HasDials || n.HasEWMA {
-								if n.Score >= 10000 {
-									scoreStr = fmt.Sprintf("%.1fk", n.Score/1000.0)
-								} else {
-									scoreStr = fmt.Sprintf("%.0f", math.Round(n.Score))
-								}
-							}
-
-							row := ui.Row(c.Key("dash-ewma-row-"+svc.ID)).
-								Label("dash-ewma-row-"+svc.ID).
-								FillWidth().Height(dashTableRowH).Padding(0, 6, 0, 6).Gap(ewmaGap).AlignItems(ui.Center).
-								Background(rowBg).Radius(dsRadiusXS)
-							if idx < len(nodes)-1 {
-								row.BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle.Alpha(0.55))
-							}
-							row.Children(func() {
-								// Node / Engine (protected minimum width so primary identifier never collapses)
-								ui.Column(c).Grow(1).MinWidth(104).Gap(2).Children(func() {
-									ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Children(func() {
-										statusDot(c, dotCol.Alpha(alpha))
-										ui.Text(c, svc.Name).FontSize(dsFontBody).FontWeight(600).
-											TextColor(p.text.Alpha(rowAlpha)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-										if n.PrimaryTag != "" {
-											ui.Row(c).Padding(1, 5, 1, 5).Radius(dsRadiusXS).Background(p.elevated).Shrink(0).
-												Children(func() {
-													ui.Text(c, n.PrimaryTag).FontSize(9.5).TextColor(p.textMuted.Alpha(rowAlpha)).NoWrap()
+							ui.Row().
+								Key("dash-ewma-row-"+svcID).
+								Label("dash-ewma-row-"+svcID).
+								Style(
+									s.Width(s.Fill), s.Height(dashTableRowH), s.Padding(0, 6, 0, 6), s.Gap(ewmaGap),
+									s.Align(s.Center), s.Radius(dsRadiusXS),
+									s.Background(func() s.Color {
+										if matchFn() {
+											return pal.accentBg
+										}
+										return s.Transparent
+									}),
+									s.BorderWidth(0, 0, 1, 0),
+									s.BorderColor(func() s.Color {
+										if lastNodeIDMemo.Get() == svcID {
+											return s.Transparent
+										}
+										return pal.borderSubtle.Alpha(0.55)
+									}),
+								).
+								Children(func() {
+									// Node / Engine
+									ui.Column().Style(s.Grow(1), s.MinWidth(104), s.Gap(2)).Children(func() {
+										ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0)).Children(func() {
+											statusDot(func() s.Color {
+												cur := nodeMemo.Get()
+												al := alphaFn()
+												if !cur.Running {
+													return pal.textDim.Alpha(0.4 * al)
+												}
+												switch cur.CircuitState {
+												case telemetry.CircuitOpen:
+													return pal.red.Alpha(al)
+												case telemetry.CircuitHalfOpen:
+													return pal.amber.Alpha(al)
+												default:
+													return pal.green.Alpha(al)
+												}
+											})
+											ui.Text(func() string { return nodeMemo.Get().Service.Name }).Style(
+												s.FontSize(dsFontBody), s.FontWeight(s.Semibold),
+												s.TextColor(func() s.Color { return pal.text.Alpha(rowAlphaFn()) }),
+												s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+											)
+											ui.Show(func() bool { return nodeMemo.Get().PrimaryTag != "" }, func() {
+												ui.Row().Style(s.Padding(1, 5, 1, 5), s.Radius(dsRadiusXS), s.Background(pal.elevated), s.NoShrink(true)).Children(func() {
+													ui.Text(func() string { return nodeMemo.Get().PrimaryTag }).Style(
+														s.FontSize(9.5),
+														s.TextColor(func() s.Color { return pal.textMuted.Alpha(rowAlphaFn()) }),
+														s.NoWrap(true),
+													)
 												})
-										}
-									})
-									if n.WarpChained {
-										ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 0, 13).MinWidth(0).Children(func() {
-											ui.Text(c, n.ProtocolText+" · "+n.EngineText).
-												Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(rowAlpha)).
-												SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-											ui.Text(c, " ➔ WARP").
-												Font("monospace").FontSize(dsFontMicro).TextColor(p.amberText.Alpha(rowAlpha * 0.9)).
-												NoWrap().Shrink(0)
+											})
 										})
-									} else if svc.EffectiveProtocol() == config.ProtoWARP {
-										ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 0, 13).MinWidth(0).Children(func() {
-											ui.Text(c, n.ProtocolText).
-												Font("monospace").FontSize(dsFontMicro).TextColor(p.amberText.Alpha(rowAlpha * 0.9)).
-												NoWrap().Shrink(0)
-											ui.Text(c, " · "+n.EngineText).
-												Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(rowAlpha)).
-												SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+
+										ui.Show(func() bool { return nodeMemo.Get().WarpChained }, func() {
+											ui.Row().Style(s.Align(s.Center), s.Padding(0, 0, 0, 13), s.MinWidth(0)).Children(func() {
+												ui.Text(func() string {
+													cur := nodeMemo.Get()
+													return cur.ProtocolText + " · " + cur.EngineText
+												}).Style(
+													s.Font("monospace"), s.FontSize(dsFontMicro),
+													s.TextColor(func() s.Color { return pal.textDim.Alpha(rowAlphaFn()) }),
+													s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+												)
+												ui.Text(" ➔ WARP").Style(
+													s.Font("monospace"), s.FontSize(dsFontMicro),
+													s.TextColor(func() s.Color { return pal.amberText.Alpha(rowAlphaFn() * 0.9) }),
+													s.NoWrap(true), s.NoShrink(true),
+												)
+											})
 										})
-									} else {
-										ui.Text(c, n.ProtocolText+" · "+n.EngineText).
-											Font("monospace").FontSize(dsFontMicro).TextColor(p.textDim.Alpha(rowAlpha)).
-											Padding(0, 0, 0, 13).SingleLine().Ellipsis("…")
-									}
-								})
-
-								// EWMA
-								ui.Text(c, ewmaStr).Font("monospace").FontSize(dsFontCaption).FontWeight(600).
-									FontFeatures("tnum").TextColor(ewmaCol.Alpha(rowAlpha)).Width(ewmaColW).TextAlign(ui.End).NoWrap().Shrink(0)
-
-								// Success Rate
-								if showSR {
-									ui.Text(c, srStr).Font("monospace").FontSize(dsFontCaption).
-										FontFeatures("tnum").TextColor(srCol.Alpha(rowAlpha)).Width(srColW).TextAlign(ui.End).NoWrap().Shrink(0)
-								}
-
-								// Score
-								if showScore {
-									ui.Text(c, scoreStr).Font("monospace").FontSize(dsFontCaption).FontWeight(600).
-										FontFeatures("tnum").TextColor(p.text.Alpha(rowAlpha)).Width(scoreColW).TextAlign(ui.End).NoWrap().Shrink(0)
-								}
-
-								// Circuit: quiet dash when healthy/offline; prominent pill only when degraded or tripped
-								if showCircuit {
-									ui.Row(c).Width(circuitColW).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-										if n.Running && n.CircuitState == telemetry.CircuitOpen {
-											tagPill(c, cat.DashboardEwmaCircuitOpen(), p.redText.Alpha(alpha), p.redBg.Alpha(alpha))
-										} else if n.Running && n.CircuitState == telemetry.CircuitHalfOpen {
-											tagPill(c, cat.DashboardEwmaCircuitHalfOpen(), p.amberText.Alpha(alpha), p.amberBg.Alpha(alpha))
-										} else {
-											ui.Text(c, "—").Font("monospace").FontSize(dsFontCaption).
-												TextColor(p.textDim.Alpha(0.38 * alpha)).NoWrap()
-										}
+										ui.Show(func() bool {
+											cur := nodeMemo.Get()
+											return !cur.WarpChained && cur.Service.EffectiveProtocol() == config.ProtoWARP
+										}, func() {
+											ui.Row().Style(s.Align(s.Center), s.Padding(0, 0, 0, 13), s.MinWidth(0)).Children(func() {
+												ui.Text(func() string { return nodeMemo.Get().ProtocolText }).Style(
+													s.Font("monospace"), s.FontSize(dsFontMicro),
+													s.TextColor(func() s.Color { return pal.amberText.Alpha(rowAlphaFn() * 0.9) }),
+													s.NoWrap(true), s.NoShrink(true),
+												)
+												ui.Text(func() string { return " · " + nodeMemo.Get().EngineText }).Style(
+													s.Font("monospace"), s.FontSize(dsFontMicro),
+													s.TextColor(func() s.Color { return pal.textDim.Alpha(rowAlphaFn()) }),
+													s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+												)
+											})
+										})
+										ui.Show(func() bool {
+											cur := nodeMemo.Get()
+											return !cur.WarpChained && cur.Service.EffectiveProtocol() != config.ProtoWARP
+										}, func() {
+											ui.Text(func() string {
+												cur := nodeMemo.Get()
+												return cur.ProtocolText + " · " + cur.EngineText
+											}).Style(
+												s.Font("monospace"), s.FontSize(dsFontMicro),
+												s.TextColor(func() s.Color { return pal.textDim.Alpha(rowAlphaFn()) }),
+												s.Padding(0, 0, 0, 13), s.SingleLine(true), s.Ellipsis("…"),
+											)
+										})
 									})
-								}
 
-								// Single-node probe action
-								ui.Row(c).Width(actionColW).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-									dimmed := !n.Running || n.Probing
-									probeBtn := ui.ButtonBase(c.Key("btn-dash-probe-"+svc.ID)).
-										Label("btn-dash-probe-"+svc.ID).
-										Size(dsHeightRowAction, dsHeightRowAction).Radius(dsRadiusSM).
-										Background(ui.Transparent).
-										AccessDisabled(dimmed).
-										Tooltip(cat.DashboardEwmaProbeTooltip(svc.Name))
-									iconCol := p.textMuted.Alpha(alpha)
-									if dimmed {
-										iconCol = p.textDim.Alpha(0.25 * alpha)
-									} else {
-										if probeBtn.Pressed() {
-											iconCol = p.text
-											probeBtn.Background(p.borderSubtle)
-										} else if probeBtn.Hovered() {
-											iconCol = p.text
-											probeBtn.Background(p.elevated)
+									// EWMA
+									ui.Text(func() string {
+										cur := nodeMemo.Get()
+										if cur.HasEWMA {
+											return fmt.Sprintf("%d ms", cur.EWMAMs)
 										}
-									}
-									probeBtn.Children(func() {
-										ui.Icon(c, iconBolt).Size(14, 14).TextColor(iconCol)
+										return "—"
+									}).Style(
+										s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+										s.TextColor(func() s.Color {
+											cur := nodeMemo.Get()
+											ra := rowAlphaFn()
+											if !cur.HasEWMA {
+												return pal.textDim.Alpha(ra)
+											}
+											if cur.Running && cur.CircuitState == telemetry.CircuitOpen {
+												return pal.redText.Alpha(ra)
+											}
+											return dashboardLatencyColor(cur.EWMAMs).Alpha(ra)
+										}),
+										s.Width(ewmaColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true),
+									)
+
+									// Success Rate
+									ui.Show(func() bool { return colsMemo.Get().showSR }, func() {
+										ui.Text(func() string {
+											cur := nodeMemo.Get()
+											if cur.HasDials {
+												return fmt.Sprintf("%.1f%%", cur.SuccessRate)
+											}
+											return "—"
+										}).Style(
+											s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+											s.TextColor(func() s.Color {
+												cur := nodeMemo.Get()
+												ra := rowAlphaFn()
+												if !cur.HasDials {
+													return pal.textDim.Alpha(ra)
+												}
+												switch {
+												case cur.SuccessRate < 80:
+													return pal.redText.Alpha(ra)
+												case cur.SuccessRate < 95:
+													return pal.amberText.Alpha(ra)
+												default:
+													return pal.text.Alpha(ra)
+												}
+											}),
+											s.Width(srColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true),
+										)
 									})
-									if probeBtn.Clicked() && !dimmed {
-										a.triggerServiceProbe(svc)
-									}
+
+									// Score
+									ui.Show(func() bool { return colsMemo.Get().showScore }, func() {
+										ui.Text(func() string {
+											cur := nodeMemo.Get()
+											if !cur.HasDials && !cur.HasEWMA {
+												return "—"
+											}
+											if cur.Score >= 10000 {
+												return fmt.Sprintf("%.1fk", cur.Score/1000.0)
+											}
+											return fmt.Sprintf("%.0f", math.Round(cur.Score))
+										}).Style(
+											s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+											s.TextColor(func() s.Color { return pal.text.Alpha(rowAlphaFn()) }),
+											s.Width(scoreColW), s.TextAlign(s.End), s.NoWrap(true), s.NoShrink(true),
+										)
+									})
+
+									// Circuit
+									ui.Show(func() bool { return colsMemo.Get().showCircuit }, func() {
+										ui.Row().Style(s.Width(circuitColW), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+											ui.Show(func() bool {
+												cur := nodeMemo.Get()
+												return cur.Running && cur.CircuitState == telemetry.CircuitOpen
+											}, func() {
+												ui.Row().Style(
+													s.Padding(2, 6, 2, 6), s.Radius(4),
+													s.Background(func() s.Color { return pal.redBg.Alpha(alphaFn()) }),
+													s.NoShrink(true),
+												).Children(func() {
+													ui.Text(func() string { return a.catalogTracked().DashboardEwmaCircuitOpen() }).Style(
+														s.FontSize(10), s.FontWeight(s.Semibold),
+														s.TextColor(func() s.Color { return pal.redText.Alpha(alphaFn()) }),
+														s.NoWrap(true),
+													)
+												})
+											})
+											ui.Show(func() bool {
+												cur := nodeMemo.Get()
+												return cur.Running && cur.CircuitState == telemetry.CircuitHalfOpen
+											}, func() {
+												ui.Row().Style(
+													s.Padding(2, 6, 2, 6), s.Radius(4),
+													s.Background(func() s.Color { return pal.amberBg.Alpha(alphaFn()) }),
+													s.NoShrink(true),
+												).Children(func() {
+													ui.Text(func() string { return a.catalogTracked().DashboardEwmaCircuitHalfOpen() }).Style(
+														s.FontSize(10), s.FontWeight(s.Semibold),
+														s.TextColor(func() s.Color { return pal.amberText.Alpha(alphaFn()) }),
+														s.NoWrap(true),
+													)
+												})
+											})
+											ui.Show(func() bool {
+												cur := nodeMemo.Get()
+												return !cur.Running || cur.CircuitState == telemetry.CircuitClosed
+											}, func() {
+												ui.Text("—").Style(
+													s.Font("monospace"), s.FontSize(dsFontCaption),
+													s.TextColor(func() s.Color { return pal.textDim.Alpha(0.38 * alphaFn()) }),
+													s.NoWrap(true),
+												)
+											})
+										})
+									})
+
+									// Single-node probe action
+									ui.Row().Style(s.Width(actionColW), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+										dimmedFn := func() bool {
+											cur := nodeMemo.Get()
+											return !cur.Running || cur.Probing
+										}
+										ui.ButtonBase().
+											Key("btn-dash-probe-"+svcID).
+											Label("btn-dash-probe-"+svcID).
+											AccessDisabled(dimmedFn).
+											Tooltip(func() string { return a.catalogTracked().DashboardEwmaProbeTooltip(nodeMemo.Get().Service.Name) }).
+											Style(
+												s.Width(dsHeightRowAction), s.Height(dsHeightRowAction), s.Radius(dsRadiusSM),
+												s.Align(s.Center), s.Justify(s.Center),
+												s.Background(s.Transparent),
+												s.Hover(s.Background(pal.elevated)),
+												s.Pressed(s.Background(pal.borderSubtle)),
+												s.Disabled(s.Background(s.Transparent)),
+											).
+											OnClick(func() {
+												cur := nodeMemo.Peek()
+												if cur.Running && !cur.Probing {
+													a.triggerServiceProbe(cur.Service)
+												}
+											}).
+											Children(func() {
+												ui.Icon(iconBolt).Style(
+													s.Width(14), s.Height(14),
+													s.TextColor(func() s.Color {
+														al := alphaFn()
+														if dimmedFn() {
+															return pal.textDim.Alpha(0.25 * al)
+														}
+														return pal.textMuted.Alpha(al)
+													}),
+												)
+											})
+									})
 								})
-							})
-						}
+						})
 					})
 				})
 		})
-}
-
-func renderDashboardWarpBadge(c *ui.Context, p palette, text string, alpha float32) {
-	ui.Row(c).
-		Padding(1, 5, 1, 5).
-		Radius(dsRadiusXS).
-		Background(p.amberBg.Alpha(alpha)).
-		Border(1, p.amber.Alpha(0.28*alpha)).
-		Shrink(0).
-		Children(func() {
-			ui.Text(c, text).
-				Font("monospace").
-				FontSize(9.5).
-				FontWeight(600).
-				TextColor(p.amberText.Alpha(alpha)).
-				NoWrap()
-		})
-}
-
-func dashboardLinkButton(c *ui.Context, p palette, a11yLabel, text string) ui.Element {
-	btn := ui.ButtonBase(c).
-		Label(a11yLabel).
-		Padding(2, 6, 2, 6).Radius(dsRadiusXS).
-		Background(ui.Transparent)
-	if btn.Pressed() {
-		btn.Background(p.borderSubtle)
-	} else if btn.Hovered() {
-		btn.Background(p.elevated)
-	}
-	return btn.Children(func() {
-		ui.Text(c, text).FontSize(dsFontCaption).FontWeight(600).TextColor(p.accentText).NoWrap()
 	})
 }
 
-func laneStatusDotColor(lane dashboardLaneItem, p palette) ui.Color {
+func renderDashboardWarpBadge(text func() string, alpha func() float32) {
+	ui.Row().Style(
+		s.Padding(1, 5, 1, 5),
+		s.Radius(dsRadiusXS),
+		s.Background(func() s.Color { return pal.amberBg.Alpha(alpha()) }),
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color { return pal.amber.Alpha(0.28 * alpha()) }),
+		s.NoShrink(true),
+	).Children(func() {
+		ui.Text(text).Style(
+			s.Font("monospace"),
+			s.FontSize(9.5),
+			s.FontWeight(s.Semibold),
+			s.TextColor(func() s.Color { return pal.amberText.Alpha(alpha()) }),
+			s.NoWrap(true),
+		)
+	})
+}
+
+func laneStatusDotColor(lane dashboardLaneItem) s.Color {
 	switch lane.Status {
 	case laneStatusWarn:
-		return p.amber
+		return pal.amber
 	case laneStatusBlock:
-		return p.red
+		return pal.red
 	case laneStatusIdle:
-		return p.textDim.Alpha(0.5)
+		return pal.textDim.Alpha(0.5)
 	default:
-		return p.green
+		return pal.green
 	}
 }
 
-func laneStrokeColor(lane dashboardLaneItem, p palette) ui.Color {
+func laneStrokeColor(lane dashboardLaneItem) s.Color {
 	switch lane.Status {
 	case laneStatusWarn:
-		return p.amber
+		return pal.amber
 	case laneStatusBlock:
-		return p.red
+		return pal.red
 	case laneStatusIdle:
-		return p.textDim
+		return pal.textDim
 	default:
 		if lane.IsDirect {
-			return p.green
+			return pal.green
 		}
-		return p.accent
+		return pal.accent
 	}
 }
 
-func dashboardLatencyColor(ms int64, p palette) ui.Color {
+func dashboardLatencyColor(ms int64) s.Color {
 	if ms >= 1200 {
-		return p.redText
+		return pal.redText
 	}
 	if ms >= 500 {
-		return p.amberText
+		return pal.amberText
 	}
-	return p.text
+	return pal.text
 }
 
 func (a *app) dashboardTailnetPrimaryLabel(st tailnet.Status) string {
@@ -2370,103 +2848,4 @@ func formatNodeEngineLabel(svc config.Service) string {
 		return "xray-core"
 	}
 	return "sing-box"
-}
-
-func formatBytesCompact(b uint64) string {
-	const (
-		kb = 1024.0
-		mb = kb * 1024.0
-		gb = mb * 1024.0
-		tb = gb * 1024.0
-	)
-	v := float64(b)
-	switch {
-	case v >= tb:
-		return fmt.Sprintf("%.2f TB", v/tb)
-	case v >= gb:
-		return fmt.Sprintf("%.2f GB", v/gb)
-	case v >= mb:
-		if v >= 100*mb {
-			return fmt.Sprintf("%.0f MB", v/mb)
-		}
-		return fmt.Sprintf("%.1f MB", v/mb)
-	case v >= kb:
-		return fmt.Sprintf("%.0f KB", v/kb)
-	default:
-		return fmt.Sprintf("%d B", b)
-	}
-}
-
-func formatRateCompact(bps float64) string {
-	if bps <= 0 {
-		return "0 B/s"
-	}
-	const (
-		kb = 1024.0
-		mb = kb * 1024.0
-		gb = mb * 1024.0
-	)
-	switch {
-	case bps >= gb:
-		return fmt.Sprintf("%.2f GB/s", bps/gb)
-	case bps >= mb:
-		return fmt.Sprintf("%.1f MB/s", bps/mb)
-	case bps >= kb:
-		return fmt.Sprintf("%.0f KB/s", bps/kb)
-	default:
-		return fmt.Sprintf("%.0f B/s", bps)
-	}
-}
-
-func formatCompactInt(n int64) string {
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	s := fmt.Sprintf("%d", n)
-	if len(s) <= 3 {
-		if neg {
-			return "-" + s
-		}
-		return s
-	}
-	var out []byte
-	rem := len(s) % 3
-	if rem > 0 {
-		out = append(out, s[:rem]...)
-	}
-	for i := rem; i < len(s); i += 3 {
-		if len(out) > 0 {
-			out = append(out, ',')
-		}
-		out = append(out, s[i:i+3]...)
-	}
-	if neg {
-		return "-" + string(out)
-	}
-	return string(out)
-}
-
-func appMonogram(name string) string {
-	trimmed := strings.TrimSpace(name)
-	if trimmed == "" {
-		return "??"
-	}
-	runes := []rune(trimmed)
-	var letters []rune
-	for _, r := range runes {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			letters = append(letters, r)
-			if len(letters) == 2 {
-				break
-			}
-		}
-	}
-	if len(letters) == 0 {
-		return string(runes[:min(2, len(runes))])
-	}
-	if len(letters) == 1 {
-		return strings.ToUpper(string(letters[0]))
-	}
-	return strings.ToUpper(string(letters[0])) + strings.ToLower(string(letters[1]))
 }

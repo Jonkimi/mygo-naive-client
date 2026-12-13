@@ -393,6 +393,7 @@ type Tracker struct {
 	idleThreshold       time.Duration             // passive idle threshold, default 60s
 	activeRecoveryProbe bool
 	onHealthChange      func(nodeID string, recovered bool)
+	onCapabilityChange  func(nodeID string)
 	nowFn               func() time.Time
 }
 
@@ -475,6 +476,13 @@ func (t *Tracker) SetOnHealthChange(fn func(nodeID string, recovered bool)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.onHealthChange = fn
+}
+
+// SetOnCapabilityChange registers a callback invoked (outside locks) when a node's runtime IPv6 capability updates.
+func (t *Tracker) SetOnCapabilityChange(fn func(nodeID string)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onCapabilityChange = fn
 }
 
 func (t *Tracker) notifyHealthChange(cb func(nodeID string, recovered bool), nodeID string, recovered bool) {
@@ -843,11 +851,11 @@ func (t *Tracker) SetIPv6Capability(nodeID string, cap IPv6Capability) {
 		return
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	now := t.nowLocked()
 	st, exists := t.nodes[nodeID]
 	if !exists {
 		if cap == IPv6Unknown {
+			t.mu.Unlock()
 			return
 		}
 		st = &NodeStats{}
@@ -858,6 +866,11 @@ func (t *Tracker) SetIPv6Capability(nodeID string, cap IPv6Capability) {
 		st.ipv6ProbedAt = time.Time{}
 	} else {
 		st.ipv6ProbedAt = now
+	}
+	cb := t.onCapabilityChange
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
 	}
 }
 

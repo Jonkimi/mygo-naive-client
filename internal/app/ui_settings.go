@@ -828,6 +828,13 @@ func (a *app) renderSettingsGatewayTab() {
 				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
+		ui.Watch(a.sig.dnsStrategyHelpOpen.Get, func(v, _ bool) {
+			a.dnsStrategyHelpOpen = v
+		})
+		ui.Watch(a.sig.dnsOptimisticHelpOpen.Get, func(v, _ bool) {
+			a.dnsOptimisticHelpOpen = v
+		})
+
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(140)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {

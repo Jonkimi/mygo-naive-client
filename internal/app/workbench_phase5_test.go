@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -117,7 +115,7 @@ func TestSidebar_EngineStatusPillAndNavigation(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
 	// Ensure on Nodes tab initially
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	// Click sidebar gateway status row
@@ -150,8 +148,8 @@ exit 0
 	}
 
 	// Navigate to Settings -> Core Engines tab
-	a.activeTab = TabSettings
-	a.settingsSubTab = 2
+	a.setActiveTab(TabSettings)
+	a.setSettingsSubTab(2)
 	tt.Frame()
 
 	// Set custom Xray path
@@ -198,7 +196,7 @@ func TestServiceCard_ProtocolAndEngineCapsule(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{vlessSvc, naiveSvc})
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	// Check clean metadata line without noisy pill soup or redundant loopback/in-process text
@@ -261,8 +259,9 @@ func TestNodes_AutoLoopbackSidecarDisplaysAllocatedPort(t *testing.T) {
 	naivePort := freeLocalPort(t)
 	a.mgr.SetStatusForTest(xraySvc.ID, runner.Status{State: runner.StateRunning, PID: 2001, AllocatedPort: xrayPort})
 	a.mgr.SetStatusForTest(naiveSvc.ID, runner.Status{State: runner.StateRunning, PID: 2002, AllocatedPort: naivePort})
+	a.syncRuntimeSignals()
 
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	wantXrayMeta := fmt.Sprintf("VLESS · Sidecar (:%d)", xrayPort)
@@ -303,11 +302,9 @@ func TestSettings_LanguageHotSwitch(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
 	// Switch to English on Core Engines tab
-	a.state.Language = "en"
-	a.saveState()
-	a.applyLanguagePolicy()
-	a.activeTab = TabSettings
-	a.settingsSubTab = 2
+	a.setLanguage("en")
+	a.setActiveTab(TabSettings)
+	a.setSettingsSubTab(2)
 	tt.Frame()
 
 	if _, ok := tt.Find("Core Engines & Geodata Manager"); !ok {
@@ -315,9 +312,7 @@ func TestSettings_LanguageHotSwitch(t *testing.T) {
 	}
 
 	// Switch to Simplified Chinese
-	a.state.Language = "zh-Hans"
-	a.saveState()
-	a.applyLanguagePolicy()
+	a.setLanguage("zh-Hans")
 	tt.Frame()
 
 	if _, ok := tt.Find("核心引擎与规则库管理"); !ok {
@@ -334,12 +329,13 @@ func TestLogDrawer_OpenClose(t *testing.T) {
 		Engine:   config.EngineSidecar,
 	}
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.activeTab = TabNodes
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 
 	// Open log drawer for HK-Node
-	a.activeLogDrawerID = "log-svc-01"
+	a.setActiveLogDrawerID("log-svc-01")
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	if a.activeLogDrawerID != "log-svc-01" {
 		t.Fatalf("expected activeLogDrawerID to be log-svc-01")
@@ -354,6 +350,7 @@ func TestLogDrawer_OpenClose(t *testing.T) {
 	// Press Esc to close log drawer
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	if a.activeLogDrawerID != "" {
 		t.Fatalf("expected log drawer to close after Esc, got activeLogDrawerID=%q", a.activeLogDrawerID)
@@ -397,8 +394,9 @@ func TestInProcessNodes_PersistListenSummaryAcrossRestart(t *testing.T) {
 	if _, ok := tt.Find("socks://127.0.0.1:1080"); ok {
 		t.Fatalf("expected no 'socks://127.0.0.1:1080' for in-process node after restart/loadState")
 	}
-	a.activeNodeDrawerID = inprocessNode.ID
+	a.setActiveNodeDrawerID(inprocessNode.ID)
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText(a.catalog().NodeDrawerLocalListenInProcess()) {
 		t.Fatalf("expected %q in drawer after restart/loadState", a.catalog().NodeDrawerLocalListenInProcess())
 	}
@@ -445,7 +443,7 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 	}
 
 	// Scroll down inside the editor form so transport controls are visible in the viewport
-	a.editor.scroll.Y = 180
+	a.editor.scroll.ScrollTo(0, 180)
 	tt.Frame()
 
 	// Switch transport to ws, fill fields, and save via UI button
@@ -458,6 +456,7 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 	a.editor.uuid = "23ad6b10-8d1a-40f7-8ad0-e3e35ff382a3"
 	a.editor.path = "/vmess"
 	a.editor.host = "cdn.example.com"
+	a.syncEditorSignals()
 	tt.Frame()
 
 	if err := tt.Click(a.catalog().EditorSaveCreate()); err != nil {
@@ -588,7 +587,7 @@ func TestEditor_ALPNComboboxCandidates(t *testing.T) {
 	a.openEditServiceDialog(vmessSvc)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	a.editor.scroll.Y = 160
+	a.editor.scroll.ScrollTo(0, 160)
 	tt.Frame()
 
 	// 1. Clicking the dropdown toggle opens preset ALPN candidates even before input focus.
@@ -632,7 +631,7 @@ func TestEditor_ALPNComboboxCandidates(t *testing.T) {
 	if !ok {
 		t.Fatalf("could not find ALPN dropdown toggle")
 	}
-	tt.ClickAt(toggleRect.X-40, toggleRect.Y+toggleRect.H/2)
+	tt.ClickAt(ui.Point{X: toggleRect.X - 40, Y: toggleRect.Y + toggleRect.H/2})
 	tt.Frame()
 	if !tt.HasText("h3") {
 		t.Fatalf("expected clicking input to show all ALPN candidates, got: %q", tt.Texts())
@@ -763,7 +762,7 @@ func TestEditor_FingerprintComboboxCandidates(t *testing.T) {
 	a.openEditServiceDialog(vmessSvc)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	a.editor.scroll.Y = 140
+	a.editor.scroll.ScrollTo(0, 140)
 	tt.Frame()
 
 	// 1. Clicking the dropdown toggle opens preset uTLS fingerprint candidates.
@@ -823,7 +822,7 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 
 	// Scroll down if needed so both up_mbps and down_mbps inputs are visible in the drawer viewport.
-	a.editor.scroll.Y = 200
+	a.editor.scroll.ScrollTo(0, 200)
 	tt.Frame()
 
 	downRect, ok := tt.Find(cat.DownMbpsLabel())
@@ -837,12 +836,12 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	if downRect.X >= upRect.X {
 		t.Fatalf("expected DownMbps (%v) to appear to the left of UpMbps (%v)", downRect, upRect)
 	}
-	tt.ClickAt(downRect.X+10, downRect.Y+downRect.H+10)
+	tt.ClickAt(ui.Point{X: downRect.X + 10, Y: downRect.Y + downRect.H + 10})
 	tt.Frame()
 	tt.Type("200")
 	tt.Frame()
 
-	tt.ClickAt(upRect.X+10, upRect.Y+upRect.H+10)
+	tt.ClickAt(ui.Point{X: upRect.X + 10, Y: upRect.Y + upRect.H + 10})
 	tt.Frame()
 	tt.Type("50")
 	tt.Frame()
@@ -866,6 +865,7 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	}
 	tt.Frame()
 	a.editor.upMbps = "abc"
+	a.syncEditorSignals()
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
 		t.Fatalf("click Save Edit with invalid up_mbps: %v", err)
 	}
@@ -879,6 +879,7 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 
 	// Fix up_mbps and save cleanly.
 	a.editor.upMbps = "50"
+	a.syncEditorSignals()
 	sigBefore := a.gatewayConfigSignature()
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
 		t.Fatalf("click Save Edit: %v", err)

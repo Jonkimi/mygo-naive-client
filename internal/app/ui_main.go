@@ -132,11 +132,11 @@ func (a *app) view() {
 	// Tab-change side effects handled in Watch (never in view body).
 	ui.Watch(a.sig.activeTab.Get, func(tab, prev TabID) {
 		if tab != TabDashboard {
-			a.dashboardLanesExpanded = false
-			a.dashboardMapExpanded = false
-			a.dashboardExpandedMapCam.reset()
-			a.dashboardFailureDrawerOpen = false
-			a.dashboardEwmaHelpOpen = false
+			a.setDashboardLanesExpanded(false)
+			a.setDashboardMapExpanded(false)
+			a.setDashboardFailureDrawerOpen(false)
+			a.setDashboardEwmaHelpOpen(false)
+			a.setDashboardHoveredMap("", "")
 		}
 		if tab != TabNodes {
 			a.setOpenNodeMenuID("")
@@ -172,11 +172,10 @@ func (a *app) view() {
 	})
 
 	ui.Shortcut(0, ui.KeyEscape, func() {
-		a.dashboardLanesExpanded = false
-		a.dashboardMapExpanded = false
-		a.dashboardExpandedMapCam.reset()
-		a.dashboardFailureDrawerOpen = false
-		a.dashboardEwmaHelpOpen = false
+		a.setDashboardLanesExpanded(false)
+		a.setDashboardMapExpanded(false)
+		a.setDashboardFailureDrawerOpen(false)
+		a.setDashboardEwmaHelpOpen(false)
 		if a.activeLogDrawerID != "" {
 			a.dismissLogDrawer()
 		}

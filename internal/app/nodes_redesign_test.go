@@ -627,6 +627,8 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 	releaseCh := make(chan struct{})
 	firstChunkSent := make(chan struct{})
 	var firstOnce sync.Once
+	secondRunDone := make(chan struct{})
+	var secondOnce sync.Once
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -655,6 +657,7 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 		for i := 0; i < 4; i++ {
 			_, _ = w.Write(chunk)
 		}
+		secondOnce.Do(func() { close(secondRunDone) })
 	}))
 	defer srv.Close()
 	defer close(releaseCh)
@@ -683,7 +686,7 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 	}
 	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
 		st := a.mgr.StatusOf(svc.ID)
-		return st.SpeedTesting && st.DownloadSpeed > 0
+		return st.SpeedTesting && st.DownloadSpeed > 0 && tt.HasText(cat.ActionCancelSpeed())
 	}) {
 		t.Fatalf("expected SpeedTesting=true with live DownloadSpeed sample, got %+v", a.mgr.StatusOf(svc.ID))
 	}
@@ -695,7 +698,7 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 		t.Fatalf("click drawer cancel speed button: %v", err)
 	}
 	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
-		return !a.mgr.StatusOf(svc.ID).SpeedTesting
+		return !a.mgr.StatusOf(svc.ID).SpeedTesting && tt.HasText(cat.ActionDownload())
 	}) {
 		t.Fatalf("expected SpeedTesting=false after clicking speed button to cancel")
 	}
@@ -706,9 +709,17 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 	if err := tt.Click(cat.ActionDownload()); err != nil {
 		t.Fatalf("click drawer speed button for full run: %v", err)
 	}
+	select {
+	case <-secondRunDone:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for full download speed server response")
+	}
 	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
 		st := a.mgr.StatusOf(svc.ID)
-		return !st.SpeedTesting && st.DownloadSpeed > 0 && st.SpeedError == ""
+		if st.SpeedTesting || st.DownloadSpeed <= 0 || st.SpeedError != "" {
+			return false
+		}
+		return tt.HasText("↓ " + runner.FormatSpeed(st.DownloadSpeed))
 	}) {
 		t.Fatalf("expected completed download speed test, got %+v", a.mgr.StatusOf(svc.ID))
 	}

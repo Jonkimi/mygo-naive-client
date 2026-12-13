@@ -93,6 +93,46 @@ func renderDashboardAppBadge(rawName, dispName string, alpha float32) {
 	})
 }
 
+func renderDashboardAppBadgeReactive(rawName string, dispName func() string, alpha func() float32) {
+	if rawName == telemetry.AppNameSystem || rawName == "" {
+		ui.Row().Style(
+			s.Size(24, 24), s.Radius(6), s.Background(pal.elevated),
+			s.BorderWidth(1), s.BorderColor(pal.borderSubtle.Alpha(0.8)),
+			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		).Children(func() {
+			ui.Icon(iconTerminal).Style(s.Width(12), s.Height(12), s.TextColor(func() s.Color { return pal.textMuted.Alpha(alpha()) }))
+		})
+		return
+	}
+	if rawName == telemetry.AppNameLAN {
+		ui.Row().Style(
+			s.Size(24, 24), s.Radius(6), s.Background(pal.elevated),
+			s.BorderWidth(1), s.BorderColor(pal.borderSubtle.Alpha(0.8)),
+			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		).Children(func() {
+			ui.Icon(iconNavTailnet).Style(s.Width(12), s.Height(12), s.TextColor(func() s.Color { return pal.textMuted.Alpha(alpha()) }))
+		})
+		return
+	}
+	ui.Row().Style(
+		s.Size(24, 24), s.Radius(6),
+		s.Background(func() s.Color {
+			bg, _ := appBadgeColors(dispName())
+			return bg.Alpha(alpha())
+		}),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+	).Children(func() {
+		ui.Text(func() string { return appMonogram(dispName()) }).Style(
+			s.FontSize(10), s.FontWeight(s.Bold),
+			s.TextColor(func() s.Color {
+				_, fg := appBadgeColors(dispName())
+				return fg.Alpha(alpha())
+			}),
+			s.NoWrap(true),
+		)
+	})
+}
+
 func dashboardLinkButton[L ui.StringValue, T ui.StringValue](a11yLabel L, text T) ui.Element {
 	return ui.ButtonBase().
 		Label(a11yLabel).

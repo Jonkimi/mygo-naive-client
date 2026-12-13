@@ -240,6 +240,20 @@ type uiSignals struct {
 	insightsConnsSearch      *ui.Signal[string]
 	insightsConnsSortCol     *ui.Signal[int]
 	insightsConnsSortAsc     *ui.Signal[bool]
+
+	// Dashboard page UI state
+	dashboardTopologyView      *ui.Signal[string]
+	dashboardSelectedLane      *ui.Signal[string]
+	dashboardLanesExpanded     *ui.Signal[bool]
+	dashboardMapExpanded       *ui.Signal[bool]
+	dashboardSelectedMapKey    *ui.Signal[string]
+	dashboardSelectedMapNodeID *ui.Signal[string]
+	dashboardHoveredMapKey     *ui.Signal[string]
+	dashboardHoveredMapNodeID  *ui.Signal[string]
+	dashboardMapCamRev         *ui.Signal[uint64]
+	dashboardExpandedMapCamRev *ui.Signal[uint64]
+	dashboardFailureDrawerOpen *ui.Signal[bool]
+	dashboardEwmaHelpOpen      *ui.Signal[bool]
 }
 
 func (a *app) initSignals() {
@@ -257,6 +271,21 @@ func (a *app) initSignals() {
 	}
 	if a.insightsConnsScroll == nil {
 		a.insightsConnsScroll = ui.NewScrollState()
+	}
+	if a.dashboardExpandedScroll == nil {
+		a.dashboardExpandedScroll = ui.NewScrollState()
+	}
+	if a.dashboardAppsScroll == nil {
+		a.dashboardAppsScroll = ui.NewScrollState()
+	}
+	if a.dashboardEwmaScroll == nil {
+		a.dashboardEwmaScroll = ui.NewScrollState()
+	}
+	if a.dashboardFailureScroll == nil {
+		a.dashboardFailureScroll = ui.NewScrollState()
+	}
+	if a.dashboardMapExitsScroll == nil {
+		a.dashboardMapExitsScroll = ui.NewScrollState()
 	}
 	if a.logsEngineLevel == "" {
 		a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
@@ -473,6 +502,19 @@ func (a *app) initSignals() {
 		insightsConnsSearch:      ui.NewSignal(a.insightsConnsSearch),
 		insightsConnsSortCol:     ui.NewSignal(a.insightsConnsSortCol),
 		insightsConnsSortAsc:     ui.NewSignal(a.insightsConnsSortAsc),
+
+		dashboardTopologyView:      ui.NewSignal(a.state.DashboardTopologyView),
+		dashboardSelectedLane:      ui.NewSignal(a.dashboardSelectedLane),
+		dashboardLanesExpanded:     ui.NewSignal(a.dashboardLanesExpanded),
+		dashboardMapExpanded:       ui.NewSignal(a.dashboardMapExpanded),
+		dashboardSelectedMapKey:    ui.NewSignal(a.dashboardSelectedMapKey),
+		dashboardSelectedMapNodeID: ui.NewSignal(a.dashboardSelectedMapNodeID),
+		dashboardHoveredMapKey:     ui.NewSignal(a.dashboardHoveredMapKey),
+		dashboardHoveredMapNodeID:  ui.NewSignal(a.dashboardHoveredMapNodeID),
+		dashboardMapCamRev:         ui.NewSignal[uint64](0),
+		dashboardExpandedMapCamRev: ui.NewSignal[uint64](0),
+		dashboardFailureDrawerOpen: ui.NewSignal(a.dashboardFailureDrawerOpen),
+		dashboardEwmaHelpOpen:      ui.NewSignal(a.dashboardEwmaHelpOpen),
 	}
 }
 
@@ -756,6 +798,9 @@ func (a *app) syncSettingsStateSignals() {
 	}
 	a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
 	a.sig.logsEngineLevel.Set(a.logsEngineLevel)
+	if a.sig.dashboardTopologyView != nil {
+		a.sig.dashboardTopologyView.Set(a.state.DashboardTopologyView)
+	}
 	a.sig.openAtLogin.Set(a.openAtLogin)
 	a.sig.gatewayEnabled.Set(a.state.GatewayEnabled)
 	if a.gatewayPortInput != "" {
@@ -999,4 +1044,72 @@ func routingRuleEqual(a, b routing.Rule) bool {
 
 func routingRulesEqual(a, b []routing.Rule) bool {
 	return slices.EqualFunc(a, b, routingRuleEqual)
+}
+
+func (a *app) setDashboardSelectedLane(laneID string) {
+	a.dashboardSelectedLane = laneID
+	if a.sig.dashboardSelectedLane != nil {
+		a.sig.dashboardSelectedLane.Set(laneID)
+	}
+}
+
+func (a *app) setDashboardLanesExpanded(open bool) {
+	a.dashboardLanesExpanded = open
+	if a.sig.dashboardLanesExpanded != nil {
+		a.sig.dashboardLanesExpanded.Set(open)
+	}
+	if !open && a.dashboardExpandedScroll != nil {
+		a.dashboardExpandedScroll.ScrollTo(0, 0)
+	}
+}
+
+func (a *app) setDashboardMapExpanded(open bool) {
+	a.dashboardMapExpanded = open
+	if a.sig.dashboardMapExpanded != nil {
+		a.sig.dashboardMapExpanded.Set(open)
+	}
+	if a.dashboardMapExitsScroll != nil {
+		a.dashboardMapExitsScroll.ScrollTo(0, 0)
+	}
+	a.dashboardExpandedMapCam.reset()
+	bumpRev(a.sig.dashboardExpandedMapCamRev)
+}
+
+func (a *app) setDashboardSelectedMap(clusterKey, nodeID string) {
+	a.dashboardSelectedMapKey = clusterKey
+	a.dashboardSelectedMapNodeID = nodeID
+	if a.sig.dashboardSelectedMapKey != nil {
+		a.sig.dashboardSelectedMapKey.Set(clusterKey)
+	}
+	if a.sig.dashboardSelectedMapNodeID != nil {
+		a.sig.dashboardSelectedMapNodeID.Set(nodeID)
+	}
+}
+
+func (a *app) setDashboardHoveredMap(clusterKey, nodeID string) {
+	a.dashboardHoveredMapKey = clusterKey
+	a.dashboardHoveredMapNodeID = nodeID
+	if a.sig.dashboardHoveredMapKey != nil {
+		a.sig.dashboardHoveredMapKey.Set(clusterKey)
+	}
+	if a.sig.dashboardHoveredMapNodeID != nil {
+		a.sig.dashboardHoveredMapNodeID.Set(nodeID)
+	}
+}
+
+func (a *app) setDashboardFailureDrawerOpen(open bool) {
+	a.dashboardFailureDrawerOpen = open
+	if a.sig.dashboardFailureDrawerOpen != nil {
+		a.sig.dashboardFailureDrawerOpen.Set(open)
+	}
+	if open && a.dashboardFailureScroll != nil {
+		a.dashboardFailureScroll.ScrollTo(0, 0)
+	}
+}
+
+func (a *app) setDashboardEwmaHelpOpen(open bool) {
+	a.dashboardEwmaHelpOpen = open
+	if a.sig.dashboardEwmaHelpOpen != nil {
+		a.sig.dashboardEwmaHelpOpen.Set(open)
+	}
 }

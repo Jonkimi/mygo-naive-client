@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -27,8 +25,9 @@ func TestDashboardMap_CompactBasemapRendersContinentsAcrossFrames(t *testing.T) 
 	}
 	a, tt, _ := newTestApp(t, svcs)
 	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 
 	// Render multiple frames so both initial rasterization and cached bitmap blits are exercised.
 	tt.Frame()
@@ -531,7 +530,8 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 	a, tt, _ := newTestApp(t, svcs)
 	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 44 * time.Millisecond})
 	a.mgr.SetStatusForTest("svc-sg", runner.Status{State: runner.StateRunning, Latency: 72 * time.Millisecond})
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	// Switch to Global Map view and confirm state persistence.
@@ -596,8 +596,9 @@ func TestDashboardMap_ExpandedPanoramicOverlayAndEscape(t *testing.T) {
 	}
 	a, tt, _ := newTestApp(t, svcs)
 	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	if err := tt.Click("btn-dash-expand-map"); err != nil {
@@ -646,8 +647,9 @@ func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
 	a.mgr.SetStatusForTest("svc-us-relay", runner.Status{State: runner.StateRunning, Latency: 165 * time.Millisecond})
 	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 48 * time.Millisecond})
 
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	if err := tt.Click("btn-dash-expand-map"); err != nil {
@@ -711,9 +713,10 @@ func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
 	if a.dashboardSelectedMapNodeID != "" || a.dashboardSelectedMapKey != "" {
 		t.Fatalf("expected re-click to clear selection, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle expanded map after deselect not to keep requesting frames")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Global map requests zero animation frames when idle or under ReduceMotion, animates when traffic flows, and stops animating when switched back to lanes.
@@ -723,14 +726,15 @@ func TestDashboardMap_IdleAndReduceMotionFrameBudget(t *testing.T) {
 	}
 	a, tt, _ := newTestApp(t, svcs)
 	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 
 	// 1. Idle map (0 B/s) must not ask for continuous animation frames.
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if tt.FramePending() {
-		t.Fatalf("expected idle global map (0 B/s) not to request extra frames")
+	if tt.Animating() || tt.FrameRequested() || tt.Timers() > 0 {
+		t.Fatalf("expected idle global map (0 B/s) not to request extra frames (anim=%v req=%v timers=%d)", tt.Animating(), tt.FrameRequested(), tt.Timers())
 	}
 
 	// 2. Active outbound traffic schedules 30 fps telemetry pulse frames.
@@ -748,18 +752,19 @@ func TestDashboardMap_IdleAndReduceMotionFrameBudget(t *testing.T) {
 	})
 	a.traffic.AddConnBytes(connID, "Cursor", "preset-ai-services", "api.openai.com", 64*1024, 8*1024)
 	a.traffic.Sample(now.Add(1 * time.Second))
+	bumpRev(a.sig.telemetryRev)
 
 	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatalf("expected active global map traffic to request animation frames")
+	if !(tt.Animating() || tt.FrameRequested() || tt.Timers() > 0) {
+		t.Fatalf("expected active global map traffic to request 30fps paced animation frames")
 	}
 
 	// 3. Enabling ReduceMotion stops continuous map animation frames even with active traffic.
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if tt.FramePending() {
-		t.Fatalf("expected ReduceMotion global map not to request continuous frames")
+	if tt.Animating() || tt.FrameRequested() || tt.Timers() > 0 {
+		t.Fatalf("expected ReduceMotion global map not to request continuous frames (anim=%v req=%v timers=%d)", tt.Animating(), tt.FrameRequested(), tt.Timers())
 	}
 
 	// 4. Restoring normal motion and switching back to Routing Lanes stops map animation frames.
@@ -769,9 +774,10 @@ func TestDashboardMap_IdleAndReduceMotionFrameBudget(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if tt.FramePending() {
-		t.Fatalf("expected routing lanes view not to request continuous map animation frames")
+	if tt.Animating() || tt.FrameRequested() || tt.Timers() > 0 {
+		t.Fatalf("expected routing lanes view not to request continuous map animation frames (anim=%v req=%v timers=%d)", tt.Animating(), tt.FrameRequested(), tt.Timers())
 	}
+	assertGraphHealthy(t, tt)
 }
 
 // Adaptive expanded windows, cursor-anchored zoom, bounded pan, focus-path fit, and GPU fast-blit math preserve coordinates cleanly.
@@ -881,12 +887,13 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 	a.mgr.SetStatusForTest("svc-de", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
 	a.mgr.SetStatusForTest("svc-us", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
 
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 
 	// 1. Plain wheel scroll over compact map (without Cmd/Ctrl) must NOT hijack scroll into map zoom.
-	tt.Wheel(620, 180, 0, -40)
+	tt.Scroll(ui.Point{X: 620, Y: 180}, 0, -40)
 	tt.Frame()
 	if a.dashboardMapCam.Manual {
 		t.Fatalf("expected plain wheel over compact map not to hijack page scroll into manual zoom")
@@ -913,7 +920,7 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 	}
 
 	// 3. Mouse wheel zoom over expanded map uses fast-blit first, then settles into crisp cached bitmap after 130ms.
-	tt.Wheel(420, 320, 0, -60)
+	tt.Scroll(ui.Point{X: 420, Y: 320}, 0, -60)
 	tt.Frame()
 	zAfterWheel := mapWindowZoomLevel(a.dashboardExpandedMapCam.Window)
 	if zAfterWheel <= zAfterPlus {
@@ -925,22 +932,20 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 		t.Fatalf("expected basemap cache to re-rasterize to settled window after settle delay: cache=%+v cam=%+v",
 			a.dashboardExpandedMapCanvas.win, a.dashboardExpandedMapCam.Window)
 	}
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle expanded map after zoom settle not to request continuous frames")
 	}
 
 	// 4. Dragging across expanded map surface pans the window smoothly and settles with zero idle frames.
 	winBeforePan := a.dashboardExpandedMapCam.Window
-	tt.Press(420, 320)
-	tt.Move(480, 340)
-	tt.Release(480, 340)
+	tt.Drag(ui.Point{X: 420, Y: 320}, ui.Point{X: 480, Y: 340})
 	tt.Frame()
 	if a.dashboardExpandedMapCam.Window == winBeforePan {
 		t.Fatalf("expected dragging expanded map to pan camera window")
 	}
 	tt.Advance(220 * time.Millisecond)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle expanded map after pan settle not to request continuous frames")
 	}
 
@@ -1065,8 +1070,10 @@ func TestDashboardMap_SelectedRouteNodesRenderOnTopOfSameCityPeers(t *testing.T)
 	a.traffic.Sample(now.Add(1 * time.Second))
 
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	bumpRev(a.sig.telemetryRev)
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	if err := tt.Click("btn-dash-expand-map"); err != nil {
 		t.Fatalf("open expanded map: %v", err)
@@ -1136,8 +1143,10 @@ func TestDashboardMap_ActiveTrajectoryRendersAboveInactiveNodes(t *testing.T) {
 	a.traffic.Sample(now.Add(1 * time.Second))
 
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.state.DashboardTopologyView = dashboardTopologyViewMap
-	a.activeTab = TabDashboard
+	a.syncRuntimeSignals()
+	bumpRev(a.sig.telemetryRev)
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	if err := tt.Click("btn-dash-expand-map"); err != nil {
 		t.Fatalf("open expanded map: %v", err)
