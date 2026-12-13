@@ -9886,13 +9886,13 @@ func (msgs Messages) NodeUDPStatusUnavailable() string {
 	return Catalog.Format(msgs.locale, "nodeUDPStatusUnavailable", nil)
 }
 
-// NodeUDPEditorHint says "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected from live traffic)"
+// NodeUDPEditorHint says "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected during probes and live traffic)"
 // in the language the app shows.
 func NodeUDPEditorHint() string {
 	return i18n.Say(func(l string) string { return In(l).NodeUDPEditorHint() })
 }
 
-// NodeUDPEditorHint says "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected from live traffic)"
+// NodeUDPEditorHint says "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected during probes and live traffic)"
 // in the language of msgs.
 func (msgs Messages) NodeUDPEditorHint() string {
 	return Catalog.Format(msgs.locale, "nodeUDPEditorHint", nil)

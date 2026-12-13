@@ -37,6 +37,13 @@ var DefaultIPv6ProbeURLs = []string{
 	"https://[2001:4860:4860::8888]/",
 }
 
+// DefaultUDPProbeAddrs are literal-IPv4 anycast DNS-over-UDP endpoints used to verify
+// upstream UDP forwarding capability with a single 32-byte round trip.
+var DefaultUDPProbeAddrs = []string{
+	"1.1.1.1:53",
+	"8.8.8.8:53",
+}
+
 // DefaultDownloadURL is the default payload endpoint used to measure proxy download throughput.
 const DefaultDownloadURL = "https://speed.cloudflare.com/__down?bytes=10000000"
 
@@ -244,6 +251,163 @@ func ProbeIPv6WithTransport(ctx context.Context, transport *http.Transport, targ
 	default:
 		return false, false
 	}
+}
+
+// ErrUDPProbeInconclusive wraps infrastructure errors (gateway unavailable, missing outbound)
+// that must never be interpreted as a conclusive UDP-unsupported node result.
+var ErrUDPProbeInconclusive = errors.New("udp probe inconclusive")
+
+// UDPProbeOutcome classifies the result of an active UDP forwarding probe.
+type UDPProbeOutcome int
+
+const (
+	// UDPProbeInconclusive means the probe was canceled or hit local/gateway unavailability.
+	UDPProbeInconclusive UDPProbeOutcome = iota
+	// UDPProbeSupported means at least one UDP target returned a valid DNS reply.
+	UDPProbeSupported
+	// UDPProbeUnsupportedDefinite means every probed endpoint explicitly rejected UDP
+	// (e.g. SOCKS5 command not supported, udp disabled, network udp not supported).
+	UDPProbeUnsupportedDefinite
+	// UDPProbeUnsupportedSoft means all probed endpoints timed out or closed without a reply,
+	// requiring confirmation retry + hysteresis before demoting a healthy node.
+	UDPProbeUnsupportedSoft
+)
+
+var udpProbeAttemptTimeout = 4 * time.Second
+
+func isUDPProbeInconclusiveError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrUDPProbeInconclusive) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "gateway engine is not running") ||
+		strings.Contains(msg, "outbound not found")
+}
+
+func buildUDPProbeDNSQuery(txid uint16) []byte {
+	// Standard DNS A query for "cloudflare.com" (32 bytes).
+	return []byte{
+		byte(txid >> 8), byte(txid),
+		0x01, 0x00, // flags: standard query, RD=1
+		0x00, 0x01, // QDCOUNT=1
+		0x00, 0x00, // ANCOUNT=0
+		0x00, 0x00, // NSCOUNT=0
+		0x00, 0x00, // ARCOUNT=0
+		10, 'c', 'l', 'o', 'u', 'd', 'f', 'l', 'a', 'r', 'e',
+		3, 'c', 'o', 'm',
+		0x00,
+		0x00, 0x01, // QTYPE=A
+		0x00, 0x01, // QCLASS=IN
+	}
+}
+
+func probeSingleUDPTarget(ctx context.Context, listenFn func(context.Context, string) (net.PacketConn, error), target string, txid uint16) error {
+	udpAddr, err := net.ResolveUDPAddr("udp", target)
+	if err != nil {
+		return fmt.Errorf("%w: invalid udp target %q: %v", ErrUDPProbeInconclusive, target, err)
+	}
+	pc, err := listenFn(ctx, target)
+	if err != nil {
+		return err
+	}
+	defer pc.Close()
+
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = pc.Close()
+	})
+	defer stopCancel()
+
+	if dl, ok := ctx.Deadline(); ok {
+		_ = pc.SetDeadline(dl)
+	}
+	query := buildUDPProbeDNSQuery(txid)
+	if _, err := pc.WriteTo(query, udpAddr); err != nil {
+		return err
+	}
+	buf := make([]byte, 512)
+	n, _, err := pc.ReadFrom(buf)
+	if err != nil {
+		return err
+	}
+	if n < 12 || buf[0] != query[0] || buf[1] != query[1] || (buf[2]&0x80) == 0 {
+		return errors.New("invalid dns udp response")
+	}
+	return nil
+}
+
+// ProbeUDPDetailed verifies upstream UDP forwarding by racing DNS-over-UDP probes in parallel
+// and classifying explicit rejection vs silent timeout vs local gateway unavailability.
+func ProbeUDPDetailed(ctx context.Context, listenFn func(context.Context, string) (net.PacketConn, error), targets []string) UDPProbeOutcome {
+	if len(targets) == 0 {
+		targets = DefaultUDPProbeAddrs
+	}
+	if listenFn == nil {
+		return UDPProbeInconclusive
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return UDPProbeInconclusive
+	}
+
+	raceCtx, cancelRace := context.WithCancel(ctx)
+	defer cancelRace()
+
+	type probeRes struct {
+		err error
+	}
+	results := make(chan probeRes, len(targets))
+	var wg sync.WaitGroup
+	for i, targetAddr := range targets {
+		wg.Add(1)
+		txid := uint16(0x4a00 + (i+1)*17 + int(time.Now().UnixNano()&0xff))
+		go func(addr string, id uint16) {
+			defer wg.Done()
+			attemptCtx, cancelAttempt := context.WithTimeout(raceCtx, udpProbeAttemptTimeout)
+			err := probeSingleUDPTarget(attemptCtx, listenFn, addr, id)
+			cancelAttempt()
+			if err == nil {
+				cancelRace()
+			}
+			results <- probeRes{err: err}
+		}(targetAddr, txid)
+	}
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	var errs []error
+	for res := range results {
+		if res.err == nil {
+			for range results {
+			}
+			return UDPProbeSupported
+		}
+		errs = append(errs, res.err)
+	}
+
+	if ctx.Err() != nil || len(errs) == 0 {
+		return UDPProbeInconclusive
+	}
+
+	definiteCount := 0
+	for _, err := range errs {
+		if isUDPProbeInconclusiveError(err) {
+			return UDPProbeInconclusive
+		}
+		if telemetry.IsUDPUnsupportedError(err) {
+			definiteCount++
+		}
+	}
+	if definiteCount == len(errs) {
+		return UDPProbeUnsupportedDefinite
+	}
+	return UDPProbeUnsupportedSoft
 }
 
 // FetchCloudflareTrace fetches a lightweight /cdn-cgi/trace payload (bounded to 4 KiB)

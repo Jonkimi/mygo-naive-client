@@ -5260,3 +5260,160 @@ func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
 
 	assertGraphHealthy(t, tt)
 }
+
+// Tests active UDP probe stability: preserves UDPSupported across inconclusive errors and a single timeout session,
+// demotes on 2 consecutive timeout sessions or definite rejection, and defers UDP probes until after batch downloads.
+func TestApp_UDPProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
+	dnsPC, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mock udp dns: %v", err)
+	}
+	defer dnsPC.Close()
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, readErr := dnsPC.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			if n >= 12 {
+				resp := make([]byte, n)
+				copy(resp, buf[:n])
+				resp[2] |= 0x80
+				_, _ = dnsPC.WriteTo(resp, addr)
+			}
+		}
+	}()
+
+	svcs := []config.Service{
+		{
+			ID:         "vless-udp-probe",
+			Name:       "JP-VLESS-UDP",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			Server:     "jp.example.com",
+			ServerPort: 443,
+			UUID:       "12345678-1234-1234-1234-123456789abc",
+			Security:   "tls",
+		},
+	}
+
+	origRetryDelay := udpProbeRetryDelay
+	udpProbeRetryDelay = 5 * time.Millisecond
+	defer func() { udpProbeRetryDelay = origRetryDelay }()
+
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest(svcs[0].ID, runner.Status{State: runner.StateRunning, Latency: 40 * time.Millisecond})
+	a.udpProbeAddrs = []string{dnsPC.LocalAddr().String()}
+
+	var mode atomic.Int32 // 0: ok, 1: inconclusive, 2: timeout, 3: definite reject
+	a.mgr.UDPDialer = func(ctx context.Context, svc config.Service, addr string) (net.PacketConn, error) {
+		switch mode.Load() {
+		case 1:
+			return nil, fmt.Errorf("%w: gateway engine is not running", runner.ErrUDPProbeInconclusive)
+		case 2:
+			return nil, context.DeadlineExceeded
+		case 3:
+			return nil, errors.New("socks5: command not supported")
+		default:
+			return net.ListenPacket("udp4", "127.0.0.1:0")
+		}
+	}
+
+	waitUDPIdle := func() {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			a.udpProbeMu.Lock()
+			busy := a.udpProbing[svcs[0].ID]
+			a.udpProbeMu.Unlock()
+			if !busy {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for active UDP probe goroutine")
+	}
+
+	// 1. Initial active UDP probe succeeds -> marks UDPSupported.
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("expected initial active UDP probe to mark UDPSupported, got %v", cap)
+	}
+
+	// 2. Inconclusive gateway error preserves UDPSupported.
+	mode.Store(1)
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("inconclusive UDP probe error must preserve UDPSupported, got %v", cap)
+	}
+
+	// 3. First timeout session preserves confirmed UDPSupported; second consecutive timeout session demotes.
+	mode.Store(2)
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("single active UDP timeout session must not demote confirmed UDPSupported, got %v", cap)
+	}
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPUnsupported {
+		t.Fatalf("second consecutive active UDP timeout session must demote to UDPUnsupported, got %v", cap)
+	}
+
+	// 4. Recovery probe restores UDPSupported, then definite rejection immediately demotes with explicit flag.
+	mode.Store(0)
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("expected recovery probe to restore UDPSupported, got %v", cap)
+	}
+	mode.Store(3)
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if sc := a.tracker.GetScore(svcs[0].ID); sc.UDPCapability != telemetry.UDPUnsupported || !sc.UDPExplicitUnsupported {
+		t.Fatalf("expected definite UDP rejection to mark explicit UDPUnsupported, got %+v", sc)
+	}
+
+	// 5. Batch test defers active UDP probe until download phase completes, then restores UDPSupported.
+	mode.Store(0)
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer okSrv.Close()
+	dlPayload := strings.Repeat("u", 256*1024)
+	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, dlPayload)
+	}))
+	defer dlSrv.Close()
+
+	a.state.ProbeURL = okSrv.URL
+	a.state.DownloadTestURL = dlSrv.URL
+	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	var downloadSawUDPProbe atomic.Bool
+	var udpAfterBatch atomic.Int32
+	a.mgr.UDPDialer = func(ctx context.Context, svc config.Service, addr string) (net.PacketConn, error) {
+		if a.batchActiveRunID.Load() != 0 || a.mgr.StatusOf(svc.ID).SpeedTesting {
+			downloadSawUDPProbe.Store(true)
+		}
+		udpAfterBatch.Add(1)
+		return net.ListenPacket("udp4", "127.0.0.1:0")
+	}
+
+	a.triggerBatchTest()
+	waitForUI(t, a, tt, 5*time.Second, func() bool {
+		return !a.batchTesting && udpAfterBatch.Load() > 0
+	})
+	waitUDPIdle()
+	if downloadSawUDPProbe.Load() {
+		t.Fatalf("expected active UDP probe to be deferred until batch download phase completes")
+	}
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("expected deferred batch UDP probe to restore UDPSupported, got %v", cap)
+	}
+}

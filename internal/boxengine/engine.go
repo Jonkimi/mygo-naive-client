@@ -1057,6 +1057,32 @@ func (e *Engine) DialNode(ctx context.Context, nodeID string, network, addr stri
 	return conn, err
 }
 
+// ListenNodePacket opens a direct UDP PacketConn through the specified node outbound,
+// bypassing pool routing and TUN DNS hijacking for active UDP capability probing.
+func (e *Engine) ListenNodePacket(ctx context.Context, nodeID string, addr string) (net.PacketConn, error) {
+	cleanID := strings.TrimPrefix(nodeID, "node-")
+	ob, ok := e.GetOutbound(cleanID)
+	if !ok {
+		return nil, fmt.Errorf("outbound not found for node %s", cleanID)
+	}
+	if !outboundSupportsUDP(ob) {
+		return nil, errors.New("network udp is not supported")
+	}
+	dest := M.ParseSocksaddr(addr)
+	if !dest.IsValid() {
+		return nil, fmt.Errorf("invalid destination addr %q", addr)
+	}
+	isWarp := e.isWarpNode(cleanID)
+	var err error
+	if isWarp {
+		dest, err = e.ResolveWarpDomain(ctx, cleanID, ob, dest)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return ob.ListenPacket(ctx, dest)
+}
+
 // IsWarpNode reports whether nodeID is a standalone WARP node or has chained WARP enabled.
 func (e *Engine) IsWarpNode(nodeID string) bool {
 	return e.isWarpNode(nodeID)

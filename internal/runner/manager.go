@@ -90,6 +90,7 @@ type instance struct {
 
 // ServiceDialerFunc dials network connection for embedded engine services (e.g. EngineSingBox).
 type ServiceDialerFunc func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error)
+type ServicePacketDialerFunc func(ctx context.Context, svc config.Service, addr string) (net.PacketConn, error)
 
 // PreStartCheckerFunc validates preconditions before starting a service.
 type PreStartCheckerFunc func(svc config.Service) error
@@ -111,6 +112,7 @@ type Manager struct {
 	OnServiceStarted func(svc config.Service)
 	ServiceDialer    ServiceDialerFunc
 	IPv6Dialer       ServiceDialerFunc
+	UDPDialer        ServicePacketDialerFunc
 	PreStartChecker  PreStartCheckerFunc
 	BackoffMin     time.Duration // overridable in tests
 }
@@ -1075,6 +1077,49 @@ func (m *Manager) ProbeServiceIPv6Ctx(ctx context.Context, svc config.Service, t
 	default:
 		return false, false
 	}
+}
+
+// ProbeServiceUDPOutcomeCtx checks whether a running service can forward UDP packets
+// without mutating ProbeService UI state (Probing, Latency, ProbeError).
+func (m *Manager) ProbeServiceUDPOutcomeCtx(ctx context.Context, svc config.Service, targets []string) UDPProbeOutcome {
+	if m == nil {
+		return UDPProbeInconclusive
+	}
+	if svc.IsStaticTCPOnly() {
+		return UDPProbeUnsupportedDefinite
+	}
+	m.mu.RLock()
+	inst, ok := m.instances[svc.ID]
+	var state State
+	var speedTesting bool
+	if ok {
+		state = inst.status.State
+		speedTesting = inst.status.SpeedTesting
+	}
+	m.mu.RUnlock()
+	if !ok || state != StateRunning || speedTesting {
+		return UDPProbeInconclusive
+	}
+
+	dialer := m.UDPDialer
+	if dialer == nil {
+		return UDPProbeInconclusive
+	}
+	outcome := ProbeUDPDetailed(ctx, func(c context.Context, addr string) (net.PacketConn, error) {
+		return dialer(c, svc, addr)
+	}, targets)
+	if outcome != UDPProbeSupported {
+		m.mu.RLock()
+		stillHealthy := false
+		if inst, exists := m.instances[svc.ID]; exists {
+			stillHealthy = inst.status.State == StateRunning && !inst.status.SpeedTesting
+		}
+		m.mu.RUnlock()
+		if !stillHealthy {
+			return UDPProbeInconclusive
+		}
+	}
+	return outcome
 }
 
 // FetchServiceURLCtx fetches a small HTTP(S) payload (bounded to 4 KiB) through a running service's

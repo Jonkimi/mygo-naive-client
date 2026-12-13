@@ -203,6 +203,9 @@ type app struct {
 	ipv6ProbeMu               sync.Mutex
 	ipv6Probing               map[string]bool
 	ipv6ProbeURLs             []string
+	udpProbeMu                sync.Mutex
+	udpProbing                map[string]bool
+	udpProbeAddrs             []string
 	batchActiveRunID          atomic.Int64
 	geoProbeMu                sync.Mutex
 	geoProbing                map[string]bool
@@ -677,6 +680,16 @@ func (a *app) initSubsystems() {
 		}
 		return gw.DialNode(ctx, svc.ID, network, addr)
 	}
+	a.mgr.UDPDialer = func(ctx context.Context, svc config.Service, addr string) (net.PacketConn, error) {
+		gw := a.getGateway()
+		if gw == nil {
+			return nil, fmt.Errorf("%w: gateway engine is not running", runner.ErrUDPProbeInconclusive)
+		}
+		if _, ok := gw.GetOutbound(svc.ID); !ok {
+			return nil, fmt.Errorf("%w: outbound not found for node %s", runner.ErrUDPProbeInconclusive, svc.ID)
+		}
+		return gw.ListenNodePacket(ctx, svc.ID, addr)
+	}
 	if a.blocker != nil && a.blocker.Logger() != nil {
 		// Queries, durations, processes, and errors update asynchronously; redraw Insights so they show up.
 		a.blocker.Logger().SetOnUpdate(func() {
@@ -706,6 +719,7 @@ func (a *app) initSubsystems() {
 		}
 		if a.batchActiveRunID.Load() == 0 {
 			a.maybeProbeServiceIPv6(id, true)
+			a.maybeProbeServiceUDP(id, true)
 		}
 		a.maybeProbeServiceGeo(id, true)
 	}
@@ -715,6 +729,7 @@ func (a *app) initSubsystems() {
 		}
 		if a.batchActiveRunID.Load() == 0 {
 			a.maybeProbeServiceIPv6(id, false)
+			a.maybeProbeServiceUDP(id, false)
 		}
 		a.maybeProbeServiceGeo(id, false)
 	}
@@ -1525,6 +1540,100 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 	}()
 }
 
+const udpProbeTTL = 30 * time.Minute
+
+var udpProbeRetryDelay = 1 * time.Second
+
+func (a *app) maybeProbeServiceUDP(svcID string, force bool) {
+	if a.mgr == nil || svcID == "" {
+		return
+	}
+	st := a.mgr.StatusOf(svcID)
+	if st.State != runner.StateRunning || st.SpeedTesting {
+		return
+	}
+	var target config.Service
+	found := false
+	for _, svc := range a.snapshotServices() {
+		if svc.ID == svcID {
+			target = svc
+			found = true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	if target.IsStaticTCPOnly() || target.EffectiveUDPMode() != config.UDPModeAuto {
+		return
+	}
+	if !force {
+		if a.tracker != nil && !a.tracker.NeedsUDPProbe(svcID, udpProbeTTL) {
+			return
+		}
+	}
+	if a.headless && len(a.udpProbeAddrs) == 0 {
+		return
+	}
+
+	a.udpProbeMu.Lock()
+	if a.udpProbing == nil {
+		a.udpProbing = make(map[string]bool)
+	}
+	if a.udpProbing[svcID] {
+		a.udpProbeMu.Unlock()
+		return
+	}
+	a.udpProbing[svcID] = true
+	probeAddrs := append([]string(nil), a.udpProbeAddrs...)
+	a.udpProbeMu.Unlock()
+
+	go func() {
+		defer func() {
+			a.udpProbeMu.Lock()
+			delete(a.udpProbing, svcID)
+			a.udpProbeMu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		outcome := a.mgr.ProbeServiceUDPOutcomeCtx(ctx, target, probeAddrs)
+		if outcome == runner.UDPProbeUnsupportedSoft {
+			if udpProbeRetryDelay > 0 {
+				timer := time.NewTimer(udpProbeRetryDelay)
+				select {
+				case <-a.quitCh:
+					timer.Stop()
+					return
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+			curSt := a.mgr.StatusOf(svcID)
+			if curSt.State != runner.StateRunning || curSt.SpeedTesting || a.batchActiveRunID.Load() != 0 {
+				return
+			}
+			outcome = a.mgr.ProbeServiceUDPOutcomeCtx(ctx, target, probeAddrs)
+		}
+		if a.tracker == nil {
+			return
+		}
+		switch outcome {
+		case runner.UDPProbeSupported:
+			a.tracker.RecordPassiveUDPSuccess(svcID)
+			a.notifyTelemetryUI()
+		case runner.UDPProbeUnsupportedDefinite:
+			a.tracker.RecordPassiveUDPFailure(svcID, errors.New("udp unsupported"))
+			a.notifyTelemetryUI()
+		case runner.UDPProbeUnsupportedSoft:
+			if a.tracker.RecordActiveUDPTimeout(svcID) {
+				a.notifyTelemetryUI()
+			}
+		}
+	}()
+}
+
 const geoProbeTTL = 30 * time.Minute
 
 // maybeProbeServiceGeo detects a running proxy node's real egress city & coordinates through its
@@ -2134,12 +2243,13 @@ func (a *app) triggerBatchTest() {
 			return
 		}
 
-		// Clear batch-active guard before running deferred IPv6 capability probes so they execute
+		// Clear batch-active guard before running deferred IPv6/UDP capability probes so they execute
 		// after download speed tests without bandwidth contention.
 		a.batchActiveRunID.CompareAndSwap(int64(runID), 0)
 		for _, svc := range targets {
 			if st := a.mgr.StatusOf(svc.ID); st.State == runner.StateRunning && st.ProbeError == "" {
 				a.maybeProbeServiceIPv6(svc.ID, true)
+				a.maybeProbeServiceUDP(svc.ID, true)
 			}
 		}
 

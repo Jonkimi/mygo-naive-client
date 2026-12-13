@@ -1072,7 +1072,7 @@
   "nodeUDPStatusSupportedWarp": "UDP Ready (WARP)",
   "nodeUDPStatusUnsupported": "TCP Only",
   "nodeUDPStatusUnavailable": "UDP Unavailable",
-  "nodeUDPEditorHint": "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected from live traffic)",
+  "nodeUDPEditorHint": "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected during probes and live traffic)",
   "nodeUDPTCPOnlyLockedHint": "This protocol only supports TCP. Enable WARP chaining to forward UDP/QUIC traffic.",
   "ruleDrawerUDPAutoDispatch": "Includes TCP-only nodes; UDP/QUIC traffic automatically routes to {count} UDP-capable online nodes.",
   "@ruleDrawerUDPAutoDispatch": {

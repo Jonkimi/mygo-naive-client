@@ -522,3 +522,70 @@ func TestProbeIPv6DetailedWithTransport_Classification(t *testing.T) {
 		t.Fatalf("expected dead local SOCKS5 proxy error to wrap ErrIPv6ProbeInconclusive, got %v", localErr)
 	}
 }
+
+// Tests that ProbeUDPDetailed classifies valid DNS-over-UDP replies, explicit UDP-unsupported rejections,
+// gateway unavailability, and silent UDP timeouts accurately.
+func TestProbeUDPDetailed_Classification(t *testing.T) {
+	// Local mock DNS-over-UDP responder that echoes TXID with QR=1.
+	dnsPC, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mock udp dns: %v", err)
+	}
+	defer dnsPC.Close()
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, readErr := dnsPC.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			if n >= 12 {
+				resp := make([]byte, n)
+				copy(resp, buf[:n])
+				resp[2] |= 0x80 // QR=1 response
+				_, _ = dnsPC.WriteTo(resp, addr)
+			}
+		}
+	}()
+
+	// Local silent blackhole UDP socket (receives packets, never replies).
+	blackholePC, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen blackhole udp: %v", err)
+	}
+	defer blackholePC.Close()
+
+	origTimeout := udpProbeAttemptTimeout
+	udpProbeAttemptTimeout = 150 * time.Millisecond
+	defer func() { udpProbeAttemptTimeout = origTimeout }()
+
+	directListen := func(ctx context.Context, addr string) (net.PacketConn, error) {
+		return net.ListenPacket("udp4", "127.0.0.1:0")
+	}
+
+	// 1. Parallel race: one blackhole + one valid DNS responder -> UDPProbeSupported.
+	if got := ProbeUDPDetailed(context.Background(), directListen, []string{blackholePC.LocalAddr().String(), dnsPC.LocalAddr().String()}); got != UDPProbeSupported {
+		t.Fatalf("expected UDPProbeSupported when at least one DNS responder replies, got %v", got)
+	}
+
+	// 2. Gateway/outbound unavailability -> UDPProbeInconclusive.
+	gwDown := func(ctx context.Context, addr string) (net.PacketConn, error) {
+		return nil, fmt.Errorf("%w: gateway engine is not running", ErrUDPProbeInconclusive)
+	}
+	if got := ProbeUDPDetailed(context.Background(), gwDown, []string{"1.1.1.1:53", "8.8.8.8:53"}); got != UDPProbeInconclusive {
+		t.Fatalf("expected UDPProbeInconclusive when gateway is down, got %v", got)
+	}
+
+	// 3. Explicit SOCKS5/protocol UDP rejection across all targets -> UDPProbeUnsupportedDefinite.
+	explicitReject := func(ctx context.Context, addr string) (net.PacketConn, error) {
+		return nil, errors.New("socks5: command not supported")
+	}
+	if got := ProbeUDPDetailed(context.Background(), explicitReject, []string{"1.1.1.1:53", "8.8.8.8:53"}); got != UDPProbeUnsupportedDefinite {
+		t.Fatalf("expected UDPProbeUnsupportedDefinite for explicit rejection, got %v", got)
+	}
+
+	// 4. All targets silently dropping packets -> UDPProbeUnsupportedSoft.
+	if got := ProbeUDPDetailed(context.Background(), directListen, []string{blackholePC.LocalAddr().String()}); got != UDPProbeUnsupportedSoft {
+		t.Fatalf("expected UDPProbeUnsupportedSoft on silent UDP blackhole, got %v", got)
+	}
+}
