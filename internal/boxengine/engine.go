@@ -1075,6 +1075,36 @@ func (e *Engine) GetNodeIPv6Mode(nodeID string) string {
 	return config.IPv6ModeAuto
 }
 
+// GetNodeUDPMode returns the manual UDPMode override configured for nodeID.
+func (e *Engine) GetNodeUDPMode(nodeID string) string {
+	cleanID := strings.TrimPrefix(nodeID, "node-")
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, svc := range e.services {
+		if svc.ID == cleanID {
+			return svc.EffectiveUDPMode()
+		}
+	}
+	return config.UDPModeAuto
+}
+
+// IsStaticTCPOnly reports whether nodeID uses a protocol that cannot forward UDP by design
+// (NaiveProxy / HTTP without WARP chaining).
+func (e *Engine) IsStaticTCPOnly(nodeID string) bool {
+	cleanID := strings.TrimPrefix(nodeID, "node-")
+	if cleanID == config.BuiltinWarpServiceID {
+		return false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, svc := range e.services {
+		if svc.ID == cleanID {
+			return svc.IsStaticTCPOnly()
+		}
+	}
+	return false
+}
+
 // IsChainedWarp reports whether nodeID is a non-WARP proxy node with EnableWARP enabled.
 func (e *Engine) IsChainedWarp(nodeID string) bool {
 	return e.isChainedWarpNode(nodeID)
@@ -1595,7 +1625,7 @@ func buildInboundsConfig(opts EngineOptions, host string, port int) []map[string
 		}
 		mtu := opts.TunMTU
 		if mtu <= 0 {
-			mtu = 9000
+			mtu = tunhelper.DefaultTunMTU
 		}
 		isWindows := runtime.GOOS == "windows"
 		tunIn := map[string]any{
@@ -1786,6 +1816,9 @@ func buildOutboundsConfig(opts EngineOptions, finalOutbound string, allocatedPor
 				"tag":         baseTag,
 				"server":      "127.0.0.1",
 				"server_port": allocPort,
+			}
+			if svc.IsTCPOnlyProxy() {
+				sidecarOb["network"] = "tcp"
 			}
 			if ifName := loopbackInterfaceName(); ifName != "" {
 				sidecarOb["bind_interface"] = ifName

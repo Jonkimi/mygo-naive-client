@@ -5073,3 +5073,190 @@ func TestApp_IPv6ProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 		t.Fatalf("expected deferred batch IPv6 probe to restore IPv6Supported, got %v", cap)
 	}
 }
+
+// Tests per-node UDP capability display, manual editor override, and conditional UDP dispatch notes in the rule drawer.
+func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
+	svcs := []config.Service{
+		{
+			ID:       "naive-tcp-1",
+			Name:     "HK-Naive",
+			Protocol: config.ProtoNaive,
+			Engine:   config.EngineSidecar,
+			Proxies:  []string{"https://user:pass@hk.example.com:443"},
+			Tags:     []string{"mix", "tcp-only"},
+		},
+		{
+			ID:         "naive-warp-1",
+			Name:       "US-Naive-WARP",
+			Protocol:   config.ProtoNaive,
+			Engine:     config.EngineSidecar,
+			Proxies:    []string{"https://user:pass@us.example.com:443"},
+			EnableWARP: true,
+		},
+		{
+			ID:         "vless-udp-1",
+			Name:       "JP-VLESS",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			Server:     "jp.example.com",
+			ServerPort: 443,
+			UUID:       "12345678-1234-1234-1234-123456789abc",
+			Security:   "tls",
+			Tags:       []string{"mix"},
+		},
+	}
+
+	a, tt, _ := newTestApp(t, svcs)
+	cat := a.catalog()
+
+	// 1. Plain NaiveProxy node drawer shows TCP Only; editor Advanced tab shows locked hint.
+	a.setActiveNodeDrawerID("naive-tcp-1")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.NodeUDPStatusUnsupported()) {
+		t.Fatalf("expected plain NaiveProxy drawer to show %q, got texts: %v", cat.NodeUDPStatusUnsupported(), tt.Texts())
+	}
+	if err := tt.Click(cat.NodeDrawerEdit()); err != nil {
+		t.Fatalf("click NodeDrawerEdit: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if err := tt.Click(cat.EditorTabAdvanced()); err != nil {
+		t.Fatalf("click EditorTabAdvanced: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(cat.NodeUDPTCPOnlyLockedHint()) {
+		t.Fatalf("expected NaiveProxy editor Advanced tab to show locked TCP-only hint %q", cat.NodeUDPTCPOnlyLockedHint())
+	}
+	if err := tt.Click(cat.Cancel()); err != nil {
+		t.Fatalf("click Cancel: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+
+	// 2. WARP-chained NaiveProxy node drawer shows UDP Ready (WARP).
+	a.setActiveNodeDrawerID("naive-warp-1")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.NodeUDPStatusSupportedWarp()) {
+		t.Fatalf("expected WARP-chained NaiveProxy drawer to show %q, got texts: %v", cat.NodeUDPStatusSupportedWarp(), tt.Texts())
+	}
+
+	// 3. VLESS node reacts to runtime UDP telemetry and supports manual override via Editor -> Advanced.
+	a.setActiveNodeDrawerID("vless-udp-1")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.NodeUDPStatusUnknown()) {
+		t.Fatalf("expected untested VLESS drawer to show %q, got texts: %v", cat.NodeUDPStatusUnknown(), tt.Texts())
+	}
+	a.tracker.RecordPassiveUDPSuccess("vless-udp-1")
+	tt.Frame()
+	if !tt.HasText(cat.NodeUDPStatusSupported()) {
+		t.Fatalf("expected confirmed VLESS drawer to show %q, got texts: %v", cat.NodeUDPStatusSupported(), tt.Texts())
+	}
+	a.tracker.RecordPassiveUDPBlackhole("vless-udp-1", "alpha.com")
+	a.tracker.RecordPassiveUDPBlackhole("vless-udp-1", "beta.org")
+	a.tracker.RecordPassiveUDPBlackhole("vless-udp-1", "gamma.net")
+	tt.Frame()
+	if !tt.HasText(cat.NodeUDPStatusUnavailable()) {
+		t.Fatalf("expected blackholed VLESS drawer to show %q, got texts: %v", cat.NodeUDPStatusUnavailable(), tt.Texts())
+	}
+
+	// Manually override VLESS node to TCP Only via editor and verify persistence.
+	if err := tt.Click(cat.NodeDrawerEdit()); err != nil {
+		t.Fatalf("click NodeDrawerEdit for VLESS: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if err := tt.Click(cat.EditorTabAdvanced()); err != nil {
+		t.Fatalf("click EditorTabAdvanced for VLESS: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(cat.NodeUDPModeUnsupported()); err != nil {
+		t.Fatalf("select NodeUDPModeUnsupported: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
+		t.Fatalf("click EditorSaveEdit: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	a.loadState()
+	saved, ok := a.findService("vless-udp-1")
+	if !ok || saved.UDPMode != config.UDPModeUnsupported {
+		t.Fatalf("expected saved UDPMode=%q after reload, got %+v", config.UDPModeUnsupported, saved)
+	}
+	if !tt.HasText(cat.NodeUDPStatusUnsupported()) {
+		t.Fatalf("expected manual UDPModeUnsupported in drawer (%q), got texts: %v", cat.NodeUDPStatusUnsupported(), tt.Texts())
+	}
+	a.setActiveNodeDrawerID("")
+	tt.Advance(300 * time.Millisecond)
+
+	// Restore VLESS to Auto (UDP capable) to test rule drawer mixed / TCP-only / fallback states.
+	for i := range a.state.Services {
+		if a.state.Services[i].ID == "vless-udp-1" {
+			a.state.Services[i].UDPMode = config.UDPModeAuto
+		}
+	}
+	a.tracker.SetUDPCapability("vless-udp-1", telemetry.UDPSupported)
+	a.refreshServicesSnapshot()
+
+	// Mark naive-tcp-1 and vless-udp-1 as running via manager status injection.
+	a.mgr.SetStatusForTest("naive-tcp-1", runner.Status{State: runner.StateRunning, PID: 1001})
+	a.mgr.SetStatusForTest("vless-udp-1", runner.Status{State: runner.StateRunning, PID: 1002})
+	a.syncRuntimeSignals()
+
+	a.state.RoutingRules = []routing.Rule{
+		{
+			ID:      "rule-mix",
+			Name:    "Mixed Pool",
+			Enabled: true,
+			Action:  routing.RouteAction{Type: routing.ActionProxyPool, Targets: []routing.TargetRef{{Kind: routing.TargetTag, Value: "mix"}}},
+		},
+		{
+			ID:      "rule-tcp-only",
+			Name:    "TCP Only Rule",
+			Enabled: true,
+			Action:  routing.RouteAction{Type: routing.ActionProxyPool, Targets: []routing.TargetRef{{Kind: routing.TargetTag, Value: "tcp-only"}}},
+		},
+		{
+			ID:      "rule-tcp-fallback",
+			Name:    "TCP Only With Fallback",
+			Enabled: true,
+			Action: routing.RouteAction{
+				Type:           routing.ActionProxyPool,
+				Targets:        []routing.TargetRef{{Kind: routing.TargetTag, Value: "tcp-only"}},
+				FallbackToPool: true,
+			},
+		},
+	}
+	a.syncRoutingSignals()
+	a.setActiveTab(TabRouting)
+	tt.Frame()
+
+	// Mixed rule shows automatic UDP dispatch note and marks Naive chip as TCP only.
+	a.setActiveRuleDrawerID("rule-mix")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.RuleDrawerUDPAutoDispatch("1")) {
+		t.Fatalf("expected mixed rule drawer to show %q, got texts: %v", cat.RuleDrawerUDPAutoDispatch("1"), tt.Texts())
+	}
+	wantChip := "HK-Naive · " + cat.RuleDrawerNodeTCPOnlyBadge()
+	if !tt.HasText(wantChip) {
+		t.Fatalf("expected mixed rule drawer to show TCP-only chip %q, got texts: %v", wantChip, tt.Texts())
+	}
+
+	// Pure TCP-only rule without fallback shows UDP unavailable warning.
+	a.setActiveRuleDrawerID("rule-tcp-only")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.RuleDrawerUDPUnavailable()) {
+		t.Fatalf("expected TCP-only rule drawer to show %q, got texts: %v", cat.RuleDrawerUDPUnavailable(), tt.Texts())
+	}
+
+	// Pure TCP-only rule WITH FallbackToPool shows fallback UDP note.
+	a.setActiveRuleDrawerID("rule-tcp-fallback")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.RuleDrawerUDPFallbackPool("1")) {
+		t.Fatalf("expected fallback rule drawer to show %q, got texts: %v", cat.RuleDrawerUDPFallbackPool("1"), tt.Texts())
+	}
+
+	assertGraphHealthy(t, tt)
+}

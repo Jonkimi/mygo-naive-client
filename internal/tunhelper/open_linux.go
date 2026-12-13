@@ -32,9 +32,9 @@ func OpenPlatformTUN() (int, string, error) {
 
 	name := unix.ByteSliceToString(ifr[:16])
 
-	// Configure IP addresses
+	// Configure IP addresses and aligned MTU
 	_ = exec.Command("ip", "addr", "add", TunIPv4Prefix, "dev", name).Run()
-	_ = exec.Command("ip", "link", "set", "dev", name, "up").Run()
+	_ = exec.Command("ip", "link", "set", "dev", name, "mtu", fmt.Sprintf("%d", DefaultTunMTU), "up").Run()
 	_ = exec.Command("ip", "-6", "addr", "add", TunIPv6Prefix, "dev", name).Run()
 
 	return fd, name, nil

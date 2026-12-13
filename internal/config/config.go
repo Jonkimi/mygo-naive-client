@@ -142,12 +142,18 @@ type Service struct {
 
 	// IPv6Mode controls per-node IPv6 egress scheduling ("", "supported", "unsupported").
 	IPv6Mode string `json:"ipv6Mode,omitempty"`
+	// UDPMode controls per-node UDP/QUIC forwarding scheduling ("", "supported", "unsupported").
+	UDPMode string `json:"udpMode,omitempty"`
 }
 
 const (
 	IPv6ModeAuto        = ""
 	IPv6ModeSupported   = "supported"
 	IPv6ModeUnsupported = "unsupported"
+
+	UDPModeAuto        = ""
+	UDPModeSupported   = "supported"
+	UDPModeUnsupported = "unsupported"
 )
 
 // NormalizeIPv6Mode normalizes persisted or user-supplied node IPv6 mode strings.
@@ -165,6 +171,23 @@ func NormalizeIPv6Mode(mode string) string {
 // EffectiveIPv6Mode returns the normalized per-node IPv6 egress mode.
 func (s Service) EffectiveIPv6Mode() string {
 	return NormalizeIPv6Mode(s.IPv6Mode)
+}
+
+// NormalizeUDPMode normalizes persisted or user-supplied node UDP forwarding mode strings.
+func NormalizeUDPMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "supported", "on", "true":
+		return UDPModeSupported
+	case "unsupported", "off", "false", "tcp_only":
+		return UDPModeUnsupported
+	default:
+		return UDPModeAuto
+	}
+}
+
+// EffectiveUDPMode returns the normalized per-node UDP forwarding mode.
+func (s Service) EffectiveUDPMode() string {
+	return NormalizeUDPMode(s.UDPMode)
 }
 
 // IsBuiltinWarp returns true if this service is the client's built-in direct Cloudflare WARP node.
@@ -218,6 +241,12 @@ func (s Service) EffectiveEngine() ExecutionEngine {
 func (s Service) IsTCPOnlyProxy() bool {
 	proto := s.EffectiveProtocol()
 	return proto == ProtoNaive || proto == ProtoHTTP
+}
+
+// IsStaticTCPOnly reports whether the node cannot forward UDP traffic by protocol design
+// (TCP-only protocols without WARP MASQUE chaining).
+func (s Service) IsStaticTCPOnly() bool {
+	return s.IsTCPOnlyProxy() && !s.EnableWARP
 }
 
 // IsNaiveHTTP2Sidecar reports whether the node is a NaiveProxy sidecar using HTTPS (HTTP/2)

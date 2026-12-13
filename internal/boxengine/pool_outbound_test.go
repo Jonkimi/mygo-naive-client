@@ -6,10 +6,12 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"naive-client/internal/blocker"
+	"naive-client/internal/config"
 	"naive-client/internal/routing"
 	"naive-client/internal/telemetry"
 
@@ -1917,6 +1919,257 @@ func TestPoolOutbound_IPv6PassiveLearningStability(t *testing.T) {
 	if cap, _ := tr.GetIPv6Capability("node-confirmed-v6"); cap != telemetry.IPv6Unsupported {
 		t.Fatalf("expected 2 distinct failing IPv6 targets to demote node-confirmed-v6, got %v", cap)
 	}
+}
+
+type udpAwareTestProvider struct {
+	*testNodeProvider
+	udpModes      map[string]string
+	staticTCPOnly map[string]bool
+	warpNodes     map[string]bool
+}
+
+func (p *udpAwareTestProvider) GetNodeUDPMode(nodeID string) string { return p.udpModes[nodeID] }
+func (p *udpAwareTestProvider) IsStaticTCPOnly(nodeID string) bool  { return p.staticTCPOnly[nodeID] }
+func (p *udpAwareTestProvider) GetNodeIPv6Mode(nodeID string) string {
+	return config.IPv6ModeAuto
+}
+func (p *udpAwareTestProvider) IsWarpNode(nodeID string) bool { return p.warpNodes[nodeID] }
+
+type fakeUDPPacketConn struct {
+	replyPayload []byte
+	readCh       chan []byte
+	closed       atomic.Bool
+}
+
+func newFakeUDPPacketConn(reply []byte) *fakeUDPPacketConn {
+	ch := make(chan []byte, 1)
+	if len(reply) > 0 {
+		ch <- reply
+	}
+	return &fakeUDPPacketConn{replyPayload: reply, readCh: ch}
+}
+
+func (c *fakeUDPPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	select {
+	case data, ok := <-c.readCh:
+		if !ok {
+			return 0, nil, net.ErrClosed
+		}
+		n := copy(p, data)
+		return n, &net.UDPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443}, nil
+	default:
+		return 0, nil, errors.New("i/o timeout")
+	}
+}
+
+func (c *fakeUDPPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) { return len(p), nil }
+func (c *fakeUDPPacketConn) Close() error {
+	if c.closed.CompareAndSwap(false, true) {
+		close(c.readCh)
+	}
+	return nil
+}
+func (c *fakeUDPPacketConn) LocalAddr() net.Addr                { return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0} }
+func (c *fakeUDPPacketConn) SetDeadline(t time.Time) error      { return nil }
+func (c *fakeUDPPacketConn) SetReadDeadline(t time.Time) error  { return nil }
+func (c *fakeUDPPacketConn) SetWriteDeadline(t time.Time) error { return nil }
+
+// Tests that PoolOutbound skips TCP-only/Naive nodes for UDP without penalizing their TCP score,
+// respects manual UDP overrides, and passively detects silent UDP blackholes and real UDP replies.
+func TestPoolOutbound_UDPFilteringAndPassiveBlackhole(t *testing.T) {
+	tr := telemetry.NewTracker()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	tr.SetNowFuncForTest(func() time.Time { return now })
+
+	origClock := udpClockNow
+	udpClockNow = func() time.Time { return now }
+	defer func() { udpClockNow = origClock }()
+
+	// Give NaiveProxy node the best TCP RTT and domain affinity so naive would win if not filtered.
+	tr.RecordDial("node-naive", "cloudflare-quic.com", 10*time.Millisecond, nil)
+	tr.RecordDial("node-vless", "cloudflare-quic.com", 80*time.Millisecond, nil)
+
+	var naiveUDPDials, vlessUDPDials int
+	provider := &udpAwareTestProvider{
+		testNodeProvider: &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-naive", "node-vless"}},
+			nodes: map[string]adapter.Outbound{
+				"node-naive": &funcMockOutbound{
+					tag: "node-naive",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						naiveUDPDials++
+						return nil, errors.New("socks5: command not supported")
+					},
+				},
+				"node-vless": &funcMockOutbound{
+					tag: "node-vless",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						vlessUDPDials++
+						return newFakeUDPPacketConn([]byte("quic-reply")), nil
+					},
+				},
+			},
+		},
+		staticTCPOnly: map[string]bool{"node-naive": true},
+	}
+
+	pool := NewPoolOutbound(PoolOutboundOptions{
+		Tag:          "PROXY_POOL",
+		NodeProvider: provider,
+		Tracker:      tr,
+	})
+
+	// 1. Static TCP-only node is skipped for UDP; UDP goes straight to node-vless and reply confirms UDPSupported.
+	pc, err := pool.ListenPacket(context.Background(), M.ParseSocksaddr("cloudflare-quic.com:443"))
+	if err != nil {
+		t.Fatalf("ListenPacket failed: %v", err)
+	}
+	_, _ = pc.WriteTo([]byte("quic-init"), &net.UDPAddr{IP: net.IPv4(104, 18, 27, 14), Port: 443})
+	buf := make([]byte, 64)
+	if n, _, err := pc.ReadFrom(buf); err != nil || n == 0 {
+		t.Fatalf("expected UDP reply from node-vless, got n=%d err=%v", n, err)
+	}
+	_ = pc.Close()
+
+	if naiveUDPDials != 0 {
+		t.Fatalf("expected static TCP-only node-naive to be skipped for UDP, got %d dials", naiveUDPDials)
+	}
+	if vlessUDPDials != 1 {
+		t.Fatalf("expected 1 UDP dial on node-vless, got %d", vlessUDPDials)
+	}
+	if sc := tr.GetScore("node-naive"); sc.ConsecutiveFailures != 0 || sc.IsBroken {
+		t.Fatalf("TCP-only node must not be penalized by UDP traffic, got %+v", sc)
+	}
+	if cap, _ := tr.GetUDPCapability("node-vless"); cap != telemetry.UDPSupported {
+		t.Fatalf("expected node-vless passively marked UDPSupported after reply, got %v", cap)
+	}
+
+	// 2. Explicit socks5 "command not supported" error marks UDPUnsupported without penalizing TCP health.
+	tr2 := telemetry.NewTracker()
+	tr2.RecordDial("node-socks-tcp", "example.com", 15*time.Millisecond, nil)
+	tr2.RecordDial("node-hy2", "example.com", 90*time.Millisecond, nil)
+	pool2 := NewPoolOutbound(PoolOutboundOptions{
+		Tag: "PROXY_POOL",
+		NodeProvider: &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-socks-tcp", "node-hy2"}},
+			nodes: map[string]adapter.Outbound{
+				"node-socks-tcp": &funcMockOutbound{
+					tag: "node-socks-tcp",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						return nil, errors.New("socks5: command not supported")
+					},
+				},
+				"node-hy2": &funcMockOutbound{
+					tag: "node-hy2",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						return newFakeUDPPacketConn([]byte("ok")), nil
+					},
+				},
+			},
+		},
+		Tracker: tr2,
+	})
+	pc2, err := pool2.ListenPacket(context.Background(), M.ParseSocksaddr("example.com:443"))
+	if err != nil {
+		t.Fatalf("expected fallback to node-hy2 after command-not-supported, got %v", err)
+	}
+	_ = pc2.Close()
+	if sc := tr2.GetScore("node-socks-tcp"); sc.UDPCapability != telemetry.UDPUnsupported || sc.ConsecutiveFailures != 0 || sc.IsBroken {
+		t.Fatalf("expected explicit UDP error to mark UDPUnsupported with 0 TCP penalties, got %+v", sc)
+	}
+
+	// 3. Silent UDP blackhole (writes + >=2s elapsed + 0 replies) across 2 distinct hosts demotes node-blackhole and routes to node-good.
+	tr3 := telemetry.NewTracker()
+	tr3.RecordDial("node-blackhole", "a.example.com", 15*time.Millisecond, nil)
+	tr3.RecordDial("node-good", "a.example.com", 80*time.Millisecond, nil)
+	var bhDials, goodDials int
+	pool3 := NewPoolOutbound(PoolOutboundOptions{
+		Tag: "PROXY_POOL",
+		NodeProvider: &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-blackhole", "node-good"}},
+			nodes: map[string]adapter.Outbound{
+				"node-blackhole": &funcMockOutbound{
+					tag: "node-blackhole",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						bhDials++
+						return newFakeUDPPacketConn(nil), nil
+					},
+				},
+				"node-good": &funcMockOutbound{
+					tag: "node-good",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						goodDials++
+						return newFakeUDPPacketConn([]byte("ok")), nil
+					},
+				},
+			},
+		},
+		Tracker: tr3,
+	})
+	for _, host := range []string{"alpha.com:443", "beta.org:443"} {
+		c, err := pool3.ListenPacket(context.Background(), M.ParseSocksaddr(host))
+		if err != nil {
+			t.Fatalf("ListenPacket(%s) failed: %v", host, err)
+		}
+		_, _ = c.WriteTo([]byte("initial"), &net.UDPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443})
+		now = now.Add(3 * time.Second)
+		_ = c.Close()
+	}
+	if cap, _ := tr3.GetUDPCapability("node-blackhole"); cap != telemetry.UDPUnsupported {
+		t.Fatalf("expected node-blackhole demoted to UDPUnsupported after 2 silent blackholes, got %v", cap)
+	}
+	c3, err := pool3.ListenPacket(context.Background(), M.ParseSocksaddr("gamma.net:443"))
+	if err != nil {
+		t.Fatalf("expected subsequent UDP traffic to skip blackholed node and succeed via node-good: %v", err)
+	}
+	_ = c3.Close()
+	if bhDials != 2 || goodDials != 1 {
+		t.Fatalf("expected 2 blackhole dials then routing to node-good, got bh=%d good=%d", bhDials, goodDials)
+	}
+
+	// 4. All candidates TCP-only -> fails cleanly with no outbound dials.
+	onlyNaivePool := NewPoolOutbound(PoolOutboundOptions{
+		Tag: "PROXY_POOL",
+		NodeProvider: &udpAwareTestProvider{
+			testNodeProvider: &testNodeProvider{
+				candidates: map[string][]string{"PROXY_POOL": {"node-naive"}},
+				nodes:      map[string]adapter.Outbound{"node-naive": &mockOutbound{tag: "node-naive"}},
+			},
+			staticTCPOnly: map[string]bool{"node-naive": true},
+		},
+		Tracker: tr,
+	})
+	if _, err := onlyNaivePool.ListenPacket(context.Background(), M.ParseSocksaddr("cloudflare-quic.com:443")); err == nil || !strings.Contains(err.Error(), "no UDP-capable") {
+		t.Fatalf("expected no UDP-capable error when all candidates are TCP-only, got %v", err)
+	}
+}
+
+// Tests that buildOutboundsConfig constrains TCP-only sidecars (NaiveProxy) to network="tcp".
+func TestEngine_SidecarNaiveOutboundNetworkTCP(t *testing.T) {
+	outbounds, err := buildOutboundsConfig(EngineOptions{
+		Services: []config.Service{
+			{
+				ID:       "naive-1",
+				Name:     "Naive-HK",
+				Protocol: config.ProtoNaive,
+				Engine:   config.EngineSidecar,
+				Proxies:  []string{"https://user:pass@hk.example.com:443"},
+				Listens:  []string{"socks://127.0.0.1:10801"},
+			},
+		},
+	}, "PROXY_POOL", map[string]int{"naive-1": 10801})
+	if err != nil {
+		t.Fatalf("buildOutboundsConfig failed: %v", err)
+	}
+	for _, ob := range outbounds {
+		if ob["tag"] == "node-naive-1" {
+			if ob["network"] != "tcp" {
+				t.Fatalf("expected NaiveProxy sidecar outbound network=\"tcp\", got %v", ob["network"])
+			}
+			return
+		}
+	}
+	t.Fatalf("node-naive-1 outbound not found in %+v", outbounds)
 }
 
 

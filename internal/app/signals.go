@@ -201,6 +201,7 @@ type uiSignals struct {
 	editorWarpIPv4      *ui.Signal[string]
 	editorWarpIPv6      *ui.Signal[string]
 	editorIPv6ModeIdx   *ui.Signal[int]
+	editorUDPModeIdx    *ui.Signal[int]
 	editorTunnelTimeout *ui.Signal[string]
 	editorIdleTimeout   *ui.Signal[string]
 	editorExtraHeaders  *ui.Signal[string]
@@ -460,6 +461,7 @@ func (a *app) initSignals() {
 		editorWarpIPv4:      ui.NewSignal(""),
 		editorWarpIPv6:      ui.NewSignal(""),
 		editorIPv6ModeIdx:   ui.NewSignal(0),
+		editorUDPModeIdx:    ui.NewSignal(0),
 		editorTunnelTimeout: ui.NewSignal(""),
 		editorIdleTimeout:   ui.NewSignal(""),
 		editorExtraHeaders:  ui.NewSignal(""),

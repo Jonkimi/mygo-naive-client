@@ -105,11 +105,14 @@ type ruleDrawerViewState struct {
 }
 
 type ruleDrawerProxyInfo struct {
-	targets      []routing.TargetRef
-	res          targetResolution
-	isDirectWarp bool
-	activeCount  int
-	hasOnline    bool
+	targets          []routing.TargetRef
+	res              targetResolution
+	isDirectWarp     bool
+	activeCount      int
+	hasOnline        bool
+	primaryUDPCount  int
+	primaryTCPOnly   int
+	fallbackUDPCount int
 }
 
 func (a *app) renderRuleDrawer() {
@@ -165,9 +168,10 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 		if !st.found || !st.rule.Action.IsProxyAction() {
 			return ruleDrawerProxyInfo{}
 		}
-		// Subscribe to services and runtime status changes so online/offline
-		// counts and target labels refresh in place.
+		// Subscribe to services, runtime status, and telemetry capability changes so
+		// online/offline counts, UDP dispatch status, and target labels refresh in place.
 		_ = a.sig.services.Get()
+		_ = a.sig.telemetryRev.Get()
 		runningIDs := a.sig.runningIDs.Get()
 		runningCount := a.sig.runningCount.Get()
 
@@ -182,12 +186,36 @@ func (a *app) renderRuleDrawerContent(stateMemo *ui.Memo[ruleDrawerViewState]) {
 		if len(targets) == 0 {
 			hasOnline = activeCount > 0
 		}
+
+		primaryEnd := res.OnlineCount
+		if primaryEnd > len(res.OnlineNodes) {
+			primaryEnd = len(res.OnlineNodes)
+		}
+		primaryUDPCount := 0
+		primaryTCPOnly := 0
+		for _, svc := range res.OnlineNodes[:primaryEnd] {
+			if a.nodeSupportsUDP(svc) {
+				primaryUDPCount++
+			} else {
+				primaryTCPOnly++
+			}
+		}
+		fallbackUDPCount := 0
+		for _, svc := range res.OnlineNodes[primaryEnd:] {
+			if a.nodeSupportsUDP(svc) {
+				fallbackUDPCount++
+			}
+		}
+
 		return ruleDrawerProxyInfo{
-			targets:      targets,
-			res:          res,
-			isDirectWarp: isDirectWarp,
-			activeCount:  activeCount,
-			hasOnline:    hasOnline,
+			targets:          targets,
+			res:              res,
+			isDirectWarp:     isDirectWarp,
+			activeCount:      activeCount,
+			hasOnline:        hasOnline,
+			primaryUDPCount:  primaryUDPCount,
+			primaryTCPOnly:   primaryTCPOnly,
+			fallbackUDPCount: fallbackUDPCount,
 		}
 	}, nil)
 
@@ -528,6 +556,35 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 
 	ui.Show(func() bool {
 		p := proxyInfoMemo.Get()
+		if !p.hasOnline || p.isDirectWarp || len(p.res.OnlineNodes) == 0 {
+			return false
+		}
+		return p.primaryUDPCount == 0 || p.primaryTCPOnly > 0
+	}, func() {
+		ui.Text(func() string {
+			p := proxyInfoMemo.Get()
+			cat := locales.Current()
+			if p.primaryUDPCount == 0 {
+				if p.fallbackUDPCount > 0 {
+					return cat.RuleDrawerUDPFallbackPool(fmt.Sprint(p.fallbackUDPCount))
+				}
+				return cat.RuleDrawerUDPUnavailable()
+			}
+			return cat.RuleDrawerUDPAutoDispatch(fmt.Sprint(p.primaryUDPCount))
+		}).Style(
+			styleRuleDrawerActionNote,
+			s.TextColor(func() s.Color {
+				p := proxyInfoMemo.Get()
+				if p.primaryUDPCount == 0 && p.fallbackUDPCount == 0 {
+					return pal.amberText
+				}
+				return pal.textMuted
+			}),
+		)
+	})
+
+	ui.Show(func() bool {
+		p := proxyInfoMemo.Get()
 		return !p.hasOnline && len(p.res.OfflineNodes) > 0
 	}, func() {
 		ui.Row().Style(s.Align(s.Center), s.Padding(4, 0, 0, 0)).Children(func() {
@@ -546,7 +603,9 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 			return false
 		}
 		for i := range x {
-			if x[i].ID != y[i].ID || x[i].Name != y[i].Name {
+			if x[i].ID != y[i].ID || x[i].Name != y[i].Name ||
+				x[i].UDPMode != y[i].UDPMode || x[i].EnableWARP != y[i].EnableWARP ||
+				x[i].Protocol != y[i].Protocol {
 				return false
 			}
 		}
@@ -559,8 +618,15 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 				Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textDim))
 			ui.Row().Style(styleRuleCriteriaWrap).Children(func() {
 				ui.ForStore(onlineNodesMemo, func(svc config.Service) string { return svc.ID }, func(svcStore *ui.Store[config.Service]) {
-					nameMemo := svcStore.Select(func(s *config.Service) string { return s.Name })
-					renderRuleCriteriaChip(nameMemo, true)
+					labelMemo := ui.NewMemo(func() string {
+						_ = a.sig.telemetryRev.Get()
+						svc := svcStore.Get()
+						if !a.nodeSupportsUDP(svc) {
+							return svc.Name + " · " + locales.Current().RuleDrawerNodeTCPOnlyBadge()
+						}
+						return svc.Name
+					})
+					renderRuleCriteriaChip(labelMemo, true)
 				})
 			})
 		})

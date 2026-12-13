@@ -627,6 +627,60 @@ func (a *app) nodeIPv6StatusDisplayWith(cat locales.Messages, svc config.Service
 	return cat.NodeIPv6StatusUnknown(), pal.textDim
 }
 
+func (a *app) nodeSupportsUDP(svc config.Service) bool {
+	if svc.IsStaticTCPOnly() {
+		return false
+	}
+	switch svc.EffectiveUDPMode() {
+	case config.UDPModeUnsupported:
+		return false
+	case config.UDPModeSupported:
+		return true
+	}
+	if a.tracker != nil {
+		if cap, _ := a.tracker.GetUDPCapability(svc.ID); cap == telemetry.UDPUnsupported {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *app) nodeUDPStatusDisplayWith(cat locales.Messages, svc config.Service) (string, s.Color, string) {
+	if svc.IsStaticTCPOnly() {
+		return cat.NodeUDPStatusUnsupported(), pal.amberText, cat.NodeUDPTCPOnlyLockedHint()
+	}
+	switch svc.EffectiveUDPMode() {
+	case config.UDPModeUnsupported:
+		return cat.NodeUDPStatusUnsupported(), pal.amberText, cat.NodeUDPEditorHint()
+	case config.UDPModeSupported:
+		if svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP {
+			return cat.NodeUDPStatusSupportedWarp(), pal.greenText, ""
+		}
+		return cat.NodeUDPStatusSupported(), pal.greenText, ""
+	}
+	if svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP {
+		if a.tracker != nil {
+			if cap, _ := a.tracker.GetUDPCapability(svc.ID); cap == telemetry.UDPUnsupported {
+				return cat.NodeUDPStatusUnavailable(), pal.amberText, cat.NodeUDPEditorHint()
+			}
+		}
+		return cat.NodeUDPStatusSupportedWarp(), pal.greenText, ""
+	}
+	if a.tracker != nil {
+		sc := a.tracker.GetScore(svc.ID)
+		switch sc.UDPCapability {
+		case telemetry.UDPSupported:
+			return cat.NodeUDPStatusSupported(), pal.greenText, ""
+		case telemetry.UDPUnsupported:
+			if sc.UDPExplicitUnsupported {
+				return cat.NodeUDPStatusUnsupported(), pal.amberText, cat.NodeUDPEditorHint()
+			}
+			return cat.NodeUDPStatusUnavailable(), pal.amberText, cat.NodeUDPEditorHint()
+		}
+	}
+	return cat.NodeUDPStatusUnknown(), pal.textDim, cat.NodeUDPEditorHint()
+}
+
 func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]) {
 	listenSummaryFn := func() string {
 		st := stateMemo.Get()
@@ -754,6 +808,23 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 				func() s.Color {
 					_, col := a.nodeIPv6StatusDisplayWith(locales.Current(), stateMemo.Get().displaySvc)
 					return col
+				},
+			)
+
+			dsDetailKvRow(
+				locales.NodeUDPCapabilityLabel,
+				func() string {
+					txt, _, _ := a.nodeUDPStatusDisplayWith(locales.Current(), stateMemo.Get().displaySvc)
+					return txt
+				},
+				false, false,
+				func() s.Color {
+					_, col, _ := a.nodeUDPStatusDisplayWith(locales.Current(), stateMemo.Get().displaySvc)
+					return col
+				},
+				func() string {
+					_, _, tip := a.nodeUDPStatusDisplayWith(locales.Current(), stateMemo.Get().displaySvc)
+					return tip
 				},
 			)
 

@@ -114,6 +114,7 @@ type editorForm struct {
 	warpIPv6           string
 
 	ipv6ModeIndex int // 0: Auto, 1: Supported, 2: Unsupported
+	udpModeIndex  int // 0: Auto, 1: Supported, 2: Unsupported
 
 	// Advanced Naive fields
 	tunnelTimeout string
@@ -180,6 +181,7 @@ func (a *app) syncEditorSignals() {
 	a.sig.editorWarpIPv4.Set(a.editor.warpIPv4)
 	a.sig.editorWarpIPv6.Set(a.editor.warpIPv6)
 	a.sig.editorIPv6ModeIdx.Set(a.editor.ipv6ModeIndex)
+	a.sig.editorUDPModeIdx.Set(a.editor.udpModeIndex)
 	a.sig.editorTunnelTimeout.Set(a.editor.tunnelTimeout)
 	a.sig.editorIdleTimeout.Set(a.editor.idleTimeout)
 	a.sig.editorExtraHeaders.Set(a.editor.extraHeaders)
@@ -383,6 +385,14 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		ipv6ModeIdx = 2
 	}
 
+	udpModeIdx := 0
+	switch svc.EffectiveUDPMode() {
+	case config.UDPModeSupported:
+		udpModeIdx = 1
+	case config.UDPModeUnsupported:
+		udpModeIdx = 2
+	}
+
 	a.editor = editorForm{
 		open:               true,
 		isNew:              isNew,
@@ -431,6 +441,7 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		warpIPv4:           warpIPv4,
 		warpIPv6:           warpIPv6,
 		ipv6ModeIndex:      ipv6ModeIdx,
+		udpModeIndex:       udpModeIdx,
 		concurrencyStr:     conc,
 		tunnelTimeout:      tunnel,
 		idleTimeout:        idle,
@@ -455,6 +466,17 @@ func (a *app) editorIPv6Mode() string {
 		return config.IPv6ModeUnsupported
 	default:
 		return config.IPv6ModeAuto
+	}
+}
+
+func (a *app) editorUDPMode() string {
+	switch a.editor.udpModeIndex {
+	case 1:
+		return config.UDPModeSupported
+	case 2:
+		return config.UDPModeUnsupported
+	default:
+		return config.UDPModeAuto
 	}
 }
 
@@ -519,6 +541,7 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 			Engine:    config.EngineSingBox,
 			Tags:      tags,
 			IPv6Mode:  a.editorIPv6Mode(),
+			UDPMode:   a.editorUDPMode(),
 			WARPConfig: &config.WarpNodeConfig{
 				Transport:      transport,
 				MasquePreferH2: &preferH2,
@@ -545,6 +568,7 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 			Tags:        tags,
 			ExternalURI: strings.TrimSpace(a.editor.externalURI),
 			IPv6Mode:    a.editorIPv6Mode(),
+			UDPMode:     a.editorUDPMode(),
 		}
 		attachWARP(&svc)
 		if err := svc.Validate(); err != nil {
@@ -574,6 +598,7 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 			NoPostQuantum:     a.editor.noPostQuantum,
 			ExtraJSON:         strings.TrimSpace(a.editor.extraJSON),
 			IPv6Mode:          a.editorIPv6Mode(),
+			UDPMode:           a.editorUDPMode(),
 		}
 		if raw := strings.TrimSpace(a.editor.concurrencyStr); raw != "" {
 			if v, err := strconv.Atoi(raw); err == nil {
@@ -715,6 +740,7 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 		ZeroRTTHandshake:     a.editor.zeroRTT,
 		ExtraJSON:            strings.TrimSpace(a.editor.extraJSON),
 		IPv6Mode:             a.editorIPv6Mode(),
+		UDPMode:              a.editorUDPMode(),
 	}
 	if raw := strings.TrimSpace(a.editor.concurrencyStr); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
@@ -1439,6 +1465,38 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				isStaticTCPOnly := func() bool {
+					p := protoFn()
+					return (p == config.ProtoNaive || p == config.ProtoHTTP) && !a.sig.editorEnableWARP.Get()
+				}
+				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+					ui.Text(locales.NodeUDPCapabilityLabel).
+						Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+					ui.Show(isStaticTCPOnly, func() {
+						ui.Text(locales.NodeUDPStatusUnsupported).
+							Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.amberText))
+					}, func() {
+						compactSegmentedOptions(a.sig.editorUDPModeIdx, []segmentedOption{
+							{LabelFn: locales.NodeUDPModeAuto},
+							{LabelFn: locales.NodeUDPModeSupported},
+							{LabelFn: locales.NodeUDPModeUnsupported},
+						}, func() {
+							a.editor.udpModeIndex = a.sig.editorUDPModeIdx.Peek()
+						}).Key("inp-node-udp-mode")
+					})
+				})
+				ui.Text(func() string {
+					cat := locales.Current()
+					if isStaticTCPOnly() {
+						return cat.NodeUDPTCPOnlyLockedHint()
+					}
+					return cat.NodeUDPEditorHint()
+				}).Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
+			})
+
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
+
 			ui.Show(func() bool { return protoFn() == config.ProtoNaive }, func() {
 				ui.Box().Key("editor-naive-timeouts-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
 					labeledInput("inp-tunnel-timeout", locales.EditorTunnelTimeoutLabel, a.sig.editorTunnelTimeout, "").
@@ -1611,10 +1669,11 @@ func (a *app) saveEditorService() {
 		a.insertNewServices(svc)
 		a.toast(a.catalog().ToastServiceCreated(svc.Name))
 	} else {
-		var prevIPv6Mode string
+		var prevIPv6Mode, prevUDPMode string
 		for i := range a.state.Services {
 			if a.state.Services[i].ID == svc.ID {
 				prevIPv6Mode = a.state.Services[i].EffectiveIPv6Mode()
+				prevUDPMode = a.state.Services[i].EffectiveUDPMode()
 				svc.Pinned = a.state.Services[i].Pinned
 				a.state.Services[i] = svc
 				break
@@ -1622,6 +1681,9 @@ func (a *app) saveEditorService() {
 		}
 		if prevIPv6Mode != svc.EffectiveIPv6Mode() && a.tracker != nil {
 			a.tracker.SetIPv6Capability(svc.ID, telemetry.IPv6Unknown)
+		}
+		if prevUDPMode != svc.EffectiveUDPMode() && a.tracker != nil {
+			a.tracker.SetUDPCapability(svc.ID, telemetry.UDPUnknown)
 		}
 		a.refreshServicesSnapshot()
 		st := a.mgr.StatusOf(svc.ID).State

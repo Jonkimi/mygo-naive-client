@@ -9778,6 +9778,186 @@ func (msgs Messages) NodeIPv6EditorHint() string {
 	return Catalog.Format(msgs.locale, "nodeIPv6EditorHint", nil)
 }
 
+// NodeUDPCapabilityLabel says "UDP Forwarding"
+// in the language the app shows.
+func NodeUDPCapabilityLabel() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPCapabilityLabel() })
+}
+
+// NodeUDPCapabilityLabel says "UDP Forwarding"
+// in the language of msgs.
+func (msgs Messages) NodeUDPCapabilityLabel() string {
+	return Catalog.Format(msgs.locale, "nodeUDPCapabilityLabel", nil)
+}
+
+// NodeUDPModeAuto says "Auto Detect"
+// in the language the app shows.
+func NodeUDPModeAuto() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPModeAuto() })
+}
+
+// NodeUDPModeAuto says "Auto Detect"
+// in the language of msgs.
+func (msgs Messages) NodeUDPModeAuto() string {
+	return Catalog.Format(msgs.locale, "nodeUDPModeAuto", nil)
+}
+
+// NodeUDPModeSupported says "Supported"
+// in the language the app shows.
+func NodeUDPModeSupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPModeSupported() })
+}
+
+// NodeUDPModeSupported says "Supported"
+// in the language of msgs.
+func (msgs Messages) NodeUDPModeSupported() string {
+	return Catalog.Format(msgs.locale, "nodeUDPModeSupported", nil)
+}
+
+// NodeUDPModeUnsupported says "TCP Only"
+// in the language the app shows.
+func NodeUDPModeUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPModeUnsupported() })
+}
+
+// NodeUDPModeUnsupported says "TCP Only"
+// in the language of msgs.
+func (msgs Messages) NodeUDPModeUnsupported() string {
+	return Catalog.Format(msgs.locale, "nodeUDPModeUnsupported", nil)
+}
+
+// NodeUDPStatusUnknown says "Not Tested"
+// in the language the app shows.
+func NodeUDPStatusUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPStatusUnknown() })
+}
+
+// NodeUDPStatusUnknown says "Not Tested"
+// in the language of msgs.
+func (msgs Messages) NodeUDPStatusUnknown() string {
+	return Catalog.Format(msgs.locale, "nodeUDPStatusUnknown", nil)
+}
+
+// NodeUDPStatusSupported says "UDP Ready"
+// in the language the app shows.
+func NodeUDPStatusSupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPStatusSupported() })
+}
+
+// NodeUDPStatusSupported says "UDP Ready"
+// in the language of msgs.
+func (msgs Messages) NodeUDPStatusSupported() string {
+	return Catalog.Format(msgs.locale, "nodeUDPStatusSupported", nil)
+}
+
+// NodeUDPStatusSupportedWarp says "UDP Ready (WARP)"
+// in the language the app shows.
+func NodeUDPStatusSupportedWarp() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPStatusSupportedWarp() })
+}
+
+// NodeUDPStatusSupportedWarp says "UDP Ready (WARP)"
+// in the language of msgs.
+func (msgs Messages) NodeUDPStatusSupportedWarp() string {
+	return Catalog.Format(msgs.locale, "nodeUDPStatusSupportedWarp", nil)
+}
+
+// NodeUDPStatusUnsupported says "TCP Only"
+// in the language the app shows.
+func NodeUDPStatusUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPStatusUnsupported() })
+}
+
+// NodeUDPStatusUnsupported says "TCP Only"
+// in the language of msgs.
+func (msgs Messages) NodeUDPStatusUnsupported() string {
+	return Catalog.Format(msgs.locale, "nodeUDPStatusUnsupported", nil)
+}
+
+// NodeUDPStatusUnavailable says "UDP Unavailable"
+// in the language the app shows.
+func NodeUDPStatusUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPStatusUnavailable() })
+}
+
+// NodeUDPStatusUnavailable says "UDP Unavailable"
+// in the language of msgs.
+func (msgs Messages) NodeUDPStatusUnavailable() string {
+	return Catalog.Format(msgs.locale, "nodeUDPStatusUnavailable", nil)
+}
+
+// NodeUDPEditorHint says "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected from live traffic)"
+// in the language the app shows.
+func NodeUDPEditorHint() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPEditorHint() })
+}
+
+// NodeUDPEditorHint says "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected from live traffic)"
+// in the language of msgs.
+func (msgs Messages) NodeUDPEditorHint() string {
+	return Catalog.Format(msgs.locale, "nodeUDPEditorHint", nil)
+}
+
+// NodeUDPTCPOnlyLockedHint says "This protocol only supports TCP. Enable WARP chaining to forward UDP/QUIC traffic."
+// in the language the app shows.
+func NodeUDPTCPOnlyLockedHint() string {
+	return i18n.Say(func(l string) string { return In(l).NodeUDPTCPOnlyLockedHint() })
+}
+
+// NodeUDPTCPOnlyLockedHint says "This protocol only supports TCP. Enable WARP chaining to forward UDP/QUIC traffic."
+// in the language of msgs.
+func (msgs Messages) NodeUDPTCPOnlyLockedHint() string {
+	return Catalog.Format(msgs.locale, "nodeUDPTCPOnlyLockedHint", nil)
+}
+
+// RuleDrawerUDPAutoDispatch says "Includes TCP-only nodes; UDP/QUIC traffic automatically routes to {count} UDP-capable online nodes."
+// in the language the app shows.
+func RuleDrawerUDPAutoDispatch(count string) string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerUDPAutoDispatch(count) })
+}
+
+// RuleDrawerUDPAutoDispatch says "Includes TCP-only nodes; UDP/QUIC traffic automatically routes to {count} UDP-capable online nodes."
+// in the language of msgs.
+func (msgs Messages) RuleDrawerUDPAutoDispatch(count string) string {
+	return Catalog.Format(msgs.locale, "ruleDrawerUDPAutoDispatch", map[string]any{"count": count})
+}
+
+// RuleDrawerUDPUnavailable says "No online nodes in this rule support UDP; matching QUIC/UDP traffic cannot be forwarded."
+// in the language the app shows.
+func RuleDrawerUDPUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerUDPUnavailable() })
+}
+
+// RuleDrawerUDPUnavailable says "No online nodes in this rule support UDP; matching QUIC/UDP traffic cannot be forwarded."
+// in the language of msgs.
+func (msgs Messages) RuleDrawerUDPUnavailable() string {
+	return Catalog.Format(msgs.locale, "ruleDrawerUDPUnavailable", nil)
+}
+
+// RuleDrawerUDPFallbackPool says "Target nodes do not support UDP; UDP/QUIC traffic will fall back to {count} UDP-capable nodes in the proxy pool."
+// in the language the app shows.
+func RuleDrawerUDPFallbackPool(count string) string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerUDPFallbackPool(count) })
+}
+
+// RuleDrawerUDPFallbackPool says "Target nodes do not support UDP; UDP/QUIC traffic will fall back to {count} UDP-capable nodes in the proxy pool."
+// in the language of msgs.
+func (msgs Messages) RuleDrawerUDPFallbackPool(count string) string {
+	return Catalog.Format(msgs.locale, "ruleDrawerUDPFallbackPool", map[string]any{"count": count})
+}
+
+// RuleDrawerNodeTCPOnlyBadge says "TCP only"
+// in the language the app shows.
+func RuleDrawerNodeTCPOnlyBadge() string {
+	return i18n.Say(func(l string) string { return In(l).RuleDrawerNodeTCPOnlyBadge() })
+}
+
+// RuleDrawerNodeTCPOnlyBadge says "TCP only"
+// in the language of msgs.
+func (msgs Messages) RuleDrawerNodeTCPOnlyBadge() string {
+	return Catalog.Format(msgs.locale, "ruleDrawerNodeTCPOnlyBadge", nil)
+}
+
 // SoftwareUpdateTitle says "Software Update"
 // in the language the app shows.
 func SoftwareUpdateTitle() string {

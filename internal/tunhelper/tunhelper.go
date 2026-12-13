@@ -35,6 +35,10 @@ const (
 	// hijacks them, and the macOS DynamicStore DNS entry points at them.
 	DNSAddress   = TunIPv4Peer
 	DNSAddressV6 = TunIPv6Peer
+
+	// DefaultTunMTU is the shared MTU configured on both the OS TUN interface and the
+	// sing-box TUN inbound so large UDP/QUIC packets are never dropped due to MTU mismatch.
+	DefaultTunMTU = 9000
 )
 
 // ReceivedDevice represents a TUN device file descriptor received from the privileged helper.

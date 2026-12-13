@@ -81,30 +81,54 @@ func (c IPv6Capability) String() string {
 	}
 }
 
+// UDPCapability tracks runtime UDP/QUIC forwarding capability detected for a proxy node.
+type UDPCapability int
+
+const (
+	UDPUnknown UDPCapability = iota
+	UDPSupported
+	UDPUnsupported
+)
+
+func (c UDPCapability) String() string {
+	switch c {
+	case UDPSupported:
+		return "supported"
+	case UDPUnsupported:
+		return "unsupported"
+	default:
+		return "unknown"
+	}
+}
+
 type NodeStats struct {
-	EWMA                 time.Duration
-	PassiveEWMA          time.Duration
-	ProbeRTT             time.Duration
-	MaxProbeRTT          time.Duration
-	ConsecutiveFailures  int
-	ConsecutiveSuccesses int
-	TotalDials           int
-	SuccessfulDials      int
-	LastFailure          time.Time
-	LastFailureReason    string
-	LastPassiveDial      time.Time
-	ipv6Cap              IPv6Capability
-	ipv6ProbedAt         time.Time
-	ipv6FailHosts        map[string]time.Time
-	ipv6SoftTimeoutCount int
-	circuitTrippedAt     time.Time
-	circuitCooldown      time.Duration
-	circuitTripCount     int
-	samplesSinceRecovery int
-	recentSlow           []slowDomainRecord
-	probeHistory         [probeHistorySize]time.Duration
-	probeCursor          int
-	probeCount           int
+	EWMA                   time.Duration
+	PassiveEWMA            time.Duration
+	ProbeRTT               time.Duration
+	MaxProbeRTT            time.Duration
+	ConsecutiveFailures    int
+	ConsecutiveSuccesses   int
+	TotalDials             int
+	SuccessfulDials        int
+	LastFailure            time.Time
+	LastFailureReason      string
+	LastPassiveDial        time.Time
+	ipv6Cap                IPv6Capability
+	ipv6ProbedAt           time.Time
+	ipv6FailHosts          map[string]time.Time
+	ipv6SoftTimeoutCount   int
+	udpCap                 UDPCapability
+	udpProbedAt            time.Time
+	udpExplicitUnsupported bool
+	udpBlackholeHosts      map[string]time.Time
+	circuitTrippedAt       time.Time
+	circuitCooldown        time.Duration
+	circuitTripCount       int
+	samplesSinceRecovery   int
+	recentSlow             []slowDomainRecord
+	probeHistory           [probeHistorySize]time.Duration
+	probeCursor            int
+	probeCount             int
 
 	window    [recentWindowSize]bool
 	winCursor int
@@ -327,6 +351,9 @@ type QualityScore struct {
 	LastPassiveDial          time.Time
 	IPv6Capability           IPv6Capability
 	IPv6ProbedAt             time.Time
+	UDPCapability            UDPCapability
+	UDPProbedAt              time.Time
+	UDPExplicitUnsupported   bool
 }
 
 // SiteFault represents an error caused by the remote target website rather than the proxy node.
@@ -1024,6 +1051,191 @@ func (t *Tracker) NeedsIPv6Probe(nodeID string, ttl time.Duration) bool {
 	return false
 }
 
+const (
+	passiveUDPFailWindow              = 5 * time.Minute
+	passiveUDPFailHostTarget          = 2
+	passiveUDPConfirmedFailHostTarget = 3
+	PassiveUDPBlackholeTTL            = 10 * time.Minute
+)
+
+// SetUDPCapability updates the runtime UDP forwarding capability for nodeID.
+func (t *Tracker) SetUDPCapability(nodeID string, cap UDPCapability) {
+	if t == nil || nodeID == "" {
+		return
+	}
+	t.mu.Lock()
+	now := t.nowLocked()
+	st, exists := t.nodes[nodeID]
+	if !exists {
+		if cap == UDPUnknown {
+			t.mu.Unlock()
+			return
+		}
+		st = &NodeStats{}
+		t.nodes[nodeID] = st
+	}
+	st.udpCap = cap
+	st.udpBlackholeHosts = nil
+	st.udpExplicitUnsupported = false
+	if cap == UDPUnknown {
+		st.udpProbedAt = time.Time{}
+	} else {
+		st.udpProbedAt = now
+	}
+	cb := t.onCapabilityChange
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
+	}
+}
+
+// RecordPassiveUDPSuccess confirms UDP forwarding works for nodeID when real UDP reply
+// packets arrive, clearing any pending silent-blackhole evidence.
+func (t *Tracker) RecordPassiveUDPSuccess(nodeID string) {
+	if t == nil || nodeID == "" {
+		return
+	}
+	t.mu.Lock()
+	now := t.nowLocked()
+	st, exists := t.nodes[nodeID]
+	if !exists {
+		st = &NodeStats{}
+		t.nodes[nodeID] = st
+	}
+	changed := st.udpCap != UDPSupported
+	st.udpCap = UDPSupported
+	st.udpProbedAt = now
+	st.udpExplicitUnsupported = false
+	st.udpBlackholeHosts = nil
+	var cb func(string)
+	if changed {
+		cb = t.onCapabilityChange
+	}
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
+	}
+}
+
+// RecordPassiveUDPFailure marks nodeID as explicitly UDPUnsupported when ListenPacket
+// returns an explicit protocol/UDP-unsupported error (without penalizing TCP health).
+func (t *Tracker) RecordPassiveUDPFailure(nodeID string, err error) bool {
+	if t == nil || nodeID == "" || !IsUDPUnsupportedError(err) {
+		return false
+	}
+	t.mu.Lock()
+	now := t.nowLocked()
+	st, exists := t.nodes[nodeID]
+	if !exists {
+		st = &NodeStats{}
+		t.nodes[nodeID] = st
+	}
+	if st.udpCap == UDPUnsupported && st.udpExplicitUnsupported {
+		st.udpProbedAt = now
+		t.mu.Unlock()
+		return false
+	}
+	st.udpCap = UDPUnsupported
+	st.udpProbedAt = now
+	st.udpExplicitUnsupported = true
+	st.udpBlackholeHosts = nil
+	cb := t.onCapabilityChange
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
+	}
+	return true
+}
+
+// RecordPassiveUDPBlackhole records a UDP flow that sent packets and received zero replies.
+// To prevent single non-QUIC destinations from demoting healthy nodes, it requires silent
+// blackholes across 2 distinct destinations (or 3 if already confirmed UDPSupported) within 5m.
+func (t *Tracker) RecordPassiveUDPBlackhole(nodeID string, targetHost string) bool {
+	if t == nil || nodeID == "" {
+		return false
+	}
+	hostKey := ExtractRootDomain(strings.TrimSpace(targetHost))
+	if hostKey == "" {
+		hostKey = strings.ToLower(strings.TrimSpace(targetHost))
+	}
+	if hostKey == "" {
+		return false
+	}
+
+	t.mu.Lock()
+	now := t.nowLocked()
+	st, exists := t.nodes[nodeID]
+	if !exists {
+		st = &NodeStats{}
+		t.nodes[nodeID] = st
+	}
+	if st.udpCap == UDPUnsupported {
+		if st.udpExplicitUnsupported || now.Sub(st.udpProbedAt) < PassiveUDPBlackholeTTL {
+			t.mu.Unlock()
+			return false
+		}
+		// Previously expired blackhole failed again: refresh timer immediately.
+		st.udpProbedAt = now
+		st.udpBlackholeHosts = nil
+		cb := t.onCapabilityChange
+		t.mu.Unlock()
+		if cb != nil {
+			cb(nodeID)
+		}
+		return true
+	}
+
+	if st.udpBlackholeHosts == nil {
+		st.udpBlackholeHosts = make(map[string]time.Time)
+	}
+	for h, ts := range st.udpBlackholeHosts {
+		if now.Sub(ts) > passiveUDPFailWindow {
+			delete(st.udpBlackholeHosts, h)
+		}
+	}
+	st.udpBlackholeHosts[hostKey] = now
+
+	threshold := passiveUDPFailHostTarget
+	if st.udpCap == UDPSupported {
+		threshold = passiveUDPConfirmedFailHostTarget
+	}
+	if len(st.udpBlackholeHosts) < threshold {
+		t.mu.Unlock()
+		return false
+	}
+
+	st.udpCap = UDPUnsupported
+	st.udpProbedAt = now
+	st.udpExplicitUnsupported = false
+	st.udpBlackholeHosts = nil
+	cb := t.onCapabilityChange
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
+	}
+	return true
+}
+
+// GetUDPCapability returns the effective runtime UDP capability and probe timestamp.
+// Non-explicit passive blackholes automatically expire after PassiveUDPBlackholeTTL so
+// transient ISP/NAT UDP disruptions self-heal without manual intervention.
+func (t *Tracker) GetUDPCapability(nodeID string) (UDPCapability, time.Time) {
+	if t == nil || nodeID == "" {
+		return UDPUnknown, time.Time{}
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	st, ok := t.nodes[nodeID]
+	if !ok {
+		return UDPUnknown, time.Time{}
+	}
+	if st.udpCap == UDPUnsupported && !st.udpExplicitUnsupported && !st.udpProbedAt.IsZero() &&
+		t.nowLocked().Sub(st.udpProbedAt) >= PassiveUDPBlackholeTTL {
+		return UDPUnknown, st.udpProbedAt
+	}
+	return st.udpCap, st.udpProbedAt
+}
+
 // ResetNode clears all telemetry stats, sticky domain affinities, and domain error records for nodeID.
 func (t *Tracker) ResetNode(nodeID string) {
 	t.mu.Lock()
@@ -1145,22 +1357,35 @@ func (t *Tracker) getScoreLocked(nodeID string) QualityScore {
 	if !ok || (st.TotalDials == 0 && st.EWMA == 0) {
 		var ipv6Cap IPv6Capability
 		var ipv6ProbedAt time.Time
+		var udpCap UDPCapability
+		var udpProbedAt time.Time
+		var udpExplicit bool
 		if ok {
 			ipv6Cap = st.ipv6Cap
 			ipv6ProbedAt = st.ipv6ProbedAt
+			udpCap = st.udpCap
+			udpProbedAt = st.udpProbedAt
+			udpExplicit = st.udpExplicitUnsupported
+			if udpCap == UDPUnsupported && !udpExplicit && !udpProbedAt.IsZero() &&
+				t.nowLocked().Sub(udpProbedAt) >= PassiveUDPBlackholeTTL {
+				udpCap = UDPUnknown
+			}
 		}
 		return QualityScore{
-			EWMA:                0,
-			SuccessRate:         1.0,
-			Score:               float64(defaultInitialRTT.Milliseconds()),
-			IsBroken:            false,
-			CircuitState:        CircuitClosed,
-			TotalDials:          0,
-			SuccessfulDials:     0,
-			ConsecutiveFailures: 0,
-			CircuitPenalty:      0,
-			IPv6Capability:      ipv6Cap,
-			IPv6ProbedAt:        ipv6ProbedAt,
+			EWMA:                   0,
+			SuccessRate:            1.0,
+			Score:                  float64(defaultInitialRTT.Milliseconds()),
+			IsBroken:               false,
+			CircuitState:           CircuitClosed,
+			TotalDials:             0,
+			SuccessfulDials:        0,
+			ConsecutiveFailures:    0,
+			CircuitPenalty:         0,
+			IPv6Capability:         ipv6Cap,
+			IPv6ProbedAt:           ipv6ProbedAt,
+			UDPCapability:          udpCap,
+			UDPProbedAt:            udpProbedAt,
+			UDPExplicitUnsupported: udpExplicit,
 		}
 	}
 
@@ -1205,7 +1430,21 @@ func (t *Tracker) getScoreLocked(nodeID string) QualityScore {
 		LastPassiveDial:          st.LastPassiveDial,
 		IPv6Capability:           st.ipv6Cap,
 		IPv6ProbedAt:             st.ipv6ProbedAt,
+		UDPCapability:            effectiveUDPCapLocked(st, now),
+		UDPProbedAt:              st.udpProbedAt,
+		UDPExplicitUnsupported:   st.udpExplicitUnsupported,
 	}
+}
+
+func effectiveUDPCapLocked(st *NodeStats, now time.Time) UDPCapability {
+	if st == nil {
+		return UDPUnknown
+	}
+	if st.udpCap == UDPUnsupported && !st.udpExplicitUnsupported && !st.udpProbedAt.IsZero() &&
+		now.Sub(st.udpProbedAt) >= PassiveUDPBlackholeTTL {
+		return UDPUnknown
+	}
+	return st.udpCap
 }
 
 // PeekBest predicts the best candidate node for targetHost without updating sticky affinity or taking a write lock.

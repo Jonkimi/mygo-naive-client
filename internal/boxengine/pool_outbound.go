@@ -20,7 +20,10 @@ import (
 	"naive-client/internal/warp"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 type poolDialContextKey struct{}
@@ -53,6 +56,11 @@ type nodeIPv6Provider interface {
 	IsWarpNode(nodeID string) bool
 }
 
+type nodeUDPProvider interface {
+	GetNodeUDPMode(nodeID string) string
+	IsStaticTCPOnly(nodeID string) bool
+}
+
 type ruleNameResolverProvider interface {
 	ResolveRuleNameFromContext(ctx context.Context) string
 }
@@ -78,6 +86,7 @@ type poolDialAttempt struct {
 	candID            string
 	useDomainFallback bool
 	forcedCap         bool
+	forcedUDPCap      bool
 }
 
 // PoolOutboundOptions defines configuration for a PoolOutbound instance.
@@ -454,6 +463,82 @@ func (p *PoolOutbound) effectiveIPv6Capability(candID string) (telemetry.IPv6Cap
 	return telemetry.IPv6Unknown, false
 }
 
+func outboundSupportsUDP(ob adapter.Outbound) bool {
+	if ob == nil {
+		return true
+	}
+	nets := ob.Network()
+	if len(nets) == 0 {
+		return true
+	}
+	for _, n := range nets {
+		if strings.EqualFold(n, N.NetworkUDP) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *PoolOutbound) effectiveUDPCapability(candID string) (telemetry.UDPCapability, bool) {
+	if up, ok := p.provider.(nodeUDPProvider); ok {
+		if up.IsStaticTCPOnly(candID) {
+			return telemetry.UDPUnsupported, true
+		}
+		switch config.NormalizeUDPMode(up.GetNodeUDPMode(candID)) {
+		case config.UDPModeSupported:
+			return telemetry.UDPSupported, true
+		case config.UDPModeUnsupported:
+			return telemetry.UDPUnsupported, true
+		}
+	}
+	if p.provider != nil {
+		if ob, ok := p.provider.GetOutbound(candID); ok && ob != nil && !outboundSupportsUDP(ob) {
+			return telemetry.UDPUnsupported, true
+		}
+	}
+	if np, ok := p.provider.(nodeIPv6Provider); ok && np.IsWarpNode(candID) {
+		return telemetry.UDPSupported, false
+	}
+	if p.tracker != nil {
+		cap, _ := p.tracker.GetUDPCapability(candID)
+		return cap, false
+	}
+	return telemetry.UDPUnknown, false
+}
+
+func (p *PoolOutbound) buildPacketAttempts(ordered []string, dest M.Socksaddr, sniffedDomain string) ([]poolDialAttempt, bool) {
+	var udpSupported, udpUnknown []string
+	forcedMap := make(map[string]bool, len(ordered))
+	for _, id := range ordered {
+		cap, forced := p.effectiveUDPCapability(id)
+		forcedMap[id] = forced
+		switch cap {
+		case telemetry.UDPSupported:
+			udpSupported = append(udpSupported, id)
+		case telemetry.UDPUnsupported:
+			// Skip statically TCP-only, manually disabled, and actively blackholed nodes.
+			continue
+		default:
+			udpUnknown = append(udpUnknown, id)
+		}
+	}
+	if len(udpSupported) == 0 && len(udpUnknown) == 0 {
+		return nil, true
+	}
+
+	var attempts []poolDialAttempt
+	if len(udpSupported) > 0 {
+		attempts = append(attempts, p.buildDialAttempts(udpSupported, dest, sniffedDomain)...)
+	}
+	if len(udpUnknown) > 0 {
+		attempts = append(attempts, p.buildDialAttempts(udpUnknown, dest, sniffedDomain)...)
+	}
+	for i := range attempts {
+		attempts[i].forcedUDPCap = forcedMap[attempts[i].candID]
+	}
+	return attempts, false
+}
+
 func (p *PoolOutbound) buildDialAttempts(ordered []string, dest M.Socksaddr, sniffedDomain string) []poolDialAttempt {
 	if !dest.IsIPv6() {
 		attempts := make([]poolDialAttempt, 0, len(ordered))
@@ -821,6 +906,28 @@ func (p *PoolOutbound) listenPacketAttempt(
 		if udpSourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
 			p.blocker.Logger().UnbindSourceConn(udpSourceKey)
 		}
+		if conn != nil && p.tracker != nil && !attempt.forcedUDPCap {
+			candID := attempt.candID
+			hostForUDP := targetHost
+			conn = wrapUDPCapabilityPacketConn(conn,
+				func() {
+					p.tracker.RecordPassiveUDPSuccess(candID)
+					if p.onTelemetryUpdate != nil {
+						p.onTelemetryUpdate()
+					}
+				},
+				func() {
+					if p.tracker.RecordPassiveUDPBlackhole(candID, hostForUDP) && p.onTelemetryUpdate != nil {
+						p.onTelemetryUpdate()
+					}
+				},
+				func(pktErr error) {
+					if p.tracker.RecordPassiveUDPFailure(candID, pktErr) && p.onTelemetryUpdate != nil {
+						p.onTelemetryUpdate()
+					}
+				},
+			)
+		}
 		return conn, nil, false, false
 	}
 	if errors.Is(err, warp.ErrNoDNSRecords) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) || errors.Is(err, context.Canceled) {
@@ -828,6 +935,15 @@ func (p *PoolOutbound) listenPacketAttempt(
 			p.blocker.Logger().AnnotateBySource(udpSourceKey, formatConnectionError(err))
 		}
 		return nil, err, true, false
+	}
+	if telemetry.IsUDPUnsupportedError(err) {
+		if !attempt.forcedUDPCap && p.tracker != nil {
+			p.tracker.RecordPassiveUDPFailure(attempt.candID, err)
+			if p.onTelemetryUpdate != nil {
+				p.onTelemetryUpdate()
+			}
+		}
+		return nil, err, false, false
 	}
 	if attemptDest.IsIPv6() && telemetry.IsIPv6UnsupportedError(err) {
 		if !attempt.forcedCap && p.tracker != nil {
@@ -870,7 +986,13 @@ func (p *PoolOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr
 	}
 
 	sniffedDomain := extractSniffedDomain(ctx)
-	attempts := p.buildDialAttempts(ordered, destination, sniffedDomain)
+	attempts, noUDPCandidates := p.buildPacketAttempts(ordered, destination, sniffedDomain)
+	if noUDPCandidates {
+		if udpSourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
+			p.blocker.Logger().AnnotateBySource(udpSourceKey, "无支持 UDP 的节点")
+		}
+		return nil, fmt.Errorf("no UDP-capable candidates available for UDP packet in %s", p.tag)
+	}
 	if destination.IsIPv6() && len(attempts) == 0 {
 		if udpSourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
 			p.blocker.Logger().AnnotateBySource(udpSourceKey, "无支持 IPv6 的节点")
@@ -895,6 +1017,7 @@ func (p *PoolOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr
 				candID:            attempt.candID,
 				useDomainFallback: true,
 				forcedCap:         attempt.forcedCap,
+				forcedUDPCap:      attempt.forcedUDPCap,
 			})
 		}
 		if err != nil {
@@ -1149,4 +1272,125 @@ func (c *ipv6FirstReadConn) CloseWrite() error {
 		return cw.CloseWrite()
 	}
 	return nil
+}
+
+var (
+	udpBlackholeMinDuration = 2 * time.Second
+	udpClockNow             = time.Now
+)
+
+// udpCapabilityPacketConn wraps a PacketConn (implementing both net.PacketConn and
+// sing's N.NetPacketConn to preserve FQDN destinations and headroom) to passively
+// observe whether outbound UDP packets receive replies or silently blackhole.
+type udpCapabilityPacketConn struct {
+	N.NetPacketConn
+	onReply     func()
+	onBlackhole func()
+	onError     func(err error)
+	wrote       atomic.Bool
+	firstWrite  atomic.Int64
+	replied     atomic.Bool
+	reported    atomic.Bool
+}
+
+var _ N.NetPacketConn = (*udpCapabilityPacketConn)(nil)
+
+func wrapUDPCapabilityPacketConn(conn net.PacketConn, onReply, onBlackhole func(), onError func(error)) net.PacketConn {
+	if conn == nil {
+		return nil
+	}
+	return &udpCapabilityPacketConn{
+		NetPacketConn: bufio.NewPacketConn(conn),
+		onReply:       onReply,
+		onBlackhole:   onBlackhole,
+		onError:       onError,
+	}
+}
+
+func (c *udpCapabilityPacketConn) Upstream() any {
+	return c.NetPacketConn
+}
+
+func (c *udpCapabilityPacketConn) ReaderReplaceable() bool {
+	return false
+}
+
+func (c *udpCapabilityPacketConn) WriterReplaceable() bool {
+	return false
+}
+
+func (c *udpCapabilityPacketConn) recordWrite() {
+	if c.firstWrite.Load() == 0 {
+		c.firstWrite.CompareAndSwap(0, udpClockNow().UnixNano())
+	}
+	c.wrote.Store(true)
+}
+
+func (c *udpCapabilityPacketConn) recordReadResult(hasPayload bool, err error) {
+	if hasPayload && err == nil {
+		if c.replied.CompareAndSwap(false, true) && c.onReply != nil {
+			c.onReply()
+		}
+		return
+	}
+	if err != nil && telemetry.IsUDPUnsupportedError(err) {
+		if c.reported.CompareAndSwap(false, true) && c.onError != nil {
+			c.onError(err)
+		}
+	}
+}
+
+func (c *udpCapabilityPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if len(p) > 0 {
+		c.recordWrite()
+	}
+	n, err := c.NetPacketConn.WriteTo(p, addr)
+	if err != nil && telemetry.IsUDPUnsupportedError(err) {
+		if c.reported.CompareAndSwap(false, true) && c.onError != nil {
+			c.onError(err)
+		}
+	}
+	return n, err
+}
+
+func (c *udpCapabilityPacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksaddr) error {
+	if buffer != nil && buffer.Len() > 0 {
+		c.recordWrite()
+	}
+	err := c.NetPacketConn.WritePacket(buffer, destination)
+	if err != nil && telemetry.IsUDPUnsupportedError(err) {
+		if c.reported.CompareAndSwap(false, true) && c.onError != nil {
+			c.onError(err)
+		}
+	}
+	return err
+}
+
+func (c *udpCapabilityPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	n, addr, err := c.NetPacketConn.ReadFrom(p)
+	c.recordReadResult(n > 0, err)
+	return n, addr, err
+}
+
+func (c *udpCapabilityPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
+	before := 0
+	if buffer != nil {
+		before = buffer.Len()
+	}
+	dest, err := c.NetPacketConn.ReadPacket(buffer)
+	hasPayload := err == nil && (buffer == nil || buffer.Len() > before)
+	c.recordReadResult(hasPayload, err)
+	return dest, err
+}
+
+func (c *udpCapabilityPacketConn) Close() error {
+	if c.wrote.Load() && !c.replied.Load() {
+		if startNano := c.firstWrite.Load(); startNano > 0 {
+			elapsed := udpClockNow().Sub(time.Unix(0, startNano))
+			if elapsed >= udpBlackholeMinDuration && c.reported.CompareAndSwap(false, true) && c.onBlackhole != nil {
+				c.onBlackhole()
+			}
+		}
+	}
+	return c.NetPacketConn.Close()
 }

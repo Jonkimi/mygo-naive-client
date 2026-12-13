@@ -1075,6 +1075,80 @@ func TestTracker_IPv6PassiveAndActiveHysteresis(t *testing.T) {
 	}
 }
 
+// Tests UDP capability tracking, explicit error classification, multi-destination silent blackhole demotion, and TTL self-healing.
+func TestTracker_UDPCapabilityAndBlackholeLifecycle(t *testing.T) {
+	tr := NewTracker()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	tr.SetNowFuncForTest(func() time.Time { return now })
+
+	var capChanges []string
+	tr.SetOnCapabilityChange(func(nodeID string) {
+		capChanges = append(capChanges, nodeID)
+	})
+
+	if !IsUDPUnsupportedError(errors.New("socks5: command not supported")) ||
+		!IsUDPUnsupportedError(errors.New("udp is disabled")) {
+		t.Fatalf("expected explicit UDP unsupported errors to match classifier")
+	}
+	if IsUDPUnsupportedError(errors.New("udp relay unreachable")) || IsUDPUnsupportedError(errors.New("i/o timeout")) {
+		t.Fatalf("generic network errors must not be classified as explicit UDP unsupported")
+	}
+
+	// 1. Explicit UDP-unsupported error transitions immediately and does NOT expire on blackhole TTL.
+	if !tr.RecordPassiveUDPFailure("node-naive", errors.New("socks5: command not supported")) {
+		t.Fatalf("expected explicit UDP error to transition node-naive to UDPUnsupported")
+	}
+	if sc := tr.GetScore("node-naive"); sc.UDPCapability != UDPUnsupported || !sc.UDPExplicitUnsupported {
+		t.Fatalf("expected explicit UDPUnsupported in GetScore, got %+v", sc)
+	}
+	now = now.Add(PassiveUDPBlackholeTTL + time.Minute)
+	if cap, _ := tr.GetUDPCapability("node-naive"); cap != UDPUnsupported {
+		t.Fatalf("explicit UDPUnsupported must not expire on passive blackhole TTL, got %v", cap)
+	}
+
+	// 2. Unknown node resists a single destination blackhole (e.g. non-QUIC site), demotes on 2nd distinct host, and self-heals after TTL.
+	if tr.RecordPassiveUDPBlackhole("node-unk", "factory.ai") {
+		t.Fatalf("single blackhole destination must not demote UDPUnknown node")
+	}
+	if cap, _ := tr.GetUDPCapability("node-unk"); cap != UDPUnknown {
+		t.Fatalf("expected node-unk to stay UDPUnknown after 1 destination, got %v", cap)
+	}
+	if !tr.RecordPassiveUDPBlackhole("node-unk", "www.google.com") {
+		t.Fatalf("expected 2 distinct blackhole destinations to demote node-unk")
+	}
+	if sc := tr.GetScore("node-unk"); sc.UDPCapability != UDPUnsupported || sc.UDPExplicitUnsupported {
+		t.Fatalf("expected non-explicit UDPUnsupported for node-unk, got %+v", sc)
+	}
+	now = now.Add(PassiveUDPBlackholeTTL + time.Second)
+	if cap, _ := tr.GetUDPCapability("node-unk"); cap != UDPUnknown {
+		t.Fatalf("expected passive UDP blackhole to expire to UDPUnknown after TTL, got %v", cap)
+	}
+
+	// 3. Confirmed UDPSupported node requires 3 distinct root domains within 5m to demote, and a reply clears pending blackholes.
+	tr.RecordPassiveUDPSuccess("node-hy2")
+	if cap, _ := tr.GetUDPCapability("node-hy2"); cap != UDPSupported {
+		t.Fatalf("expected UDPSupported after RecordPassiveUDPSuccess, got %v", cap)
+	}
+	// Multiple subdomains of the same root domain count as one destination.
+	if tr.RecordPassiveUDPBlackhole("node-hy2", "a.example.com") || tr.RecordPassiveUDPBlackhole("node-hy2", "b.example.com") {
+		t.Fatalf("subdomains of a single root domain must not demote confirmed UDPSupported node")
+	}
+	// A real UDP reply resets pending blackhole count.
+	tr.RecordPassiveUDPSuccess("node-hy2")
+	if tr.RecordPassiveUDPBlackhole("node-hy2", "alpha.com") || tr.RecordPassiveUDPBlackhole("node-hy2", "beta.org") {
+		t.Fatalf("expected RecordPassiveUDPSuccess to clear prior blackhole evidence")
+	}
+	if !tr.RecordPassiveUDPBlackhole("node-hy2", "gamma.net") {
+		t.Fatalf("expected 3rd distinct blackhole destination to demote confirmed node-hy2")
+	}
+	if cap, _ := tr.GetUDPCapability("node-hy2"); cap != UDPUnsupported {
+		t.Fatalf("expected node-hy2 demoted to UDPUnsupported, got %v", cap)
+	}
+	if len(capChanges) == 0 {
+		t.Fatalf("expected onCapabilityChange callbacks to fire on UDP transitions")
+	}
+}
+
 // TestTracker_DirectEWMAIsolatedFromProxyPool verifies direct/tailnet EWMA updates independently without polluting proxy node stats.
 func TestTracker_DirectEWMAIsolatedFromProxyPool(t *testing.T) {
 	tr := NewTracker()

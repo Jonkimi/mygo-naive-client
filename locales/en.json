@@ -1063,6 +1063,31 @@
   "nodeIPv6StatusSupportedWarp": "IPv6 Ready (WARP)",
   "nodeIPv6StatusUnsupported": "IPv4 Only",
   "nodeIPv6EditorHint": "Controls how the proxy pool routes IPv6 traffic through this node (auto-detected during probes)",
+  "nodeUDPCapabilityLabel": "UDP Forwarding",
+  "nodeUDPModeAuto": "Auto Detect",
+  "nodeUDPModeSupported": "Supported",
+  "nodeUDPModeUnsupported": "TCP Only",
+  "nodeUDPStatusUnknown": "Not Tested",
+  "nodeUDPStatusSupported": "UDP Ready",
+  "nodeUDPStatusSupportedWarp": "UDP Ready (WARP)",
+  "nodeUDPStatusUnsupported": "TCP Only",
+  "nodeUDPStatusUnavailable": "UDP Unavailable",
+  "nodeUDPEditorHint": "Controls how the proxy pool routes UDP/QUIC traffic through this node (auto-detected from live traffic)",
+  "nodeUDPTCPOnlyLockedHint": "This protocol only supports TCP. Enable WARP chaining to forward UDP/QUIC traffic.",
+  "ruleDrawerUDPAutoDispatch": "Includes TCP-only nodes; UDP/QUIC traffic automatically routes to {count} UDP-capable online nodes.",
+  "@ruleDrawerUDPAutoDispatch": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  },
+  "ruleDrawerUDPUnavailable": "No online nodes in this rule support UDP; matching QUIC/UDP traffic cannot be forwarded.",
+  "ruleDrawerUDPFallbackPool": "Target nodes do not support UDP; UDP/QUIC traffic will fall back to {count} UDP-capable nodes in the proxy pool.",
+  "@ruleDrawerUDPFallbackPool": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  },
+  "ruleDrawerNodeTCPOnlyBadge": "TCP only",
   "softwareUpdateTitle": "Software Update",
   "softwareUpdateDesc": "Manage client version and automatic update preferences",
   "softwareUpdateLastChecked": "Last checked: {time}",

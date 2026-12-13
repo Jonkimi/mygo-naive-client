@@ -714,6 +714,9 @@ func TestEngine_TUNConfigOptions(t *testing.T) {
 			if tunOpts.StrictRoute != expectedAutoRoute {
 				t.Errorf("expected strict_route to be %v on %s, got %v", expectedAutoRoute, runtime.GOOS, tunOpts.StrictRoute)
 			}
+			if int(tunOpts.MTU) != tunhelper.DefaultTunMTU {
+				t.Errorf("expected tun mtu %d, got %d", tunhelper.DefaultTunMTU, tunOpts.MTU)
+			}
 			excludes := tunOpts.RouteExcludeAddress
 			if len(excludes) == 0 {
 				t.Fatalf("expected non-empty route_exclude_address")

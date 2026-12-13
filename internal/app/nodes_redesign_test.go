@@ -336,6 +336,7 @@ func TestNodeDetailsDrawer_TelemetryHelpCollapsibleJSONAndHeaderSwitch(t *testin
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
+	tt.Resize(1000, 760)
 	a.state.GatewayPort = freeLocalPort(t)
 	a.saveState()
 	if err := a.mgr.Start(svc); err != nil {

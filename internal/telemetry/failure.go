@@ -339,3 +339,31 @@ func IsIPv6UnsupportedError(err error) bool {
 	}
 	return false
 }
+
+// IsUDPUnsupportedError reports whether err explicitly indicates that an upstream proxy
+// does not support UDP forwarding (e.g. NaiveProxy SOCKS5 UDP ASSOCIATE 0x07, HTTP proxy,
+// or server-disabled UDP), rather than general node downtime.
+func IsUDPUnsupportedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"command not supported",
+		"udp unsupported",
+		"udp is not supported",
+		"udp not supported",
+		"udp disabled",
+		"udp is disabled",
+		"network udp is not supported",
+		"network not supported",
+		"protocol not supported",
+		"socks4: udp unsupported",
+		"unsupported network: udp",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
