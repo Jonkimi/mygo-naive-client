@@ -283,7 +283,7 @@ func TestBuiltinWarp_NodeNameAndDisabledDelete(t *testing.T) {
 
 	// 3. Render card and verify delete dialog is NOT opened
 	tt.Frame()
-	if a.deleteDlg.open {
+	if a.deleteDlg.visible.Peek() {
 		t.Errorf("delete dialog should not be open")
 	}
 }
@@ -891,8 +891,8 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 		t.Fatalf("click attached node row: %v", err)
 	}
 	tt.Frame()
-	if a.activeNodeDrawerID != chainedSvc.ID {
-		t.Fatalf("expected activeNodeDrawerID = %q, got %q", chainedSvc.ID, a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != chainedSvc.ID {
+		t.Fatalf("expected activeNodeDrawerID = %q, got %q", chainedSvc.ID, a.drawers.nodeID.Peek())
 	}
 	a.setActiveNodeDrawerID("")
 	tt.Frame()

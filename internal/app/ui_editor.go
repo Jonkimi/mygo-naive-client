@@ -1414,39 +1414,29 @@ func (a *app) saveEditorService() {
 
 // Import Dialog
 func (a *app) openImportDialog() {
-	clip := strings.TrimSpace(a.readClipboard())
-	a.importDlg.open = true
-	a.importDlg.errText = ""
-	if clip != "" {
-		a.importDlg.rawInput = clip
-	}
-	a.syncImportDialogSignals()
+	a.importDlg.open(strings.TrimSpace(a.readClipboard()))
 }
 
 func (a *app) renderImportDialog() {
-	ui.Watch(a.sig.importDlgOpen.Get, func(open, _ bool) {
-		a.importDlg.open = open
-		if !open {
-			a.importDlg.errText = ""
-			if a.sig.importDlgErr.Peek() != "" {
-				a.sig.importDlgErr.Set("")
-			}
+	ui.Watch(a.importDlg.visible.Get, func(open, _ bool) {
+		if !open && a.importDlg.errText.Peek() != "" {
+			a.importDlg.errText.Set("")
 		}
 	})
 
-	dsModalDialog("import-dialog", a.sig.importDlgOpen, 540, func() {
+	dsModalDialog("import-dialog", a.importDlg.visible, 540, func() {
 		ui.Text(locales.ImportTitle).
 			Style(s.FontSize(dsFontDialogTitle), s.FontWeight(s.Bold), s.TextColor(pal.text))
 		ui.Text(locales.ImportDesc).
 			Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted))
 
-		ui.Show(func() bool { return a.sig.importDlgErr.Get() != "" }, func() {
+		ui.Show(func() bool { return a.importDlg.errText.Get() != "" }, func() {
 			ui.Row().Key("import-error-row").Style(
 				s.Align(s.Center), s.Justify(s.SpaceBetween),
 				s.PaddingX(dsSpaceLG), s.PaddingY(dsSpaceMD), s.Radius(dsRadiusMD),
 				s.Background(pal.redBg), s.BorderWidth(1), s.BorderColor(pal.red.Alpha(0.24)),
 			).Children(func() {
-				ui.Text(a.sig.importDlgErr).Style(s.FontSize(dsFontBody), s.TextColor(pal.redText), s.Grow(1))
+				ui.Text(a.importDlg.errText).Style(s.FontSize(dsFontBody), s.TextColor(pal.redText), s.Grow(1))
 				ui.ButtonBase().
 					Key("btn-copy-import-error").
 					Label("btn-copy-import-error").
@@ -1456,7 +1446,7 @@ func (a *app) renderImportDialog() {
 						s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 					).
 					OnClick(func() {
-						a.writeClipboard(a.sig.importDlgErr.Peek(), a.catalog().ToastErrorCopied())
+						a.writeClipboard(a.importDlg.errText.Peek(), a.catalog().ToastErrorCopied())
 					}).
 					Children(func() {
 						ui.Text(locales.BtnCopy).
@@ -1468,30 +1458,22 @@ func (a *app) renderImportDialog() {
 		labeledTextArea(
 			"import-raw-input",
 			locales.ImportTitle,
-			a.sig.importDlgRawInput,
+			a.importDlg.rawInput,
 			"https://user:pass@example.com#Node-1\nnaive+https://user:pass@example.com:443?security=tls&sni=sni.example.com#Node-2\nsocks5://1.2.3.4:1080",
 			5, 10,
-		).OnChange(func() {
-			a.importDlg.rawInput = a.sig.importDlgRawInput.Peek()
-		})
+		)
 
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(6, 0, 0, 0)).Children(func() {
 			actionChip(iconPaste, locales.ImportClipboard, false).
 				Key("import-read-clip").
 				OnClick(func() {
-					clip := strings.TrimSpace(a.readClipboard())
-					a.importDlg.rawInput = clip
-					a.sig.importDlgRawInput.Set(clip)
+					a.importDlg.rawInput.Set(strings.TrimSpace(a.readClipboard()))
 				})
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceMD)).Children(func() {
 				quietToolbarButton(nil, locales.Cancel, false).
 					Key("import-cancel").
-					OnClick(func() {
-						a.importDlg.open = false
-						a.importDlg.errText = ""
-						a.syncImportDialogSignals()
-					})
+					OnClick(func() { a.importDlg.close() })
 				primaryPillButton(nil, locales.ImportBtn, pal.accent, false).
 					Key("import-confirm").
 					OnClick(func() { a.confirmImportDialog() })
@@ -1519,16 +1501,14 @@ func (a *app) confirmImportDialog() {
 		return 1080
 	}
 
-	svcs, err := config.ParseImports(a.importDlg.rawInput, allocPort)
+	svcs, err := config.ParseImports(a.importDlg.rawInput.Peek(), allocPort)
 	if err != nil {
-		a.importDlg.errText = err.Error()
-		a.syncImportDialogSignals()
+		a.importDlg.errText.Set(err.Error())
 		return
 	}
 	for i := range svcs {
 		if err := svcs[i].Validate(); err != nil {
-			a.importDlg.errText = a.catalog().ConfigValidationFailed(fmt.Sprintf("%s: %v", svcs[i].Name, err))
-			a.syncImportDialogSignals()
+			a.importDlg.errText.Set(a.catalog().ConfigValidationFailed(fmt.Sprintf("%s: %v", svcs[i].Name, err)))
 			return
 		}
 	}
@@ -1537,10 +1517,7 @@ func (a *app) confirmImportDialog() {
 		svcs[i].ID = a.generateServiceID()
 	}
 	a.insertNewServices(svcs...)
-	a.importDlg.open = false
-	a.importDlg.errText = ""
-	a.importDlg.rawInput = ""
-	a.syncImportDialogSignals()
+	a.importDlg.resetAndClose()
 	a.saveState()
 	a.rebuildTrayMenu()
 
@@ -1553,25 +1530,18 @@ func (a *app) confirmImportDialog() {
 
 // Delete Confirmation Dialog
 func (a *app) openDeleteServiceDialog(svc config.Service) {
-	a.deleteDlg.open = true
-	a.deleteDlg.svcID = svc.ID
-	a.deleteDlg.svcName = svc.Name
-	a.syncDeleteDialogSignals()
+	a.deleteDlg.openFor(svc.ID, svc.Name)
 }
 
 func (a *app) renderDeleteDialog() {
-	ui.Watch(a.sig.deleteDlgOpen.Get, func(open, _ bool) {
-		a.deleteDlg.open = open
-	})
-
-	dsModalDialog("delete-dialog", a.sig.deleteDlgOpen, 400, func() {
+	dsModalDialog("delete-dialog", a.deleteDlg.visible, 400, func() {
 		ui.Text(locales.DeleteTitle).
 			Style(s.FontSize(dsFontDialogTitle), s.FontWeight(s.Bold), s.TextColor(pal.text))
 		ui.Text(func() string {
-			_ = a.sig.deleteDlgRev.Get()
+			tgt := a.deleteDlg.target.Get()
 			cat := locales.Current()
-			if a.deleteDlg.svcName != "" {
-				return fmt.Sprintf("「%s」: %s", a.deleteDlg.svcName, cat.DeleteConfirmMsg())
+			if tgt.SvcName != "" {
+				return fmt.Sprintf("「%s」: %s", tgt.SvcName, cat.DeleteConfirmMsg())
 			}
 			return cat.DeleteConfirmMsg()
 		}).Style(s.FontSize(dsFontSectionTitle), s.TextColor(pal.textMuted))
@@ -1579,10 +1549,7 @@ func (a *app) renderDeleteDialog() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.End), s.Gap(dsSpaceMD), s.Padding(6, 0, 0, 0)).Children(func() {
 			quietToolbarButton(nil, locales.Cancel, false).
 				Key("delete-cancel").
-				OnClick(func() {
-					a.deleteDlg.open = false
-					a.syncDeleteDialogSignals()
-				})
+				OnClick(func() { a.deleteDlg.close() })
 			primaryPillButton(iconTrash, locales.ActionDelete, pal.redFill, false).
 				Key("delete-confirm").
 				OnClick(func() { a.confirmDeleteService() })
@@ -1591,13 +1558,13 @@ func (a *app) renderDeleteDialog() {
 }
 
 func (a *app) confirmDeleteService() {
-	id := a.deleteDlg.svcID
-	name := a.deleteDlg.svcName
-	a.deleteDlg.open = false
-	a.syncDeleteDialogSignals()
-	if id == "" {
+	tgt := a.deleteDlg.target.Peek()
+	a.deleteDlg.close()
+	if tgt.SvcID == "" {
 		return
 	}
+	id := tgt.SvcID
+	name := tgt.SvcName
 	a.mgr.Remove(id)
 	filtered := make([]config.Service, 0, len(a.state.Services))
 	for _, svc := range a.state.Services {
@@ -1610,10 +1577,10 @@ func (a *app) confirmDeleteService() {
 	if a.openNodeMenuID == id {
 		a.setOpenNodeMenuID("")
 	}
-	if a.activeNodeDrawerID == id {
+	if a.drawers.nodeID.Peek() == id {
 		a.setActiveNodeDrawerID("")
 	}
-	if a.activeLogDrawerID == id {
+	if a.logs.drawerID.Peek() == id {
 		a.setActiveLogDrawerID("")
 	}
 	a.saveState()

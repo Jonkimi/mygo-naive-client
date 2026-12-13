@@ -1559,9 +1559,8 @@ func (a *app) appendSystemLog(level, format string, args ...any) {
 
 func (a *app) setLogLevel(level string) {
 	norm := normalizeLogLevel(level)
-	a.logsEngineLevel = norm
-	if a.sig.logsEngineLevel != nil {
-		a.sig.logsEngineLevel.Set(norm)
+	if a.logs != nil {
+		a.logs.engineLevel.Set(norm)
 	}
 	if a.state.LogLevel == norm {
 		return

@@ -75,31 +75,15 @@ var (
 )
 
 func (a *app) resetLogDrawerState() {
-	a.logDrawerLastID = ""
-	a.logDrawerSearch = ""
-	a.logDrawerLevel = ""
-	a.logDrawerPaused = false
-	a.logDrawerFrozenEntries = nil
-	if a.sig.logDrawerSearch != nil {
-		a.sig.logDrawerSearch.Set("")
-	}
-	if a.sig.logDrawerLevel != nil {
-		a.sig.logDrawerLevel.Set("")
-	}
-	if a.sig.logDrawerPaused != nil {
-		a.sig.logDrawerPaused.Set(false)
-	}
-	if a.sig.logDrawerFrozenEntries != nil {
-		a.sig.logDrawerFrozenEntries.Set(nil)
+	if a.logs != nil {
+		a.logs.resetDrawer()
 	}
 }
 
 func (a *app) dismissLogDrawer() {
-	a.activeLogDrawerID = ""
-	if a.sig.activeLogDrawerID != nil {
-		a.sig.activeLogDrawerID.Set("")
+	if a.logs != nil {
+		a.logs.dismissDrawer()
 	}
-	a.resetLogDrawerState()
 }
 
 type logDrawerViewState struct {
@@ -115,7 +99,7 @@ type logDrawerViewState struct {
 }
 
 func (a *app) renderLogDrawer() {
-	ui.Show(func() bool { return a.sig.activeLogDrawerID.Get() != "" }, func() {
+	ui.Show(func() bool { return a.logs.drawerID.Get() != "" }, func() {
 		a.renderLogDrawerContent()
 	})
 }
@@ -130,7 +114,7 @@ func (a *app) renderLogDrawerContent() {
 	}
 
 	stateMemo := ui.NewMemoFunc(func() logDrawerViewState {
-		id := a.sig.activeLogDrawerID.Get()
+		id := a.logs.drawerID.Get()
 		if id == "" {
 			return logDrawerViewState{}
 		}
@@ -154,16 +138,16 @@ func (a *app) renderLogDrawerContent() {
 		}
 
 		var rawEntries []runner.LogEntry
-		paused := a.sig.logDrawerPaused.Get()
-		frozen := a.sig.logDrawerFrozenEntries.Get()
+		paused := a.logs.drawerPaused.Get()
+		frozen := a.logs.drawerFrozenEntries.Get()
 		if paused && frozen != nil {
 			rawEntries = frozen
 		} else if a.mgr != nil {
 			rawEntries = a.mgr.LogsOf(id).Entries()
 		}
 
-		level := a.sig.logDrawerLevel.Get()
-		search := a.sig.logDrawerSearch.Get()
+		level := a.logs.drawerLevel.Get()
+		search := a.logs.drawerSearch.Get()
 		filtered := filterLogEntries(rawEntries, level, "", search)
 
 		var latestSeq uint64
@@ -183,9 +167,6 @@ func (a *app) renderLogDrawerContent() {
 			latestSeq:  latestSeq,
 		}
 	}, nil)
-
-	// Keep legacy plain fields synced when user edits search/level in 1.0 signals.
-	ui.Watch(a.sig.logDrawerSearch.Get, func(q, _ string) { a.logDrawerSearch = q })
 
 	dsDrawerShell(dsDrawerSpec{
 		BackdropKey: "drawer-backdrop",
@@ -217,12 +198,12 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 				ui.Text("·").Style(styleDetailEyebrowDot)
 				ui.Text(func() string {
 					cat := locales.Current()
-					if a.sig.logDrawerPaused.Get() {
+					if a.logs.drawerPaused.Get() {
 						return cat.LogsStatusPaused()
 					}
 					return cat.LogsStatusLive()
 				}).Style(styleDetailEyebrowStatus, s.TextColor(func() s.Color {
-					if a.sig.logDrawerPaused.Get() {
+					if a.logs.drawerPaused.Get() {
 						return pal.amberText
 					}
 					return pal.greenText
@@ -251,27 +232,24 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
 			pauseLabel := func() string {
 				cat := locales.Current()
-				if a.sig.logDrawerPaused.Get() {
+				if a.logs.drawerPaused.Get() {
 					return cat.LogsActionResume()
 				}
 				return cat.LogsActionPause()
 			}
 			quietRowIconButtonReactive(
 				func() *ui.SVG {
-					if a.sig.logDrawerPaused.Get() {
+					if a.logs.drawerPaused.Get() {
 						return iconPlay
 					}
 					return iconStop
 				},
 				pauseLabel,
 				nil,
-				a.sig.logDrawerPaused.Get,
+				a.logs.drawerPaused.Get,
 			).Key("btn-drawer-pause").Tooltip(pauseLabel).OnClick(func() {
-				if a.sig.logDrawerPaused.Peek() {
-					a.logDrawerPaused = false
-					a.logDrawerFrozenEntries = nil
-					a.sig.logDrawerPaused.Set(false)
-					a.sig.logDrawerFrozenEntries.Set(nil)
+				if a.logs.drawerPaused.Peek() {
+					a.logs.resumeDrawer()
 					if onResumeScrollToEnd != nil {
 						onResumeScrollToEnd()
 					}
@@ -280,10 +258,7 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 					if a.mgr != nil {
 						entries = a.mgr.LogsOf(stateMemo.Peek().id).Entries()
 					}
-					a.logDrawerFrozenEntries = entries
-					a.logDrawerPaused = true
-					a.sig.logDrawerFrozenEntries.Set(entries)
-					a.sig.logDrawerPaused.Set(true)
+					a.logs.pauseDrawer(entries)
 				}
 			})
 
@@ -337,9 +312,8 @@ func (a *app) renderLogDrawerHeader(stateMemo *ui.Memo[logDrawerViewState], onRe
 						return
 					}
 					a.mgr.LogsOf(st.id).Clear()
-					if a.sig.logDrawerPaused.Peek() {
-						a.logDrawerFrozenEntries = []runner.LogEntry{}
-						a.sig.logDrawerFrozenEntries.Set([]runner.LogEntry{})
+					if a.logs.drawerPaused.Peek() {
+						a.logs.drawerFrozenEntries.Set([]runner.LogEntry{})
 					}
 					bumpRev(a.sig.logStreamRev)
 				})
@@ -367,7 +341,7 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState], atE
 	}
 
 	ui.Column().Key("drawer-log-toolbar").Style(styleLogDrawerToolbar).Children(func() {
-		sf := ui.SearchField(a.sig.logDrawerSearch).Placeholder(locales.LogsSearchPlaceholder)
+		sf := ui.SearchField(a.logs.drawerSearch).Placeholder(locales.LogsSearchPlaceholder)
 		sf.Key("drawer-log-search").
 			Label(locales.LogsSearchPlaceholder).
 			Style(s.Height(30), s.Radius(8), s.FontSize(12), s.Background(pal.card), s.Width(s.Fill))
@@ -389,22 +363,21 @@ func (a *app) renderLogDrawerToolbar(stateMemo *ui.Memo[logDrawerViewState], atE
 						Style(
 							styleLogLevelPill,
 							s.Background(func() s.Color {
-								if a.sig.logDrawerLevel.Get() == lvl {
+								if a.logs.drawerLevel.Get() == lvl {
 									return activeBg
 								}
 								return s.Transparent
 							}),
 						).
 						OnClick(func() {
-							a.logDrawerLevel = lvl
-							a.sig.logDrawerLevel.Set(lvl)
+							a.logs.drawerLevel.Set(lvl)
 						}).
 						Children(func() {
 							ui.Text(lblFn).Style(
 								s.FontSize(11),
 								s.FontWeight(s.Semibold),
 								s.TextColor(func() s.Color {
-									if a.sig.logDrawerLevel.Get() == lvl {
+									if a.logs.drawerLevel.Get() == lvl {
 										return activeFg
 									}
 									return pal.textMuted
@@ -470,10 +443,7 @@ func (a *app) renderLogDrawerViewport(stateMemo *ui.Memo[logDrawerViewState], at
 							locales.ResetFilters,
 							pal.accentText,
 						).Key("btn-drawer-log-reset-filter").OnClick(func() {
-							a.logDrawerSearch = ""
-							a.logDrawerLevel = ""
-							a.sig.logDrawerSearch.Set("")
-							a.sig.logDrawerLevel.Set("")
+							a.logs.clearDrawerFilters()
 						})
 					})
 				}, func() {

@@ -8,7 +8,6 @@ import (
 
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
-	"naive-client/internal/runner"
 	"naive-client/locales"
 )
 
@@ -52,27 +51,6 @@ type uiSignals struct {
 	openBatchMenu     *ui.Signal[bool]
 	batchTesting      *ui.Signal[bool]
 	batchStage        *ui.Signal[string]
-
-	// Drawers UI state
-	activeRuleDrawerID     *ui.Signal[string]
-	activeNodeDrawerID     *ui.Signal[string]
-	nodeDrawerHelpOpen     *ui.Signal[bool]
-	nodeDrawerJSONOpen     *ui.Signal[bool]
-	activeLogDrawerID      *ui.Signal[string]
-	logDrawerSearch        *ui.Signal[string]
-	logDrawerLevel         *ui.Signal[string]
-	logDrawerPaused        *ui.Signal[bool]
-	logDrawerFrozenEntries *ui.Signal[[]runner.LogEntry]
-
-	// Logs page UI state
-	logsSubTab         *ui.Signal[int]
-	logsLevelFilter    *ui.Signal[string]
-	logsSourceFilter   *ui.Signal[string]
-	logsSearchQuery    *ui.Signal[string]
-	logsSelectedNodeID *ui.Signal[string]
-	logsPaused         *ui.Signal[bool]
-	logsFrozenLines    *ui.Signal[[]string]
-	logsEngineLevel    *ui.Signal[string]
 
 	// Tailnet page UI state
 	tailnetModeIdx       *ui.Signal[int]
@@ -131,18 +109,6 @@ type uiSignals struct {
 	tunnelToken            *ui.Signal[string]
 	tunnelTokenVisible     *ui.Signal[bool]
 	tunnelPostQuantum      *ui.Signal[bool]
-
-	// Routing page UI state
-	routingSearch           *ui.Signal[string]
-	showRoutingStrategyHelp *ui.Signal[bool]
-	openRoutingMoreMenu     *ui.Signal[bool]
-
-	// Import/Delete dialogs UI state
-	importDlgOpen     *ui.Signal[bool]
-	importDlgRawInput *ui.Signal[string]
-	importDlgErr      *ui.Signal[string]
-	deleteDlgOpen     *ui.Signal[bool]
-	deleteDlgRev      *ui.Signal[uint64]
 
 	// Insights page UI state
 	insightsRev              *ui.Signal[uint64]
@@ -209,9 +175,6 @@ func (a *app) initSignals() {
 	if a.dashboardMapExitsScroll == nil {
 		a.dashboardMapExitsScroll = ui.NewScrollState()
 	}
-	if a.logsEngineLevel == "" {
-		a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
-	}
 	a.sig = uiSignals{
 		appearance:       ui.NewSignal(a.state.Appearance),
 		language:         ui.NewSignal(a.state.Language),
@@ -244,25 +207,6 @@ func (a *app) initSignals() {
 		openBatchMenu:     ui.NewSignal(a.openBatchMenu),
 		batchTesting:      ui.NewSignal(a.batchTesting),
 		batchStage:        ui.NewSignal(a.batchStage),
-
-		activeRuleDrawerID:     ui.NewSignal(a.activeRuleDrawerID),
-		activeNodeDrawerID:     ui.NewSignal(a.activeNodeDrawerID),
-		nodeDrawerHelpOpen:     ui.NewSignal(a.nodeDrawerHelpOpen),
-		nodeDrawerJSONOpen:     ui.NewSignal(a.nodeDrawerJSONOpen),
-		activeLogDrawerID:      ui.NewSignal(a.activeLogDrawerID),
-		logDrawerSearch:        ui.NewSignal(a.logDrawerSearch),
-		logDrawerLevel:         ui.NewSignal(a.logDrawerLevel),
-		logDrawerPaused:        ui.NewSignal(a.logDrawerPaused),
-		logDrawerFrozenEntries: ui.NewSignalFunc([]runner.LogEntry(nil), nil),
-
-		logsSubTab:         ui.NewSignal(a.logsSubTab),
-		logsLevelFilter:    ui.NewSignal(a.logsLevelFilter),
-		logsSourceFilter:   ui.NewSignal(a.logsSourceFilter),
-		logsSearchQuery:    ui.NewSignal(a.logsSearchQuery),
-		logsSelectedNodeID: ui.NewSignal(a.logsSelectedNodeID),
-		logsPaused:         ui.NewSignal(a.logsPaused),
-		logsFrozenLines:    ui.NewSignalFunc([]string(nil), nil),
-		logsEngineLevel:    ui.NewSignal(normalizeLogLevel(a.state.LogLevel)),
 
 		tailnetModeIdx:       ui.NewSignal(tailnetModeToIndex(a.state.TailnetEnabled, a.state.TailnetMode)),
 		tailnetExposeMixed:   ui.NewSignal(a.state.TailnetExposeMixedPort),
@@ -318,16 +262,6 @@ func (a *app) initSignals() {
 		tunnelToken:            ui.NewSignal(a.state.Cloudflare.Tunnel.Token),
 		tunnelTokenVisible:     ui.NewSignal(a.tunnelTokenVisible),
 		tunnelPostQuantum:      ui.NewSignal(a.state.Cloudflare.Tunnel.PostQuantum),
-
-		routingSearch:           ui.NewSignal(a.routingSearch),
-		showRoutingStrategyHelp: ui.NewSignal(a.showRoutingStrategyHelp),
-		openRoutingMoreMenu:     ui.NewSignal(a.openRoutingMoreMenu),
-
-		importDlgOpen:     ui.NewSignal(a.importDlg.open),
-		importDlgRawInput: ui.NewSignal(a.importDlg.rawInput),
-		importDlgErr:      ui.NewSignal(a.importDlg.errText),
-		deleteDlgOpen:     ui.NewSignal(a.deleteDlg.open),
-		deleteDlgRev:      ui.NewSignal[uint64](0),
 
 		insightsRev:              ui.NewSignal[uint64](0),
 		insightsSubTab:           ui.NewSignal(a.insightsSubTab),
@@ -434,16 +368,14 @@ func (a *app) setSettingsSubTab(sub int) {
 }
 
 func (a *app) setLogsSubTab(sub int) {
-	a.logsSubTab = sub
-	if a.sig.logsSubTab != nil {
-		a.sig.logsSubTab.Set(sub)
+	if a.logs != nil {
+		a.logs.subTab.Set(sub)
 	}
 }
 
 func (a *app) setLogsSelectedNodeID(id string) {
-	a.logsSelectedNodeID = id
-	if a.sig.logsSelectedNodeID != nil {
-		a.sig.logsSelectedNodeID.Set(id)
+	if a.logs != nil {
+		a.logs.selectedNodeID.Set(id)
 	}
 }
 
@@ -495,40 +427,20 @@ func (a *app) syncClientUpdaterSignals() {
 }
 
 func (a *app) setActiveRuleDrawerID(id string) {
-	a.activeRuleDrawerID = id
-	if a.sig.activeRuleDrawerID != nil {
-		a.sig.activeRuleDrawerID.Set(id)
+	if a.drawers != nil {
+		a.drawers.setRuleID(id)
 	}
 }
 
 func (a *app) setActiveNodeDrawerID(id string) {
-	if id != a.activeNodeDrawerID {
-		a.nodeDrawerHelpOpen = false
-		if a.sig.nodeDrawerHelpOpen != nil {
-			a.sig.nodeDrawerHelpOpen.Set(false)
-		}
-		if id != a.nodeDrawerLastID {
-			a.nodeDrawerLastID = id
-			a.nodeDrawerJSONOpen = false
-			if a.sig.nodeDrawerJSONOpen != nil {
-				a.sig.nodeDrawerJSONOpen.Set(false)
-			}
-		}
-	}
-	a.activeNodeDrawerID = id
-	if a.sig.activeNodeDrawerID != nil {
-		a.sig.activeNodeDrawerID.Set(id)
+	if a.drawers != nil {
+		a.drawers.setNodeID(id)
 	}
 }
 
 func (a *app) setActiveLogDrawerID(id string) {
-	if id != a.activeLogDrawerID {
-		a.resetLogDrawerState()
-		a.logDrawerLastID = id
-	}
-	a.activeLogDrawerID = id
-	if a.sig.activeLogDrawerID != nil {
-		a.sig.activeLogDrawerID.Set(id)
+	if a.logs != nil {
+		a.logs.setDrawerID(id)
 	}
 }
 
@@ -644,8 +556,9 @@ func (a *app) syncSettingsStateSignals() {
 	if a.sig.settingsRev == nil {
 		return
 	}
-	a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
-	a.sig.logsEngineLevel.Set(a.logsEngineLevel)
+	if a.logs != nil {
+		a.logs.engineLevel.Set(normalizeLogLevel(a.state.LogLevel))
+	}
 	if a.sig.dashboardTopologyView != nil {
 		a.sig.dashboardTopologyView.Set(a.state.DashboardTopologyView)
 	}
@@ -704,23 +617,6 @@ func (a *app) syncCloudflareStateSignals() {
 	a.sig.tunnelToken.Set(a.state.Cloudflare.Tunnel.Token)
 	a.sig.tunnelTokenVisible.Set(a.tunnelTokenVisible)
 	a.sig.tunnelPostQuantum.Set(a.state.Cloudflare.Tunnel.PostQuantum)
-}
-
-func (a *app) syncImportDialogSignals() {
-	if a.sig.importDlgOpen == nil {
-		return
-	}
-	a.sig.importDlgOpen.Set(a.importDlg.open)
-	a.sig.importDlgRawInput.Set(a.importDlg.rawInput)
-	a.sig.importDlgErr.Set(a.importDlg.errText)
-}
-
-func (a *app) syncDeleteDialogSignals() {
-	if a.sig.deleteDlgOpen == nil {
-		return
-	}
-	a.sig.deleteDlgOpen.Set(a.deleteDlg.open)
-	bumpRev(a.sig.deleteDlgRev)
 }
 
 func intToString(v int) string {

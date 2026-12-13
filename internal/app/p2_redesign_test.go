@@ -154,13 +154,13 @@ func TestP2Redesign_LogsSelectsAndPauseReset(t *testing.T) {
 	}
 	tt.Frame()
 
-	// Pause, then verify engine level Select changes state + logsEngineLevel
+	// Pause, then verify engine level Select changes state + logs.engineLevel
 	if err := tt.Click(a.catalog().LogsActionPause()); err != nil {
 		t.Fatalf("click pause: %v", err)
 	}
 	tt.Frame()
-	if !a.logsPaused {
-		t.Fatalf("expected logsPaused = true")
+	if !a.logs.paused.Peek() {
+		t.Fatalf("expected logs.paused = true")
 	}
 
 	if err := tt.Click("select-engine-level"); err != nil {
@@ -171,8 +171,8 @@ func TestP2Redesign_LogsSelectsAndPauseReset(t *testing.T) {
 		t.Fatalf("click btn-engine-level-warn: %v", err)
 	}
 	tt.Frame()
-	if a.state.LogLevel != "warn" || a.logsEngineLevel != "warn" {
-		t.Fatalf("expected warn level persisted and synced, got state=%q select=%q", a.state.LogLevel, a.logsEngineLevel)
+	if a.state.LogLevel != "warn" || a.logs.engineLevel.Peek() != "warn" {
+		t.Fatalf("expected warn level persisted and synced, got state=%q select=%q", a.state.LogLevel, a.logs.engineLevel.Peek())
 	}
 
 	// Switching sub-tab to Nodes resets pause
@@ -180,8 +180,8 @@ func TestP2Redesign_LogsSelectsAndPauseReset(t *testing.T) {
 		t.Fatalf("click LogsTabNodes: %v", err)
 	}
 	tt.Frame()
-	if a.logsSubTab != 1 || a.logsPaused {
-		t.Fatalf("expected logsSubTab=1 and logsPaused reset to false, got tab=%d paused=%v", a.logsSubTab, a.logsPaused)
+	if a.logs.subTab.Peek() != 1 || a.logs.paused.Peek() {
+		t.Fatalf("expected logs.subTab=1 and logs.paused reset to false, got tab=%d paused=%v", a.logs.subTab.Peek(), a.logs.paused.Peek())
 	}
 
 	// Pause on first node, then switch node via select-logs-node -> resets pause
@@ -189,8 +189,8 @@ func TestP2Redesign_LogsSelectsAndPauseReset(t *testing.T) {
 		t.Fatalf("pause on svc-hk: %v", err)
 	}
 	tt.Frame()
-	if !a.logsPaused {
-		t.Fatalf("expected logsPaused = true on svc-hk")
+	if !a.logs.paused.Peek() {
+		t.Fatalf("expected logs.paused = true on svc-hk")
 	}
 
 	if err := tt.Click("select-logs-node"); err != nil {
@@ -201,11 +201,11 @@ func TestP2Redesign_LogsSelectsAndPauseReset(t *testing.T) {
 		t.Fatalf("select svc-us: %v", err)
 	}
 	tt.Frame()
-	if a.logsSelectedNodeID != "svc-us" {
-		t.Fatalf("expected logsSelectedNodeID = svc-us, got %q", a.logsSelectedNodeID)
+	if a.logs.selectedNodeID.Peek() != "svc-us" {
+		t.Fatalf("expected logs.selectedNodeID = svc-us, got %q", a.logs.selectedNodeID.Peek())
 	}
-	if a.logsPaused {
-		t.Fatalf("expected switching node via select-logs-node to reset logsPaused")
+	if a.logs.paused.Peek() {
+		t.Fatalf("expected switching node via select-logs-node to reset logs.paused")
 	}
 	if !tt.HasText("[10:00:02] [WARN] us retrying dial") {
 		t.Fatalf("expected svc-us log line rendered after switching node")

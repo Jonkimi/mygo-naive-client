@@ -458,7 +458,7 @@ func TestLogDrawer_OpenClose(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.activeLogDrawerID != "log-svc-01" {
+	if a.logs.drawerID.Peek() != "log-svc-01" {
 		t.Fatalf("expected activeLogDrawerID to be log-svc-01")
 	}
 
@@ -473,8 +473,8 @@ func TestLogDrawer_OpenClose(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.activeLogDrawerID != "" {
-		t.Fatalf("expected log drawer to close after Esc, got activeLogDrawerID=%q", a.activeLogDrawerID)
+	if a.logs.drawerID.Peek() != "" {
+		t.Fatalf("expected log drawer to close after Esc, got activeLogDrawerID=%q", a.logs.drawerID.Peek())
 	}
 }
 

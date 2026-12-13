@@ -330,8 +330,8 @@ func TestUnifiedSegmentedHierarchyAndInteraction(t *testing.T) {
 		t.Fatalf("click btn-logs-filter-error: %v", err)
 	}
 	tt.Frame()
-	if a.logsLevelFilter != "error" {
-		t.Fatalf("expected logsLevelFilter = 'error', got %q", a.logsLevelFilter)
+	if a.logs.levelFilter.Peek() != "error" {
+		t.Fatalf("expected logsLevelFilter = 'error', got %q", a.logs.levelFilter.Peek())
 	}
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()

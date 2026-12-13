@@ -201,9 +201,9 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	m := a.ruleEditor.meta.Peek()
-	if a.activeRuleDrawerID != "" || !a.ruleEditor.open.Peek() || !m.ReturnToDrawer || m.RuleID != "preset-ai-services" {
+	if a.drawers.ruleID.Peek() != "" || !a.ruleEditor.open.Peek() || !m.ReturnToDrawer || m.RuleID != "preset-ai-services" {
 		t.Fatalf("unexpected rule editor handoff state: drawer=%q open=%v return=%v id=%q",
-			a.activeRuleDrawerID, a.ruleEditor.open.Peek(), m.ReturnToDrawer, m.RuleID)
+			a.drawers.ruleID.Peek(), a.ruleEditor.open.Peek(), m.ReturnToDrawer, m.RuleID)
 	}
 
 	// 4. Open final fallback rule: displays FINAL, omits quick toggle switch, closes on Escape.
@@ -219,8 +219,8 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "" {
-		t.Fatalf("expected Escape to dismiss rule drawer, got %q", a.activeRuleDrawerID)
+	if a.drawers.ruleID.Peek() != "" {
+		t.Fatalf("expected Escape to dismiss rule drawer, got %q", a.drawers.ruleID.Peek())
 	}
 	assertPilotIdle(t, tt)
 
@@ -231,8 +231,8 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 		t.Fatalf("click close button: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "" {
-		t.Fatalf("expected close button to dismiss rule drawer, got %q", a.activeRuleDrawerID)
+	if a.drawers.ruleID.Peek() != "" {
+		t.Fatalf("expected close button to dismiss rule drawer, got %q", a.drawers.ruleID.Peek())
 	}
 	assertPilotIdle(t, tt)
 	assertGraphHealthy(t, tt)
@@ -311,8 +311,8 @@ func TestPilot_RuleDrawerReactiveUpdatesAndAutoDismiss(t *testing.T) {
 	// Deleting the currently displayed rule auto-dismisses via Watch (zero OwnedWrites).
 	a.deleteRule(customRule.ID)
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "" {
-		t.Fatalf("expected Watch to auto-dismiss deleted rule drawer, got %q", a.activeRuleDrawerID)
+	if a.drawers.ruleID.Peek() != "" {
+		t.Fatalf("expected Watch to auto-dismiss deleted rule drawer, got %q", a.drawers.ruleID.Peek())
 	}
 	assertPilotIdle(t, tt)
 	assertGraphHealthy(t, tt)
@@ -343,22 +343,20 @@ func TestMigration_EscapeSyncsPopoverSignalsAndBatchMenuWatch(t *testing.T) {
 	}
 
 	// Regression: Root Escape shortcut previously cleared only plain bool fields without resetting routing/DNS popover signals.
-	a.openRoutingMoreMenu = true
-	a.showRoutingStrategyHelp = true
+	a.routingUI.moreMenu.Set(true)
+	a.routingUI.strategyHelp.Set(true)
 	a.dnsStrategyHelpOpen = true
 	a.dnsOptimisticHelpOpen = true
-	a.sig.openRoutingMoreMenu.Set(true)
-	a.sig.showRoutingStrategyHelp.Set(true)
 	a.sig.dnsStrategyHelpOpen.Set(true)
 	a.sig.dnsOptimisticHelpOpen.Set(true)
 	tt.Frame()
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.sig.openRoutingMoreMenu.Peek() || a.sig.showRoutingStrategyHelp.Peek() ||
+	if a.routingUI.moreMenu.Peek() || a.routingUI.strategyHelp.Peek() ||
 		a.sig.dnsStrategyHelpOpen.Peek() || a.sig.dnsOptimisticHelpOpen.Peek() {
 		t.Fatalf("expected Escape to reset routing/DNS popover signals, got routingMore=%v routingHelp=%v dnsStrat=%v dnsOpt=%v",
-			a.sig.openRoutingMoreMenu.Peek(), a.sig.showRoutingStrategyHelp.Peek(),
+			a.routingUI.moreMenu.Peek(), a.routingUI.strategyHelp.Peek(),
 			a.sig.dnsStrategyHelpOpen.Peek(), a.sig.dnsOptimisticHelpOpen.Peek())
 	}
 	assertPilotIdle(t, tt)

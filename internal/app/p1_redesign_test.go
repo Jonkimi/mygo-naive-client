@@ -42,8 +42,7 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 	}
 
 	// Non-matching search shows empty state with ResetFilters action
-	a.routingSearch = "definitely-no-rule-matches"
-	a.sig.routingSearch.Set(a.routingSearch)
+	a.routingUI.search.Set("definitely-no-rule-matches")
 	tt.Frame()
 	if !tt.HasText(cat.RoutingEmptySearch()) {
 		t.Fatalf("expected empty search state %q", cat.RoutingEmptySearch())
@@ -52,7 +51,7 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 		t.Fatalf("click ResetFilters: %v", err)
 	}
 	tt.Frame()
-	if a.routingSearch != "" || !tt.HasText("Corp Internal") || !tt.HasText(cat.PresetRuleAIServices()) {
+	if a.routingUI.search.Peek() != "" || !tt.HasText("Corp Internal") || !tt.HasText(cat.PresetRuleAIServices()) {
 		t.Fatalf("expected ResetFilters to clear search and restore all rules")
 	}
 
@@ -61,14 +60,14 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 		t.Fatalf("click RoutingMoreActions: %v", err)
 	}
 	tt.Frame()
-	if !a.openRoutingMoreMenu {
+	if !a.routingUI.moreMenu.Peek() {
 		t.Fatalf("expected openRoutingMoreMenu = true")
 	}
 	if err := tt.Click(cat.ResetPresets()); err != nil {
 		t.Fatalf("click ResetPresets in more menu: %v", err)
 	}
 	tt.Frame()
-	if a.openRoutingMoreMenu {
+	if a.routingUI.moreMenu.Peek() {
 		t.Fatalf("expected more menu to close after clicking ResetPresets")
 	}
 	if tt.HasText("Corp Internal") {
@@ -76,13 +75,11 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 	}
 
 	// Switching away from TabRouting cleans up open popovers
-	a.openRoutingMoreMenu = true
-	a.showRoutingStrategyHelp = true
-	a.sig.openRoutingMoreMenu.Set(true)
-	a.sig.showRoutingStrategyHelp.Set(true)
+	a.routingUI.moreMenu.Set(true)
+	a.routingUI.strategyHelp.Set(true)
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
-	if a.openRoutingMoreMenu || a.showRoutingStrategyHelp {
+	if a.routingUI.moreMenu.Peek() || a.routingUI.strategyHelp.Peek() {
 		t.Fatalf("expected routing popovers reset when switching tabs")
 	}
 	assertGraphHealthy(t, tt)
@@ -100,8 +97,8 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("click preset-block-ads card: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "preset-block-ads" {
-		t.Fatalf("expected activeRuleDrawerID = 'preset-block-ads', got %q", a.activeRuleDrawerID)
+	if a.drawers.ruleID.Peek() != "preset-block-ads" {
+		t.Fatalf("expected activeRuleDrawerID = 'preset-block-ads', got %q", a.drawers.ruleID.Peek())
 	}
 
 	if err := tt.Click("drawer-toggle-rule"); err != nil {
@@ -117,9 +114,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("click RuleDrawerEdit: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "" || !a.ruleEditor.open.Peek() || !a.ruleEditor.meta.Peek().ReturnToDrawer {
+	if a.drawers.ruleID.Peek() != "" || !a.ruleEditor.open.Peek() || !a.ruleEditor.meta.Peek().ReturnToDrawer {
 		t.Fatalf("expected transition from details drawer to rule editor drawer, active=%q open=%v return=%v",
-			a.activeRuleDrawerID, a.ruleEditor.open.Peek(), a.ruleEditor.meta.Peek().ReturnToDrawer)
+			a.drawers.ruleID.Peek(), a.ruleEditor.open.Peek(), a.ruleEditor.meta.Peek().ReturnToDrawer)
 	}
 
 	// 3. Click Back to Details -> restores Details Drawer
@@ -127,9 +124,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("click EditorBackToDetails: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.open.Peek() || a.activeRuleDrawerID != "preset-block-ads" {
+	if a.ruleEditor.open.Peek() || a.drawers.ruleID.Peek() != "preset-block-ads" {
 		t.Fatalf("expected Back to Details to restore rule details drawer, open=%v active=%q",
-			a.ruleEditor.open.Peek(), a.activeRuleDrawerID)
+			a.ruleEditor.open.Peek(), a.drawers.ruleID.Peek())
 	}
 
 	// 4. Edit again, save -> returns to Details Drawer
@@ -141,9 +138,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("save rule from editor drawer: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.open.Peek() || a.activeRuleDrawerID != "preset-block-ads" {
+	if a.ruleEditor.open.Peek() || a.drawers.ruleID.Peek() != "preset-block-ads" {
 		t.Fatalf("expected saving from details-originated editor to reopen details drawer, open=%v active=%q",
-			a.ruleEditor.open.Peek(), a.activeRuleDrawerID)
+			a.ruleEditor.open.Peek(), a.drawers.ruleID.Peek())
 	}
 
 	// 5. Re-open editor and press Escape -> dismisses editor without reopening details
@@ -153,9 +150,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.open.Peek() || a.activeRuleDrawerID != "" {
+	if a.ruleEditor.open.Peek() || a.drawers.ruleID.Peek() != "" {
 		t.Fatalf("expected Escape to dismiss rule editor drawer cleanly, open=%v active=%q",
-			a.ruleEditor.open.Peek(), a.activeRuleDrawerID)
+			a.ruleEditor.open.Peek(), a.drawers.ruleID.Peek())
 	}
 }
 

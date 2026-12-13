@@ -1015,21 +1015,11 @@ type routingPageFilteredState struct {
 }
 
 func (a *app) renderRoutingPage() {
-	ui.Watch(a.sig.routingSearch.Get, func(q, _ string) {
-		a.routingSearch = q
-	})
-	ui.Watch(a.sig.showRoutingStrategyHelp.Get, func(v, _ bool) {
-		a.showRoutingStrategyHelp = v
-	})
-	ui.Watch(a.sig.openRoutingMoreMenu.Get, func(v, _ bool) {
-		a.openRoutingMoreMenu = v
-	})
-
 	pageMemo := ui.NewMemoFunc(func() routingPageFilteredState {
 		rules := a.sig.routingRules.Get()
 		hasGeo := a.sig.geoDataReady.Get()
 		_ = a.sig.coreVersionsRev.Get()
-		q := strings.ToLower(strings.TrimSpace(a.sig.routingSearch.Get()))
+		q := strings.ToLower(strings.TrimSpace(a.routingUI.search.Get()))
 
 		enabledCount := 1
 		var customRules, presetRules []routing.Rule
@@ -1107,7 +1097,7 @@ func (a *app) renderRoutingPage() {
 		}, func() {
 			// Right: Search + Strategy Help Popover + More Menu + New Rule CTA
 			ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
-				ui.SearchField(a.sig.routingSearch).
+				ui.SearchField(a.routingUI.search).
 					Placeholder(locales.RoutingSearchPlaceholder).
 					Key("input-routing-search").
 					Label(locales.RoutingSearchPlaceholder).
@@ -1116,11 +1106,8 @@ func (a *app) renderRoutingPage() {
 				helpBtn := quietToolbarButton(iconInfo, locales.RoutingStrategyHelpBtn, false).
 					Key("btn-routing-strategy-help").
 					Tooltip(locales.RoutingStrategyHelpTooltip).
-					OnClick(func() {
-						a.sig.openRoutingMoreMenu.Set(false)
-						a.sig.showRoutingStrategyHelp.Set(!a.sig.showRoutingStrategyHelp.Peek())
-					})
-				dsHelpPopover(helpBtn, a.sig.showRoutingStrategyHelp, 380, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}, func() {
+					OnClick(a.routingUI.toggleStrategyHelp)
+				dsHelpPopover(helpBtn, a.routingUI.strategyHelp, 380, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}, func() {
 					ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
 						ui.Text(locales.RoutingMatchOrderTitle).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 						ui.Text(locales.RoutingMatchOrderDesc).Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(1.4))
@@ -1143,14 +1130,11 @@ func (a *app) renderRoutingPage() {
 					})
 				})
 
-				moreBtn := quietToolbarIconButtonReactive(iconMore, locales.RoutingMoreActions, a.sig.openRoutingMoreMenu.Get).
+				moreBtn := quietToolbarIconButtonReactive(iconMore, locales.RoutingMoreActions, a.routingUI.moreMenu.Get).
 					Key("btn-routing-more").
 					Tooltip(locales.RoutingMoreActions).
-					OnClick(func() {
-						a.sig.showRoutingStrategyHelp.Set(false)
-						a.sig.openRoutingMoreMenu.Set(!a.sig.openRoutingMoreMenu.Peek())
-					})
-				ui.PopoverBase(moreBtn, a.sig.openRoutingMoreMenu, func(panel ui.Element) {
+					OnClick(a.routingUI.toggleMoreMenu)
+				ui.PopoverBase(moreBtn, a.routingUI.moreMenu, func(panel ui.Element) {
 					styleMenuPopoverPanel(panel, 176)
 					panel.Children(func() {
 						updatingFn := func() bool {
@@ -1171,14 +1155,14 @@ func (a *app) renderRoutingPage() {
 								if a.updatingGeoData {
 									return
 								}
-								a.sig.openRoutingMoreMenu.Set(false)
+								a.routingUI.moreMenu.Set(false)
 								a.triggerUpdateGeoData()
 							})
 
 						popoverMenuItem(locales.ResetPresets, pal.text, false, false).
 							Key("btn-reset-presets").
 							OnClick(func() {
-								a.sig.openRoutingMoreMenu.Set(false)
+								a.routingUI.moreMenu.Set(false)
 								a.resetRoutingPresets()
 							})
 					})
@@ -1187,8 +1171,7 @@ func (a *app) renderRoutingPage() {
 				primaryPillButton(iconPlus, locales.NewRule, pal.accent, false).
 					Key("btn-new-rule").
 					OnClick(func() {
-						a.sig.openRoutingMoreMenu.Set(false)
-						a.sig.showRoutingStrategyHelp.Set(false)
+						a.routingUI.closePopovers()
 						a.openCreateRuleDialog()
 					})
 			})
@@ -1248,8 +1231,7 @@ func (a *app) renderRoutingPage() {
 						locales.ResetFilters,
 						pal.accentText,
 					).Key("btn-routing-reset-search").OnClick(func() {
-						a.routingSearch = ""
-						a.sig.routingSearch.Set("")
+						a.routingUI.search.Set("")
 					})
 				})
 			})

@@ -138,14 +138,7 @@ func (a *app) view() {
 			a.setOpenBatchMenu(false)
 		}
 		if tab != TabRouting {
-			a.openRoutingMoreMenu = false
-			a.showRoutingStrategyHelp = false
-			if a.sig.openRoutingMoreMenu != nil {
-				a.sig.openRoutingMoreMenu.Set(false)
-			}
-			if a.sig.showRoutingStrategyHelp != nil {
-				a.sig.showRoutingStrategyHelp.Set(false)
-			}
+			a.routingUI.closePopovers()
 		}
 		if tab != TabInsights {
 			a.setInsightsShowManageRules(false)
@@ -171,25 +164,18 @@ func (a *app) view() {
 		a.setDashboardMapExpanded(false)
 		a.setDashboardFailureDrawerOpen(false)
 		a.setDashboardEwmaHelpOpen(false)
-		if a.activeLogDrawerID != "" {
+		if a.logs.drawerID.Peek() != "" {
 			a.dismissLogDrawer()
 		}
-		if a.activeRuleDrawerID != "" {
+		if a.drawers.ruleID.Peek() != "" {
 			a.setActiveRuleDrawerID("")
 		}
-		if a.activeNodeDrawerID != "" {
+		if a.drawers.nodeID.Peek() != "" {
 			a.setActiveNodeDrawerID("")
 		}
-		a.openRoutingMoreMenu = false
-		a.showRoutingStrategyHelp = false
+		a.routingUI.closePopovers()
 		a.dnsStrategyHelpOpen = false
 		a.dnsOptimisticHelpOpen = false
-		if a.sig.openRoutingMoreMenu != nil {
-			a.sig.openRoutingMoreMenu.Set(false)
-		}
-		if a.sig.showRoutingStrategyHelp != nil {
-			a.sig.showRoutingStrategyHelp.Set(false)
-		}
 		if a.sig.dnsStrategyHelpOpen != nil {
 			a.sig.dnsStrategyHelpOpen.Set(false)
 		}
@@ -788,8 +774,8 @@ func (a *app) renderServiceList() {
 }
 
 func (a *app) hasNodeListOverlayOpen() bool {
-	return a.editor.open.Peek() || a.importDlg.open || a.deleteDlg.open ||
-		a.activeNodeDrawerID != "" || a.activeLogDrawerID != "" || a.activeRuleDrawerID != ""
+	return a.editor.open.Peek() || a.importDlg.visible.Peek() || a.deleteDlg.visible.Peek() ||
+		a.drawers.nodeID.Peek() != "" || a.logs.drawerID.Peek() != "" || a.drawers.ruleID.Peek() != ""
 }
 
 func (a *app) registerNodeListShortcuts(visibleMemo *ui.Memo[[]config.Service]) {

@@ -133,8 +133,8 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 	}) {
 		t.Fatalf("expected svc-1 to start via Switch toggle")
 	}
-	if a.activeNodeDrawerID != "" {
-		t.Fatalf("clicking row Switch must not open details drawer, got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "" {
+		t.Fatalf("clicking row Switch must not open details drawer, got %q", a.drawers.nodeID.Peek())
 	}
 
 	cat := a.catalog()
@@ -165,8 +165,8 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 		t.Fatalf("click Details & Telemetry: %v", err)
 	}
 	tt.Frame()
-	if a.activeNodeDrawerID != "svc-1" {
-		t.Fatalf("expected activeNodeDrawerID 'svc-1', got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "svc-1" {
+		t.Fatalf("expected activeNodeDrawerID 'svc-1', got %q", a.drawers.nodeID.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -177,7 +177,7 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 	tt.Frame()
 	_ = tt.Click(cat.ActionDeleteNode())
 	tt.Frame()
-	if a.deleteDlg.open {
+	if a.deleteDlg.visible.Peek() {
 		t.Fatalf("expected Delete Node to remain disabled for builtin WARP node")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -191,8 +191,8 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 		t.Fatalf("click Delete Node on HK-Primary: %v", err)
 	}
 	tt.Frame()
-	if !a.deleteDlg.open || a.deleteDlg.svcID != "svc-1" {
-		t.Fatalf("expected delete dialog open for svc-1, got open=%v id=%q", a.deleteDlg.open, a.deleteDlg.svcID)
+	if !a.deleteDlg.visible.Peek() || a.deleteDlg.target.Peek().SvcID != "svc-1" {
+		t.Fatalf("expected delete dialog open for svc-1, got open=%v id=%q", a.deleteDlg.visible.Peek(), a.deleteDlg.target.Peek().SvcID)
 	}
 	assertGraphHealthy(t, tt)
 }
@@ -239,8 +239,8 @@ func TestNodesRedesign_ContextualLogsOnErrorAndUnhealthyStrips(t *testing.T) {
 		t.Fatalf("click contextual Logs button on error strip: %v", err)
 	}
 	tt.Frame()
-	if a.activeLogDrawerID != "svc-err" {
-		t.Fatalf("expected log drawer to open for 'svc-err', got %q", a.activeLogDrawerID)
+	if a.logs.drawerID.Peek() != "svc-err" {
+		t.Fatalf("expected log drawer to open for 'svc-err', got %q", a.logs.drawerID.Peek())
 	}
 	a.dismissLogDrawer()
 	a.mgr.SetStatusForTest("svc-err", runner.Status{State: runner.StateStopped})
@@ -263,8 +263,8 @@ func TestNodesRedesign_ContextualLogsOnErrorAndUnhealthyStrips(t *testing.T) {
 		t.Fatalf("click contextual Logs button on unhealthy strip: %v", err)
 	}
 	tt.Frame()
-	if a.activeLogDrawerID != "svc-unhealthy" {
-		t.Fatalf("expected log drawer to open for 'svc-unhealthy', got %q", a.activeLogDrawerID)
+	if a.logs.drawerID.Peek() != "svc-unhealthy" {
+		t.Fatalf("expected log drawer to open for 'svc-unhealthy', got %q", a.logs.drawerID.Peek())
 	}
 	assertGraphHealthy(t, tt)
 }
@@ -353,8 +353,8 @@ func TestNodeDetailsDrawer_TelemetryHelpCollapsibleJSONAndHeaderSwitch(t *testin
 		t.Fatalf("click node card: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeNodeDrawerID != svc.ID {
-		t.Fatalf("expected activeNodeDrawerID=%q, got %q", svc.ID, a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != svc.ID {
+		t.Fatalf("expected activeNodeDrawerID=%q, got %q", svc.ID, a.drawers.nodeID.Peek())
 	}
 
 	if !tt.HasText("48 ms") || !tt.HasText("95 ms") {
@@ -371,15 +371,15 @@ func TestNodeDetailsDrawer_TelemetryHelpCollapsibleJSONAndHeaderSwitch(t *testin
 		t.Fatalf("click telemetry help button: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
-	if !a.nodeDrawerHelpOpen || !tt.HasText(cat.NodeDrawerProbeLatencyDesc()) {
+	if !a.drawers.nodeHelpOpen.Peek() || !tt.HasText(cat.NodeDrawerProbeLatencyDesc()) {
 		t.Fatalf("expected telemetry help popover open with formula explanations")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.nodeDrawerHelpOpen {
+	if a.drawers.nodeHelpOpen.Peek() {
 		t.Fatalf("expected first Esc to close telemetry help popover")
 	}
-	if a.activeNodeDrawerID != svc.ID {
+	if a.drawers.nodeID.Peek() != svc.ID {
 		t.Fatalf("expected details drawer to stay open after closing help popover via Esc")
 	}
 
@@ -387,8 +387,8 @@ func TestNodeDetailsDrawer_TelemetryHelpCollapsibleJSONAndHeaderSwitch(t *testin
 		t.Fatalf("click collapsible JSON trigger: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
-	if !a.nodeDrawerJSONOpen || !tt.HasText(`"type": "vless"`) {
-		t.Fatalf("expected collapsible JSON preview to expand, open=%v texts=%v", a.nodeDrawerJSONOpen, tt.Texts())
+	if !a.drawers.nodeJSONOpen.Peek() || !tt.HasText(`"type": "vless"`) {
+		t.Fatalf("expected collapsible JSON preview to expand, open=%v texts=%v", a.drawers.nodeJSONOpen.Peek(), tt.Texts())
 	}
 	tt.Advance(500 * time.Millisecond)
 	if tt.Animating() || tt.FrameRequested() {
@@ -473,9 +473,9 @@ func TestLogDrawer_RedesignFiltersPauseAndCrossDrawerNavigation(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.logDrawerSearch != "" || a.activeLogDrawerID == "" {
+	if a.logs.drawerSearch.Peek() != "" || a.logs.drawerID.Peek() == "" {
 		t.Fatalf("expected first Esc in search field to clear search while keeping drawer open, search=%q drawerID=%q",
-			a.logDrawerSearch, a.activeLogDrawerID)
+			a.logs.drawerSearch.Peek(), a.logs.drawerID.Peek())
 	}
 
 	if err := tt.Click(cat.LogsSearchPlaceholder()); err != nil {
@@ -498,8 +498,8 @@ func TestLogDrawer_RedesignFiltersPauseAndCrossDrawerNavigation(t *testing.T) {
 		t.Fatalf("click Pause in log drawer: %v", err)
 	}
 	tt.Frame()
-	if !a.logDrawerPaused || !tt.HasText(cat.LogsStatusPaused()) {
-		t.Fatalf("expected paused state and label, paused=%v texts=%v", a.logDrawerPaused, tt.Texts())
+	if !a.logs.drawerPaused.Peek() || !tt.HasText(cat.LogsStatusPaused()) {
+		t.Fatalf("expected paused state and label, paused=%v texts=%v", a.logs.drawerPaused.Peek(), tt.Texts())
 	}
 	logs.AppendLine("[10:00:04] [INFO] hidden while paused")
 	tt.Frame()
@@ -510,7 +510,7 @@ func TestLogDrawer_RedesignFiltersPauseAndCrossDrawerNavigation(t *testing.T) {
 		t.Fatalf("click Resume in log drawer: %v", err)
 	}
 	tt.Frame()
-	if a.logDrawerPaused || !tt.HasText("hidden while paused") {
+	if a.logs.drawerPaused.Peek() || !tt.HasText("hidden while paused") {
 		t.Fatalf("expected resumed drawer to show new log line")
 	}
 
@@ -518,9 +518,9 @@ func TestLogDrawer_RedesignFiltersPauseAndCrossDrawerNavigation(t *testing.T) {
 		t.Fatalf("click Details icon in log drawer header: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeLogDrawerID != "" || a.activeNodeDrawerID != svc.ID {
+	if a.logs.drawerID.Peek() != "" || a.drawers.nodeID.Peek() != svc.ID {
 		t.Fatalf("expected switch from log drawer to details drawer %q, got logID=%q nodeID=%q",
-			svc.ID, a.activeLogDrawerID, a.activeNodeDrawerID)
+			svc.ID, a.logs.drawerID.Peek(), a.drawers.nodeID.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(400 * time.Millisecond)
@@ -800,18 +800,18 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("click Edit in details drawer: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if !a.editor.open.Peek() || !a.editor.meta.Peek().ReturnToDrawer || a.activeNodeDrawerID != "" {
+	if !a.editor.open.Peek() || !a.editor.meta.Peek().ReturnToDrawer || a.drawers.nodeID.Peek() != "" {
 		t.Fatalf("expected transition from details to edit drawer with returnToDrawer=true, got editor.open=%v returnToDrawer=%v drawerID=%q",
-			a.editor.open.Peek(), a.editor.meta.Peek().ReturnToDrawer, a.activeNodeDrawerID)
+			a.editor.open.Peek(), a.editor.meta.Peek().ReturnToDrawer, a.drawers.nodeID.Peek())
 	}
 	a.editor.name.Set("HK-TempUnsaved")
 	if err := tt.Click(cat.EditorBackToDetails()); err != nil {
 		t.Fatalf("click Back to Details: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.editor.open.Peek() || a.activeNodeDrawerID != svc.ID {
+	if a.editor.open.Peek() || a.drawers.nodeID.Peek() != svc.ID {
 		t.Fatalf("expected Back to Details to close editor and restore details drawer %q, got open=%v drawerID=%q",
-			svc.ID, a.editor.open.Peek(), a.activeNodeDrawerID)
+			svc.ID, a.editor.open.Peek(), a.drawers.nodeID.Peek())
 	}
 	if a.state.Services[0].Name != "HK-Original" {
 		t.Fatalf("expected Back to Details to leave saved service unchanged, got %q", a.state.Services[0].Name)
@@ -833,9 +833,9 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("click Save Edit: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.editor.open.Peek() || a.activeNodeDrawerID != svc.ID {
+	if a.editor.open.Peek() || a.drawers.nodeID.Peek() != svc.ID {
 		t.Fatalf("expected saving edit opened from details drawer to return to details drawer %q, got open=%v drawerID=%q",
-			svc.ID, a.editor.open.Peek(), a.activeNodeDrawerID)
+			svc.ID, a.editor.open.Peek(), a.drawers.nodeID.Peek())
 	}
 	if a.state.Services[0].Name != "HK-Updated" || !a.state.Services[0].AutoStart {
 		t.Fatalf("expected saved service updated with Name='HK-Updated' AutoStart=true, got %+v", a.state.Services[0])
@@ -855,9 +855,9 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("click Cancel in editor drawer: %v", err)
 	}
 	tt.Advance(400 * time.Millisecond)
-	if a.editor.open.Peek() || a.activeNodeDrawerID != "" {
+	if a.editor.open.Peek() || a.drawers.nodeID.Peek() != "" {
 		t.Fatalf("expected Cancel to close editor and not reopen details drawer, got open=%v drawerID=%q",
-			a.editor.open.Peek(), a.activeNodeDrawerID)
+			a.editor.open.Peek(), a.drawers.nodeID.Peek())
 	}
 	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected settled node list after closing editor drawer to have FramePending=false")

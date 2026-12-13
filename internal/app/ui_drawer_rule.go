@@ -117,7 +117,7 @@ type ruleDrawerProxyInfo struct {
 
 func (a *app) renderRuleDrawer() {
 	stateMemo := ui.NewMemoFunc(func() ruleDrawerViewState {
-		id := a.sig.activeRuleDrawerID.Get()
+		id := a.drawers.ruleID.Get()
 		if id == "" {
 			return ruleDrawerViewState{}
 		}
@@ -150,7 +150,7 @@ func (a *app) renderRuleDrawer() {
 	// Auto-dismiss via Watch (not inside a memo or view body) if the open rule
 	// is removed from RoutingRules while the drawer is visible.
 	ui.Watch(func() bool {
-		return a.sig.activeRuleDrawerID.Get() != "" && !stateMemo.Get().found
+		return a.drawers.ruleID.Get() != "" && !stateMemo.Get().found
 	}, func(missing, _ bool) {
 		if missing {
 			a.setActiveRuleDrawerID("")

@@ -73,7 +73,7 @@ type nodeDrawerViewState struct {
 
 func (a *app) renderNodeDrawer() {
 	stateMemo := ui.NewMemoFunc(func() nodeDrawerViewState {
-		id := a.sig.activeNodeDrawerID.Get()
+		id := a.drawers.nodeID.Get()
 		if id == "" {
 			return nodeDrawerViewState{}
 		}
@@ -105,7 +105,7 @@ func (a *app) renderNodeDrawer() {
 
 	// Auto-dismiss via Watch if the open node was deleted.
 	ui.Watch(func() bool {
-		return a.sig.activeNodeDrawerID.Get() != "" && !stateMemo.Get().found
+		return a.drawers.nodeID.Get() != "" && !stateMemo.Get().found
 	}, func(missing, _ bool) {
 		if missing {
 			a.setActiveNodeDrawerID("")
@@ -118,9 +118,6 @@ func (a *app) renderNodeDrawer() {
 }
 
 func (a *app) renderNodeDrawerContent(stateMemo *ui.Memo[nodeDrawerViewState]) {
-	ui.Watch(a.sig.nodeDrawerHelpOpen.Get, func(open, _ bool) { a.nodeDrawerHelpOpen = open })
-	ui.Watch(a.sig.nodeDrawerJSONOpen.Get, func(open, _ bool) { a.nodeDrawerJSONOpen = open })
-
 	dsDrawerShell(dsDrawerSpec{
 		BackdropKey: "node-drawer-backdrop",
 		PanelKey:    "node-drawer-panel",
@@ -453,9 +450,7 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 					Tooltip(locales.NodeDrawerMetricsHelpButton).
 					Style(styleNodeDrawerHelpBtn).
 					OnClick(func() {
-						next := !a.sig.nodeDrawerHelpOpen.Peek()
-						a.nodeDrawerHelpOpen = next
-						a.sig.nodeDrawerHelpOpen.Set(next)
+						a.drawers.nodeHelpOpen.Set(!a.drawers.nodeHelpOpen.Peek())
 					}).
 					Children(func() {
 						ui.Text("?").Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textMuted))
@@ -591,7 +586,7 @@ func (a *app) renderNodeDrawerTelemetryCard(stateMemo *ui.Memo[nodeDrawerViewSta
 }
 
 func (a *app) renderNodeDrawerHelpPopover(anchor ui.Element) {
-	dsHelpPopover(anchor, a.sig.nodeDrawerHelpOpen, 320, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
+	dsHelpPopover(anchor, a.drawers.nodeHelpOpen, 320, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
 		ui.Text(locales.NodeDrawerTelemetryHelp).
 			Style(s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.TextColor(pal.text))
 		ui.Text(locales.NodeDrawerProbeLatencyDesc).Style(styleHintText, s.TextColor(pal.textMuted))
@@ -907,7 +902,7 @@ func (a *app) renderNodeDrawerConfigCard(stateMemo *ui.Memo[nodeDrawerViewState]
 		})
 
 		// Collapsible Core Engine JSON Preview
-		col := ui.CollapsibleBase(a.sig.nodeDrawerJSONOpen)
+		col := ui.CollapsibleBase(a.drawers.nodeJSONOpen)
 		col.Trigger.Key("drawer-json-collapsible").Style(styleNodeDrawerCollapsibleTrigger).Children(func() {
 			ui.Text(func() string {
 				title, _ := nodeCoreJSONMeta(locales.Current(), stateMemo.Get().displaySvc)
@@ -916,13 +911,13 @@ func (a *app) renderNodeDrawerConfigCard(stateMemo *ui.Memo[nodeDrawerViewState]
 			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 				ui.Text(func() string {
 					cat := locales.Current()
-					if a.sig.nodeDrawerJSONOpen.Get() {
+					if a.drawers.nodeJSONOpen.Get() {
 						return cat.NodeDrawerCollapsePreview()
 					}
 					return cat.NodeDrawerExpandPreview()
 				}).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText), s.NoWrap(true))
 				ui.Icon(func() *ui.SVG {
-					if a.sig.nodeDrawerJSONOpen.Get() {
+					if a.drawers.nodeJSONOpen.Get() {
 						return iconChevronUp
 					}
 					return iconChevronDown

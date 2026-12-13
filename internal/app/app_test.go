@@ -1244,15 +1244,15 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 		t.Fatalf("click 查看日志 failed: %v", err)
 	}
 	tt.Frame()
-	if a.activeLogDrawerID != "svc-1" {
-		t.Fatalf("expected activeLogDrawerID to be 'svc-1', got %q", a.activeLogDrawerID)
+	if a.logs.drawerID.Peek() != "svc-1" {
+		t.Fatalf("expected activeLogDrawerID to be 'svc-1', got %q", a.logs.drawerID.Peek())
 	}
 
 	// 4. Press Esc to close Log Drawer
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.activeLogDrawerID != "" {
-		t.Fatalf("expected activeLogDrawerID to be empty after Esc, got %q", a.activeLogDrawerID)
+	if a.logs.drawerID.Peek() != "" {
+		t.Fatalf("expected activeLogDrawerID to be empty after Esc, got %q", a.logs.drawerID.Peek())
 	}
 
 	// 5. Language switching: set language to English and verify catalog changes
@@ -2728,7 +2728,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	}
 
 	// 3. Open Rule Detail Drawer
-	if a.activeRuleDrawerID != "" {
+	if a.drawers.ruleID.Peek() != "" {
 		t.Fatalf("drawer should initially be closed")
 	}
 	a.setActiveRuleDrawerID("preset-ai-services")
@@ -2750,7 +2750,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	a.setActiveRuleDrawerID("")
 	tt.Frame()
 
-	if a.activeRuleDrawerID != "" {
+	if a.drawers.ruleID.Peek() != "" {
 		t.Fatalf("expected drawer to close when editing")
 	}
 	if !a.ruleEditor.open.Peek() {
@@ -2768,8 +2768,8 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	// 6. Test Esc closes rule drawer
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.activeRuleDrawerID != "" {
-		t.Fatalf("expected activeRuleDrawerID to be empty after Esc, got %q", a.activeRuleDrawerID)
+	if a.drawers.ruleID.Peek() != "" {
+		t.Fatalf("expected activeRuleDrawerID to be empty after Esc, got %q", a.drawers.ruleID.Peek())
 	}
 }
 
@@ -3075,14 +3075,12 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 	tt.Frame()
 
 	// 5. Keyword search filter
-	a.logsSearchQuery = "exchange timeout"
-	a.sig.logsSearchQuery.Set("exchange timeout")
+	a.logs.searchQuery.Set("exchange timeout")
 	tt.Frame()
 	if !tt.HasText("dns: exchange timeout for blocked.example.com") || tt.HasText("TUN helper permission denied") {
 		t.Fatalf("expected keyword search to filter lines")
 	}
-	a.logsSearchQuery = ""
-	a.sig.logsSearchQuery.Set("")
+	a.logs.searchQuery.Set("")
 	tt.Frame()
 
 	// 6. Pause stream: new logs appended while paused should not appear until resumed
@@ -3090,8 +3088,8 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 		t.Fatalf("click pause: %v", err)
 	}
 	tt.Frame()
-	if !a.logsPaused {
-		t.Fatalf("expected logsPaused = true")
+	if !a.logs.paused.Peek() {
+		t.Fatalf("expected logs.paused = true")
 	}
 	a.appendSystemLog("INFO", "late event while paused")
 	tt.Frame()
@@ -3136,8 +3134,8 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 		t.Fatalf("click LogsTabNodes: %v", err)
 	}
 	tt.Frame()
-	if a.logsSubTab != 1 {
-		t.Fatalf("expected logsSubTab = 1, got %d", a.logsSubTab)
+	if a.logs.subTab.Peek() != 1 {
+		t.Fatalf("expected logs.subTab = 1, got %d", a.logs.subTab.Peek())
 	}
 	if !tt.HasText("[12:00:01] [INFO] HK naive sidecar listening on :51001") {
 		t.Fatalf("expected first node's logs to be displayed initially")
@@ -3152,8 +3150,8 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 		t.Fatalf("click node svc-us: %v", err)
 	}
 	tt.Frame()
-	if a.logsSelectedNodeID != "svc-us" {
-		t.Fatalf("expected logsSelectedNodeID = 'svc-us', got %q", a.logsSelectedNodeID)
+	if a.logs.selectedNodeID.Peek() != "svc-us" {
+		t.Fatalf("expected logs.selectedNodeID = 'svc-us', got %q", a.logs.selectedNodeID.Peek())
 	}
 	if !tt.HasText("[12:00:02] [WARN] US xray sidecar TLS handshake retry") {
 		t.Fatalf("expected second node's logs to be displayed after selecting svc-us")
@@ -3326,8 +3324,8 @@ func TestNodeDetailsDrawer_OpenCloseAndPIDDisplay(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.activeNodeDrawerID != "svc-1" {
-		t.Fatalf("expected activeNodeDrawerID to be 'svc-1', got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "svc-1" {
+		t.Fatalf("expected activeNodeDrawerID to be 'svc-1', got %q", a.drawers.nodeID.Peek())
 	}
 
 	// Inside the drawer, the title and PID should be displayed
@@ -3341,8 +3339,8 @@ func TestNodeDetailsDrawer_OpenCloseAndPIDDisplay(t *testing.T) {
 	// Press Esc to dismiss the drawer
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.activeNodeDrawerID != "" {
-		t.Fatalf("expected activeNodeDrawerID to be empty after Esc, got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "" {
+		t.Fatalf("expected activeNodeDrawerID to be empty after Esc, got %q", a.drawers.nodeID.Peek())
 	}
 	if tt.HasText(pidStr) {
 		t.Fatalf("PID %q should no longer be visible after closing drawer", pidStr)
@@ -3491,7 +3489,7 @@ func TestRouting_DnsAndSmartPoolCardsWithPopover(t *testing.T) {
 		t.Fatalf("click routing strategy help button: %v", err)
 	}
 	tt.Frame()
-	if !a.showRoutingStrategyHelp {
+	if !a.routingUI.strategyHelp.Peek() {
 		t.Fatalf("expected showRoutingStrategyHelp to be true after click")
 	}
 	if !tt.HasText(a.catalog().RoutingMatchOrderTitle()) ||
@@ -3505,7 +3503,7 @@ func TestRouting_DnsAndSmartPoolCardsWithPopover(t *testing.T) {
 	// 3. Pressing Escape dismisses the strategy help popover
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.showRoutingStrategyHelp {
+	if a.routingUI.strategyHelp.Peek() {
 		t.Fatalf("expected showRoutingStrategyHelp to close on Escape")
 	}
 }
@@ -4828,8 +4826,8 @@ func TestApp_NodeIPv6Capability_EditorAndDrawerUI(t *testing.T) {
 	if !ok || saved.IPv6Mode != config.IPv6ModeUnsupported {
 		t.Fatalf("expected saved IPv6Mode=%q after reload, got %+v", config.IPv6ModeUnsupported, saved)
 	}
-	if a.activeNodeDrawerID != "vless-cap-1" {
-		t.Fatalf("expected returning to node drawer after edit, got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "vless-cap-1" {
+		t.Fatalf("expected returning to node drawer after edit, got %q", a.drawers.nodeID.Peek())
 	}
 	if !tt.HasText(cat.NodeIPv6StatusUnsupported()) {
 		t.Fatalf("expected manual IPv6ModeUnsupported override in drawer (%q), got texts: %v", cat.NodeIPv6StatusUnsupported(), tt.Texts())
@@ -4873,13 +4871,13 @@ func TestWindowActionShortcuts(t *testing.T) {
 	tt.SetClipboard("https://user:pass@example.com:443#Node1")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyV)
 	tt.Advance(300 * time.Millisecond)
-	if !a.importDlg.open {
+	if !a.importDlg.visible.Peek() {
 		t.Fatalf("expected Cmd/Ctrl+Shift+V to open import dialog")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
-	if a.importDlg.open {
-		a.importDlg.open = false
+	if a.importDlg.visible.Peek() {
+		a.importDlg.close()
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 	}

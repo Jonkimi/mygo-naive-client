@@ -49,18 +49,6 @@ const (
 	TabSettings
 )
 
-type importDialogState struct {
-	open     bool
-	rawInput string
-	errText  string
-}
-
-type deleteDialogState struct {
-	open    bool
-	svcID   string
-	svcName string
-}
-
 type app struct {
 	win      *mygo.Window
 	tray     *mygo.Tray
@@ -198,17 +186,6 @@ type app struct {
 	dashboardAppsScroll        *ui.ScrollState
 	dashboardEwmaScroll        *ui.ScrollState
 	dashboardFailureScroll     *ui.ScrollState
-	activeLogDrawerID          string
-	logDrawerLastID            string
-	logDrawerSearch            string
-	logDrawerLevel             string
-	logDrawerPaused            bool
-	logDrawerFrozenEntries     []runner.LogEntry
-	activeRuleDrawerID         string
-	activeNodeDrawerID         string
-	nodeDrawerLastID           string
-	nodeDrawerHelpOpen         bool
-	nodeDrawerJSONOpen         bool
 	activeTagFilter            string
 	searchQuery                string
 	onlyRunningFilter          bool
@@ -220,10 +197,6 @@ type app struct {
 	latencySortOrder           []string
 	latencySortReady           bool
 	lastRenderedTab            TabID
-
-	routingSearch           string
-	openRoutingMoreMenu     bool
-	showRoutingStrategyHelp bool
 
 	insightsSubTab           int // 0: Security & Blocking, 1: Traffic Statistics, 2: Active Connections
 	insightsTrafficRange     int // 0: today, 1: 7d, 2: 30d
@@ -248,15 +221,7 @@ type app struct {
 	blockerDenylistInput     string
 	blockerSubscriptionInput string
 
-	gatewayLogs        *runner.LogBuffer
-	logsSubTab         int
-	logsEngineLevel    string
-	logsLevelFilter    string
-	logsSourceFilter   string
-	logsSearchQuery    string
-	logsSelectedNodeID string
-	logsPaused         bool
-	logsFrozenLines    []string
+	gatewayLogs *runner.LogBuffer
 
 	settingsSubTab         int
 	settingsExpandNaiveAdv bool
@@ -270,9 +235,12 @@ type app struct {
 	batchRunID   uint64
 
 	editor     *editorState
-	importDlg  importDialogState
-	deleteDlg  deleteDialogState
+	importDlg  *importDialogState
+	deleteDlg  *deleteDialogState
 	ruleEditor *ruleEditorState
+	logs       *logsState
+	routingUI  *routingUIState
+	drawers    *detailDrawersState
 
 	// Cloudflare workbench state
 	cloudflareSubTab       int
@@ -545,7 +513,12 @@ func newApp(dataDir string) *app {
 		blocker:                blk,
 		tailnetMgr:             tnMgr,
 		editor:                 newEditorState(),
+		importDlg:              newImportDialogState(),
+		deleteDlg:              newDeleteDialogState(),
 		ruleEditor:             newRuleEditorState(),
+		logs:                   newLogsState(st.LogLevel),
+		routingUI:              newRoutingUIState(),
+		drawers:                newDetailDrawersState(),
 		quitCh:                 make(chan struct{}),
 	}
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
@@ -676,7 +649,7 @@ func (a *app) initSubsystems() {
 	}
 	a.mgr.OnLog = func(id string) {
 		a.dispatchUI(func() {
-			if (a.activeLogDrawerID == id && !a.logDrawerPaused) || a.expandedLogs[id] || (a.activeTab == TabLogs && a.logsSubTab == 1 && !a.logsPaused && (a.logsSelectedNodeID == id || a.logsSelectedNodeID == "")) {
+			if (a.logs.drawerID.Peek() == id && !a.logs.drawerPaused.Peek()) || a.expandedLogs[id] || (a.activeTab == TabLogs && a.logs.subTab.Peek() == 1 && !a.logs.paused.Peek() && (a.logs.selectedNodeID.Peek() == id || a.logs.selectedNodeID.Peek() == "")) {
 				bumpRev(a.sig.logStreamRev)
 			}
 		})

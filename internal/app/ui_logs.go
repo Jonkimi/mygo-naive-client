@@ -25,7 +25,7 @@ func (a *app) renderLogsPage() {
 	effectiveNodeID := ui.NewMemo(func() string {
 		services := a.sig.services.Get()
 		_ = a.sig.serviceStatusRev.Get()
-		cur := a.sig.logsSelectedNodeID.Get()
+		cur := a.logs.selectedNodeID.Get()
 		if len(services) == 0 {
 			return ""
 		}
@@ -48,25 +48,20 @@ func (a *app) renderLogsPage() {
 	})
 
 	ui.Watch(effectiveNodeID.Get, func(id, _ string) {
-		a.logsSelectedNodeID = id
-		if a.sig.logsSelectedNodeID.Peek() != id {
-			a.sig.logsSelectedNodeID.Set(id)
+		if a.logs.selectedNodeID.Peek() != id {
+			a.logs.selectedNodeID.Set(id)
 		}
 	})
 
-	ui.Watch(a.sig.logsSearchQuery.Get, func(q, _ string) {
-		a.logsSearchQuery = q
-	})
-
 	stateMemo := ui.NewMemoFunc(func() logsPageViewState {
-		subTab := a.sig.logsSubTab.Get()
+		subTab := a.logs.subTab.Get()
 		services := a.sig.services.Get()
 		selID := effectiveNodeID.Get()
-		paused := a.sig.logsPaused.Get()
-		frozen := a.sig.logsFrozenLines.Get()
-		level := a.sig.logsLevelFilter.Get()
-		source := a.sig.logsSourceFilter.Get()
-		query := a.sig.logsSearchQuery.Get()
+		paused := a.logs.paused.Get()
+		frozen := a.logs.frozenLines.Get()
+		level := a.logs.levelFilter.Get()
+		source := a.logs.sourceFilter.Get()
+		query := a.logs.searchQuery.Get()
 		_ = a.sig.logStreamRev.Get()
 
 		var rawEntries []runner.LogEntry
@@ -109,16 +104,12 @@ func (a *app) renderLogsPage() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MinWidth(0), s.Shrink(1)).Children(func() {
 				dsPageTitle(locales.LogsPageTitle)
 
-				segmentedOptions(a.sig.logsSubTab, []segmentedOption{
+				segmentedOptions(a.logs.subTab, []segmentedOption{
 					{LabelFn: locales.LogsTabGateway},
 					{LabelFn: locales.LogsTabNodes},
 				}, func() {
-					a.logsSubTab = a.sig.logsSubTab.Peek()
-					a.logsPaused = false
-					a.logsFrozenLines = nil
-					a.sig.logsPaused.Set(false)
-					a.sig.logsFrozenLines.Set(nil)
-					if a.logsSubTab == 1 {
+					a.logs.resetPagePause()
+					if a.logs.subTab.Peek() == 1 {
 						a.ensureSelectedLogNode()
 					}
 				}).Key("logs-subtab-ctrl")
@@ -292,7 +283,7 @@ func (a *app) renderLogsEngineLevelSelect() {
 	}
 
 	activeLabel := func() string {
-		activeKey := normalizeLogLevel(a.sig.logsEngineLevel.Get())
+		activeKey := normalizeLogLevel(a.logs.engineLevel.Get())
 		for _, item := range levels {
 			if item.key == activeKey {
 				return item.label()
@@ -301,7 +292,7 @@ func (a *app) renderLogsEngineLevelSelect() {
 		return locales.LogsLevelInfo()
 	}
 
-	sel := ui.SelectBase(a.sig.logsEngineLevel)
+	sel := ui.SelectBase(a.logs.engineLevel)
 	sel.Trigger.
 		Key("select-engine-level").
 		Label("select-engine-level").
@@ -312,7 +303,7 @@ func (a *app) renderLogsEngineLevelSelect() {
 			s.Hover(s.Background(pal.cardHover)),
 		).
 		OnChange(func() {
-			a.setLogLevel(a.sig.logsEngineLevel.Peek())
+			a.setLogLevel(a.logs.engineLevel.Peek())
 		}).
 		Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -329,7 +320,7 @@ func (a *app) renderLogsEngineLevelSelect() {
 			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
 			s.Shadow(pal.popoverShadow()),
 		)
-		activeKey := normalizeLogLevel(a.sig.logsEngineLevel.Peek())
+		activeKey := normalizeLogLevel(a.logs.engineLevel.Peek())
 		for _, item := range levels {
 			item := item
 			selected := item.key == activeKey
@@ -363,8 +354,8 @@ func (a *app) renderLogsFilterToolbar(effectiveNodeID *ui.Memo[string]) {
 		}
 		return 0
 	}
-	lvlIdxSig := ui.NewSignal(levelToIdx(a.sig.logsLevelFilter.Peek()))
-	ui.Watch(a.sig.logsLevelFilter.Get, func(k, _ string) {
+	lvlIdxSig := ui.NewSignal(levelToIdx(a.logs.levelFilter.Peek()))
+	ui.Watch(a.logs.levelFilter.Get, func(k, _ string) {
 		idx := levelToIdx(k)
 		if lvlIdxSig.Peek() != idx {
 			lvlIdxSig.Set(idx)
@@ -384,14 +375,14 @@ func (a *app) renderLogsFilterToolbar(effectiveNodeID *ui.Memo[string]) {
 	).Children(func() {
 		// Left: Gateway/System Source segmented track OR Node Select + SearchField
 		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0), s.Wrap(true)).Children(func() {
-			ui.Show(func() bool { return a.sig.logsSubTab.Get() == 0 }, func() {
+			ui.Show(func() bool { return a.logs.subTab.Get() == 0 }, func() {
 				a.renderGatewaySourceTrack()
 			})
-			ui.Show(func() bool { return a.sig.logsSubTab.Get() != 0 }, func() {
+			ui.Show(func() bool { return a.logs.subTab.Get() != 0 }, func() {
 				a.renderNodeLogSelect(effectiveNodeID)
 			})
 
-			ui.SearchField(a.sig.logsSearchQuery).
+			ui.SearchField(a.logs.searchQuery).
 				Placeholder(locales.LogsSearchPlaceholder).
 				Key("input-logs-search").
 				Label(locales.LogsSearchPlaceholder).
@@ -407,8 +398,7 @@ func (a *app) renderLogsFilterToolbar(effectiveNodeID *ui.Memo[string]) {
 			segmentedOptions(lvlIdxSig, lvlOpts, func() {
 				idx := lvlIdxSig.Peek()
 				if idx >= 0 && idx < len(levelKeys) {
-					a.logsLevelFilter = levelKeys[idx]
-					a.sig.logsLevelFilter.Set(levelKeys[idx])
+					a.logs.levelFilter.Set(levelKeys[idx])
 				}
 			}).Key("logs-level-filter-pills")
 		})
@@ -425,8 +415,8 @@ func (a *app) renderGatewaySourceTrack() {
 		}
 		return 0
 	}
-	srcIdxSig := ui.NewSignal(srcToIdx(a.sig.logsSourceFilter.Peek()))
-	ui.Watch(a.sig.logsSourceFilter.Get, func(k, _ string) {
+	srcIdxSig := ui.NewSignal(srcToIdx(a.logs.sourceFilter.Peek()))
+	ui.Watch(a.logs.sourceFilter.Get, func(k, _ string) {
 		idx := srcToIdx(k)
 		if srcIdxSig.Peek() != idx {
 			srcIdxSig.Set(idx)
@@ -443,8 +433,7 @@ func (a *app) renderGatewaySourceTrack() {
 		segmentedOptions(srcIdxSig, srcOpts, func() {
 			idx := srcIdxSig.Peek()
 			if idx >= 0 && idx < len(sourceKeys) {
-				a.logsSourceFilter = sourceKeys[idx]
-				a.sig.logsSourceFilter.Set(sourceKeys[idx])
+				a.logs.sourceFilter.Set(sourceKeys[idx])
 			}
 		}).Key("logs-source-bar")
 	})
@@ -511,7 +500,7 @@ func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
 			}
 		})
 
-		sel := ui.SelectBase(a.sig.logsSelectedNodeID)
+		sel := ui.SelectBase(a.logs.selectedNodeID)
 		sel.Trigger.
 			Key("select-logs-node").
 			Label("select-logs-node").
@@ -522,11 +511,7 @@ func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
 				s.Hover(s.Background(pal.cardHover)),
 			).
 			OnChange(func() {
-				a.logsSelectedNodeID = a.sig.logsSelectedNodeID.Peek()
-				a.logsPaused = false
-				a.logsFrozenLines = nil
-				a.sig.logsPaused.Set(false)
-				a.sig.logsFrozenLines.Set(nil)
+				a.logs.resetPagePause()
 			}).
 			Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -580,8 +565,8 @@ func (a *app) ensureSelectedLogNode() {
 		a.setLogsSelectedNodeID("")
 		return
 	}
-	if a.logsSelectedNodeID != "" {
-		if _, ok := a.findService(a.logsSelectedNodeID); ok {
+	if cur := a.logs.selectedNodeID.Peek(); cur != "" {
+		if _, ok := a.findService(cur); ok {
 			return
 		}
 	}
@@ -598,22 +583,25 @@ func (a *app) ensureSelectedLogNode() {
 }
 
 func (a *app) currentLogBuffer() *runner.LogBuffer {
-	if a.logsSubTab == 0 {
+	if a.logs.subTab.Peek() == 0 {
 		return a.gatewayLogs
 	}
-	if a.mgr == nil || a.logsSelectedNodeID == "" {
+	selID := a.logs.selectedNodeID.Peek()
+	if a.mgr == nil || selID == "" {
 		return nil
 	}
-	return a.mgr.LogsOf(a.logsSelectedNodeID)
+	return a.mgr.LogsOf(selID)
 }
 
 func (a *app) currentLogEntries() []runner.LogEntry {
-	if a.logsPaused && a.logsFrozenLines != nil {
-		out := make([]runner.LogEntry, len(a.logsFrozenLines))
-		for i, line := range a.logsFrozenLines {
-			out[i] = runner.LogEntry{Seq: uint64(i + 1), Text: line}
+	if a.logs.paused.Peek() {
+		if frozen := a.logs.frozenLines.Peek(); frozen != nil {
+			out := make([]runner.LogEntry, len(frozen))
+			for i, line := range frozen {
+				out[i] = runner.LogEntry{Seq: uint64(i + 1), Text: line}
+			}
+			return out
 		}
-		return out
 	}
 	buf := a.currentLogBuffer()
 	if buf == nil {
@@ -623,8 +611,10 @@ func (a *app) currentLogEntries() []runner.LogEntry {
 }
 
 func (a *app) currentLogLines() []string {
-	if a.logsPaused && a.logsFrozenLines != nil {
-		return a.logsFrozenLines
+	if a.logs.paused.Peek() {
+		if frozen := a.logs.frozenLines.Peek(); frozen != nil {
+			return frozen
+		}
 	}
 	buf := a.currentLogBuffer()
 	if buf == nil {
@@ -634,30 +624,15 @@ func (a *app) currentLogLines() []string {
 }
 
 func (a *app) toggleLogsPause() {
-	if a.logsPaused {
-		a.logsPaused = false
-		a.logsFrozenLines = nil
-		if a.sig.logsPaused != nil {
-			a.sig.logsPaused.Set(false)
-		}
-		if a.sig.logsFrozenLines != nil {
-			a.sig.logsFrozenLines.Set(nil)
-		}
+	if a.logs.paused.Peek() {
+		a.logs.resetPagePause()
 		return
 	}
-	buf := a.currentLogBuffer()
-	if buf != nil {
-		a.logsFrozenLines = buf.Lines()
-	} else {
-		a.logsFrozenLines = []string{}
+	var lines []string
+	if buf := a.currentLogBuffer(); buf != nil {
+		lines = buf.Lines()
 	}
-	a.logsPaused = true
-	if a.sig.logsFrozenLines != nil {
-		a.sig.logsFrozenLines.Set(a.logsFrozenLines)
-	}
-	if a.sig.logsPaused != nil {
-		a.sig.logsPaused.Set(true)
-	}
+	a.logs.pausePage(lines)
 }
 
 func (a *app) clearCurrentLogs() {
@@ -665,18 +640,12 @@ func (a *app) clearCurrentLogs() {
 	if buf != nil {
 		buf.Clear()
 	}
-	if a.logsPaused {
-		a.logsFrozenLines = []string{}
-		if a.sig.logsFrozenLines != nil {
-			a.sig.logsFrozenLines.Set(a.logsFrozenLines)
-		}
+	if a.logs.paused.Peek() {
+		a.logs.frozenLines.Set([]string{})
 	}
 	bumpRev(a.sig.logStreamRev)
 }
 
 func (a *app) effectiveSourceFilter() string {
-	if a.logsSubTab != 0 {
-		return ""
-	}
-	return a.logsSourceFilter
+	return a.logs.effectiveSourceFilter()
 }

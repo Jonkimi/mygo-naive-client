@@ -239,8 +239,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-gamma", "svc-alpha", "svc-beta"}) {
 		t.Fatalf("expected drag reorder to yield [svc-gamma svc-alpha svc-beta], got %v", got)
 	}
-	if a.activeNodeDrawerID != "" {
-		t.Fatalf("dragging a node card must not open the details drawer, got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "" {
+		t.Fatalf("dragging a node card must not open the details drawer, got %q", a.drawers.nodeID.Peek())
 	}
 	if tt.Animating() || tt.FrameRequested() {
 		t.Fatal("expected idle frame budget after drag reorder animation settles")
@@ -261,8 +261,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	if a.state.Services[0].Pinned {
 		t.Fatal("expected Beta-JP to be unpinned after clicking unpin button")
 	}
-	if a.activeNodeDrawerID != "" {
-		t.Fatalf("clicking pin/unpin button must not open details drawer, got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "" {
+		t.Fatalf("clicking pin/unpin button must not open details drawer, got %q", a.drawers.nodeID.Peek())
 	}
 
 	// 3. Keyboard navigation: Down -> Down -> Alt+Up -> P -> Enter -> Esc.
@@ -283,13 +283,13 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if a.activeNodeDrawerID != "svc-gamma" {
-		t.Fatalf("expected KeyEnter to open details drawer for svc-gamma, got %q", a.activeNodeDrawerID)
+	if a.drawers.nodeID.Peek() != "svc-gamma" {
+		t.Fatalf("expected KeyEnter to open details drawer for svc-gamma, got %q", a.drawers.nodeID.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(400 * time.Millisecond)
-	if a.activeNodeDrawerID != "" || a.selectedNodeID != "" {
-		t.Fatalf("expected Escape to close drawer and clear selection, got drawer=%q sel=%q", a.activeNodeDrawerID, a.selectedNodeID)
+	if a.drawers.nodeID.Peek() != "" || a.selectedNodeID != "" {
+		t.Fatalf("expected Escape to close drawer and clear selection, got drawer=%q sel=%q", a.drawers.nodeID.Peek(), a.selectedNodeID)
 	}
 
 	// 4. Cmd+F focuses search input and typing filters instead of triggering Pin shortcut.
