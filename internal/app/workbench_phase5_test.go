@@ -134,13 +134,17 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 		t.Fatalf("expected '+ HK' and '+ AI' suggestion chips, got texts: %v", tt.Texts())
 	}
 
-	// Click quick-pick suggestion chip to add tag.
+	// Click quick-pick suggestion chip to add tag (should not bump coarse editorRev).
+	revBefore := a.sig.editorRev.Peek()
 	if err := tt.Click("+ AI"); err != nil {
 		t.Fatalf("click '+ AI': %v", err)
 	}
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI"}) {
-		t.Fatalf("expected tags [AI] after clicking suggestion, got %v", a.editor.tags)
+	if !slices.Equal(a.editor.tags, []string{"AI"}) || !slices.Equal(a.sig.editorTags.Peek(), []string{"AI"}) {
+		t.Fatalf("expected tags [AI] after clicking suggestion, got model=%v sig=%v", a.editor.tags, a.sig.editorTags.Peek())
+	}
+	if a.sig.editorRev.Peek() != revBefore {
+		t.Fatalf("expected tag edit to update editorTags signal without bumping coarse editorRev")
 	}
 	if tt.HasText("+ AI") {
 		t.Fatalf("expected '+ AI' suggestion to disappear once selected")
@@ -226,6 +230,59 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 	}
 	if _, ok := tt.Find("del-tag-jp"); !ok {
 		t.Fatalf("expected delete chip button 'del-tag-jp' in edit mode")
+	}
+
+	assertGraphHealthy(t, tt)
+}
+
+// Tests mounting chipsTagInput as a standalone MyGo 1.0 component without *app, verifying click-to-focus, disabled state, and graph health.
+func TestChipsTagInput_StandaloneComponent(t *testing.T) {
+	tags := ui.NewSignalFunc([]string{"HK"}, slices.Equal)
+	disabled := ui.NewSignal(false)
+	known := ui.NewSignalFunc([]string{"HK", "AI", "Media"}, slices.Equal)
+
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			chipsTagInput(chipsTagInputProps{
+				Key:                 "standalone-tags",
+				Label:               func() string { return "Tags" },
+				Tags:                tags,
+				Placeholder:         func() string { return "Add tag" },
+				DisabledPlaceholder: func() string { return "Unavailable" },
+				Disabled:            disabled.Get,
+				Suggestions:         known.Get,
+			})
+		})
+	}, 420, 260)
+	tt.Frame()
+
+	// Focus inline input by label and add tags via Enter, comma, and suggestion click.
+	if err := tt.Click("Tags"); err != nil {
+		t.Fatalf("click 'Tags': %v", err)
+	}
+	tt.Type("US")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !slices.Equal(tags.Peek(), []string{"HK", "US"}) {
+		t.Fatalf("expected [HK US] after Enter, got %v", tags.Peek())
+	}
+
+	if err := tt.Click("+ AI"); err != nil {
+		t.Fatalf("click '+ AI': %v", err)
+	}
+	tt.Frame()
+	if !slices.Equal(tags.Peek(), []string{"HK", "US", "AI"}) {
+		t.Fatalf("expected [HK US AI] after suggestion click, got %v", tags.Peek())
+	}
+
+	// Disabling hides delete buttons and suggestion chips.
+	disabled.Set(true)
+	tt.Frame()
+	if _, ok := tt.Find("del-tag-HK"); ok {
+		t.Fatalf("expected delete button hidden when disabled")
+	}
+	if tt.HasText("+ Media") {
+		t.Fatalf("expected suggestions hidden when disabled")
 	}
 
 	assertGraphHealthy(t, tt)

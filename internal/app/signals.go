@@ -151,7 +151,9 @@ type uiSignals struct {
 	ruleEditorFullDomains   *ui.Signal[string]
 	ruleEditorCIDRs         *ui.Signal[string]
 	ruleEditorKeywords      *ui.Signal[string]
+	ruleEditorGeoSites      *ui.Signal[[]string]
 	ruleEditorGeoSiteQuery  *ui.Signal[string]
+	ruleEditorGeoIPs        *ui.Signal[[]string]
 	ruleEditorGeoIPQuery    *ui.Signal[string]
 
 	// Node Editor drawer & Import/Delete dialogs UI state
@@ -160,6 +162,7 @@ type uiSignals struct {
 	editorErr           *ui.Signal[string]
 	editorTab           *ui.Signal[int]
 	editorName          *ui.Signal[string]
+	editorTags          *ui.Signal[[]string]
 	editorTagsQuery     *ui.Signal[string]
 	editorAutoStart     *ui.Signal[bool]
 	editorProtoName     *ui.Signal[string]
@@ -412,7 +415,9 @@ func (a *app) initSignals() {
 		ruleEditorFullDomains:   ui.NewSignal(a.ruleEditor.fullDomainsInput),
 		ruleEditorCIDRs:         ui.NewSignal(a.ruleEditor.cidrsInput),
 		ruleEditorKeywords:      ui.NewSignal(a.ruleEditor.keywordsInput),
+		ruleEditorGeoSites:      ui.NewSignalFunc(slices.Clone(a.ruleEditor.geosites), slices.Equal),
 		ruleEditorGeoSiteQuery:  ui.NewSignal(a.ruleEditor.geositeQuery),
+		ruleEditorGeoIPs:        ui.NewSignalFunc(slices.Clone(a.ruleEditor.geoips), slices.Equal),
 		ruleEditorGeoIPQuery:    ui.NewSignal(a.ruleEditor.geoipQuery),
 
 		editorOpen:          ui.NewSignal(a.editor.open),
@@ -420,6 +425,7 @@ func (a *app) initSignals() {
 		editorErr:           ui.NewSignal(""),
 		editorTab:           ui.NewSignal(0),
 		editorName:          ui.NewSignal(""),
+		editorTags:          ui.NewSignalFunc([]string(nil), slices.Equal),
 		editorTagsQuery:     ui.NewSignal(""),
 		editorAutoStart:     ui.NewSignal(false),
 		editorProtoName:     ui.NewSignal("NaiveProxy"),
@@ -878,7 +884,9 @@ func (a *app) syncRuleEditorSignals() {
 	a.sig.ruleEditorFullDomains.Set(a.ruleEditor.fullDomainsInput)
 	a.sig.ruleEditorCIDRs.Set(a.ruleEditor.cidrsInput)
 	a.sig.ruleEditorKeywords.Set(a.ruleEditor.keywordsInput)
+	a.sig.ruleEditorGeoSites.Set(slices.Clone(a.ruleEditor.geosites))
 	a.sig.ruleEditorGeoSiteQuery.Set(a.ruleEditor.geositeQuery)
+	a.sig.ruleEditorGeoIPs.Set(slices.Clone(a.ruleEditor.geoips))
 	a.sig.ruleEditorGeoIPQuery.Set(a.ruleEditor.geoipQuery)
 	bumpRev(a.sig.ruleEditorRev)
 }

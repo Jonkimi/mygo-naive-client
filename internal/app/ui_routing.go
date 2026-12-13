@@ -45,289 +45,64 @@ func parseLines(text string) []string {
 	return out
 }
 
-func parseCommaOrLines(text string) []string {
-	var out []string
-	repl := strings.ReplaceAll(text, "\n", ",")
-	repl = strings.ReplaceAll(repl, "，", ",")
-	parts := strings.Split(repl, ",")
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
+func (a *app) renderGeoChipsTagField(
+	key string,
+	labelFn func() string,
+	tagsSig *ui.Signal[[]string],
+	tagsPtr *[]string,
+	querySig *ui.Signal[string],
+	queryPtr *string,
+	placeholderFn func() string,
+	allKnownTagsFn func() []string,
+) {
+	availableFn := func() []string {
+		_ = a.sig.geoDataReady.Get()
+		_ = a.sig.coreVersionsRev.Get()
+		return allKnownTagsFn()
 	}
-	return out
-}
-
-func addTag(tags *[]string, tag string) {
-	tag = strings.TrimSpace(tag)
-	tag = strings.TrimPrefix(tag, "#")
-	if tag == "" {
-		return
-	}
-	for _, t := range *tags {
-		if strings.EqualFold(t, tag) {
-			return
-		}
-	}
-	*tags = append(*tags, tag)
-}
-
-func filterSuggestedTags(allTags []string, currentTags []string, query string, maxSuggestions int) []string {
-	existingMap := make(map[string]bool)
-	for _, t := range currentTags {
-		existingMap[strings.ToLower(strings.TrimSpace(t))] = true
-	}
-
-	query = strings.ToLower(strings.TrimSpace(query))
-	var matches []string
-
-	if query != "" {
-		var prefixMatches []string
-		var containsMatches []string
-		for _, t := range allTags {
-			cleanTag := strings.TrimSpace(t)
-			if cleanTag == "" || existingMap[strings.ToLower(cleanTag)] {
-				continue
-			}
-			tLower := strings.ToLower(cleanTag)
-			if strings.HasPrefix(tLower, query) {
-				prefixMatches = append(prefixMatches, cleanTag)
-			} else if strings.Contains(tLower, query) {
-				containsMatches = append(containsMatches, cleanTag)
-			}
-		}
-		matches = append(prefixMatches, containsMatches...)
-		if len(matches) > maxSuggestions {
-			matches = matches[:maxSuggestions]
-		}
-		return matches
-	}
-
-	for _, t := range allTags {
-		cleanTag := strings.TrimSpace(t)
-		if cleanTag == "" || existingMap[strings.ToLower(cleanTag)] {
-			continue
-		}
-		matches = append(matches, cleanTag)
-		if len(matches) >= maxSuggestions {
-			break
-		}
-	}
-	return matches
-}
-
-type chipsTagInputSpec struct {
-	key            string
-	labelFn        func() string
-	tagsPtr        *[]string
-	querySig       *ui.Signal[string]
-	queryPtr       *string
-	revSig         *ui.Signal[uint64]
-	placeholderFn  func() string
-	allKnownTagsFn func() []string
-	isGeoData      bool
-}
-
-func (a *app) renderChipsTagInput(spec chipsTagInputSpec) {
-	tagsMemo := ui.NewMemoFunc(func() []string {
-		_ = spec.revSig.Get()
-		out := make([]string, len(*spec.tagsPtr))
-		copy(out, *spec.tagsPtr)
-		return out
-	}, nil)
-
-	knownMemo := ui.NewMemoFunc(func() []string {
-		if spec.isGeoData {
-			_ = a.sig.geoDataReady.Get()
-			_ = a.sig.coreVersionsRev.Get()
-		} else {
-			_ = a.sig.services.Get()
-			_ = a.sig.routingRules.Get()
-			_ = a.sig.routingFinal.Get()
-		}
-		if spec.allKnownTagsFn == nil {
-			return nil
-		}
-		return spec.allKnownTagsFn()
-	}, nil)
-
-	isDisabledMemo := ui.NewMemo(func() bool {
-		return spec.isGeoData && len(knownMemo.Get()) == 0
+	isMissing := ui.NewMemo(func() bool {
+		return len(availableFn()) == 0
 	})
 
-	suggestionsMemo := ui.NewMemoFunc(func() []string {
-		if isDisabledMemo.Get() {
-			return nil
-		}
-		return filterSuggestedTags(knownMemo.Get(), tagsMemo.Get(), spec.querySig.Get(), 7)
-	}, nil)
-
-	commitQuery := func() {
-		if isDisabledMemo.Peek() {
-			return
-		}
-		q := strings.TrimSpace(spec.querySig.Peek())
-		if q == "" {
-			return
-		}
-		for _, pt := range parseCommaOrLines(q) {
-			addTag(spec.tagsPtr, pt)
-		}
-		*spec.queryPtr = ""
-		spec.querySig.Set("")
-		bumpRev(spec.revSig)
-	}
-
 	ui.Column().Style(s.Gap(dsSpaceSM)).Children(func() {
-		// Label row with count
-		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
-			dsFieldLabel(spec.labelFn)
-			ui.Show(func() bool { return len(tagsMemo.Get()) > 0 }, func() {
-				tagPill(func() string { return fmt.Sprintf("%d", len(tagsMemo.Get())) }, pal.accentText, pal.accentBg)
-			})
+		chipsTagInput(chipsTagInputProps{
+			Key:                 key,
+			Label:               labelFn,
+			Tags:                tagsSig,
+			Query:               querySig,
+			Placeholder:         placeholderFn,
+			DisabledPlaceholder: locales.GeodataStatusMissing,
+			Disabled:            isMissing.Get,
+			Suggestions:         availableFn,
+			OnTagsChange:        func(tags []string) { *tagsPtr = tags },
+			OnQueryChange:       func(q string) { *queryPtr = q },
 		})
 
-		// Container box mimicking a chip-input field
-		ui.Row().Key(spec.key+"-container").Style(
-			s.Align(s.Center), s.Gap(dsSpaceSM), s.Wrap(true),
-			s.Padding(dsSpaceSM, dsSpaceMD, dsSpaceSM, dsSpaceMD), s.Radius(dsRadiusSM),
-			s.BorderWidth(1),
-			s.Dynamic(func() s.Attr {
-				if isDisabledMemo.Get() {
-					return s.Of(
-						s.Background(pal.elevated.Alpha(0.4)),
-						s.BorderColor(pal.borderSubtle.Alpha(0.4)),
-						s.Opacity(0.65),
-					)
-				}
-				return s.Of(
-					s.Background(pal.surface),
-					s.BorderColor(pal.borderSubtle),
-					s.Opacity(1),
-				)
-			}),
-		).Children(func() {
-			// Render existing tags as chips
-			ui.For(tagsMemo, func(t string) string { return t }, func(tagVal string) {
-				ui.Row().Key(fmt.Sprintf("%s-pill-%s", spec.key, tagVal)).Style(
-					s.Align(s.Center), s.Gap(4),
-					s.PaddingX(6), s.PaddingY(2), s.Radius(4),
-					s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
-				).Children(func() {
-					ui.Text(tagVal).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					ui.Show(func() bool { return !isDisabledMemo.Get() }, func() {
-						ui.ButtonBase().
-							Key(fmt.Sprintf("%s-del-%s", spec.key, tagVal)).
-							Label("del-tag-"+tagVal).
-							Style(s.Radius(999), s.PaddingX(2), s.Background(s.Transparent), s.Hover(s.Background(pal.borderSubtle))).
-							OnClick(func() {
-								var newTags []string
-								for _, elem := range *spec.tagsPtr {
-									if elem != tagVal {
-										newTags = append(newTags, elem)
-									}
-								}
-								*spec.tagsPtr = newTags
-								bumpRev(spec.revSig)
-							}).
-							Children(func() {
-								ui.Text("×").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
-							})
-					})
-				})
-			})
-
-			// Inline text input to type and add new tag
-			inp := ui.TextInput(spec.querySig).
-				Placeholder(func() string {
-					if isDisabledMemo.Get() {
-						return locales.GeodataStatusMissing()
-					}
-					return spec.placeholderFn()
-				}).
-				ReadOnly(isDisabledMemo.Get).
-				OnSubmit(commitQuery).
-				OnTextKey(func(k ui.TextKey) bool {
-					if isDisabledMemo.Peek() {
-						return false
-					}
-					if k.Key == ui.KeyBackspace && k.Mods == 0 && k.Text() == "" && len(*spec.tagsPtr) > 0 {
-						*spec.tagsPtr = (*spec.tagsPtr)[:len(*spec.tagsPtr)-1]
-						bumpRev(spec.revSig)
-						return true
-					}
-					return false
-				})
-			inp.Key(spec.key+"-input").
-				Label(spec.labelFn).
-				Disabled(isDisabledMemo.Get).
+		ui.Show(isMissing.Get, func() {
+			ui.ButtonBase().
+				Key(key+"-guide-download").
 				Style(
-					s.MinHeight(22), s.Height(22), s.Padding(2, 4), s.Radius(dsRadiusXS),
-					s.FontSize(dsFontBody), s.Grow(1), s.MinWidth(100),
-					s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent),
+					s.Radius(dsRadiusSM), s.PaddingX(10), s.PaddingY(5),
+					s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.amber.Alpha(0.3)),
 				).
-				OnChange(func() {
-					q := spec.querySig.Peek()
-					*spec.queryPtr = q
-					if !isDisabledMemo.Peek() && (strings.Contains(q, ",") || strings.Contains(q, "，") || strings.Contains(q, "\n")) {
-						for _, pt := range parseCommaOrLines(q) {
-							addTag(spec.tagsPtr, pt)
-						}
-						*spec.queryPtr = ""
-						spec.querySig.Set("")
-						bumpRev(spec.revSig)
+				OnClick(func() {
+					if !a.updatingGeoData {
+						a.triggerUpdateGeoData()
 					}
-				})
-		})
-
-		// Suggestions or download guidance
-		if spec.isGeoData {
-			ui.Show(isDisabledMemo.Get, func() {
-				ui.ButtonBase().
-					Key(spec.key+"-guide-download").
-					Style(
-						s.Radius(dsRadiusSM), s.PaddingX(10), s.PaddingY(5),
-						s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.amber.Alpha(0.3)),
-					).
-					OnClick(func() {
-						if !a.updatingGeoData {
-							a.triggerUpdateGeoData()
-						}
-					}).
-					Children(func() {
-						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceXS)).Children(func() {
-							ui.Icon(iconDownload).Style(s.Width(12), s.Height(12), s.TextColor(pal.amberText))
-							ui.Text(func() string {
-								_ = a.sig.coreVersionsRev.Get()
-								cat := locales.Current()
-								if a.updatingGeoData {
-									return cat.GeodataDownloading()
-								}
-								return cat.GeodataDownloadGuide()
-							}).Style(s.FontSize(dsFontCaption), s.TextColor(pal.amberText))
-						})
+				}).
+				Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceXS)).Children(func() {
+						ui.Icon(iconDownload).Style(s.Width(12), s.Height(12), s.TextColor(pal.amberText))
+						ui.Text(func() string {
+							_ = a.sig.coreVersionsRev.Get()
+							cat := locales.Current()
+							if a.updatingGeoData {
+								return cat.GeodataDownloading()
+							}
+							return cat.GeodataDownloadGuide()
+						}).Style(s.FontSize(dsFontCaption), s.TextColor(pal.amberText))
 					})
-			})
-		}
-
-		ui.Show(func() bool { return !isDisabledMemo.Get() && len(suggestionsMemo.Get()) > 0 }, func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-				ui.For(suggestionsMemo, func(sug string) string { return sug }, func(sugTag string) {
-					ui.ButtonBase().
-						Key(fmt.Sprintf("%s-sug-%s", spec.key, sugTag)).
-						Style(s.Radius(4), s.PaddingX(6), s.PaddingY(2), s.Background(pal.elevated), s.Hover(s.Background(pal.accentBg))).
-						OnClick(func() {
-							addTag(spec.tagsPtr, sugTag)
-							*spec.queryPtr = ""
-							spec.querySig.Set("")
-							bumpRev(spec.revSig)
-						}).
-						Children(func() {
-							ui.Text("+ "+sugTag).Style(s.FontSize(11), s.TextColor(pal.accentText))
-						})
 				})
-			})
 		})
 	})
 }
@@ -1851,28 +1626,26 @@ func (a *app) renderRuleEditorDrawer() {
 								}).Key("rule-criteria-tabs")
 							})
 							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() == 0 }, func() {
-								a.renderChipsTagInput(chipsTagInputSpec{
-									key:            "rule-set-geosite",
-									labelFn:        locales.RuleGeoSiteLabel,
-									tagsPtr:        &a.ruleEditor.geosites,
-									querySig:       a.sig.ruleEditorGeoSiteQuery,
-									queryPtr:       &a.ruleEditor.geositeQuery,
-									revSig:         a.sig.ruleEditorRev,
-									placeholderFn:  locales.RuleGeoSiteHint,
-									allKnownTagsFn: a.availableGeoSiteTags,
-									isGeoData:      true,
-								})
-								a.renderChipsTagInput(chipsTagInputSpec{
-									key:            "rule-set-geoip",
-									labelFn:        locales.RuleGeoIPLabel,
-									tagsPtr:        &a.ruleEditor.geoips,
-									querySig:       a.sig.ruleEditorGeoIPQuery,
-									queryPtr:       &a.ruleEditor.geoipQuery,
-									revSig:         a.sig.ruleEditorRev,
-									placeholderFn:  locales.RuleGeoIPHint,
-									allKnownTagsFn: a.availableGeoIPTags,
-									isGeoData:      true,
-								})
+								a.renderGeoChipsTagField(
+									"rule-set-geosite",
+									locales.RuleGeoSiteLabel,
+									a.sig.ruleEditorGeoSites,
+									&a.ruleEditor.geosites,
+									a.sig.ruleEditorGeoSiteQuery,
+									&a.ruleEditor.geositeQuery,
+									locales.RuleGeoSiteHint,
+									a.availableGeoSiteTags,
+								)
+								a.renderGeoChipsTagField(
+									"rule-set-geoip",
+									locales.RuleGeoIPLabel,
+									a.sig.ruleEditorGeoIPs,
+									&a.ruleEditor.geoips,
+									a.sig.ruleEditorGeoIPQuery,
+									&a.ruleEditor.geoipQuery,
+									locales.RuleGeoIPHint,
+									a.availableGeoIPTags,
+								)
 							})
 							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() != 0 }, func() {
 								labeledTextArea(

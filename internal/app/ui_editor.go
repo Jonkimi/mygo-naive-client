@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -138,6 +139,7 @@ func (a *app) syncEditorSignals() {
 	a.sig.editorErr.Set(a.editor.errText)
 	a.sig.editorTab.Set(a.editor.tab)
 	a.sig.editorName.Set(a.editor.name)
+	a.sig.editorTags.Set(slices.Clone(a.editor.tags))
 	a.sig.editorTagsQuery.Set(a.editor.tagsQuery)
 	a.sig.editorAutoStart.Set(a.editor.autoStart)
 	if a.editor.protoIndex >= 0 && a.editor.protoIndex < len(editorProtocolNames) {
@@ -1054,15 +1056,20 @@ func (a *app) renderEditorIdentityCard() {
 	editorSectionCard(func() {
 		labeledInput("inp-name", locales.NodeNameLabel, a.sig.editorName, "HK-01").
 			OnChange(func() { a.editor.name = a.sig.editorName.Peek() })
-		a.renderChipsTagInput(chipsTagInputSpec{
-			key:            "inp-tags",
-			labelFn:        locales.TagsLabel,
-			tagsPtr:        &a.editor.tags,
-			querySig:       a.sig.editorTagsQuery,
-			queryPtr:       &a.editor.tagsQuery,
-			revSig:         a.sig.editorRev,
-			placeholderFn:  locales.TagsHint,
-			allKnownTagsFn: a.allKnownNodeEditorTags,
+		chipsTagInput(chipsTagInputProps{
+			Key:         "inp-tags",
+			Label:       locales.TagsLabel,
+			Tags:        a.sig.editorTags,
+			Query:       a.sig.editorTagsQuery,
+			Placeholder: locales.TagsHint,
+			Suggestions: func() []string {
+				_ = a.sig.services.Get()
+				_ = a.sig.routingRules.Get()
+				_ = a.sig.routingFinal.Get()
+				return a.allKnownNodeEditorTags()
+			},
+			OnTagsChange:  func(tags []string) { a.editor.tags = tags },
+			OnQueryChange: func(q string) { a.editor.tagsQuery = q },
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 			switchRow("editor-autostart", locales.EditorAutoStartDesc, a.sig.editorAutoStart, func() {

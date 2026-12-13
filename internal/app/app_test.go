@@ -2405,6 +2405,7 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	// Verify tag input cannot be modified when geodata is missing
 	a.ruleEditor.geosites = []string{"cn"}
 	a.ruleEditor.geositeQuery = "apple,"
+	a.syncRuleEditorSignals()
 	tt.Frame()
 	// Should not have parsed "apple," into tags because input is disabled
 	if len(a.ruleEditor.geosites) != 1 || a.ruleEditor.geosites[0] != "cn" {
@@ -2417,6 +2418,7 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	// Reset ruleEditor state before proceeding
 	a.ruleEditor.geosites = nil
 	a.ruleEditor.geositeQuery = ""
+	a.syncRuleEditorSignals()
 	tt.Frame()
 
 	// Now simulate ruleset loaded with real parsed tags from files
