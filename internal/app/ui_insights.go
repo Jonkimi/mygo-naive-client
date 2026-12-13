@@ -26,9 +26,9 @@ type insightsActiveConnsState struct {
 
 func (a *app) renderInsightsPage() {
 	activeConnsMemo := ui.NewMemoFunc(func() insightsActiveConnsState {
-		sub := a.sig.insightsSubTab.Get()
-		_ = a.sig.insightsConnsPaused.Get()
-		_ = a.sig.insightsRev.Get()
+		sub := a.insights.subTab.Get()
+		_ = a.insights.connsPaused.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
 		if sub != 2 {
 			return insightsActiveConnsState{}
@@ -63,34 +63,34 @@ func (a *app) renderInsightsPage() {
 					{LabelFn: locales.InsightsTabTraffic, A11yLabel: "insights-tab-traffic"},
 					{LabelFn: locales.InsightsTabConnections, A11yLabel: "insights-tab-connections"},
 				}
-				segmentedOptions(a.sig.insightsSubTab, subTabOpts, func() {
-					sub := a.sig.insightsSubTab.Peek()
+				segmentedOptions(a.insights.subTab, subTabOpts, func() {
+					sub := a.insights.subTab.Peek()
 					a.setInsightsSubTab(sub)
-					if sub == 2 && a.insightsConnsScroll != nil {
-						a.insightsConnsScroll.ScrollTo(0, 0)
+					if sub == 2 && a.insights.connsScroll != nil {
+						a.insights.connsScroll.ScrollTo(0, 0)
 					}
 				}).Key("insights-subtab-ctrl")
 
-				ui.DynamicOn(a.sig.insightsSubTab.Get, func(sub int) {
+				ui.DynamicOn(a.insights.subTab.Get, func(sub int) {
 					switch sub {
 					case 0:
 						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
-							ui.Show(a.sig.blockerEnabled.Get, func() {
+							ui.Show(a.insights.blockerEnabled.Get, func() {
 								statusDot(pal.green)
 							})
-							ui.Show(func() bool { return !a.sig.blockerEnabled.Get() }, func() {
+							ui.Show(func() bool { return !a.insights.blockerEnabled.Get() }, func() {
 								hollowStatusDot(pal.textDim.Alpha(0.5))
 							})
 							ui.Text(func() string {
 								cat := locales.Current()
-								if a.sig.blockerEnabled.Get() {
+								if a.insights.blockerEnabled.Get() {
 									return cat.InsightsProtectionActive()
 								}
 								return cat.InsightsProtectionPaused()
 							}).Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
 							ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
 							ui.Text(func() string {
-								_ = a.sig.insightsRev.Get()
+								_ = a.insights.rev.Get()
 								activeRules := 0
 								if a.blocker != nil {
 									activeRules = a.blocker.RuleCount()
@@ -100,9 +100,9 @@ func (a *app) renderInsightsPage() {
 						})
 					case 1:
 						ui.Text(func() string {
-							_ = a.sig.insightsTrafficRange.Get()
+							_ = a.insights.trafficRange.Get()
 							_ = a.sig.telemetryRev.Get()
-							_ = a.sig.insightsRev.Get()
+							_ = a.insights.rev.Get()
 							rangeDays, rangeLabel := a.insightsTrafficRangeSpec()
 							var totalBytes uint64
 							if a.traffic != nil {
@@ -113,13 +113,13 @@ func (a *app) renderInsightsPage() {
 						}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 					case 2:
 						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
-							ui.Show(a.sig.insightsConnsPaused.Get, func() {
+							ui.Show(a.insights.connsPaused.Get, func() {
 								statusDot(pal.amber)
 								ui.Text(func() string {
 									return locales.InsightsConnsHeaderPaused(len(activeConnsMemo.Get().snaps))
 								}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.amberText), s.NoWrap(true))
 							})
-							ui.Show(func() bool { return !a.sig.insightsConnsPaused.Get() }, func() {
+							ui.Show(func() bool { return !a.insights.connsPaused.Get() }, func() {
 								ui.Show(func() bool { return len(activeConnsMemo.Get().snaps) > 0 }, func() {
 									statusDot(pal.green)
 								})
@@ -136,7 +136,7 @@ func (a *app) renderInsightsPage() {
 				})
 			})
 		}, func() {
-			ui.DynamicOn(a.sig.insightsSubTab.Get, func(sub int) {
+			ui.DynamicOn(a.insights.subTab.Get, func(sub int) {
 				switch sub {
 				case 0:
 					// Security & Blocking Action Controls
@@ -144,7 +144,7 @@ func (a *app) renderInsightsPage() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 							ui.Text(locales.InsightsProtectionShort).
 								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
-							ui.Switch(a.sig.blockerEnabled, "").
+							ui.Switch(a.insights.blockerEnabled, "").
 								Key("btn-toggle-blocker").
 								Label("btn-toggle-blocker").
 								Tooltip(locales.InsightsToggleProtectionTooltip).
@@ -158,7 +158,7 @@ func (a *app) renderInsightsPage() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
 							ui.Text(locales.InsightsBuiltinAdsShort).
 								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
-							ui.Switch(a.sig.blockerBlockAds, "").
+							ui.Switch(a.insights.blockerBlockAds, "").
 								Key("btn-toggle-ads").
 								Label("btn-toggle-ads").
 								Tooltip(locales.InsightsToggleAdsTooltip).
@@ -172,7 +172,7 @@ func (a *app) renderInsightsPage() {
 							Label("btn-manage-rules").
 							Tooltip(locales.InsightsManageRulesTooltip).
 							OnClick(func() {
-								a.setInsightsShowManageRules(!a.sig.insightsShowManageRules.Peek())
+								a.setInsightsShowManageRules(!a.insights.showManageRules.Peek())
 							})
 					})
 				case 1:
@@ -183,23 +183,21 @@ func (a *app) renderInsightsPage() {
 						{LabelFn: locales.DashboardAppsRange30d, A11yLabel: "insights-traffic-range-30d"},
 					}
 					ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
-						segmentedOptions(a.sig.insightsTrafficRange, rangeOpts, func() {
-							a.insightsTrafficRange = a.sig.insightsTrafficRange.Peek()
-						}).Key("insights-traffic-range-ctrl")
+						segmentedOptions(a.insights.trafficRange, rangeOpts, nil).Key("insights-traffic-range-ctrl")
 					})
 				case 2:
 					// Active Connections Actions: Pause/Resume + Close All
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
 						quietToolbarButtonReactive(
 							func() *ui.SVG {
-								if a.sig.insightsConnsPaused.Get() {
+								if a.insights.connsPaused.Get() {
 									return iconPlay
 								}
 								return iconStop
 							},
 							func() string {
 								cat := locales.Current()
-								if a.sig.insightsConnsPaused.Get() {
+								if a.insights.connsPaused.Get() {
 									return cat.LogsActionResume()
 								}
 								return cat.LogsActionPause()
@@ -230,7 +228,7 @@ func (a *app) renderInsightsPage() {
 			})
 		})
 
-		ui.DynamicOn(a.sig.insightsSubTab.Get, func(sub int) {
+		ui.DynamicOn(a.insights.subTab.Get, func(sub int) {
 			switch sub {
 			case 0:
 				// Scrollable Security & Blocking content
@@ -260,7 +258,7 @@ func (a *app) renderInsightsKPICards() {
 		activeRules  int
 	}
 	kpiMemo := ui.NewMemo(func() kpiSnap {
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
 		var q, b int64
 		rules := 0
@@ -326,7 +324,7 @@ func (a *app) renderInsightsTrendChart() {
 		total24h int64
 	}
 	trendMemo := ui.NewMemoFunc(func() trendSnap {
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
 		buckets := a.blocker.Logger().Get24HourlyBuckets(time.Now())
 		var maxVal int64 = 1
@@ -494,13 +492,13 @@ func (a *app) renderInsightsTopDomains() {
 	}
 
 	topBlockedMemo := ui.NewMemoFunc(func() []blocker.TopDomainItem {
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
 		return a.blocker.Logger().GetTopBlocked(10)
 	}, nil)
 
 	topAllowedMemo := ui.NewMemoFunc(func() []blocker.TopDomainItem {
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
 		return a.blocker.Logger().GetTopAllowed(10)
 	}, nil)
@@ -619,10 +617,6 @@ func (a *app) renderInsightsQueryLogs() {
 		return
 	}
 
-	ui.Watch(a.sig.insightsSearch.Get, func(q, _ string) {
-		a.insightsSearch = q
-	})
-
 	filterKeys := []string{"", "blocked", "allowed"}
 	filterToIdx := func(f string) int {
 		for i, k := range filterKeys {
@@ -632,8 +626,8 @@ func (a *app) renderInsightsQueryLogs() {
 		}
 		return 0
 	}
-	filterIdxSig := ui.NewSignal(filterToIdx(a.sig.insightsFilter.Peek()))
-	ui.Watch(a.sig.insightsFilter.Get, func(f, _ string) {
+	filterIdxSig := ui.NewSignal(filterToIdx(a.insights.filter.Peek()))
+	ui.Watch(a.insights.filter.Get, func(f, _ string) {
 		idx := filterToIdx(f)
 		if filterIdxSig.Peek() != idx {
 			filterIdxSig.Set(idx)
@@ -645,10 +639,10 @@ func (a *app) renderInsightsQueryLogs() {
 		totalCount int
 	}
 	logsMemo := ui.NewMemoFunc(func() queryLogsSnap {
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
-		filt := a.sig.insightsFilter.Get()
-		search := a.sig.insightsSearch.Get()
+		filt := a.insights.filter.Get()
+		search := a.insights.search.Get()
 		entries, total := a.blocker.Logger().GetFoldedEntries(filt, search, 30)
 		return queryLogsSnap{filtered: entries, totalCount: total}
 	}, nil)
@@ -670,7 +664,7 @@ func (a *app) renderInsightsQueryLogs() {
 			})
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-				ui.SearchField(a.sig.insightsSearch).
+				ui.SearchField(a.insights.search).
 					Placeholder(locales.InsightsSearchPlaceholder).
 					Key("input-search-query-logs").
 					Label(locales.InsightsSearchPlaceholder).
@@ -684,8 +678,7 @@ func (a *app) renderInsightsQueryLogs() {
 				compactSegmentedOptions(filterIdxSig, filterOpts, func() {
 					idx := filterIdxSig.Peek()
 					if idx >= 0 && idx < len(filterKeys) {
-						a.insightsFilter = filterKeys[idx]
-						a.sig.insightsFilter.Set(filterKeys[idx])
+						a.insights.filter.Set(filterKeys[idx])
 					}
 				}).Key("insights-log-filter-ctrl")
 			})
@@ -892,56 +885,40 @@ func (a *app) renderInsightsQueryLogs() {
 }
 
 func (a *app) renderInsightsManageRulesDrawer() {
-	ui.Show(a.sig.insightsShowManageRules.Get, func() {
+	ui.Show(a.insights.showManageRules.Get, func() {
 		ui.Overlay(func() {
-			if a.insightsRulesScroll == nil {
-				a.insightsRulesScroll = ui.NewScrollState()
-			}
-
 			allowMemo := ui.NewMemoFunc(func() []string {
-				_ = a.sig.insightsRev.Get()
+				_ = a.insights.rev.Get()
 				return append([]string(nil), a.state.BlockerAllowlist...)
 			}, nil)
 			denyMemo := ui.NewMemoFunc(func() []string {
-				_ = a.sig.insightsRev.Get()
+				_ = a.insights.rev.Get()
 				return append([]string(nil), a.state.BlockerDenylist...)
 			}, nil)
 			subsMemo := ui.NewMemoFunc(func() []string {
-				_ = a.sig.insightsRev.Get()
+				_ = a.insights.rev.Get()
 				return append([]string(nil), a.state.BlockerSubscriptions...)
 			}, nil)
 
 			submitAllow := func() {
-				d := strings.TrimSpace(a.sig.blockerAllowlistInput.Peek())
-				if d == "" {
-					d = strings.TrimSpace(a.blockerAllowlistInput)
-				}
+				d := strings.TrimSpace(a.insights.allowlistInput.Peek())
 				if d != "" {
 					a.addBlockerAllowlist(d)
-					a.blockerAllowlistInput = ""
-					a.sig.blockerAllowlistInput.Set("")
+					a.insights.allowlistInput.Set("")
 				}
 			}
 			submitDeny := func() {
-				d := strings.TrimSpace(a.sig.blockerDenylistInput.Peek())
-				if d == "" {
-					d = strings.TrimSpace(a.blockerDenylistInput)
-				}
+				d := strings.TrimSpace(a.insights.denylistInput.Peek())
 				if d != "" {
 					a.addBlockerDenylist(d)
-					a.blockerDenylistInput = ""
-					a.sig.blockerDenylistInput.Set("")
+					a.insights.denylistInput.Set("")
 				}
 			}
 			submitSub := func() {
-				raw := strings.TrimSpace(a.sig.blockerSubscriptionInput.Peek())
-				if raw == "" {
-					raw = strings.TrimSpace(a.blockerSubscriptionInput)
-				}
+				raw := strings.TrimSpace(a.insights.subscriptionInput.Peek())
 				if raw != "" {
 					a.addBlockerSubscription(raw)
-					a.blockerSubscriptionInput = ""
-					a.sig.blockerSubscriptionInput.Set("")
+					a.insights.subscriptionInput.Set("")
 				}
 			}
 
@@ -966,7 +943,7 @@ func (a *app) renderInsightsManageRulesDrawer() {
 				})
 
 				// Scrollable drawer body
-				dsDrawerBody("insights-rules-scroll", a.insightsRulesScroll, func() {
+				dsDrawerBody("insights-rules-scroll", a.insights.rulesScroll, func() {
 					// 1. User Allowlist
 					editorSectionCard(func() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
@@ -979,12 +956,11 @@ func (a *app) renderInsightsManageRulesDrawer() {
 							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 
 						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-							allowInp := ui.TextInput(a.sig.blockerAllowlistInput).
+							allowInp := ui.TextInput(a.insights.allowlistInput).
 								Placeholder(locales.InsightsAllowlistPlaceholder).
 								OnSubmit(submitAllow)
 							allowInp.Key("input-add-allowlist").
-								Style(s.FontSize(12), s.Grow(1)).
-								OnChange(func() { a.blockerAllowlistInput = a.sig.blockerAllowlistInput.Peek() })
+								Style(s.FontSize(12), s.Grow(1))
 
 							primaryPillButton(nil, locales.InsightsActionAdd, pal.accent, false).
 								Key("btn-add-allowlist").
@@ -1026,12 +1002,11 @@ func (a *app) renderInsightsManageRulesDrawer() {
 							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 
 						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-							denyInp := ui.TextInput(a.sig.blockerDenylistInput).
+							denyInp := ui.TextInput(a.insights.denylistInput).
 								Placeholder(locales.InsightsDenylistPlaceholder).
 								OnSubmit(submitDeny)
 							denyInp.Key("input-add-denylist").
-								Style(s.FontSize(12), s.Grow(1)).
-								OnChange(func() { a.blockerDenylistInput = a.sig.blockerDenylistInput.Peek() })
+								Style(s.FontSize(12), s.Grow(1))
 
 							primaryPillButton(nil, locales.InsightsActionDenylist, pal.redFill, false).
 								Key("btn-add-denylist").
@@ -1073,12 +1048,11 @@ func (a *app) renderInsightsManageRulesDrawer() {
 							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 
 						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-							subInp := ui.TextInput(a.sig.blockerSubscriptionInput).
+							subInp := ui.TextInput(a.insights.subscriptionInput).
 								Placeholder(locales.InsightsSubscriptionsPlaceholder).
 								OnSubmit(submitSub)
 							subInp.Key("input-add-sub").
-								Style(s.FontSize(12), s.Grow(1)).
-								OnChange(func() { a.blockerSubscriptionInput = a.sig.blockerSubscriptionInput.Peek() })
+								Style(s.FontSize(12), s.Grow(1))
 
 							primaryPillButton(nil, locales.InsightsActionSubscribe, pal.accent, false).
 								Key("btn-add-sub").
@@ -1161,7 +1135,7 @@ func (a *app) renderInsightsFailures() {
 		display []telemetry.AggregatedFailure
 	}
 	failMemo := ui.NewMemoFunc(func() failuresSnap {
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.telemetryRev.Get()
 		list := a.failureMonitor.ListUnresolved()
 		total := len(list)
@@ -1197,7 +1171,7 @@ func (a *app) renderInsightsFailures() {
 					Style(s.Padding(3, 8, 3, 8), s.Radius(5), s.Background(s.Transparent), s.Hover(s.Background(pal.elevated))).
 					OnClick(func() {
 						a.failureMonitor.ResolveAll()
-						bumpRev(a.sig.insightsRev)
+						a.insights.bumpRev()
 					}).
 					Children(func() {
 						ui.Text("全部忽略").Style(s.FontSize(11), s.TextColor(pal.textMuted))
@@ -1244,7 +1218,7 @@ func (a *app) renderInsightsFailures() {
 							Style(s.Padding(4, 8, 4, 8), s.Radius(5), s.Background(s.Transparent), s.Hover(s.Background(pal.elevated))).
 							OnClick(func() {
 								a.failureMonitor.Resolve(target)
-								bumpRev(a.sig.insightsRev)
+								a.insights.bumpRev()
 							}).
 							Children(func() {
 								ui.Text("忽略").Style(s.FontSize(11), s.TextColor(pal.textMuted))

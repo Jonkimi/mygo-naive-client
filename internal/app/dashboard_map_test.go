@@ -550,8 +550,8 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 		t.Fatalf("click JP-Tokyo map anchor: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapKey != "JP-Tokyo" {
-		t.Fatalf("expected dashboardSelectedMapKey=JP-Tokyo, got %q", a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapKey.Peek() != "JP-Tokyo" {
+		t.Fatalf("expected dashboard selectedMapKey=JP-Tokyo, got %q", a.dashboard.selectedMapKey.Peek())
 	}
 
 	// Clear Filter resets map selection.
@@ -559,8 +559,8 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 		t.Fatalf("click Clear Filter: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapKey != "" {
-		t.Fatalf("expected Clear Filter to reset dashboardSelectedMapKey, got %q", a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapKey.Peek() != "" {
+		t.Fatalf("expected Clear Filter to reset dashboard selectedMapKey, got %q", a.dashboard.selectedMapKey.Peek())
 	}
 
 	// Clicking Local Origin bullseye selects local Direct filtering, and Clear Filter resets it.
@@ -568,15 +568,15 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 		t.Fatalf("click Local Origin bullseye: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapKey != dashboardMapOriginDirectKey {
-		t.Fatalf("expected Origin click to select %q, got %q", dashboardMapOriginDirectKey, a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapKey.Peek() != dashboardMapOriginDirectKey {
+		t.Fatalf("expected Origin click to select %q, got %q", dashboardMapOriginDirectKey, a.dashboard.selectedMapKey.Peek())
 	}
 	if err := tt.Click("btn-dash-clear-lane"); err != nil {
 		t.Fatalf("click Clear Filter after Origin selection: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapKey != "" {
-		t.Fatalf("expected Clear Filter to clear Origin selection, got %q", a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapKey.Peek() != "" {
+		t.Fatalf("expected Clear Filter to clear Origin selection, got %q", a.dashboard.selectedMapKey.Peek())
 	}
 
 	// Switch back to Routing Lanes view.
@@ -606,8 +606,8 @@ func TestDashboardMap_ExpandedPanoramicOverlayAndEscape(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !a.dashboardMapExpanded {
-		t.Fatalf("expected dashboardMapExpanded=true after clicking expand map")
+	if !a.dashboard.mapExpanded.Peek() {
+		t.Fatalf("expected dashboard mapExpanded=true after clicking expand map")
 	}
 
 	// Click individual unfolded Active Exits row inside the panoramic overlay.
@@ -615,15 +615,15 @@ func TestDashboardMap_ExpandedPanoramicOverlayAndEscape(t *testing.T) {
 		t.Fatalf("click active exit row in panoramic overlay: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapKey != "JP-Tokyo" || a.dashboardSelectedMapNodeID != "svc-jp" {
-		t.Fatalf("expected exit row click to select node svc-jp in cluster JP-Tokyo, got key=%q node=%q", a.dashboardSelectedMapKey, a.dashboardSelectedMapNodeID)
+	if a.dashboard.selectedMapKey.Peek() != "JP-Tokyo" || a.dashboard.selectedMapNodeID.Peek() != "svc-jp" {
+		t.Fatalf("expected exit row click to select node svc-jp in cluster JP-Tokyo, got key=%q node=%q", a.dashboard.selectedMapKey.Peek(), a.dashboard.selectedMapNodeID.Peek())
 	}
 
 	// Press Escape to dismiss panoramic overlay.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.dashboardMapExpanded {
+	if a.dashboard.mapExpanded.Peek() {
 		t.Fatalf("expected Escape to dismiss expanded map overlay")
 	}
 }
@@ -667,8 +667,8 @@ func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
 		t.Fatalf("click relayed exit row: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapNodeID != "svc-us-relay" || a.dashboardSelectedMapKey != "US-Los-Angeles" {
-		t.Fatalf("expected relay node selected, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapNodeID.Peek() != "svc-us-relay" || a.dashboard.selectedMapKey.Peek() != "US-Los-Angeles" {
+		t.Fatalf("expected relay node selected, got node=%q key=%q", a.dashboard.selectedMapNodeID.Peek(), a.dashboard.selectedMapKey.Peek())
 	}
 	relaySelectedImg := tt.Image()
 
@@ -677,8 +677,8 @@ func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
 		t.Fatalf("click direct exit row: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapNodeID != "svc-us-direct" || a.dashboardSelectedMapKey != "US-Los-Angeles" {
-		t.Fatalf("expected direct node selected, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapNodeID.Peek() != "svc-us-direct" || a.dashboard.selectedMapKey.Peek() != "US-Los-Angeles" {
+		t.Fatalf("expected direct node selected, got node=%q key=%q", a.dashboard.selectedMapNodeID.Peek(), a.dashboard.selectedMapKey.Peek())
 	}
 	directSelectedImg := tt.Image()
 
@@ -710,8 +710,8 @@ func TestDashboardMap_SelectActiveExitHighlightsSpecificPath(t *testing.T) {
 		t.Fatalf("re-click direct exit row to deselect: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedMapNodeID != "" || a.dashboardSelectedMapKey != "" {
-		t.Fatalf("expected re-click to clear selection, got node=%q key=%q", a.dashboardSelectedMapNodeID, a.dashboardSelectedMapKey)
+	if a.dashboard.selectedMapNodeID.Peek() != "" || a.dashboard.selectedMapKey.Peek() != "" {
+		t.Fatalf("expected re-click to clear selection, got node=%q key=%q", a.dashboard.selectedMapNodeID.Peek(), a.dashboard.selectedMapKey.Peek())
 	}
 	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected idle expanded map after deselect not to keep requesting frames")

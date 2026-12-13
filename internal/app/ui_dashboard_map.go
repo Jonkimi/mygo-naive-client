@@ -303,15 +303,17 @@ func (a *app) setDashboardTopologyView(view string) {
 		return
 	}
 	a.state.DashboardTopologyView = view
-	if a.sig.dashboardTopologyView != nil {
-		a.sig.dashboardTopologyView.Set(view)
+	if a.dashboard != nil {
+		a.dashboard.topologyView.Set(view)
 	}
 	if view == dashboardTopologyViewLanes {
 		a.setDashboardSelectedMap("", "")
 		a.setDashboardHoveredMap("", "")
 		a.setDashboardMapExpanded(false)
 		a.dashboardMapCam.reset()
-		bumpRev(a.sig.dashboardMapCamRev)
+		if a.dashboard != nil {
+			a.dashboard.bumpMapCam()
+		}
 	} else {
 		a.setDashboardSelectedLane("")
 		a.setDashboardLanesExpanded(false)
@@ -1063,12 +1065,12 @@ func (a *app) renderDashboardTrajectoryMap(
 	keyPrefix := "dash-map"
 	cache := &a.dashboardMapCanvas
 	cam := &a.dashboardMapCam
-	camRevSig := a.sig.dashboardMapCamRev
+	camRevSig := a.dashboard.mapCamRev
 	if expanded {
 		keyPrefix = "dash-map-exp"
 		cache = &a.dashboardExpandedMapCanvas
 		cam = &a.dashboardExpandedMapCam
-		camRevSig = a.sig.dashboardExpandedMapCamRev
+		camRevSig = a.dashboard.expandedMapCamRev
 	}
 
 	// Container holds the rasterized basemap bitmap + live arcs, plus declarative interactive node buttons on top.
@@ -1086,12 +1088,12 @@ func (a *app) renderDashboardTrajectoryMap(
 	// Repaint canvas whenever scene, selection, hover, camera, theme, or language changes.
 	ui.Effect(func() {
 		_ = sceneMemo.Get()
-		_ = a.sig.dashboardSelectedMapKey.Get()
-		_ = a.sig.dashboardSelectedMapNodeID.Get()
-		_ = a.sig.dashboardHoveredMapKey.Get()
-		_ = a.sig.dashboardHoveredMapNodeID.Get()
+		_ = a.dashboard.selectedMapKey.Get()
+		_ = a.dashboard.selectedMapNodeID.Get()
+		_ = a.dashboard.hoveredMapKey.Get()
+		_ = a.dashboard.hoveredMapNodeID.Get()
 		_ = camRevSig.Get()
-		_ = a.sig.dashboardMapExpanded.Get()
+		_ = a.dashboard.mapExpanded.Get()
 		_ = a.sig.language.Get()
 		_ = a.sig.appearance.Get()
 		container.Repaint()
@@ -1163,11 +1165,11 @@ func (a *app) renderDashboardTrajectoryMap(
 			return
 		}
 		localScene := sceneMemo.Peek()
-		selectedKey := a.sig.dashboardSelectedMapKey.Peek()
-		selectedNodeID := a.sig.dashboardSelectedMapNodeID.Peek()
-		hoveredKey := a.sig.dashboardHoveredMapKey.Peek()
-		hoveredNodeID := a.sig.dashboardHoveredMapNodeID.Peek()
-		mapExpanded := a.sig.dashboardMapExpanded.Peek()
+		selectedKey := a.dashboard.selectedMapKey.Peek()
+		selectedNodeID := a.dashboard.selectedMapNodeID.Peek()
+		hoveredKey := a.dashboard.hoveredMapKey.Peek()
+		hoveredNodeID := a.dashboard.hoveredMapNodeID.Peek()
+		mapExpanded := a.dashboard.mapExpanded.Peek()
 		reduceMotion := pt.ReduceMotion()
 		theme := pt.Theme()
 		isDark := theme != nil && theme.Dark
@@ -2043,7 +2045,7 @@ func (a *app) renderDashboardTrajectoryMap(
 
 	orderedClustersMemo := ui.NewMemoFunc(func() []dashboardMapCluster {
 		sc := sceneMemo.Get()
-		selKey := a.sig.dashboardSelectedMapKey.Get()
+		selKey := a.dashboard.selectedMapKey.Get()
 		ordered := make([]dashboardMapCluster, 0, len(sc.Clusters))
 		for _, cl := range sc.Clusters {
 			if cl.Key != selKey && cl.totalRate() <= 0 {
@@ -2207,12 +2209,12 @@ func (a *app) renderDashboardTrajectoryMap(
 					OnHover(func(in bool) {
 						if in {
 							a.setDashboardHoveredMap(dashboardMapOriginDirectKey, "")
-						} else if a.dashboardHoveredMapKey == dashboardMapOriginDirectKey {
+						} else if a.dashboard.hoveredMapKey.Peek() == dashboardMapOriginDirectKey {
 							a.setDashboardHoveredMap("", "")
 						}
 					}).
 					OnClick(func() {
-						if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
+						if a.dashboard.selectedMapKey.Peek() == dashboardMapOriginDirectKey {
 							a.setDashboardSelectedMap("", "")
 						} else {
 							a.setDashboardSelectedMap(dashboardMapOriginDirectKey, "")
@@ -2280,12 +2282,12 @@ func (a *app) renderDashboardTrajectoryMap(
 						OnHover(func(in bool) {
 							if in {
 								a.setDashboardHoveredMap(clKey, "")
-							} else if a.dashboardHoveredMapKey == clKey && a.dashboardHoveredMapNodeID == "" {
+							} else if a.dashboard.hoveredMapKey.Peek() == clKey && a.dashboard.hoveredMapNodeID.Peek() == "" {
 								a.setDashboardHoveredMap("", "")
 							}
 						}).
 						OnClick(func() {
-							if a.dashboardSelectedMapKey == clKey && a.dashboardSelectedMapNodeID == "" {
+							if a.dashboard.selectedMapKey.Peek() == clKey && a.dashboard.selectedMapNodeID.Peek() == "" {
 								a.setDashboardSelectedMap("", "")
 							} else {
 								a.setDashboardSelectedMap(clKey, "")
@@ -2360,8 +2362,8 @@ func (a *app) renderDashboardTrajectoryMap(
 				}
 				focusWin, hasFocusTarget := computeFocusPathMapWindow(
 					sceneMemo.Get(),
-					a.sig.dashboardSelectedMapKey.Get(),
-					a.sig.dashboardSelectedMapNodeID.Get(),
+					a.dashboard.selectedMapKey.Get(),
+					a.dashboard.selectedMapNodeID.Get(),
 					innerAspect,
 				)
 				if hasFocusTarget && !mapWindowApproxEqual(v.win, focusWin) {
@@ -2460,8 +2462,8 @@ func (a *app) renderDashboardTrajectoryMap(
 					}
 					focusWin, hasFocusTarget := computeFocusPathMapWindow(
 						sceneMemo.Peek(),
-						a.sig.dashboardSelectedMapKey.Peek(),
-						a.sig.dashboardSelectedMapNodeID.Peek(),
+						a.dashboard.selectedMapKey.Peek(),
+						a.dashboard.selectedMapNodeID.Peek(),
 						innerAspect,
 					)
 					if hasFocusTarget && !mapWindowApproxEqual(v.win, focusWin) {
@@ -2742,7 +2744,7 @@ func (a *app) renderDashboardExpandedMapOverlay(
 	dashMemo *ui.Memo[dashboardPageSnapshot],
 	sceneMemo *ui.Memo[dashboardMapScene],
 ) {
-	ui.Show(a.sig.dashboardMapExpanded.Get, func() {
+	ui.Show(a.dashboard.mapExpanded.Get, func() {
 		ui.Overlay(func() {
 			ui.Box().
 				Key("dash-map-expand-backdrop").
@@ -2809,7 +2811,7 @@ func (a *app) renderDashboardExpandedMapOverlay(
 							})
 
 							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-								ui.Show(func() bool { return a.sig.dashboardSelectedMapKey.Get() != "" }, func() {
+								ui.Show(func() bool { return a.dashboard.selectedMapKey.Get() != "" }, func() {
 									dashboardLinkButton("btn-dash-clear-lane", locales.DashboardClearFilter).
 										Key("dash-map-exp-clear").
 										OnClick(func() { a.setDashboardSelectedMap("", "") })
@@ -2863,7 +2865,7 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 
 			ui.ScrollView().
 				Key("dash-map-exits-scroll").
-				TrackScroll(a.dashboardMapExitsScroll).
+				TrackScroll(a.dashboard.mapExitsScroll).
 				Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).
 				Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
@@ -2879,8 +2881,8 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 							nodeID := ndMemo.Peek().NodeID
 
 							isSelFn := func() bool {
-								selNode := a.sig.dashboardSelectedMapNodeID.Get()
-								selKey := a.sig.dashboardSelectedMapKey.Get()
+								selNode := a.dashboard.selectedMapNodeID.Get()
+								selKey := a.dashboard.selectedMapKey.Get()
 								cur := ndMemo.Get()
 								return selNode == nodeID || (selNode == "" && selKey == cur.ClusterKey)
 							}
@@ -2896,13 +2898,13 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 									cur := ndMemo.Peek()
 									if in {
 										a.setDashboardHoveredMap(cur.ClusterKey, nodeID)
-									} else if a.dashboardHoveredMapNodeID == nodeID {
+									} else if a.dashboard.hoveredMapNodeID.Peek() == nodeID {
 										a.setDashboardHoveredMap("", "")
 									}
 								}).
 								OnClick(func() {
 									cur := ndMemo.Peek()
-									if a.dashboardSelectedMapNodeID == nodeID {
+									if a.dashboard.selectedMapNodeID.Peek() == nodeID {
 										a.setDashboardSelectedMap("", "")
 									} else {
 										a.setDashboardSelectedMap(cur.ClusterKey, nodeID)
@@ -3017,7 +3019,7 @@ func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTai
 		}
 		return computeMapArcFlowMode(sc.DirectDownloadBps, sc.DirectUploadBps).PrimaryUpload
 	}
-	isSelFn := func() bool { return a.sig.dashboardSelectedMapKey.Get() == dashboardMapOriginDirectKey }
+	isSelFn := func() bool { return a.dashboard.selectedMapKey.Get() == dashboardMapOriginDirectKey }
 
 	rowHovered := ui.NewSignal(false)
 	ui.ButtonBase().
@@ -3052,12 +3054,12 @@ func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTai
 			rowHovered.Set(in)
 			if in {
 				a.setDashboardHoveredMap(dashboardMapOriginDirectKey, "")
-			} else if a.dashboardHoveredMapKey == dashboardMapOriginDirectKey {
+			} else if a.dashboard.hoveredMapKey.Peek() == dashboardMapOriginDirectKey {
 				a.setDashboardHoveredMap("", "")
 			}
 		}).
 		OnClick(func() {
-			if a.dashboardSelectedMapKey == dashboardMapOriginDirectKey {
+			if a.dashboard.selectedMapKey.Peek() == dashboardMapOriginDirectKey {
 				a.setDashboardSelectedMap("", "")
 			} else {
 				a.setDashboardSelectedMap(dashboardMapOriginDirectKey, "")

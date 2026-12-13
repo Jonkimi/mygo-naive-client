@@ -49,8 +49,8 @@ type activeConnRow struct {
 }
 
 func (a *app) currentActiveConnsSnapshot() ([]telemetry.ActiveConnSnapshot, time.Time) {
-	if a.insightsConnsPaused {
-		return a.insightsConnsFrozen, a.insightsConnsFrozenAt
+	if a.insights != nil && a.insights.connsPaused.Peek() {
+		return a.insights.connsFrozen, a.insights.connsFrozenAt
 	}
 	if a.traffic == nil {
 		return nil, time.Now()
@@ -59,52 +59,38 @@ func (a *app) currentActiveConnsSnapshot() ([]telemetry.ActiveConnSnapshot, time
 }
 
 func (a *app) toggleInsightsConnsPause() {
-	if a.insightsConnsPaused {
-		a.insightsConnsPaused = false
-		a.insightsConnsFrozen = nil
-		if a.sig.insightsConnsPaused != nil {
-			a.sig.insightsConnsPaused.Set(false)
-		}
-		bumpRev(a.sig.insightsRev)
+	if a.insights == nil {
 		return
 	}
+	if a.insights.connsPaused.Peek() {
+		a.insights.resumeConns()
+		return
+	}
+	var snaps []telemetry.ActiveConnSnapshot
 	if a.traffic != nil {
-		a.insightsConnsFrozen = a.traffic.ActiveConnsSnapshot()
-	} else {
-		a.insightsConnsFrozen = nil
+		snaps = a.traffic.ActiveConnsSnapshot()
 	}
-	a.insightsConnsFrozenAt = time.Now()
-	a.insightsConnsPaused = true
-	if a.sig.insightsConnsPaused != nil {
-		a.sig.insightsConnsPaused.Set(true)
-	}
-	bumpRev(a.sig.insightsRev)
+	a.insights.pauseConns(snaps, time.Now())
 }
 
 func (a *app) closeSingleActiveConnection(id uint64) {
 	if a.traffic != nil {
 		a.traffic.CloseActiveConn(id)
 	}
-	if a.insightsConnsPaused && len(a.insightsConnsFrozen) > 0 {
-		next := make([]telemetry.ActiveConnSnapshot, 0, len(a.insightsConnsFrozen))
-		for _, snap := range a.insightsConnsFrozen {
-			if snap.ID != id {
-				next = append(next, snap)
-			}
-		}
-		a.insightsConnsFrozen = next
+	if a.insights != nil {
+		a.insights.removeFrozenConn(id)
+		a.insights.bumpRev()
 	}
-	bumpRev(a.sig.insightsRev)
 }
 
 func (a *app) closeAllActiveConnections() {
 	if a.traffic != nil {
 		a.traffic.CloseAllActiveConns()
 	}
-	if a.insightsConnsPaused {
-		a.insightsConnsFrozen = nil
+	if a.insights != nil {
+		a.insights.clearFrozenConns()
+		a.insights.bumpRev()
 	}
-	bumpRev(a.sig.insightsRev)
 }
 
 func localizeOutboundLabel(raw string, cat locales.Messages) string {
@@ -279,20 +265,8 @@ func filterAndSortActiveConns(rows []activeConnRow, netFilter int, query string,
 }
 
 func (a *app) toggleConnsSort(col int) {
-	if a.insightsConnsSortCol == col {
-		a.insightsConnsSortAsc = !a.insightsConnsSortAsc
-	} else {
-		a.insightsConnsSortCol = col
-		a.insightsConnsSortAsc = col == connsSortApp || col == connsSortTarget
-	}
-	if a.sig.insightsConnsSortCol != nil {
-		a.sig.insightsConnsSortCol.Set(a.insightsConnsSortCol)
-	}
-	if a.sig.insightsConnsSortAsc != nil {
-		a.sig.insightsConnsSortAsc.Set(a.insightsConnsSortAsc)
-	}
-	if a.insightsConnsScroll != nil {
-		a.insightsConnsScroll.ScrollTo(0, 0)
+	if a.insights != nil {
+		a.insights.toggleConnsSort(col)
 	}
 }
 
@@ -312,21 +286,13 @@ type connsViewSnap struct {
 }
 
 func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsActiveConnsState]) {
-	if a.insightsConnsScroll == nil {
-		a.insightsConnsScroll = ui.NewScrollState()
-	}
-
-	ui.Watch(a.sig.insightsConnsSearch.Get, func(q, _ string) {
-		a.insightsConnsSearch = q
-	})
-
 	viewMemo := ui.NewMemoFunc(func() connsViewSnap {
 		snap := activeConnsMemo.Get()
 		_ = a.sig.routingRules.Get()
-		netFilter := a.sig.insightsConnsNetFilter.Get()
-		search := a.sig.insightsConnsSearch.Get()
-		sortCol := a.sig.insightsConnsSortCol.Get()
-		sortAsc := a.sig.insightsConnsSortAsc.Get()
+		netFilter := a.insights.connsNetFilter.Get()
+		search := a.insights.connsSearch.Get()
+		sortCol := a.insights.connsSortCol.Get()
+		sortAsc := a.insights.connsSortAsc.Get()
 
 		allRows := a.buildActiveConnRows(snap.snaps, snap.now)
 		rows := filterAndSortActiveConns(allRows, netFilter, search, sortCol, sortAsc)
@@ -413,24 +379,23 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 						{Label: "TCP", A11yLabel: "insights-conns-net-tcp"},
 						{Label: "UDP", A11yLabel: "insights-conns-net-udp"},
 					}
-					compactSegmentedOptions(a.sig.insightsConnsNetFilter, netOpts, func() {
-						a.insightsConnsNetFilter = a.sig.insightsConnsNetFilter.Peek()
-						if a.insightsConnsScroll != nil {
-							a.insightsConnsScroll.ScrollTo(0, 0)
+					compactSegmentedOptions(a.insights.connsNetFilter, netOpts, func() {
+						if a.insights.connsScroll != nil {
+							a.insights.connsScroll.ScrollTo(0, 0)
 						}
 					}).Key("insights-conns-net-ctrl")
 
 					ui.Text(func() string {
 						st := viewMemo.Get()
 						cat := locales.Current()
-						if a.sig.insightsConnsNetFilter.Get() != 0 || strings.TrimSpace(a.sig.insightsConnsSearch.Get()) != "" {
+						if a.insights.connsNetFilter.Get() != 0 || strings.TrimSpace(a.insights.connsSearch.Get()) != "" {
 							return cat.InsightsTrafficFilteredCount(st.filteredLen, st.allCount)
 						}
 						return cat.InsightsTrafficCount(st.allCount)
 					}).Style(s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 				})
 
-				ui.SearchField(a.sig.insightsConnsSearch).
+				ui.SearchField(a.insights.connsSearch).
 					Placeholder(locales.InsightsConnsSearchPlaceholder).
 					Key("input-search-insights-conns").
 					Label("input-search-insights-conns").
@@ -477,10 +442,7 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 					dashboardLinkButton("btn-conns-clear-search", locales.InsightsTrafficClearSearch).
 						Key("btn-conns-clear-search").
 						OnClick(func() {
-							a.insightsConnsSearch = ""
-							a.insightsConnsNetFilter = 0
-							a.sig.insightsConnsSearch.Set("")
-							a.sig.insightsConnsNetFilter.Set(0)
+							a.insights.clearConnsFilters()
 						})
 				})
 			})
@@ -493,7 +455,7 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 					RowHeight(46).
 					RowStyle(s.Radius(0)).
 					Key("insights-conns-scroll").
-					TrackScroll(a.insightsConnsScroll).
+					TrackScroll(a.insights.connsScroll).
 					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0))
 
 				ui.Show(func() bool {
@@ -516,7 +478,7 @@ func (a *app) renderConnsSortHeader(key string, labelFn func() string, col int, 
 	txtStyle := s.Of(
 		s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.NoWrap(true),
 		s.TextColor(func() s.Color {
-			if a.sig.insightsConnsSortCol.Get() == col {
+			if a.insights.connsSortCol.Get() == col {
 				return pal.text
 			}
 			return pal.textDim
@@ -534,8 +496,8 @@ func (a *app) renderConnsSortHeader(key string, labelFn func() string, col int, 
 		Children(func() {
 			ui.Text(func() string {
 				lbl := labelFn()
-				if a.sig.insightsConnsSortCol.Get() == col {
-					if a.sig.insightsConnsSortAsc.Get() {
+				if a.insights.connsSortCol.Get() == col {
+					if a.insights.connsSortAsc.Get() {
 						return lbl + " ▴"
 					}
 					return lbl + " ▾"

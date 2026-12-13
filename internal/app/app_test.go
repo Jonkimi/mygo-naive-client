@@ -952,7 +952,7 @@ func TestMainPanel_BatchSpeedTest(t *testing.T) {
 
 	// 1. Initially both services stopped: clicking batch test should not trigger testing
 	if err := tt.Click(a.catalog().ActionBatchTestShort()); err == nil {
-		if a.batchTesting {
+		if a.nodesUI.batchTesting.Peek() {
 			t.Fatal("expected batchTesting to not start when no services are running")
 		}
 	}
@@ -1012,11 +1012,11 @@ func TestMainPanel_BatchSpeedTest(t *testing.T) {
 	}
 	tt.Frame()
 
-	if !a.batchTesting {
+	if !a.nodesUI.batchTesting.Peek() {
 		t.Fatal("expected batchTesting to be true after clicking 一键测速")
 	}
-	if a.batchStage != "测延迟中..." {
-		t.Fatalf("expected batchStage '测延迟中...', got %q", a.batchStage)
+	if a.nodesUI.batchStage.Peek() != "测延迟中..." {
+		t.Fatalf("expected batchStage '测延迟中...', got %q", a.nodesUI.batchStage.Peek())
 	}
 
 	// Click again to cancel
@@ -1025,7 +1025,7 @@ func TestMainPanel_BatchSpeedTest(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.batchTesting {
+	if a.nodesUI.batchTesting.Peek() {
 		t.Fatal("expected batchTesting to be false after cancellation")
 	}
 	if !tt.HasText("已取消测速") {
@@ -1038,10 +1038,10 @@ func TestMainPanel_BatchSpeedTest(t *testing.T) {
 	tt.Frame()
 
 	waitForUI(t, a, tt, 5*time.Second, func() bool {
-		return !a.batchTesting
+		return !a.nodesUI.batchTesting.Peek()
 	})
 
-	if a.batchTesting {
+	if a.nodesUI.batchTesting.Peek() {
 		t.Fatal("expected batchTesting to complete")
 	}
 
@@ -1126,7 +1126,7 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 
 	// Start run #1 and wait until its probe holds a connection on holdLn.
 	a.triggerBatchTest()
-	if !a.batchTesting {
+	if !a.nodesUI.batchTesting.Peek() {
 		t.Fatal("expected run #1 to enter batchTesting")
 	}
 	var conn1 net.Conn
@@ -1139,7 +1139,7 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	// Cancel run #1 and immediately start run #2 before run #1's cleanup runs.
 	a.triggerBatchTest()
 	a.triggerBatchTest()
-	if !a.batchTesting || a.batchCancel == nil {
+	if !a.nodesUI.batchTesting.Peek() || a.batchCancel == nil {
 		t.Fatal("expected run #2 to be active immediately after restart")
 	}
 
@@ -1165,8 +1165,8 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	tt.Frame()
 
-	if !a.batchTesting || a.batchCancel == nil {
-		t.Fatalf("stale run #1 cleanup cleared active run #2 (batchTesting=%v, hasCancel=%v)", a.batchTesting, a.batchCancel != nil)
+	if !a.nodesUI.batchTesting.Peek() || a.batchCancel == nil {
+		t.Fatalf("stale run #1 cleanup cleared active run #2 (batchTesting=%v, hasCancel=%v)", a.nodesUI.batchTesting.Peek(), a.batchCancel != nil)
 	}
 
 	// Cleanly finish run #2.
@@ -1174,7 +1174,7 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	_ = holdLn.Close()
 	_ = conn2.Close()
 	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
-		return !a.batchTesting
+		return !a.nodesUI.batchTesting.Peek()
 	}) {
 		t.Fatal("expected run #2 to stop after cancel")
 	}
@@ -5059,7 +5059,7 @@ func TestApp_IPv6ProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 
 	a.triggerBatchTest()
 	waitForUI(t, a, tt, 5*time.Second, func() bool {
-		return !a.batchTesting && ipv6AfterBatch.Load() > 0
+		return !a.nodesUI.batchTesting.Peek() && ipv6AfterBatch.Load() > 0
 	})
 	waitProbeIdle()
 	if downloadSawIPv6Probe.Load() {
@@ -5403,7 +5403,7 @@ func TestApp_UDPProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 
 	a.triggerBatchTest()
 	waitForUI(t, a, tt, 5*time.Second, func() bool {
-		return !a.batchTesting && udpAfterBatch.Load() > 0
+		return !a.nodesUI.batchTesting.Peek() && udpAfterBatch.Load() > 0
 	})
 	waitUDPIdle()
 	if downloadSawUDPProbe.Load() {

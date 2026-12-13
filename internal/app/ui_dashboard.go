@@ -490,7 +490,7 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 func (a *app) renderDashboardPage() {
 	dashMemo := ui.NewMemoFunc(func() dashboardPageSnapshot {
 		_ = a.sig.telemetryRev.Get()
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.services.Get()
 		_ = a.sig.runningIDs.Get()
 		_ = a.sig.routingRules.Get()
@@ -500,9 +500,9 @@ func (a *app) renderDashboardPage() {
 		_ = a.sig.trafficMode.Get()
 		_ = a.sig.tailnetRev.Get()
 		_ = locales.Current()
-		topoView := a.sig.dashboardTopologyView.Get()
-		mapExp := a.sig.dashboardMapExpanded.Get()
-		selMapKey := a.sig.dashboardSelectedMapKey.Get()
+		topoView := a.dashboard.topologyView.Get()
+		mapExp := a.dashboard.mapExpanded.Get()
+		selMapKey := a.dashboard.selectedMapKey.Get()
 
 		var speedSnap telemetry.SpeedSnapshot
 		var laneStats map[string]telemetry.LaneTrafficStats
@@ -574,13 +574,13 @@ func (a *app) renderDashboardPage() {
 
 	// Purely derive active cross-filter selection; clear stale selections in Watch rather than during memo evaluation.
 	ui.WatchFunc(dashMemo.Get, func(snap, _ dashboardPageSnapshot) {
-		if selLane := a.sig.dashboardSelectedLane.Peek(); selLane != "" {
+		if selLane := a.dashboard.selectedLane.Peek(); selLane != "" {
 			if _, ok := snap.lanesByID[selLane]; !ok {
 				a.setDashboardSelectedLane("")
 			}
 		}
-		selMapKey := a.sig.dashboardSelectedMapKey.Peek()
-		selMapNode := a.sig.dashboardSelectedMapNodeID.Peek()
+		selMapKey := a.dashboard.selectedMapKey.Peek()
+		selMapNode := a.dashboard.selectedMapNodeID.Peek()
 		if selMapKey != "" && selMapKey != dashboardMapOriginDirectKey {
 			var foundCluster *dashboardMapCluster
 			for i := range snap.mapScene.Clusters {
@@ -609,9 +609,9 @@ func (a *app) renderDashboardPage() {
 	selFilterMemo := ui.NewMemoFunc(func() *dashboardSelectionFilter {
 		snap := dashMemo.Get()
 		cat := locales.Current()
-		selLaneID := a.sig.dashboardSelectedLane.Get()
-		selMapKey := a.sig.dashboardSelectedMapKey.Get()
-		selMapNodeID := a.sig.dashboardSelectedMapNodeID.Get()
+		selLaneID := a.dashboard.selectedLane.Get()
+		selMapKey := a.dashboard.selectedMapKey.Get()
+		selMapNodeID := a.dashboard.selectedMapNodeID.Get()
 
 		if selLaneID != "" {
 			if lane, ok := snap.lanesByID[selLaneID]; ok {
@@ -702,13 +702,9 @@ func (a *app) renderDashboardPage() {
 						).
 						OnClick(func() {
 							a.setInsightsSubTab(2)
-							a.insightsConnsPaused = false
-							if a.sig.insightsConnsPaused != nil {
-								a.sig.insightsConnsPaused.Set(false)
-							}
-							a.insightsConnsFrozen = nil
-							if a.insightsConnsScroll != nil {
-								a.insightsConnsScroll.ScrollTo(0, 0)
+							a.insights.resumeConns()
+							if a.insights.connsScroll != nil {
+								a.insights.connsScroll.ScrollTo(0, 0)
 							}
 							a.setActiveTab(TabInsights)
 						}).
@@ -740,7 +736,7 @@ func (a *app) renderDashboardPage() {
 						s.Pressed(s.Background(pal.red.Alpha(0.22))),
 					).
 					OnClick(func() {
-						a.setDashboardFailureDrawerOpen(!a.dashboardFailureDrawerOpen)
+						a.setDashboardFailureDrawerOpen(!a.dashboard.failureDrawerOpen.Peek())
 					}).
 					Children(func() {
 						ui.Icon(iconAlert).Style(s.Width(12), s.Height(12), s.TextColor(pal.redText))
@@ -781,7 +777,7 @@ func (a *app) renderDashboardExpandedOverlay(
 	dashMemo *ui.Memo[dashboardPageSnapshot],
 	sceneMemo *ui.Memo[dashboardMapScene],
 ) {
-	ui.Show(a.sig.dashboardLanesExpanded.Get, func() {
+	ui.Show(a.dashboard.lanesExpanded.Get, func() {
 		ui.Overlay(func() {
 			ui.Box().
 				Key("dash-expand-backdrop").
@@ -849,7 +845,7 @@ func (a *app) renderDashboardTopologyCard(
 	}
 
 	showMapFn := func() bool {
-		return !expanded && a.sig.dashboardTopologyView.Get() == dashboardTopologyViewMap
+		return !expanded && a.dashboard.topologyView.Get() == dashboardTopologyViewMap
 	}
 
 	hasStackMemo := ui.NewMemo(func() bool {
@@ -976,7 +972,7 @@ func (a *app) renderDashboardTopologyCard(
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 				ui.Show(func() bool {
-					return a.sig.dashboardSelectedLane.Get() != "" || a.sig.dashboardSelectedMapKey.Get() != ""
+					return a.dashboard.selectedLane.Get() != "" || a.dashboard.selectedMapKey.Get() != ""
 				}, func() {
 					dashboardLinkButton("btn-dash-clear-lane", locales.DashboardClearFilter).
 						Key(key + "-reset").
@@ -1025,7 +1021,7 @@ func (a *app) renderDashboardTopologyCard(
 						vis = vis[:dashboardVisibleLanes]
 					}
 					stk := stackedLanesMemo.Get()
-					selLane := a.sig.dashboardSelectedLane.Get()
+					selLane := a.dashboard.selectedLane.Get()
 
 					var maxLaneRate float64
 					for _, l := range vis {
@@ -1076,8 +1072,8 @@ func (a *app) renderDashboardTopologyCard(
 					if expanded {
 						spec.RowHeight = dashExpandedRowH
 						spec.RowGap = dashExpandedRowGap
-						if a.dashboardExpandedScroll != nil {
-							spec.ScrollY = a.dashboardExpandedScroll.Y()
+						if a.dashboard.expandedScroll != nil {
+							spec.ScrollY = a.dashboard.expandedScroll.Y()
 						}
 					}
 					return fanoutDrawData{branches: branches, spec: spec}
@@ -1147,7 +1143,7 @@ func (a *app) renderDashboardTopologyCard(
 				if expanded {
 					ui.ScrollView().
 						Key("dash-lanes-expanded-scroll").
-						TrackScroll(a.dashboardExpandedScroll).
+						TrackScroll(a.dashboard.expandedScroll).
 						Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).
 						Children(func() {
 							ui.Column().Style(
@@ -1409,9 +1405,9 @@ func computeFanoutTargetYs(spec fanoutLayoutSpec, boundsH float32) []float32 {
 func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expanded bool) {
 	laneID := laneMemo.Peek().ID
 
-	isSelFn := func() bool { return a.sig.dashboardSelectedLane.Get() == laneID }
+	isSelFn := func() bool { return a.dashboard.selectedLane.Get() == laneID }
 	textAlphaFn := func() float32 {
-		sel := a.sig.dashboardSelectedLane.Get()
+		sel := a.dashboard.selectedLane.Get()
 		if sel != "" && sel != laneID {
 			return 0.45
 		}
@@ -1434,7 +1430,7 @@ func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expa
 			s.When(isSelFn, styleDashLaneRowSelected),
 		).
 		OnClick(func() {
-			if a.dashboardSelectedLane == laneID {
+			if a.dashboard.selectedLane.Peek() == laneID {
 				a.setDashboardSelectedLane("")
 			} else {
 				a.setDashboardSelectedLane(laneID)
@@ -1614,8 +1610,8 @@ func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneIte
 				s.Pressed(s.Background(pal.elevated)),
 			).
 			OnClick(func() {
-				if a.dashboardExpandedScroll != nil {
-					a.dashboardExpandedScroll.ScrollTo(0, 0)
+				if a.dashboard.expandedScroll != nil {
+					a.dashboard.expandedScroll.ScrollTo(0, 0)
 				}
 				a.setDashboardLanesExpanded(true)
 			}).
@@ -1807,10 +1803,10 @@ func drawSpeedSparkline(pt *ui.Painter, bounds ui.Rect, samples []telemetry.Spee
 }
 
 func (a *app) renderDashboardFailureDrawer() {
-	ui.Show(a.sig.dashboardFailureDrawerOpen.Get, func() {
+	ui.Show(a.dashboard.failureDrawerOpen.Get, func() {
 		ui.Overlay(func() {
 			failMemo := ui.NewMemoFunc(func() []telemetry.AggregatedFailure {
-				_ = a.sig.insightsRev.Get()
+				_ = a.insights.rev.Get()
 				_ = a.sig.telemetryRev.Get()
 				if a.failureMonitor != nil {
 					return a.failureMonitor.ListUnresolved()
@@ -1842,7 +1838,7 @@ func (a *app) renderDashboardFailureDrawer() {
 						OnClick(func() { a.setDashboardFailureDrawerOpen(false) })
 				})
 
-				dsDrawerBody("dash-failure-drawer-scroll", a.dashboardFailureScroll, func() {
+				dsDrawerBody("dash-failure-drawer-scroll", a.dashboard.failureScroll, func() {
 					ui.Show(func() bool { return len(failMemo.Get()) == 0 }, func() {
 						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(40, 16, 40, 16)).Children(func() {
 							ui.Text(locales.DashboardFailureEmpty).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
@@ -2066,16 +2062,10 @@ func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSel
 				Key("btn-dash-full-traffic-stats").
 				OnClick(func() {
 					a.setInsightsSubTab(1)
-					a.insightsTrafficRange = 0
-					if a.sig.insightsTrafficRange != nil {
-						a.sig.insightsTrafficRange.Set(0)
-					}
-					a.insightsTrafficDim = 0
-					if a.sig.insightsTrafficDim != nil {
-						a.sig.insightsTrafficDim.Set(0)
-					}
-					if a.insightsTrafficScroll != nil {
-						a.insightsTrafficScroll.ScrollTo(0, 0)
+					a.insights.trafficRange.Set(0)
+					a.insights.trafficDim.Set(0)
+					if a.insights.trafficScroll != nil {
+						a.insights.trafficScroll.ScrollTo(0, 0)
 					}
 					a.setActiveTab(TabInsights)
 				})
@@ -2117,7 +2107,7 @@ func (a *app) renderDashboardAppTrafficCard(selFilterMemo *ui.Memo[*dashboardSel
 		ui.Show(func() bool { return len(appsListMemo.Get()) > 0 }, func() {
 			ui.ScrollView().
 				Key("dash-apps-scroll").
-				TrackScroll(a.dashboardAppsScroll).
+				TrackScroll(a.dashboard.appsScroll).
 				Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).
 				Children(func() {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -2357,13 +2347,13 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 						s.Pressed(s.Background(pal.borderSubtle)),
 					).
 					OnClick(func() {
-						a.setDashboardEwmaHelpOpen(!a.sig.dashboardEwmaHelpOpen.Peek())
+						a.setDashboardEwmaHelpOpen(!a.dashboard.ewmaHelpOpen.Peek())
 					}).
 					Children(func() {
 						ui.Text("?").Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textMuted), s.NoWrap(true))
 					})
 
-				dsHelpPopover(helpBtn, a.sig.dashboardEwmaHelpOpen, 300, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
+				dsHelpPopover(helpBtn, a.dashboard.ewmaHelpOpen, 300, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func() {
 					ui.Text(locales.DashboardEwmaHelpTitle).
 						Style(s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.TextColor(pal.text))
 					ui.Row().Style(s.Padding(4, 8, 4, 8), s.Radius(dsRadiusXS), s.Background(pal.codeBg), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
@@ -2372,9 +2362,6 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 					})
 					ui.Text(locales.DashboardEwmaHelpDesc).
 						Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted), s.LineHeight(dsLineHeightBody))
-				})
-				ui.Watch(a.sig.dashboardEwmaHelpOpen.Get, func(v, _ bool) {
-					a.dashboardEwmaHelpOpen = v
 				})
 			})
 			dashboardLinkButton("btn-dash-manage-nodes", locales.DashboardManageNodes).
@@ -2427,7 +2414,7 @@ func (a *app) renderDashboardEwmaTableCard(dashMemo *ui.Memo[dashboardPageSnapsh
 		ui.Show(func() bool { return len(poolNodesMemo.Get()) > 0 }, func() {
 			ui.ScrollView().
 				Key("dash-ewma-scroll").
-				TrackScroll(a.dashboardEwmaScroll).
+				TrackScroll(a.dashboard.ewmaScroll).
 				Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).
 				Children(func() {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {

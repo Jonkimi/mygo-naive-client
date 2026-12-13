@@ -87,15 +87,15 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !a.dashboardLanesExpanded {
-		t.Fatalf("expected dashboardLanesExpanded = true after clicking stacked deck")
+	if !a.dashboard.lanesExpanded.Peek() {
+		t.Fatalf("expected dashboard lanesExpanded = true after clicking stacked deck")
 	}
 
 	// 2. Pressing Escape dismisses the expanded overlay cleanly.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.dashboardLanesExpanded {
+	if a.dashboard.lanesExpanded.Peek() {
 		t.Fatalf("expected Escape to dismiss expanded topology overlay")
 	}
 
@@ -104,16 +104,16 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 		t.Fatalf("click AI lane strip: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedLane != "preset-ai-services" {
-		t.Fatalf("expected dashboardSelectedLane = preset-ai-services, got %q", a.dashboardSelectedLane)
+	if a.dashboard.selectedLane.Peek() != "preset-ai-services" {
+		t.Fatalf("expected dashboard selectedLane = preset-ai-services, got %q", a.dashboard.selectedLane.Peek())
 	}
 
 	if err := tt.Click("btn-dash-clear-lane"); err != nil {
 		t.Fatalf("click Clear Filter button: %v", err)
 	}
 	tt.Frame()
-	if a.dashboardSelectedLane != "" {
-		t.Fatalf("expected Clear Filter to reset dashboardSelectedLane, got %q", a.dashboardSelectedLane)
+	if a.dashboard.selectedLane.Peek() != "" {
+		t.Fatalf("expected Clear Filter to reset dashboard selectedLane, got %q", a.dashboard.selectedLane.Peek())
 	}
 }
 
@@ -208,8 +208,8 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if !a.dashboardFailureDrawerOpen {
-		t.Fatalf("expected dashboardFailureDrawerOpen = true after clicking anomaly pill")
+	if !a.dashboard.failureDrawerOpen.Peek() {
+		t.Fatalf("expected dashboard failureDrawerOpen = true after clicking anomaly pill")
 	}
 	if !tt.HasText("registry.npmjs.org:443") {
 		t.Fatalf("expected failure target registry.npmjs.org:443 inside failure drawer")
@@ -220,7 +220,7 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.dashboardFailureDrawerOpen {
+	if a.dashboard.failureDrawerOpen.Peek() {
 		t.Fatalf("expected quick-fix click to close failure drawer")
 	}
 	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "registry.npmjs.org" {
@@ -246,7 +246,7 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.dashboardFailureDrawerOpen {
+	if a.dashboard.failureDrawerOpen.Peek() {
 		t.Fatalf("expected Dismiss All to close failure drawer")
 	}
 	if got := len(a.failureMonitor.ListUnresolved()); got != 0 {
@@ -298,7 +298,7 @@ func TestDashboard_FailureMonitorDismissSingle(t *testing.T) {
 	}
 	tt.Frame()
 
-	if !a.dashboardFailureDrawerOpen {
+	if !a.dashboard.failureDrawerOpen.Peek() {
 		t.Fatalf("expected drawer to stay open after dismissing a single anomaly")
 	}
 	if got := len(a.failureMonitor.ListUnresolved()); got != 1 {
@@ -714,14 +714,14 @@ func TestDashboard_EwmaHelpPopoverAndQuietCircuitState(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !a.dashboardEwmaHelpOpen || !tt.HasText(cat.DashboardEwmaFormula()) {
-		t.Fatalf("expected EWMA formula popover to open on '?' click, open=%v", a.dashboardEwmaHelpOpen)
+	if !a.dashboard.ewmaHelpOpen.Peek() || !tt.HasText(cat.DashboardEwmaFormula()) {
+		t.Fatalf("expected EWMA formula popover to open on '?' click, open=%v", a.dashboard.ewmaHelpOpen.Peek())
 	}
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.dashboardEwmaHelpOpen {
+	if a.dashboard.ewmaHelpOpen.Peek() {
 		t.Fatalf("expected Escape to dismiss EWMA help popover")
 	}
 
@@ -777,9 +777,9 @@ func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.activeTab != TabInsights || a.insightsSubTab != 1 || a.insightsTrafficRange != 0 {
+	if a.activeTab != TabInsights || a.insights.subTab.Peek() != 1 || a.insights.trafficRange.Peek() != 0 {
 		t.Fatalf("expected Full Stats link to open TabInsights Traffic sub-tab on Today range, got tab=%v sub=%d range=%d",
-			a.activeTab, a.insightsSubTab, a.insightsTrafficRange)
+			a.activeTab, a.insights.subTab.Peek(), a.insights.trafficRange.Peek())
 	}
 	if !tt.HasText("App-12") {
 		t.Fatalf("expected Insights Traffic Statistics to display full Today app list including App-12")

@@ -268,8 +268,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	// 3. Keyboard navigation: Down -> Down -> Alt+Up -> P -> Enter -> Esc.
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
-	if a.selectedNodeID != "svc-gamma" {
-		t.Fatalf("expected selectedNodeID='svc-gamma', got %q", a.selectedNodeID)
+	if a.nodesUI.selectedNodeID.Peek() != "svc-gamma" {
+		t.Fatalf("expected selectedNodeID='svc-gamma', got %q", a.nodesUI.selectedNodeID.Peek())
 	}
 	tt.Key(ui.Alt, ui.KeyUp)
 	tt.Advance(time.Second)
@@ -288,24 +288,24 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(400 * time.Millisecond)
-	if a.drawers.nodeID.Peek() != "" || a.selectedNodeID != "" {
-		t.Fatalf("expected Escape to close drawer and clear selection, got drawer=%q sel=%q", a.drawers.nodeID.Peek(), a.selectedNodeID)
+	if a.drawers.nodeID.Peek() != "" || a.nodesUI.selectedNodeID.Peek() != "" {
+		t.Fatalf("expected Escape to close drawer and clear selection, got drawer=%q sel=%q", a.drawers.nodeID.Peek(), a.nodesUI.selectedNodeID.Peek())
 	}
 
 	// 4. Cmd+F focuses search input and typing filters instead of triggering Pin shortcut.
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("jp")
 	tt.Frame()
-	if a.searchQuery != "jp" {
-		t.Fatalf("expected Cmd+F + typing to set searchQuery='jp', got %q", a.searchQuery)
+	if a.nodesUI.searchQuery.Peek() != "jp" {
+		t.Fatalf("expected Cmd+F + typing to set searchQuery='jp', got %q", a.nodesUI.searchQuery.Peek())
 	}
 	if _, ok := tt.Find("drag-node-svc-beta"); ok {
 		t.Fatal("expected drag handle hidden while search filter is active")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.searchQuery != "" {
-		t.Fatalf("expected Escape in search field to clear query, got %q", a.searchQuery)
+	if a.nodesUI.searchQuery.Peek() != "" {
+		t.Fatalf("expected Escape in search field to clear query, got %q", a.nodesUI.searchQuery.Peek())
 	}
 
 	// 5. Right-click context menu on Alpha-HK triggers Pin to Top.

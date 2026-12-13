@@ -102,8 +102,8 @@ func TestInsights_LogFilterAndSearch(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.insightsFilter != "blocked" {
-		t.Fatalf("expected insightsFilter to be 'blocked', got %q", a.insightsFilter)
+	if a.insights.filter.Peek() != "blocked" {
+		t.Fatalf("expected insights filter to be 'blocked', got %q", a.insights.filter.Peek())
 	}
 
 	// Switch filter to "allowed"
@@ -112,8 +112,8 @@ func TestInsights_LogFilterAndSearch(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.insightsFilter != "allowed" {
-		t.Fatalf("expected insightsFilter to be 'allowed', got %q", a.insightsFilter)
+	if a.insights.filter.Peek() != "allowed" {
+		t.Fatalf("expected insights filter to be 'allowed', got %q", a.insights.filter.Peek())
 	}
 }
 
@@ -131,12 +131,12 @@ func TestInsights_RuleManagementDrawer(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if !a.insightsShowManageRules {
-		t.Fatalf("expected insightsShowManageRules to be true")
+	if !a.insights.showManageRules.Peek() {
+		t.Fatalf("expected insights showManageRules to be true")
 	}
 
 	// Add manual domain to allowlist
-	a.blockerAllowlistInput = "custom-allowed.com"
+	a.insights.allowlistInput.Set("custom-allowed.com")
 	if err := tt.Click("btn-add-allowlist"); err != nil {
 		t.Fatalf("failed to click btn-add-allowlist: %v", err)
 	}
@@ -438,8 +438,7 @@ func TestInsights_SourceDisplaysNormalizedAppName(t *testing.T) {
 	}
 
 	// Filtering by process name "chrome" should keep the Chrome query log row and hide the curl row
-	a.insightsSearch = "chrome"
-	a.sig.insightsSearch.Set("chrome")
+	a.insights.search.Set("chrome")
 	tt.Frame()
 
 	if _, ok := tt.Find("btn-log-block-api.openai.com"); !ok {
@@ -491,7 +490,7 @@ func TestInsights_DenylistPersistedAcrossLoadStateAndFormats(t *testing.T) {
 	tt2.Frame()
 	tt2.Advance(300 * time.Millisecond)
 
-	a2.blockerDenylistInput = "*.manual-bad.example"
+	a2.insights.denylistInput.Set("*.manual-bad.example")
 	if err := tt2.Click("btn-add-denylist"); err != nil {
 		t.Fatalf("click btn-add-denylist: %v", err)
 	}
@@ -534,8 +533,8 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click insights-tab-traffic: %v", err)
 	}
 	tt.Frame()
-	if a.insightsSubTab != 1 {
-		t.Fatalf("expected insightsSubTab == 1, got %d", a.insightsSubTab)
+	if a.insights.subTab.Peek() != 1 {
+		t.Fatalf("expected insights subTab == 1, got %d", a.insights.subTab.Peek())
 	}
 	if !tt.HasText("Cursor") || !tt.HasText("UploadTool") || tt.HasText("WeeklyApp") {
 		t.Fatalf("expected Today By App view to show Cursor and UploadTool without WeeklyApp")
@@ -567,11 +566,11 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click btn-traffic-sort-ul: %v", err)
 	}
 	tt.Frame()
-	if a.insightsTrafficSortCol != trafficSortUpload || a.insightsTrafficSortAsc {
-		t.Fatalf("expected upload desc sort after clicking Upload header, got col=%d asc=%v", a.insightsTrafficSortCol, a.insightsTrafficSortAsc)
+	if a.insights.trafficSortCol.Peek() != trafficSortUpload || a.insights.trafficSortAsc.Peek() {
+		t.Fatalf("expected upload desc sort after clicking Upload header, got col=%d asc=%v", a.insights.trafficSortCol.Peek(), a.insights.trafficSortAsc.Peek())
 	}
 	rows, _, _ := a.buildInsightsTrafficRows(1, 0)
-	sorted := filterAndSortTrafficRows(rows, "", a.insightsTrafficSortCol, a.insightsTrafficSortAsc)
+	sorted := filterAndSortTrafficRows(rows, "", a.insights.trafficSortCol.Peek(), a.insights.trafficSortAsc.Peek())
 	if len(sorted) < 2 || sorted[0].Key != "UploadTool" {
 		t.Fatalf("expected UploadTool ranked #1 when sorting by Upload desc, got %+v", sorted)
 	}
@@ -581,7 +580,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click btn-traffic-sort-ul second time: %v", err)
 	}
 	tt.Frame()
-	if !a.insightsTrafficSortAsc {
+	if !a.insights.trafficSortAsc.Peek() {
 		t.Fatalf("expected second click on Upload header to toggle ascending sort")
 	}
 
@@ -590,22 +589,21 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click insights-traffic-dim-domains: %v", err)
 	}
 	tt.Frame()
-	if a.insightsTrafficDim != 1 {
-		t.Fatalf("expected insightsTrafficDim == 1, got %d", a.insightsTrafficDim)
+	if a.insights.trafficDim.Peek() != 1 {
+		t.Fatalf("expected insights trafficDim == 1, got %d", a.insights.trafficDim.Peek())
 	}
 	if !tt.HasText("api.openai.com") || !tt.HasText("1.1.1.1") {
 		t.Fatalf("expected By Domain view to show api.openai.com and 1.1.1.1")
 	}
 
-	a.insightsTrafficSearch = "nonexistent-domain-xyz"
-	a.sig.insightsTrafficSearch.Set("nonexistent-domain-xyz")
+	a.insights.trafficSearch.Set("nonexistent-domain-xyz")
 	tt.Frame()
 	if err := tt.Click("btn-traffic-clear-search"); err != nil {
 		t.Fatalf("click btn-traffic-clear-search: %v", err)
 	}
 	tt.Frame()
-	if a.insightsTrafficSearch != "" {
-		t.Fatalf("expected Clear Search to reset insightsTrafficSearch, got %q", a.insightsTrafficSearch)
+	if a.insights.trafficSearch.Peek() != "" {
+		t.Fatalf("expected Clear Search to reset insights trafficSearch, got %q", a.insights.trafficSearch.Peek())
 	}
 
 	// 4. One-click Create Routing Rule on a domain row populates domainsInput.
@@ -623,8 +621,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	a.setActiveTab(TabInsights)
 	a.setInsightsSubTab(1)
-	a.insightsTrafficDim = 1
-	a.sig.insightsTrafficDim.Set(1)
+	a.insights.trafficDim.Set(1)
 	tt.Frame()
 	if err := tt.Click("btn-traffic-create-rule-1.1.1.1"); err != nil {
 		t.Fatalf("click btn-traffic-create-rule-1.1.1.1: %v", err)
@@ -700,8 +697,8 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		t.Fatalf("click btn-dash-open-active-conns: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabInsights || a.insightsSubTab != 2 {
-		t.Fatalf("expected Dashboard active connections click to open TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insightsSubTab)
+	if a.activeTab != TabInsights || a.insights.subTab.Peek() != 2 {
+		t.Fatalf("expected Dashboard active connections click to open TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insights.subTab.Peek())
 	}
 	if !tt.HasText("api.openai.com:443") || !tt.HasText("104.18.32.47") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
 		t.Fatalf("expected active connections list to display TCP/UDP targets, dest IP, and resolved outbound, texts: %v", tt.Texts())
@@ -730,8 +727,8 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		t.Fatalf("click btn-conns-pause: %v", err)
 	}
 	tt.Frame()
-	if !a.insightsConnsPaused {
-		t.Fatalf("expected insightsConnsPaused = true")
+	if !a.insights.connsPaused.Peek() {
+		t.Fatalf("expected insights connsPaused = true")
 	}
 	idLate = a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
 		Network:       "tcp",
@@ -753,7 +750,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		t.Fatalf("click btn-conns-pause to resume: %v", err)
 	}
 	tt.Frame()
-	if a.insightsConnsPaused || !tt.HasText("example.org:443") {
+	if a.insights.connsPaused.Peek() || !tt.HasText("example.org:443") {
 		t.Fatalf("expected resumed view to show example.org:443")
 	}
 

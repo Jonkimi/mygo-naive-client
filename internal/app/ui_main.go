@@ -269,9 +269,7 @@ func (a *app) renderPlaceholderPage[T, D ui.StringValue](title T, desc D) {
 func (a *app) renderToolbar() {
 	totalCountMemo := ui.NewMemo(func() int { return len(a.sig.services.Get()) })
 
-	// Sync search query and batch popover open signal edits back to plain fields used by business helpers.
-	ui.Watch(a.sig.searchQuery.Get, func(q, _ string) { a.searchQuery = q })
-	ui.Watch(a.sig.openBatchMenu.Get, func(open, _ bool) { a.openBatchMenu = open })
+	// Sync search query and batch popover open signal edits directly via a.nodesUI (single source of truth).
 
 	dsPageHeader("nodes-header", false, func() {
 		// Left: Page title & quiet tabular running summary
@@ -287,20 +285,20 @@ func (a *app) renderToolbar() {
 		// Right: Search + quiet secondary actions + optional batch overflow + single primary CTA
 		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool { return totalCountMemo.Get() > 0 }, func() {
-				sf := ui.SearchField(a.sig.searchQuery).Placeholder(locales.SearchPlaceholder)
+				sf := ui.SearchField(a.nodesUI.searchQuery).Placeholder(locales.SearchPlaceholder)
 				sf.Key("input-nodes-search").
 					Ref(&a.nodeSearchInput).
 					Label(locales.SearchPlaceholder).
 					Style(s.Width(164), s.Height(32), s.Radius(8), s.FontSize(12), s.Background(pal.card))
 
 				batchDimmed := func() bool {
-					return a.sig.runningCount.Get() == 0 && !a.sig.batchTesting.Get()
+					return a.sig.runningCount.Get() == 0 && !a.nodesUI.batchTesting.Get()
 				}
 				quietToolbarButtonReactive(
 					iconBolt,
 					func() string {
-						if a.sig.batchTesting.Get() {
-							if stage := a.sig.batchStage.Get(); stage != "" {
+						if a.nodesUI.batchTesting.Get() {
+							if stage := a.nodesUI.batchStage.Get(); stage != "" {
 								return stage
 							}
 						}
@@ -317,8 +315,7 @@ func (a *app) renderToolbar() {
 						return cat.BatchTestTooltip()
 					}).
 					OnClick(func() {
-						a.setOpenNodeMenuID("")
-						a.setOpenBatchMenu(false)
+						a.nodesUI.closeMenus()
 						a.triggerBatchTest()
 					})
 			})
@@ -327,8 +324,7 @@ func (a *app) renderToolbar() {
 				Key("btn-import-service").
 				Tooltip(locales.ImportFromClipboard).
 				OnClick(func() {
-					a.setOpenNodeMenuID("")
-					a.setOpenBatchMenu(false)
+					a.nodesUI.closeMenus()
 					a.openImportDialog()
 				})
 
@@ -336,16 +332,15 @@ func (a *app) renderToolbar() {
 				batchMoreBtn := quietToolbarIconButtonReactive(
 					iconMore,
 					locales.BatchActionsLabel,
-					a.sig.openBatchMenu.Get,
+					a.nodesUI.openBatchMenu.Get,
 				).
 					Key("btn-batch-actions").
 					Tooltip(locales.BatchActionsLabel).
 					OnClick(func() {
-						a.setOpenNodeMenuID("")
-						a.setOpenBatchMenu(!a.sig.openBatchMenu.Peek())
+						a.nodesUI.toggleBatchMenu()
 					})
 
-				ui.PopoverBase(batchMoreBtn, a.sig.openBatchMenu, func(panel ui.Element) {
+				ui.PopoverBase(batchMoreBtn, a.nodesUI.openBatchMenu, func(panel ui.Element) {
 					styleMenuPopoverPanel(panel, 156)
 					panel.Children(func() {
 						allRunning := a.sig.runningCount.Peek() == totalCountMemo.Peek()
@@ -388,16 +383,18 @@ func (a *app) renderToolbar() {
 
 func (a *app) filteredServices() []config.Service {
 	ordered := a.orderedServices()
-	q := strings.ToLower(strings.TrimSpace(a.searchQuery))
-	if a.activeTagFilter == "" && !a.onlyRunningFilter && q == "" {
+	q := strings.ToLower(strings.TrimSpace(a.nodesUI.searchQuery.Peek()))
+	tag := a.nodesUI.activeTagFilter.Peek()
+	onlyRunning := a.nodesUI.onlyRunningFilter.Peek()
+	if tag == "" && !onlyRunning && q == "" {
 		return ordered
 	}
 	var filtered []config.Service
 	for _, svc := range ordered {
-		if a.activeTagFilter != "" && !serviceHasTag(svc, a.activeTagFilter) {
+		if tag != "" && !serviceHasTag(svc, tag) {
 			continue
 		}
-		if a.onlyRunningFilter && !a.isServiceActive(svc.ID) {
+		if onlyRunning && !a.isServiceActive(svc.ID) {
 			continue
 		}
 		if q != "" && !serviceMatchesQuery(a.resolveDisplayService(svc), q) {
@@ -412,9 +409,9 @@ func (a *app) filteredServicesTracked() []config.Service {
 	_ = a.sig.services.Get()
 	_ = a.sig.nodeSortMode.Get()
 	_ = a.sig.latencySortRev.Get()
-	q := strings.ToLower(strings.TrimSpace(a.sig.searchQuery.Get()))
-	tag := a.sig.activeTagFilter.Get()
-	onlyRunning := a.sig.onlyRunningFilter.Get()
+	q := strings.ToLower(strings.TrimSpace(a.nodesUI.searchQuery.Get()))
+	tag := a.nodesUI.activeTagFilter.Get()
+	onlyRunning := a.nodesUI.onlyRunningFilter.Get()
 	if onlyRunning {
 		_ = a.sig.runningIDs.Get()
 		_ = a.sig.serviceStatusRev.Get()
@@ -480,7 +477,7 @@ func (a *app) renderTagFilterBar() {
 					"filter-tag-all",
 					locales.TagFilterAll,
 					func() int { return len(a.sig.services.Get()) },
-					func() bool { return a.sig.activeTagFilter.Get() == "" && !a.sig.onlyRunningFilter.Get() },
+					func() bool { return a.nodesUI.activeTagFilter.Get() == "" && !a.nodesUI.onlyRunningFilter.Get() },
 					func() {
 						a.setActiveTagFilter("")
 						a.setOnlyRunningFilter(false)
@@ -490,9 +487,9 @@ func (a *app) renderTagFilterBar() {
 					"filter-only-running",
 					locales.FilterOnlyRunning,
 					a.sig.runningCount.Get,
-					a.sig.onlyRunningFilter.Get,
+					a.nodesUI.onlyRunningFilter.Get,
 					func() {
-						a.setOnlyRunningFilter(!a.sig.onlyRunningFilter.Peek())
+						a.setOnlyRunningFilter(!a.nodesUI.onlyRunningFilter.Peek())
 					},
 				)
 
@@ -513,9 +510,9 @@ func (a *app) renderTagFilterBar() {
 							}
 							return count
 						},
-						func() bool { return strings.EqualFold(a.sig.activeTagFilter.Get(), tag) },
+						func() bool { return strings.EqualFold(a.nodesUI.activeTagFilter.Get(), tag) },
 						func() {
-							if strings.EqualFold(a.sig.activeTagFilter.Peek(), tag) {
+							if strings.EqualFold(a.nodesUI.activeTagFilter.Peek(), tag) {
 								a.setActiveTagFilter("")
 							} else {
 								a.setActiveTagFilter(tag)
@@ -668,8 +665,8 @@ func (a *app) renderServiceList() {
 				).Children(func() {
 					ui.Text(func() string {
 						cat := locales.Current()
-						tag := a.sig.activeTagFilter.Get()
-						if tag != "" && strings.TrimSpace(a.sig.searchQuery.Get()) == "" && !a.sig.onlyRunningFilter.Get() {
+						tag := a.nodesUI.activeTagFilter.Get()
+						if tag != "" && strings.TrimSpace(a.nodesUI.searchQuery.Get()) == "" && !a.nodesUI.onlyRunningFilter.Get() {
 							return cat.EmptyNodesWithTag(tag)
 						}
 						return cat.EmptyFilteredNodes()
@@ -683,9 +680,7 @@ func (a *app) renderServiceList() {
 							s.Hover(s.Background(pal.accentBg)),
 						).
 						OnClick(func() {
-							a.setActiveTagFilter("")
-							a.setSearchQuery("")
-							a.setOnlyRunningFilter(false)
+							a.nodesUI.resetFilters()
 						}).
 						Children(func() {
 							ui.Text(locales.ResetFilters).
@@ -716,9 +711,9 @@ func (a *app) renderServiceList() {
 		canDragMemo := ui.NewMemo(func() bool {
 			visible := visibleMemo.Get()
 			mode := a.sig.nodeSortMode.Get()
-			hasFilters := a.sig.activeTagFilter.Get() != "" ||
-				a.sig.onlyRunningFilter.Get() ||
-				strings.TrimSpace(a.sig.searchQuery.Get()) != ""
+			hasFilters := a.nodesUI.activeTagFilter.Get() != "" ||
+				a.nodesUI.onlyRunningFilter.Get() ||
+				strings.TrimSpace(a.nodesUI.searchQuery.Get()) != ""
 			return mode == nodeSortCustom && !hasFilters && len(visible) > 1
 		})
 
@@ -732,8 +727,8 @@ func (a *app) renderServiceList() {
 			return n
 		})
 
-		selectedSel := ui.NewSelector(a.sig.selectedNodeID)
-		openMenuSel := ui.NewSelector(a.sig.openNodeMenuID)
+		selectedSel := ui.NewSelector(a.nodesUI.selectedNodeID)
+		openMenuSel := ui.NewSelector(a.nodesUI.openNodeMenuID)
 
 		ui.DynamicOn(canDragMemo.Get, func(canDrag bool) {
 			list := ui.List(visibleMemo, func(svc config.Service) string { return svc.ID }, func(svc config.Service, r ui.ListRow) {
@@ -795,7 +790,7 @@ func (a *app) registerNodeListShortcuts(visibleMemo *ui.Memo[[]config.Service]) 
 	}
 
 	selectedIndex := func(visible []config.Service) int {
-		sel := a.sig.selectedNodeID.Peek()
+		sel := a.nodesUI.selectedNodeID.Peek()
 		for i := range visible {
 			if visible[i].ID == sel {
 				return i
@@ -839,36 +834,39 @@ func (a *app) registerNodeListShortcuts(visibleMemo *ui.Memo[[]config.Service]) 
 	})
 
 	ui.Shortcut(ui.Alt, ui.KeyUp, func() {
-		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
+		sel := a.nodesUI.selectedNodeID.Peek()
+		if !navEnabled() || sel == "" {
 			return
 		}
-		a.moveServiceBy(a.sig.selectedNodeID.Peek(), -1)
+		a.moveServiceBy(sel, -1)
 	})
 
 	ui.Shortcut(ui.Alt, ui.KeyDown, func() {
-		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
+		sel := a.nodesUI.selectedNodeID.Peek()
+		if !navEnabled() || sel == "" {
 			return
 		}
-		a.moveServiceBy(a.sig.selectedNodeID.Peek(), 1)
+		a.moveServiceBy(sel, 1)
 	})
 
 	ui.Shortcut(0, ui.KeyP, func() {
-		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
+		sel := a.nodesUI.selectedNodeID.Peek()
+		if !navEnabled() || sel == "" {
 			return
 		}
-		a.togglePinService(a.sig.selectedNodeID.Peek())
+		a.togglePinService(sel)
 	})
 
 	ui.Shortcut(0, ui.KeyEnter, func() {
-		if !navEnabled() || a.sig.selectedNodeID.Peek() == "" {
+		sel := a.nodesUI.selectedNodeID.Peek()
+		if !navEnabled() || sel == "" {
 			return
 		}
 		visible := visibleMemo.Peek()
 		if selectedIndex(visible) >= 0 {
-			a.setOpenNodeMenuID("")
-			a.setOpenBatchMenu(false)
+			a.nodesUI.closeMenus()
 			a.dismissLogDrawer()
-			a.setActiveNodeDrawerID(a.sig.selectedNodeID.Peek())
+			a.setActiveNodeDrawerID(sel)
 		}
 	})
 }
@@ -949,15 +947,15 @@ func (a *app) renderServiceCard(
 	}
 
 	cardHovered := ui.NewSignal(false)
-	menuOpenSig := ui.NewSignal(a.sig.openNodeMenuID.Peek() == svcID)
+	menuOpenSig := ui.NewSignal(a.nodesUI.openNodeMenuID.Peek() == svcID)
 	ui.Watch(func() bool { return openMenuSel.Is(svcID) }, func(open, _ bool) {
 		if menuOpenSig.Peek() != open {
 			menuOpenSig.Set(open)
 		}
 	})
 	ui.Watch(menuOpenSig.Get, func(open, prev bool) {
-		if !open && prev && a.sig.openNodeMenuID.Peek() == svcID {
-			a.setOpenNodeMenuID("")
+		if !open && prev && a.nodesUI.openNodeMenuID.Peek() == svcID {
+			a.nodesUI.openNodeMenuID.Set("")
 		}
 	})
 
@@ -1201,12 +1199,7 @@ func (a *app) renderServiceCard(
 						Key("more-btn").
 						Tooltip(locales.ActionMore).
 						OnClick(func() {
-							a.setOpenBatchMenu(false)
-							if a.sig.openNodeMenuID.Peek() == svcID {
-								a.setOpenNodeMenuID("")
-							} else {
-								a.setOpenNodeMenuID(svcID)
-							}
+							a.nodesUI.toggleNodeMenu(svcID)
 						})
 
 					ui.PopoverBase(moreBtn, menuOpenSig, func(panel ui.Element) {

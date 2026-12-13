@@ -909,16 +909,14 @@ func (a *app) cancelServiceDownloadTest(svc config.Service) {
 }
 
 func (a *app) triggerBatchTest() {
-	if a.batchTesting {
+	if a.nodesUI.batchTesting.Peek() {
 		a.batchRunID++
 		a.batchActiveRunID.Store(0)
 		if a.batchCancel != nil {
 			a.batchCancel()
 			a.batchCancel = nil
 		}
-		a.batchTesting = false
-		a.batchStage = ""
-		a.syncBatchSignals()
+		a.nodesUI.setBatchState(false, "")
 		a.toast("已取消测速")
 		return
 	}
@@ -939,9 +937,7 @@ func (a *app) triggerBatchTest() {
 	a.batchActiveRunID.Store(int64(runID))
 	ctx, cancel := context.WithCancel(context.Background())
 	a.batchCancel = cancel
-	a.batchTesting = true
-	a.batchStage = "测延迟中..."
-	a.syncBatchSignals()
+	a.nodesUI.setBatchState(true, "测延迟中...")
 
 	downloadURL := a.state.DownloadTestURL
 	probeURLs := make(map[string]string, len(targets))
@@ -956,10 +952,8 @@ func (a *app) triggerBatchTest() {
 				if a.batchRunID != runID {
 					return
 				}
-				a.batchTesting = false
-				a.batchStage = ""
+				a.nodesUI.setBatchState(false, "")
 				a.batchCancel = nil
-				a.syncBatchSignals()
 				if a.nodeSortMode() == nodeSortLatency {
 					a.refreshLatencySortSnapshot()
 				}
@@ -996,8 +990,7 @@ func (a *app) triggerBatchTest() {
 				if a.batchRunID != runID {
 					return
 				}
-				a.batchStage = fmt.Sprintf("测速中 (%d/%d)...", idx, total)
-				a.syncBatchSignals()
+				a.nodesUI.batchStage.Set(fmt.Sprintf("测速中 (%d/%d)...", idx, total))
 			})
 			_, _ = a.mgr.DownloadTestServiceCtx(ctx, svc, downloadURL)
 		}

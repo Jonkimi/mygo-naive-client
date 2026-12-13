@@ -33,9 +33,9 @@ type trafficTableRow struct {
 
 func (a *app) insightsTrafficRangeSpec() (days int, label string) {
 	cat := locales.Current()
-	r := a.insightsTrafficRange
-	if a.sig.insightsTrafficRange != nil {
-		r = a.sig.insightsTrafficRange.Get()
+	r := 0
+	if a.insights != nil {
+		r = a.insights.trafficRange.Get()
 	}
 	switch r {
 	case 1:
@@ -172,20 +172,8 @@ func formatTrafficSharePct(part, grandTotal uint64) string {
 }
 
 func (a *app) toggleTrafficSort(col int) {
-	if a.insightsTrafficSortCol == col {
-		a.insightsTrafficSortAsc = !a.insightsTrafficSortAsc
-	} else {
-		a.insightsTrafficSortCol = col
-		a.insightsTrafficSortAsc = col == trafficSortName
-	}
-	if a.sig.insightsTrafficSortCol != nil {
-		a.sig.insightsTrafficSortCol.Set(a.insightsTrafficSortCol)
-	}
-	if a.sig.insightsTrafficSortAsc != nil {
-		a.sig.insightsTrafficSortAsc.Set(a.insightsTrafficSortAsc)
-	}
-	if a.insightsTrafficScroll != nil {
-		a.insightsTrafficScroll.ScrollTo(0, 0)
+	if a.insights != nil {
+		a.insights.toggleTrafficSort(col)
 	}
 }
 
@@ -206,26 +194,18 @@ type trafficViewSnap struct {
 }
 
 func (a *app) renderInsightsTrafficView() {
-	if a.insightsTrafficScroll == nil {
-		a.insightsTrafficScroll = ui.NewScrollState()
-	}
-
-	ui.Watch(a.sig.insightsTrafficSearch.Get, func(q, _ string) {
-		a.insightsTrafficSearch = q
-	})
-
 	viewMemo := ui.NewMemoFunc(func() trafficViewSnap {
 		_ = a.sig.telemetryRev.Get()
-		_ = a.sig.insightsRev.Get()
+		_ = a.insights.rev.Get()
 		_ = a.sig.routingRules.Get()
 		rangeDays, _ := a.insightsTrafficRangeSpec()
-		dim := a.sig.insightsTrafficDim.Get()
+		dim := a.insights.trafficDim.Get()
 		if dim < 0 || dim > 1 {
 			dim = 0
 		}
-		search := a.sig.insightsTrafficSearch.Get()
-		sortCol := a.sig.insightsTrafficSortCol.Get()
-		sortAsc := a.sig.insightsTrafficSortAsc.Get()
+		search := a.insights.trafficSearch.Get()
+		sortCol := a.insights.trafficSortCol.Get()
+		sortAsc := a.insights.trafficSortAsc.Get()
 
 		allRows, totalDL, totalUL := a.buildInsightsTrafficRows(rangeDays, dim)
 		rows := filterAndSortTrafficRows(allRows, search, sortCol, sortAsc)
@@ -314,24 +294,23 @@ func (a *app) renderInsightsTrafficView() {
 						{LabelFn: locales.InsightsTrafficDimApps, A11yLabel: "insights-traffic-dim-apps"},
 						{LabelFn: locales.InsightsTrafficDimDomains, A11yLabel: "insights-traffic-dim-domains"},
 					}
-					compactSegmentedOptions(a.sig.insightsTrafficDim, dimOpts, func() {
-						a.insightsTrafficDim = a.sig.insightsTrafficDim.Peek()
-						if a.insightsTrafficScroll != nil {
-							a.insightsTrafficScroll.ScrollTo(0, 0)
+					compactSegmentedOptions(a.insights.trafficDim, dimOpts, func() {
+						if a.insights.trafficScroll != nil {
+							a.insights.trafficScroll.ScrollTo(0, 0)
 						}
 					}).Key("insights-traffic-dim-ctrl")
 
 					ui.Text(func() string {
 						st := viewMemo.Get()
 						cat := locales.Current()
-						if strings.TrimSpace(a.sig.insightsTrafficSearch.Get()) != "" {
+						if strings.TrimSpace(a.insights.trafficSearch.Get()) != "" {
 							return cat.InsightsTrafficFilteredCount(len(st.rows), st.allCount)
 						}
 						return cat.InsightsTrafficCount(st.allCount)
 					}).Style(s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 				})
 
-				ui.SearchField(a.sig.insightsTrafficSearch).
+				ui.SearchField(a.insights.trafficSearch).
 					Placeholder(func() string {
 						cat := locales.Current()
 						if isDomainFn() {
@@ -401,8 +380,7 @@ func (a *app) renderInsightsTrafficView() {
 					dashboardLinkButton("btn-traffic-clear-search", locales.InsightsTrafficClearSearch).
 						Key("btn-traffic-clear-search").
 						OnClick(func() {
-							a.insightsTrafficSearch = ""
-							a.sig.insightsTrafficSearch.Set("")
+							a.insights.trafficSearch.Set("")
 						})
 				})
 			})
@@ -417,7 +395,7 @@ func (a *app) renderInsightsTrafficView() {
 					EstimatedRowHeight(44).
 					RowStyle(s.Radius(0)).
 					Key("insights-traffic-scroll").
-					TrackScroll(a.insightsTrafficScroll).
+					TrackScroll(a.insights.trafficScroll).
 					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0))
 			})
 		})
@@ -428,7 +406,7 @@ func (a *app) renderTrafficSortHeader(key string, labelFn func() string, col int
 	txtStyle := s.Of(
 		s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.NoWrap(true),
 		s.TextColor(func() s.Color {
-			if a.sig.insightsTrafficSortCol.Get() == col {
+			if a.insights.trafficSortCol.Get() == col {
 				return pal.text
 			}
 			return pal.textDim
@@ -446,8 +424,8 @@ func (a *app) renderTrafficSortHeader(key string, labelFn func() string, col int
 		Children(func() {
 			ui.Text(func() string {
 				lbl := labelFn()
-				if a.sig.insightsTrafficSortCol.Get() == col {
-					if a.sig.insightsTrafficSortAsc.Get() {
+				if a.insights.trafficSortCol.Get() == col {
+					if a.insights.trafficSortAsc.Get() {
 						return lbl + " ▴"
 					}
 					return lbl + " ▾"

@@ -40,7 +40,7 @@ func (a *app) setNodeSortMode(mode string) {
 }
 
 func (a *app) hasActiveNodeFilters() bool {
-	return a.activeTagFilter != "" || a.onlyRunningFilter || strings.TrimSpace(a.searchQuery) != ""
+	return a.nodesUI != nil && a.nodesUI.hasActiveFilters()
 }
 
 func (a *app) canDragReorderNodes(visibleCount int) bool {
@@ -505,8 +505,7 @@ func (a *app) reorderVisibleServices(visible []config.Service, rows []int, to in
 
 	reordered := partitionPinnedServices(slices.Insert(remaining, insertAt, moved...))
 	a.state.Services = reordered
-	a.openNodeMenuID = ""
-	a.openBatchMenu = false
+	a.nodesUI.closeMenus()
 	a.refreshServicesSnapshot()
 	a.saveState()
 	a.rebuildTrayMenu()

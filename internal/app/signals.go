@@ -42,16 +42,6 @@ type uiSignals struct {
 	logStreamRev     *ui.Signal[uint64]
 	latencySortRev   *ui.Signal[uint64]
 
-	// Nodes page UI state
-	searchQuery       *ui.Signal[string]
-	activeTagFilter   *ui.Signal[string]
-	onlyRunningFilter *ui.Signal[bool]
-	selectedNodeID    *ui.Signal[string]
-	openNodeMenuID    *ui.Signal[string]
-	openBatchMenu     *ui.Signal[bool]
-	batchTesting      *ui.Signal[bool]
-	batchStage        *ui.Signal[string]
-
 	// Tailnet page UI state
 	tailnetModeIdx       *ui.Signal[int]
 	tailnetExposeMixed   *ui.Signal[bool]
@@ -109,71 +99,11 @@ type uiSignals struct {
 	tunnelToken            *ui.Signal[string]
 	tunnelTokenVisible     *ui.Signal[bool]
 	tunnelPostQuantum      *ui.Signal[bool]
-
-	// Insights page UI state
-	insightsRev              *ui.Signal[uint64]
-	insightsSubTab           *ui.Signal[int]
-	insightsFilter           *ui.Signal[string]
-	insightsSearch           *ui.Signal[string]
-	insightsShowManageRules  *ui.Signal[bool]
-	blockerEnabled           *ui.Signal[bool]
-	blockerBlockAds          *ui.Signal[bool]
-	blockerAllowlistInput    *ui.Signal[string]
-	blockerDenylistInput     *ui.Signal[string]
-	blockerSubscriptionInput *ui.Signal[string]
-	insightsTrafficRange     *ui.Signal[int]
-	insightsTrafficDim       *ui.Signal[int]
-	insightsTrafficSearch    *ui.Signal[string]
-	insightsTrafficSortCol   *ui.Signal[int]
-	insightsTrafficSortAsc   *ui.Signal[bool]
-	insightsConnsPaused      *ui.Signal[bool]
-	insightsConnsNetFilter   *ui.Signal[int]
-	insightsConnsSearch      *ui.Signal[string]
-	insightsConnsSortCol     *ui.Signal[int]
-	insightsConnsSortAsc     *ui.Signal[bool]
-
-	// Dashboard page UI state
-	dashboardTopologyView      *ui.Signal[string]
-	dashboardSelectedLane      *ui.Signal[string]
-	dashboardLanesExpanded     *ui.Signal[bool]
-	dashboardMapExpanded       *ui.Signal[bool]
-	dashboardSelectedMapKey    *ui.Signal[string]
-	dashboardSelectedMapNodeID *ui.Signal[string]
-	dashboardHoveredMapKey     *ui.Signal[string]
-	dashboardHoveredMapNodeID  *ui.Signal[string]
-	dashboardMapCamRev         *ui.Signal[uint64]
-	dashboardExpandedMapCamRev *ui.Signal[uint64]
-	dashboardFailureDrawerOpen *ui.Signal[bool]
-	dashboardEwmaHelpOpen      *ui.Signal[bool]
 }
 
 func (a *app) initSignals() {
 	if a.cloudflareScroll == nil {
 		a.cloudflareScroll = ui.NewScrollState()
-	}
-	if a.insightsRulesScroll == nil {
-		a.insightsRulesScroll = ui.NewScrollState()
-	}
-	if a.insightsTrafficScroll == nil {
-		a.insightsTrafficScroll = ui.NewScrollState()
-	}
-	if a.insightsConnsScroll == nil {
-		a.insightsConnsScroll = ui.NewScrollState()
-	}
-	if a.dashboardExpandedScroll == nil {
-		a.dashboardExpandedScroll = ui.NewScrollState()
-	}
-	if a.dashboardAppsScroll == nil {
-		a.dashboardAppsScroll = ui.NewScrollState()
-	}
-	if a.dashboardEwmaScroll == nil {
-		a.dashboardEwmaScroll = ui.NewScrollState()
-	}
-	if a.dashboardFailureScroll == nil {
-		a.dashboardFailureScroll = ui.NewScrollState()
-	}
-	if a.dashboardMapExitsScroll == nil {
-		a.dashboardMapExitsScroll = ui.NewScrollState()
 	}
 	a.sig = uiSignals{
 		appearance:       ui.NewSignal(a.state.Appearance),
@@ -198,15 +128,6 @@ func (a *app) initSignals() {
 		serviceStatusRev: ui.NewSignal[uint64](0),
 		logStreamRev:     ui.NewSignal[uint64](0),
 		latencySortRev:   ui.NewSignal[uint64](0),
-
-		searchQuery:       ui.NewSignal(a.searchQuery),
-		activeTagFilter:   ui.NewSignal(a.activeTagFilter),
-		onlyRunningFilter: ui.NewSignal(a.onlyRunningFilter),
-		selectedNodeID:    ui.NewSignal(a.selectedNodeID),
-		openNodeMenuID:    ui.NewSignal(a.openNodeMenuID),
-		openBatchMenu:     ui.NewSignal(a.openBatchMenu),
-		batchTesting:      ui.NewSignal(a.batchTesting),
-		batchStage:        ui.NewSignal(a.batchStage),
 
 		tailnetModeIdx:       ui.NewSignal(tailnetModeToIndex(a.state.TailnetEnabled, a.state.TailnetMode)),
 		tailnetExposeMixed:   ui.NewSignal(a.state.TailnetExposeMixedPort),
@@ -262,40 +183,6 @@ func (a *app) initSignals() {
 		tunnelToken:            ui.NewSignal(a.state.Cloudflare.Tunnel.Token),
 		tunnelTokenVisible:     ui.NewSignal(a.tunnelTokenVisible),
 		tunnelPostQuantum:      ui.NewSignal(a.state.Cloudflare.Tunnel.PostQuantum),
-
-		insightsRev:              ui.NewSignal[uint64](0),
-		insightsSubTab:           ui.NewSignal(a.insightsSubTab),
-		insightsFilter:           ui.NewSignal(a.insightsFilter),
-		insightsSearch:           ui.NewSignal(a.insightsSearch),
-		insightsShowManageRules:  ui.NewSignal(a.insightsShowManageRules),
-		blockerEnabled:           ui.NewSignal(a.state.BlockerEnabled),
-		blockerBlockAds:          ui.NewSignal(a.state.BlockerBlockAds),
-		blockerAllowlistInput:    ui.NewSignal(a.blockerAllowlistInput),
-		blockerDenylistInput:     ui.NewSignal(a.blockerDenylistInput),
-		blockerSubscriptionInput: ui.NewSignal(a.blockerSubscriptionInput),
-		insightsTrafficRange:     ui.NewSignal(a.insightsTrafficRange),
-		insightsTrafficDim:       ui.NewSignal(a.insightsTrafficDim),
-		insightsTrafficSearch:    ui.NewSignal(a.insightsTrafficSearch),
-		insightsTrafficSortCol:   ui.NewSignal(a.insightsTrafficSortCol),
-		insightsTrafficSortAsc:   ui.NewSignal(a.insightsTrafficSortAsc),
-		insightsConnsPaused:      ui.NewSignal(a.insightsConnsPaused),
-		insightsConnsNetFilter:   ui.NewSignal(a.insightsConnsNetFilter),
-		insightsConnsSearch:      ui.NewSignal(a.insightsConnsSearch),
-		insightsConnsSortCol:     ui.NewSignal(a.insightsConnsSortCol),
-		insightsConnsSortAsc:     ui.NewSignal(a.insightsConnsSortAsc),
-
-		dashboardTopologyView:      ui.NewSignal(a.state.DashboardTopologyView),
-		dashboardSelectedLane:      ui.NewSignal(a.dashboardSelectedLane),
-		dashboardLanesExpanded:     ui.NewSignal(a.dashboardLanesExpanded),
-		dashboardMapExpanded:       ui.NewSignal(a.dashboardMapExpanded),
-		dashboardSelectedMapKey:    ui.NewSignal(a.dashboardSelectedMapKey),
-		dashboardSelectedMapNodeID: ui.NewSignal(a.dashboardSelectedMapNodeID),
-		dashboardHoveredMapKey:     ui.NewSignal(a.dashboardHoveredMapKey),
-		dashboardHoveredMapNodeID:  ui.NewSignal(a.dashboardHoveredMapNodeID),
-		dashboardMapCamRev:         ui.NewSignal[uint64](0),
-		dashboardExpandedMapCamRev: ui.NewSignal[uint64](0),
-		dashboardFailureDrawerOpen: ui.NewSignal(a.dashboardFailureDrawerOpen),
-		dashboardEwmaHelpOpen:      ui.NewSignal(a.dashboardEwmaHelpOpen),
 	}
 }
 
@@ -387,32 +274,20 @@ func (a *app) setCloudflareSubTab(sub int) {
 }
 
 func (a *app) setInsightsSubTab(sub int) {
-	if sub < 0 || sub > 2 {
-		sub = 0
-	}
-	a.insightsSubTab = sub
-	if sub != 0 {
-		a.insightsShowManageRules = false
-		if a.sig.insightsShowManageRules != nil {
-			a.sig.insightsShowManageRules.Set(false)
-		}
-	}
-	if sub != 2 && a.insightsConnsPaused {
-		a.insightsConnsPaused = false
-		a.insightsConnsFrozen = nil
-		if a.sig.insightsConnsPaused != nil {
-			a.sig.insightsConnsPaused.Set(false)
-		}
-	}
-	if a.sig.insightsSubTab != nil {
-		a.sig.insightsSubTab.Set(sub)
+	if a.insights != nil {
+		a.insights.setSubTab(sub)
 	}
 }
 
 func (a *app) setInsightsShowManageRules(open bool) {
-	a.insightsShowManageRules = open
-	if a.sig.insightsShowManageRules != nil {
-		a.sig.insightsShowManageRules.Set(open)
+	if a.insights != nil {
+		a.insights.setShowManageRules(open)
+	}
+}
+
+func (a *app) syncBlockerSignals() {
+	if a.insights != nil {
+		a.insights.syncBlocker(a.state.BlockerEnabled, a.state.BlockerBlockAds)
 	}
 }
 
@@ -445,53 +320,38 @@ func (a *app) setActiveLogDrawerID(id string) {
 }
 
 func (a *app) setSearchQuery(q string) {
-	a.searchQuery = q
-	if a.sig.searchQuery != nil {
-		a.sig.searchQuery.Set(q)
+	if a.nodesUI != nil {
+		a.nodesUI.searchQuery.Set(q)
 	}
 }
 
 func (a *app) setActiveTagFilter(tag string) {
-	a.activeTagFilter = tag
-	if a.sig.activeTagFilter != nil {
-		a.sig.activeTagFilter.Set(tag)
+	if a.nodesUI != nil {
+		a.nodesUI.activeTagFilter.Set(tag)
 	}
 }
 
 func (a *app) setOnlyRunningFilter(on bool) {
-	a.onlyRunningFilter = on
-	if a.sig.onlyRunningFilter != nil {
-		a.sig.onlyRunningFilter.Set(on)
+	if a.nodesUI != nil {
+		a.nodesUI.onlyRunningFilter.Set(on)
 	}
 }
 
 func (a *app) setSelectedNodeID(id string) {
-	a.selectedNodeID = id
-	if a.sig.selectedNodeID != nil {
-		a.sig.selectedNodeID.Set(id)
+	if a.nodesUI != nil {
+		a.nodesUI.selectedNodeID.Set(id)
 	}
 }
 
 func (a *app) setOpenNodeMenuID(id string) {
-	a.openNodeMenuID = id
-	if a.sig.openNodeMenuID != nil {
-		a.sig.openNodeMenuID.Set(id)
+	if a.nodesUI != nil {
+		a.nodesUI.openNodeMenuID.Set(id)
 	}
 }
 
 func (a *app) setOpenBatchMenu(open bool) {
-	a.openBatchMenu = open
-	if a.sig.openBatchMenu != nil {
-		a.sig.openBatchMenu.Set(open)
-	}
-}
-
-func (a *app) syncBatchSignals() {
-	if a.sig.batchTesting != nil {
-		a.sig.batchTesting.Set(a.batchTesting)
-	}
-	if a.sig.batchStage != nil {
-		a.sig.batchStage.Set(a.batchStage)
+	if a.nodesUI != nil {
+		a.nodesUI.openBatchMenu.Set(open)
 	}
 }
 
@@ -526,17 +386,14 @@ func (a *app) syncRoutingSignals() {
 	a.syncSettingsStateSignals()
 	a.syncTailnetStateSignals()
 	a.syncCloudflareStateSignals()
-	if a.sig.blockerEnabled != nil {
-		a.sig.blockerEnabled.Set(a.state.BlockerEnabled)
-	}
-	if a.sig.blockerBlockAds != nil {
-		a.sig.blockerBlockAds.Set(a.state.BlockerBlockAds)
-	}
+	a.syncBlockerSignals()
 	bumpRev(a.sig.gatewayStatusRev)
 	bumpRev(a.sig.tailnetRev)
 	bumpRev(a.sig.settingsRev)
 	bumpRev(a.sig.cloudflareRev)
-	bumpRev(a.sig.insightsRev)
+	if a.insights != nil {
+		a.insights.bumpRev()
+	}
 }
 
 func (a *app) syncTailnetStateSignals() {
@@ -559,9 +416,10 @@ func (a *app) syncSettingsStateSignals() {
 	if a.logs != nil {
 		a.logs.engineLevel.Set(normalizeLogLevel(a.state.LogLevel))
 	}
-	if a.sig.dashboardTopologyView != nil {
-		a.sig.dashboardTopologyView.Set(a.state.DashboardTopologyView)
+	if a.dashboard != nil {
+		a.dashboard.topologyView.Set(a.state.DashboardTopologyView)
 	}
+	a.syncBlockerSignals()
 	a.sig.openAtLogin.Set(a.openAtLogin)
 	a.sig.gatewayEnabled.Set(a.state.GatewayEnabled)
 	if a.gatewayPortInput != "" {
@@ -662,7 +520,6 @@ func (a *app) syncRuntimeSignals() {
 	if a.sig.trafficMode != nil {
 		a.sig.trafficMode.Set(a.getTrafficMode())
 	}
-	a.syncBatchSignals()
 	bumpRev(a.sig.serviceStatusRev)
 	bumpRev(a.sig.logStreamRev)
 	bumpRev(a.sig.gatewayStatusRev)
@@ -743,69 +600,50 @@ func routingRulesEqual(a, b []routing.Rule) bool {
 }
 
 func (a *app) setDashboardSelectedLane(laneID string) {
-	a.dashboardSelectedLane = laneID
-	if a.sig.dashboardSelectedLane != nil {
-		a.sig.dashboardSelectedLane.Set(laneID)
+	if a.dashboard != nil {
+		a.dashboard.setSelectedLane(laneID)
 	}
 }
 
 func (a *app) setDashboardLanesExpanded(open bool) {
-	a.dashboardLanesExpanded = open
-	if a.sig.dashboardLanesExpanded != nil {
-		a.sig.dashboardLanesExpanded.Set(open)
-	}
-	if !open && a.dashboardExpandedScroll != nil {
-		a.dashboardExpandedScroll.ScrollTo(0, 0)
+	if a.dashboard != nil {
+		a.dashboard.setLanesExpanded(open)
 	}
 }
 
 func (a *app) setDashboardMapExpanded(open bool) {
-	a.dashboardMapExpanded = open
-	if a.sig.dashboardMapExpanded != nil {
-		a.sig.dashboardMapExpanded.Set(open)
-	}
-	if a.dashboardMapExitsScroll != nil {
-		a.dashboardMapExitsScroll.ScrollTo(0, 0)
+	if a.dashboard != nil {
+		a.dashboard.mapExpanded.Set(open)
+		if a.dashboard.mapExitsScroll != nil {
+			a.dashboard.mapExitsScroll.ScrollTo(0, 0)
+		}
 	}
 	a.dashboardExpandedMapCam.reset()
-	bumpRev(a.sig.dashboardExpandedMapCamRev)
+	if a.dashboard != nil {
+		a.dashboard.bumpExpandedMapCam()
+	}
 }
 
 func (a *app) setDashboardSelectedMap(clusterKey, nodeID string) {
-	a.dashboardSelectedMapKey = clusterKey
-	a.dashboardSelectedMapNodeID = nodeID
-	if a.sig.dashboardSelectedMapKey != nil {
-		a.sig.dashboardSelectedMapKey.Set(clusterKey)
-	}
-	if a.sig.dashboardSelectedMapNodeID != nil {
-		a.sig.dashboardSelectedMapNodeID.Set(nodeID)
+	if a.dashboard != nil {
+		a.dashboard.setSelectedMap(clusterKey, nodeID)
 	}
 }
 
 func (a *app) setDashboardHoveredMap(clusterKey, nodeID string) {
-	a.dashboardHoveredMapKey = clusterKey
-	a.dashboardHoveredMapNodeID = nodeID
-	if a.sig.dashboardHoveredMapKey != nil {
-		a.sig.dashboardHoveredMapKey.Set(clusterKey)
-	}
-	if a.sig.dashboardHoveredMapNodeID != nil {
-		a.sig.dashboardHoveredMapNodeID.Set(nodeID)
+	if a.dashboard != nil {
+		a.dashboard.setHoveredMap(clusterKey, nodeID)
 	}
 }
 
 func (a *app) setDashboardFailureDrawerOpen(open bool) {
-	a.dashboardFailureDrawerOpen = open
-	if a.sig.dashboardFailureDrawerOpen != nil {
-		a.sig.dashboardFailureDrawerOpen.Set(open)
-	}
-	if open && a.dashboardFailureScroll != nil {
-		a.dashboardFailureScroll.ScrollTo(0, 0)
+	if a.dashboard != nil {
+		a.dashboard.setFailureDrawerOpen(open)
 	}
 }
 
 func (a *app) setDashboardEwmaHelpOpen(open bool) {
-	a.dashboardEwmaHelpOpen = open
-	if a.sig.dashboardEwmaHelpOpen != nil {
-		a.sig.dashboardEwmaHelpOpen.Set(open)
+	if a.dashboard != nil {
+		a.dashboard.setEwmaHelpOpen(open)
 	}
 }

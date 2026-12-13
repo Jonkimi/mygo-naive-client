@@ -51,8 +51,8 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !a.insightsShowManageRules {
-		t.Fatalf("expected insightsShowManageRules = true")
+	if !a.insights.showManageRules.Peek() {
+		t.Fatalf("expected insights showManageRules = true")
 	}
 
 	closeRect, ok := tt.Find("btn-close-rules")
@@ -63,7 +63,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	// Escape closes drawer
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
-	if a.insightsShowManageRules {
+	if a.insights.showManageRules.Peek() {
 		t.Fatalf("expected Escape to close insights blocker rules drawer")
 	}
 
@@ -74,7 +74,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	a.blockerDenylistInput = "ads.bad.example"
+	a.insights.denylistInput.Set("ads.bad.example")
 	tt.Frame()
 	if err := tt.Click("btn-add-denylist"); err != nil {
 		t.Fatalf("click btn-add-denylist: %v", err)
@@ -92,7 +92,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	}
 
 	subURL := "https://example.com/blocklist.txt"
-	a.blockerSubscriptionInput = subURL
+	a.insights.subscriptionInput.Set(subURL)
 	tt.Frame()
 	if err := tt.Click("btn-add-sub"); err != nil {
 		t.Fatalf("click btn-add-sub: %v", err)
@@ -115,7 +115,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.insightsShowManageRules {
+	if a.insights.showManageRules.Peek() {
 		t.Fatalf("expected btn-close-rules to dismiss drawer")
 	}
 
@@ -127,7 +127,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.insightsShowManageRules {
+	if a.insights.showManageRules.Peek() {
 		t.Fatalf("expected Escape to dismiss modal insightsShowManageRules drawer")
 	}
 
@@ -135,7 +135,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	tt.Frame()
 	a.setActiveTab(TabNodes)
 	tt.Frame()
-	if a.insightsShowManageRules {
+	if a.insights.showManageRules.Peek() {
 		t.Fatalf("expected leaving TabInsights to close insightsShowManageRules")
 	}
 }

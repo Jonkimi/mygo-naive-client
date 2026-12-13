@@ -328,18 +328,18 @@ func TestMigration_EscapeSyncsPopoverSignalsAndBatchMenuWatch(t *testing.T) {
 	a.setActiveTab(TabNodes)
 	tt.Frame()
 
-	// Regression: PopoverBase closes a.sig.openBatchMenu on Escape without invoking a click handler; Watch must mirror to a.openBatchMenu.
+	// Regression: PopoverBase closes a.nodesUI.openBatchMenu directly on Escape without invoking a click handler.
 	if err := tt.Click(a.catalog().BatchActionsLabel()); err != nil {
 		t.Fatalf("open batch actions popover: %v", err)
 	}
 	tt.Frame()
-	if !a.openBatchMenu || !a.sig.openBatchMenu.Peek() {
-		t.Fatalf("expected batch menu open=true, plain=%v sig=%v", a.openBatchMenu, a.sig.openBatchMenu.Peek())
+	if !a.nodesUI.openBatchMenu.Peek() {
+		t.Fatalf("expected batch menu open=true, sig=%v", a.nodesUI.openBatchMenu.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.openBatchMenu || a.sig.openBatchMenu.Peek() {
-		t.Fatalf("expected Escape to dismiss batch menu and sync plain field, plain=%v sig=%v", a.openBatchMenu, a.sig.openBatchMenu.Peek())
+	if a.nodesUI.openBatchMenu.Peek() {
+		t.Fatalf("expected Escape to dismiss batch menu signal, sig=%v", a.nodesUI.openBatchMenu.Peek())
 	}
 
 	// Regression: Root Escape shortcut previously cleared only plain bool fields without resetting routing/DNS popover signals.

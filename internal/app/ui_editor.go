@@ -1574,7 +1574,7 @@ func (a *app) confirmDeleteService() {
 	}
 	a.state.Services = filtered
 	delete(a.expandedLogs, id)
-	if a.openNodeMenuID == id {
+	if a.nodesUI.openNodeMenuID.Peek() == id {
 		a.setOpenNodeMenuID("")
 	}
 	if a.drawers.nodeID.Peek() == id {

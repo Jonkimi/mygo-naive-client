@@ -168,58 +168,15 @@ type app struct {
 	entryGeoProbeURLFn        func(ip string) []string
 
 	activeTab                  TabID
-	dashboardSelectedLane      string
-	dashboardLanesExpanded     bool
-	dashboardMapExpanded       bool
-	dashboardSelectedMapKey    string
-	dashboardSelectedMapNodeID string
-	dashboardHoveredMapKey     string
-	dashboardHoveredMapNodeID  string
-	dashboardMapExitsScroll    *ui.ScrollState
 	dashboardMapCanvas         dashboardMapCanvasCache
 	dashboardExpandedMapCanvas dashboardMapCanvasCache
 	dashboardMapCam            dashboardMapCamera
 	dashboardExpandedMapCam    dashboardMapCamera
-	dashboardFailureDrawerOpen bool
-	dashboardEwmaHelpOpen      bool
-	dashboardExpandedScroll    *ui.ScrollState
-	dashboardAppsScroll        *ui.ScrollState
-	dashboardEwmaScroll        *ui.ScrollState
-	dashboardFailureScroll     *ui.ScrollState
-	activeTagFilter            string
-	searchQuery                string
-	onlyRunningFilter          bool
-	openNodeMenuID             string
-	openBatchMenu              bool
-	selectedNodeID             string
 	nodeSearchInput            ui.Element
 	serviceList                *ui.ListElement[config.Service, string]
 	latencySortOrder           []string
 	latencySortReady           bool
 	lastRenderedTab            TabID
-
-	insightsSubTab           int // 0: Security & Blocking, 1: Traffic Statistics, 2: Active Connections
-	insightsTrafficRange     int // 0: today, 1: 7d, 2: 30d
-	insightsTrafficDim       int // 0: apps, 1: domains
-	insightsTrafficSearch    string
-	insightsTrafficSortCol   int // 0: total, 1: download, 2: upload, 3: name
-	insightsTrafficSortAsc   bool
-	insightsTrafficScroll    *ui.ScrollState
-	insightsConnsNetFilter   int // 0: all, 1: tcp, 2: udp
-	insightsConnsSearch      string
-	insightsConnsSortCol     int // 0: rate, 1: traffic, 2: duration, 3: app, 4: target
-	insightsConnsSortAsc     bool
-	insightsConnsPaused      bool
-	insightsConnsFrozen      []telemetry.ActiveConnSnapshot
-	insightsConnsFrozenAt    time.Time
-	insightsConnsScroll      *ui.ScrollState
-	insightsFilter           string
-	insightsSearch           string
-	insightsShowManageRules  bool
-	insightsRulesScroll      *ui.ScrollState
-	blockerAllowlistInput    string
-	blockerDenylistInput     string
-	blockerSubscriptionInput string
 
 	gatewayLogs *runner.LogBuffer
 
@@ -229,10 +186,8 @@ type app struct {
 	dnsStrategyHelpOpen    bool
 	dnsOptimisticHelpOpen  bool
 
-	batchTesting bool
-	batchStage   string
-	batchCancel  context.CancelFunc
-	batchRunID   uint64
+	batchCancel context.CancelFunc
+	batchRunID  uint64
 
 	editor     *editorState
 	importDlg  *importDialogState
@@ -241,6 +196,9 @@ type app struct {
 	logs       *logsState
 	routingUI  *routingUIState
 	drawers    *detailDrawersState
+	nodesUI    *nodesUIState
+	dashboard  *dashboardUIState
+	insights   *insightsUIState
 
 	// Cloudflare workbench state
 	cloudflareSubTab       int
@@ -519,6 +477,9 @@ func newApp(dataDir string) *app {
 		logs:                   newLogsState(st.LogLevel),
 		routingUI:              newRoutingUIState(),
 		drawers:                newDetailDrawersState(),
+		nodesUI:                newNodesUIState(),
+		dashboard:              newDashboardUIState(st.DashboardTopologyView),
+		insights:               newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
 		quitCh:                 make(chan struct{}),
 	}
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
@@ -635,14 +596,14 @@ func (a *app) initSubsystems() {
 		// Queries, durations, processes, and errors update asynchronously; redraw Insights so they show up.
 		a.blocker.Logger().SetOnUpdate(func() {
 			a.dispatchUI(func() {
-				bumpRev(a.sig.insightsRev)
+				a.insights.bumpRev()
 			})
 		})
 	}
 	if a.failureMonitor != nil {
 		a.failureMonitor.SetOnChange(func() {
 			a.dispatchUI(func() {
-				bumpRev(a.sig.insightsRev)
+				a.insights.bumpRev()
 				bumpRev(a.sig.telemetryRev)
 			})
 		})
@@ -877,10 +838,11 @@ func (a *app) shouldRefreshTrafficUI() bool {
 		return true
 	}
 	if a.activeTab == TabInsights {
-		if a.insightsSubTab == 1 {
+		sub := a.insights.subTab.Peek()
+		if sub == 1 {
 			return true
 		}
-		if a.insightsSubTab == 2 && !a.insightsConnsPaused {
+		if sub == 2 && !a.insights.connsPaused.Peek() {
 			return true
 		}
 	}

@@ -345,8 +345,8 @@ func TestUnifiedSegmentedHierarchyAndInteraction(t *testing.T) {
 		t.Fatalf("click btn-filter-blocked: %v", err)
 	}
 	tt.Frame()
-	if a.insightsFilter != "blocked" {
-		t.Fatalf("expected insightsFilter = 'blocked', got %q", a.insightsFilter)
+	if a.insights.filter.Peek() != "blocked" {
+		t.Fatalf("expected insights filter = 'blocked', got %q", a.insights.filter.Peek())
 	}
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
