@@ -6214,13 +6214,13 @@ func (msgs Messages) InsightsColDomain() string {
 	return Catalog.Format(msgs.locale, "insightsColDomain", nil)
 }
 
-// InsightsColRule says "Chain / 链路"
+// InsightsColRule says "Chain"
 // in the language the app shows.
 func InsightsColRule() string {
 	return i18n.Say(func(l string) string { return In(l).InsightsColRule() })
 }
 
-// InsightsColRule says "Chain / 链路"
+// InsightsColRule says "Chain"
 // in the language of msgs.
 func (msgs Messages) InsightsColRule() string {
 	return Catalog.Format(msgs.locale, "insightsColRule", nil)

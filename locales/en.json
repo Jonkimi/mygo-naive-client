@@ -633,7 +633,7 @@
   "insightsColVerdict": "Verdict",
   "insightsColDuration": "Duration",
   "insightsColDomain": "Domain",
-  "insightsColRule": "Chain / 链路",
+  "insightsColRule": "Chain",
   "insightsColAction": "Action",
   "insightsQueryLogEmpty": "No matching query records",
   "insightsModalTitle": "Blocker Rules & Subscriptions",
