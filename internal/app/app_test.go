@@ -2039,17 +2039,17 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	}
 	tt.Frame()
 
-	if !a.ruleEditor.open {
+	if !a.ruleEditor.open.Peek() {
 		t.Fatalf("expected ruleEditor to be open")
 	}
 
-	a.ruleEditor.name = "My Custom Work Rule"
-	a.ruleEditor.domainsInput = "custom-corp.net\ngit.custom-corp.net"
-	a.ruleEditor.actionIndex = 1 // DIRECT
+	a.ruleEditor.name.Set("My Custom Work Rule")
+	a.ruleEditor.domains.Set("custom-corp.net\ngit.custom-corp.net")
+	a.ruleEditor.actionIndex.Set(1) // DIRECT
 	a.saveRuleEditor()
 	tt.Frame()
 
-	if a.ruleEditor.open {
+	if a.ruleEditor.open.Peek() {
 		t.Fatalf("expected ruleEditor closed after save")
 	}
 	if len(a.state.RoutingRules) != initialCount+1 {
@@ -2067,7 +2067,7 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	a.openEditRuleDialog(lastRule)
 	tt.Frame()
 
-	a.ruleEditor.domainsInput = "new-corp.com"
+	a.ruleEditor.domains.Set("new-corp.com")
 	a.saveRuleEditor()
 	tt.Frame()
 
@@ -2403,22 +2403,20 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	}
 
 	// Verify tag input cannot be modified when geodata is missing
-	a.ruleEditor.geosites = []string{"cn"}
-	a.ruleEditor.geositeQuery = "apple,"
-	a.syncRuleEditorSignals()
+	a.ruleEditor.geosites.Set([]string{"cn"})
+	a.ruleEditor.geositeQuery.Set("apple,")
 	tt.Frame()
 	// Should not have parsed "apple," into tags because input is disabled
-	if len(a.ruleEditor.geosites) != 1 || a.ruleEditor.geosites[0] != "cn" {
-		t.Fatalf("expected tags unmodified while disabled, got %v", a.ruleEditor.geosites)
+	if got := a.ruleEditor.geosites.Peek(); len(got) != 1 || got[0] != "cn" {
+		t.Fatalf("expected tags unmodified while disabled, got %v", got)
 	}
 	// Delete button must NOT be present when disabled
 	if _, ok := tt.Find("del-tag-cn"); ok {
 		t.Fatalf("expected delete button not to exist when tag input is disabled")
 	}
 	// Reset ruleEditor state before proceeding
-	a.ruleEditor.geosites = nil
-	a.ruleEditor.geositeQuery = ""
-	a.syncRuleEditorSignals()
+	a.ruleEditor.geosites.Set(nil)
+	a.ruleEditor.geositeQuery.Set("")
 	tt.Frame()
 
 	// Now simulate ruleset loaded with real parsed tags from files
@@ -2435,8 +2433,8 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 		t.Fatalf("click '+ cn': %v", err)
 	}
 	tt.Frame()
-	if len(a.ruleEditor.geosites) != 1 || a.ruleEditor.geosites[0] != "cn" {
-		t.Fatalf("expected geosites ['cn'], got %v", a.ruleEditor.geosites)
+	if got := a.ruleEditor.geosites.Peek(); len(got) != 1 || got[0] != "cn" {
+		t.Fatalf("expected geosites ['cn'], got %v", got)
 	}
 
 	// Click '×' button on 'cn' pill to verify tag removal
@@ -2444,8 +2442,8 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 		t.Fatalf("click 'del-tag-cn': %v", err)
 	}
 	tt.Frame()
-	if len(a.ruleEditor.geosites) != 0 {
-		t.Fatalf("expected geosites to be empty after clicking '×', got %v", a.ruleEditor.geosites)
+	if got := a.ruleEditor.geosites.Peek(); len(got) != 0 {
+		t.Fatalf("expected geosites to be empty after clicking '×', got %v", got)
 	}
 
 	// Re-add 'cn' via quick-pick chip
@@ -2454,9 +2452,9 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	}
 	tt.Frame()
 
-	a.ruleEditor.name = "China Traffic"
-	addTag(&a.ruleEditor.geoips, "cn")
-	a.ruleEditor.actionIndex = 1 // DIRECT
+	a.ruleEditor.name.Set("China Traffic")
+	a.ruleEditor.geoips.Set([]string{"cn"})
+	a.ruleEditor.actionIndex.Set(1) // DIRECT
 	a.saveRuleEditor()
 	tt.Frame()
 
@@ -2530,18 +2528,18 @@ func TestRouting_TargetTagsMultiChips(t *testing.T) {
 	tt.Frame()
 
 	// Target should default to blank (global pool)
-	if len(a.ruleEditor.targets) != 0 {
-		t.Fatalf("expected targets to default to blank, got %v", a.ruleEditor.targets)
+	if len(a.ruleEditor.targets.Peek()) != 0 {
+		t.Fatalf("expected targets to default to blank, got %v", a.ruleEditor.targets.Peek())
 	}
 
 	a.toggleTargetRef(routing.TargetTag, "AI")
 	a.toggleTargetRef(routing.TargetTag, "US")
-	if len(a.ruleEditor.targets) != 2 {
-		t.Fatalf("expected 2 targets in editor, got %v", a.ruleEditor.targets)
+	if len(a.ruleEditor.targets.Peek()) != 2 {
+		t.Fatalf("expected 2 targets in editor, got %v", a.ruleEditor.targets.Peek())
 	}
 
-	a.ruleEditor.name = "Multi-tag rule"
-	a.ruleEditor.domainsInput = "test.internal"
+	a.ruleEditor.name.Set("Multi-tag rule")
+	a.ruleEditor.domains.Set("test.internal")
 	a.saveRuleEditor()
 	tt.Frame()
 
@@ -2560,8 +2558,8 @@ func TestRouting_TargetTagsMultiChips(t *testing.T) {
 	// Verify saving with blank targets preserves empty targets (PROXY_POOL) without injecting "AI"
 	a.openCreateRuleDialog()
 	tt.Frame()
-	a.ruleEditor.name = "Blank tag rule"
-	a.ruleEditor.domainsInput = "blank-tag.internal"
+	a.ruleEditor.name.Set("Blank tag rule")
+	a.ruleEditor.domains.Set("blank-tag.internal")
 	a.saveRuleEditor()
 	tt.Frame()
 
@@ -2590,7 +2588,7 @@ func TestRouting_FinalFallbackCardAndDialog(t *testing.T) {
 	a.openEditFinalRuleDialog()
 	tt.Frame()
 
-	if !a.ruleEditor.open || !a.ruleEditor.isFinal {
+	if !a.ruleEditor.open.Peek() || !a.ruleEditor.meta.Peek().IsFinal {
 		t.Fatalf("expected rule editor to be open in isFinal mode")
 	}
 	if !tt.HasText(a.catalog().EditFinalRule()) {
@@ -2598,11 +2596,11 @@ func TestRouting_FinalFallbackCardAndDialog(t *testing.T) {
 	}
 
 	// 3. Change outbound action to DIRECT (index 1 in 3-way control)
-	a.ruleEditor.actionIndex = 1 // DIRECT
+	a.ruleEditor.actionIndex.Set(1) // DIRECT
 	a.saveRuleEditor()
 	tt.Frame()
 
-	if a.ruleEditor.open {
+	if a.ruleEditor.open.Peek() {
 		t.Fatalf("expected rule editor to close after save")
 	}
 	if a.state.RoutingFinal.Type != routing.ActionDirect {
@@ -2613,8 +2611,8 @@ func TestRouting_FinalFallbackCardAndDialog(t *testing.T) {
 	a.openEditFinalRuleDialog()
 	tt.Frame()
 
-	a.ruleEditor.actionIndex = 0 // Proxy
-	a.ruleEditor.targets = nil
+	a.ruleEditor.actionIndex.Set(0) // Proxy
+	a.ruleEditor.targets.Set(nil)
 	a.toggleTargetRef(routing.TargetTag, "HK")
 	a.toggleTargetRef(routing.TargetTag, "US")
 	a.saveRuleEditor()
@@ -2655,20 +2653,18 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 	// 2. Verify editor defaults to tab 0 (GeoData)
 	a.openCreateRuleDialog()
 	tt.Frame()
-	if a.ruleEditor.tab != 0 {
-		t.Fatalf("expected create dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab)
+	if a.ruleEditor.tab.Peek() != 0 {
+		t.Fatalf("expected create dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab.Peek())
 	}
-	a.ruleEditor.open = false
-	a.sig.ruleEditorOpen.Set(false)
+	a.ruleEditor.close()
 
 	// 3. Verify editing a preset defaults to tab 0 (GeoData)
 	a.openEditRuleDialog(a.state.RoutingRules[0])
 	tt.Frame()
-	if a.ruleEditor.tab != 0 {
-		t.Fatalf("expected edit preset dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab)
+	if a.ruleEditor.tab.Peek() != 0 {
+		t.Fatalf("expected edit preset dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab.Peek())
 	}
-	a.ruleEditor.open = false
-	a.sig.ruleEditorOpen.Set(false)
+	a.ruleEditor.close()
 
 	// 4. Verify custom domains and IP CIDRs do NOT render on rule cards (delegated to detail drawer)
 	a.state.RoutingRules[0].DomainSuffix = []string{"super-secret-domain-1.xyz", "super-secret-domain-2.xyz"}
@@ -2757,11 +2753,10 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	if a.activeRuleDrawerID != "" {
 		t.Fatalf("expected drawer to close when editing")
 	}
-	if !a.ruleEditor.open {
+	if !a.ruleEditor.open.Peek() {
 		t.Fatalf("expected rule editor dialog to open")
 	}
-	a.ruleEditor.open = false
-	a.sig.ruleEditorOpen.Set(false)
+	a.ruleEditor.close()
 
 	// 5. Test Fallback detail drawer
 	a.setActiveRuleDrawerID("final")
@@ -3767,8 +3762,9 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 	a.openCreateRuleDialog()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.actionIndex != 0 || len(a.ruleEditor.targets) != 0 || !a.ruleEditor.strictIsolation {
-		t.Fatalf("unexpected initial rule editor state: %+v", a.ruleEditor)
+	if a.ruleEditor.actionIndex.Peek() != 0 || len(a.ruleEditor.targets.Peek()) != 0 || !a.ruleEditor.strictIso.Peek() {
+		t.Fatalf("unexpected initial rule editor state: action=%d targets=%v strict=%v",
+			a.ruleEditor.actionIndex.Peek(), a.ruleEditor.targets.Peek(), a.ruleEditor.strictIso.Peek())
 	}
 
 	// Resident Cloudflare WARP node and Candidate Dispatch Mode are visible when targets are empty;
@@ -3801,10 +3797,10 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 	}
 	tt.Frame()
 
-	a.ruleEditor.dispatchPolicy = routing.DispatchOrder
+	a.ruleEditor.setDispatchPolicy(routing.DispatchOrder)
 	a.moveTargetRef(1, -1) // Swap #AI ahead of svc-dedicated
-	a.ruleEditor.name = "Hybrid AI Rule"
-	a.ruleEditor.domainsInput = "claude.ai"
+	a.ruleEditor.name.Set("Hybrid AI Rule")
+	a.ruleEditor.domains.Set("claude.ai")
 	a.saveRuleEditor()
 	tt.Frame()
 
@@ -3880,14 +3876,13 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 	a.openEditRuleDialog(lanRule)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.actionIndex != 1 {
-		t.Fatalf("expected preset-lan-direct to open on Direct (1), got %d", a.ruleEditor.actionIndex)
+	if a.ruleEditor.actionIndex.Peek() != 1 {
+		t.Fatalf("expected preset-lan-direct to open on Direct (1), got %d", a.ruleEditor.actionIndex.Peek())
 	}
 	if _, found := tt.Find("toggle-rule-direct-warp"); found {
 		t.Fatalf("preset-lan-direct must not expose toggle-rule-direct-warp")
 	}
-	a.ruleEditor.open = false
-	a.sig.ruleEditorOpen.Set(false)
+	a.ruleEditor.close()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -3895,14 +3890,14 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 	a.openEditRuleDialog(cnRule)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.actionIndex != 1 || a.ruleEditor.directWarp {
+	if a.ruleEditor.actionIndex.Peek() != 1 || a.ruleEditor.directWarp.Peek() {
 		t.Fatalf("expected preset-cn-direct to open on Direct with directWarp=false")
 	}
 	if err := tt.Click("toggle-rule-direct-warp"); err != nil {
 		t.Fatalf("click toggle-rule-direct-warp: %v", err)
 	}
 	tt.Frame()
-	if !a.ruleEditor.directWarp {
+	if !a.ruleEditor.directWarp.Peek() {
 		t.Fatalf("expected directWarp=true after toggle")
 	}
 	a.saveRuleEditor()
@@ -3921,8 +3916,8 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 	}
 	a.openEditRuleDialog(cnRule)
 	tt.Frame()
-	if a.ruleEditor.actionIndex != 1 || !a.ruleEditor.directWarp {
-		t.Fatalf("expected re-opened preset-cn-direct to show Direct tab with directWarp=true, got idx=%d directWarp=%v", a.ruleEditor.actionIndex, a.ruleEditor.directWarp)
+	if a.ruleEditor.actionIndex.Peek() != 1 || !a.ruleEditor.directWarp.Peek() {
+		t.Fatalf("expected re-opened preset-cn-direct to show Direct tab with directWarp=true, got idx=%d directWarp=%v", a.ruleEditor.actionIndex.Peek(), a.ruleEditor.directWarp.Peek())
 	}
 }
 
@@ -3973,8 +3968,8 @@ func TestRouting_RuleCardDefaultDescription(t *testing.T) {
 	// Opening the editor for a rule without a saved description should keep the form field empty.
 	a.openEditRuleDialog(a.state.RoutingRules[len(a.state.RoutingRules)-1])
 	tt.Frame()
-	if a.ruleEditor.desc != "" {
-		t.Fatalf("expected editor description to stay empty for rule without description, got %q", a.ruleEditor.desc)
+	if a.ruleEditor.desc.Peek() != "" {
+		t.Fatalf("expected editor description to stay empty for rule without description, got %q", a.ruleEditor.desc.Peek())
 	}
 }
 

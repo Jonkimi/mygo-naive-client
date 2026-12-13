@@ -61,33 +61,6 @@ type deleteDialogState struct {
 	svcName string
 }
 
-type ruleEditorForm struct {
-	open             bool
-	isNew            bool
-	isFinal          bool
-	returnToDrawer   bool
-	ruleID           string
-	name             string
-	desc             string
-	actionIndex      int // 0: Proxy, 1: Direct, 2: Block
-	directWarp       bool
-	targets          []routing.TargetRef
-	targetQuery      string
-	dispatchPolicy   string // "smart" or "order"
-	strictIsolation  bool   // true = fail-closed (FallbackToPool=false)
-	domainsInput     string
-	fullDomainsInput string
-	cidrsInput       string
-	keywordsInput    string
-	geosites         []string
-	geoips           []string
-	geositeQuery     string
-	geoipQuery       string
-	tab              int // 0: GeoData, 1: Domains/IPs
-	scroll           *ui.ScrollState
-	errText          string
-}
-
 type app struct {
 	win      *mygo.Window
 	tray     *mygo.Tray
@@ -299,7 +272,7 @@ type app struct {
 	editor     editorForm
 	importDlg  importDialogState
 	deleteDlg  deleteDialogState
-	ruleEditor ruleEditorForm
+	ruleEditor *ruleEditorState
 
 	// Cloudflare workbench state
 	cloudflareSubTab       int
@@ -571,6 +544,7 @@ func newApp(dataDir string) *app {
 		router:                 routing.NewRouter(st.RoutingRules, st.RoutingFinal),
 		blocker:                blk,
 		tailnetMgr:             tnMgr,
+		ruleEditor:             newRuleEditorState(),
 		quitCh:                 make(chan struct{}),
 	}
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {

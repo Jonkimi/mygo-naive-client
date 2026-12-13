@@ -1134,20 +1134,19 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 		}
 	}
 	a.setActiveTab(TabRouting)
-	a.ruleEditor = ruleEditorForm{
-		open:            true,
-		isNew:           true,
-		ruleID:          fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
-		name:            "分流修复: " + clean,
-		actionIndex:     actionIdx,
-		dispatchPolicy:  routing.DispatchSmart,
-		strictIsolation: true,
-		domainsInput:    domainsInput,
-		cidrsInput:      cidrsInput,
-		tab:             1, // Custom domains/CIDRs tab
-		scroll:          ui.NewScrollState(),
-	}
-	a.syncRuleEditorSignals()
+	a.ruleEditor.load(ruleEditorSeed{
+		Meta: ruleEditorMeta{
+			IsNew:  true,
+			RuleID: fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
+		},
+		Name:            "分流修复: " + clean,
+		ActionIndex:     actionIdx,
+		DispatchPolicy:  routing.DispatchSmart,
+		StrictIsolation: true,
+		Domains:         domainsInput,
+		CIDRs:           cidrsInput,
+		Tab:             1, // Custom domains/CIDRs tab
+	})
 }
 
 const maxInsightsFailures = 5

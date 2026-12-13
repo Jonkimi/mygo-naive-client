@@ -613,9 +613,9 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click btn-traffic-create-rule-api.openai.com: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "api.openai.com" || a.ruleEditor.cidrsInput != "" {
-		t.Fatalf("expected Create Rule on domain to open ruleEditor with domainsInput=api.openai.com, got tab=%v open=%v domains=%q cidrs=%q",
-			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput, a.ruleEditor.cidrsInput)
+	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "api.openai.com" || a.ruleEditor.cidrs.Peek() != "" {
+		t.Fatalf("expected Create Rule on domain to open ruleEditor with domains=api.openai.com, got tab=%v open=%v domains=%q cidrs=%q",
+			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek(), a.ruleEditor.cidrs.Peek())
 	}
 
 	// 5. One-click Create Routing Rule on an IP row populates cidrsInput with /32.
@@ -630,9 +630,9 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click btn-traffic-create-rule-1.1.1.1: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.cidrsInput != "1.1.1.1/32" || a.ruleEditor.domainsInput != "" {
-		t.Fatalf("expected Create Rule on IP to open ruleEditor with cidrsInput=1.1.1.1/32, got tab=%v open=%v domains=%q cidrs=%q",
-			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput, a.ruleEditor.cidrsInput)
+	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.cidrs.Peek() != "1.1.1.1/32" || a.ruleEditor.domains.Peek() != "" {
+		t.Fatalf("expected Create Rule on IP to open ruleEditor with cidrs=1.1.1.1/32, got tab=%v open=%v domains=%q cidrs=%q",
+			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek(), a.ruleEditor.cidrs.Peek())
 	}
 
 	// 6. Idle frame budget in both Light and Dark modes on Traffic Statistics sub-tab.
@@ -762,9 +762,9 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		t.Fatalf("click btn-conn-rule-%d: %v", idTCP, err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "api.openai.com" {
+	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "api.openai.com" {
 		t.Fatalf("expected Create Rule from active conn to open Routing editor for api.openai.com, got tab=%v open=%v domains=%q",
-			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput)
+			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek())
 	}
 
 	// 5. Disconnect single connection, then Close All remaining connections.

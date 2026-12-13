@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
 	"naive-client/internal/runner"
@@ -362,46 +360,39 @@ func topActionIndexForRouteAction(act routing.RouteAction) int {
 func (a *app) openEditRuleFromDrawer(rule routing.Rule) {
 	a.setActiveRuleDrawerID("")
 	a.openEditRuleDialog(rule)
-	a.ruleEditor.returnToDrawer = true
-	a.syncRuleEditorSignals()
+	a.ruleEditor.setReturnToDrawer(true)
 }
 
 func (a *app) openEditFinalRuleFromDrawer() {
 	a.setActiveRuleDrawerID("")
 	a.openEditFinalRuleDialog()
-	a.ruleEditor.returnToDrawer = true
-	a.syncRuleEditorSignals()
+	a.ruleEditor.setReturnToDrawer(true)
 }
 
 func (a *app) dismissRuleEditorDrawer(reopenDetails bool) {
-	wasReturn := a.ruleEditor.returnToDrawer && !a.ruleEditor.isNew
-	targetID := a.ruleEditor.ruleID
-	if a.ruleEditor.isFinal {
+	m := a.ruleEditor.meta.Peek()
+	wasReturn := m.ReturnToDrawer && !m.IsNew
+	targetID := m.RuleID
+	if m.IsFinal {
 		targetID = "final"
 	}
-	a.ruleEditor.open = false
-	a.ruleEditor.errText = ""
-	a.ruleEditor.returnToDrawer = false
-	a.syncRuleEditorSignals()
+	a.ruleEditor.close()
 	if reopenDetails && wasReturn && targetID != "" {
 		a.setActiveRuleDrawerID(targetID)
 	}
 }
 
 func (a *app) openCreateRuleDialog() {
-	a.ruleEditor = ruleEditorForm{
-		open:            true,
-		isNew:           true,
-		ruleID:          fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
-		name:            fmt.Sprintf("分流规则 %d", len(a.state.RoutingRules)+1),
-		actionIndex:     0,
-		directWarp:      false,
-		targets:         nil,
-		dispatchPolicy:  routing.DispatchSmart,
-		strictIsolation: true,
-		scroll:          ui.NewScrollState(),
-	}
-	a.syncRuleEditorSignals()
+	a.ruleEditor.load(ruleEditorSeed{
+		Meta: ruleEditorMeta{
+			IsNew:  true,
+			RuleID: fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
+		},
+		Name:            fmt.Sprintf("分流规则 %d", len(a.state.RoutingRules)+1),
+		ActionIndex:     0,
+		DispatchPolicy:  routing.DispatchSmart,
+		StrictIsolation: true,
+	})
 	a.syncRoutingSignals()
 }
 
@@ -420,46 +411,44 @@ func (a *app) openEditRuleDialog(rule routing.Rule) {
 		targets = nil
 	}
 
-	a.ruleEditor = ruleEditorForm{
-		open:             true,
-		isNew:            false,
-		ruleID:           rule.ID,
-		name:             a.localizedRuleName(rule),
-		desc:             a.localizedRuleDescription(rule),
-		actionIndex:      actionIdx,
-		directWarp:       directWarp,
-		targets:          targets,
-		dispatchPolicy:   rule.Action.EffectiveDispatchPolicy(),
-		strictIsolation:  !rule.Action.FallbackToPool,
-		domainsInput:     strings.Join(rule.DomainSuffix, "\n"),
-		fullDomainsInput: strings.Join(rule.DomainFull, "\n"),
-		cidrsInput:       strings.Join(rule.IPCidr, "\n"),
-		keywordsInput:    strings.Join(rule.DomainKeyword, ", "),
-		geosites:         append([]string(nil), rule.GeoSite...),
-		geoips:           append([]string(nil), rule.GeoIP...),
-		tab:              initTab,
-		scroll:           ui.NewScrollState(),
-	}
-	a.syncRuleEditorSignals()
+	a.ruleEditor.load(ruleEditorSeed{
+		Meta: ruleEditorMeta{
+			IsNew:  false,
+			RuleID: rule.ID,
+		},
+		Name:            a.localizedRuleName(rule),
+		Desc:            a.localizedRuleDescription(rule),
+		ActionIndex:     actionIdx,
+		DirectWarp:      directWarp,
+		Targets:         targets,
+		DispatchPolicy:  rule.Action.EffectiveDispatchPolicy(),
+		StrictIsolation: !rule.Action.FallbackToPool,
+		Domains:         strings.Join(rule.DomainSuffix, "\n"),
+		FullDomains:     strings.Join(rule.DomainFull, "\n"),
+		CIDRs:           strings.Join(rule.IPCidr, "\n"),
+		Keywords:        strings.Join(rule.DomainKeyword, ", "),
+		GeoSites:        rule.GeoSite,
+		GeoIPs:          rule.GeoIP,
+		Tab:             initTab,
+	})
 	a.syncRoutingSignals()
 }
 
 func (a *app) openEditFinalRuleDialog() {
 	cat := a.catalog()
-	a.ruleEditor = ruleEditorForm{
-		open:            true,
-		isNew:           false,
-		isFinal:         true,
-		ruleID:          "final-fallback",
-		name:            cat.RoutingFinalFallback(),
-		desc:            cat.RoutingFinalDesc(),
-		actionIndex:     topActionIndexForRouteAction(a.state.RoutingFinal),
-		targets:         a.state.RoutingFinal.NormalizedTargets(),
-		dispatchPolicy:  a.state.RoutingFinal.EffectiveDispatchPolicy(),
-		strictIsolation: !a.state.RoutingFinal.FallbackToPool,
-		scroll:          ui.NewScrollState(),
-	}
-	a.syncRuleEditorSignals()
+	a.ruleEditor.load(ruleEditorSeed{
+		Meta: ruleEditorMeta{
+			IsNew:   false,
+			IsFinal: true,
+			RuleID:  "final-fallback",
+		},
+		Name:            cat.RoutingFinalFallback(),
+		Desc:            cat.RoutingFinalDesc(),
+		ActionIndex:     topActionIndexForRouteAction(a.state.RoutingFinal),
+		Targets:         a.state.RoutingFinal.NormalizedTargets(),
+		DispatchPolicy:  a.state.RoutingFinal.EffectiveDispatchPolicy(),
+		StrictIsolation: !a.state.RoutingFinal.FallbackToPool,
+	})
 	a.syncRoutingSignals()
 }
 

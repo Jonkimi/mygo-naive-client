@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -50,9 +51,7 @@ func (a *app) renderGeoChipsTagField(
 	key string,
 	labelFn func() string,
 	tagsSig *ui.Signal[[]string],
-	tagsPtr *[]string,
 	querySig *ui.Signal[string],
-	queryPtr *string,
 	placeholderFn func() string,
 	allKnownTagsFn func() []string,
 ) {
@@ -75,8 +74,6 @@ func (a *app) renderGeoChipsTagField(
 			DisabledPlaceholder: locales.GeodataStatusMissing,
 			Disabled:            isMissing.Get,
 			Suggestions:         availableFn,
-			OnTagsChange:        func(tags []string) { *tagsPtr = tags },
-			OnQueryChange:       func(q string) { *queryPtr = q },
 		})
 
 		ui.Show(isMissing.Get, func() {
@@ -109,41 +106,11 @@ func (a *app) renderGeoChipsTagField(
 }
 
 func (a *app) hasTargetRef(kind routing.TargetKind, value string) bool {
-	for _, t := range a.ruleEditor.targets {
-		if t.Kind != kind {
-			continue
-		}
-		if kind == routing.TargetTag && strings.EqualFold(t.Value, value) {
-			return true
-		}
-		if kind == routing.TargetNode && t.Value == value {
-			return true
-		}
-	}
-	return false
+	return a.ruleEditor.hasTargetRef(kind, value)
 }
 
 func (a *app) toggleTargetRef(kind routing.TargetKind, value string) {
-	value = strings.TrimSpace(value)
-	if kind == routing.TargetTag {
-		value = strings.TrimSpace(strings.TrimPrefix(value, "#"))
-	}
-	if value == "" {
-		return
-	}
-	for i, t := range a.ruleEditor.targets {
-		if t.Kind != kind {
-			continue
-		}
-		match := (kind == routing.TargetNode && t.Value == value) || (kind == routing.TargetTag && strings.EqualFold(t.Value, value))
-		if match {
-			a.ruleEditor.targets = append(a.ruleEditor.targets[:i], a.ruleEditor.targets[i+1:]...)
-			bumpRev(a.sig.ruleEditorRev)
-			return
-		}
-	}
-	a.ruleEditor.targets = append(a.ruleEditor.targets, routing.TargetRef{Kind: kind, Value: value})
-	bumpRev(a.sig.ruleEditorRev)
+	a.ruleEditor.toggleTargetRef(kind, value)
 }
 
 func (a *app) addTargetFromQuery(raw string) {
@@ -153,35 +120,23 @@ func (a *app) addTargetFromQuery(raw string) {
 	}
 	if strings.HasPrefix(raw, "#") {
 		tag := strings.TrimSpace(strings.TrimPrefix(raw, "#"))
-		if tag != "" && !a.hasTargetRef(routing.TargetTag, tag) {
-			a.ruleEditor.targets = append(a.ruleEditor.targets, routing.TargetRef{Kind: routing.TargetTag, Value: tag})
-			bumpRev(a.sig.ruleEditorRev)
+		if tag != "" {
+			a.ruleEditor.appendTarget(routing.TargetRef{Kind: routing.TargetTag, Value: tag})
 		}
 		return
 	}
 	clean := strings.TrimSpace(strings.TrimPrefix(raw, "@"))
 	for _, svc := range a.allSelectableNodes() {
 		if strings.EqualFold(svc.Name, clean) || svc.ID == clean {
-			if !a.hasTargetRef(routing.TargetNode, svc.ID) {
-				a.ruleEditor.targets = append(a.ruleEditor.targets, routing.TargetRef{Kind: routing.TargetNode, Value: svc.ID})
-				bumpRev(a.sig.ruleEditorRev)
-			}
+			a.ruleEditor.appendTarget(routing.TargetRef{Kind: routing.TargetNode, Value: svc.ID})
 			return
 		}
 	}
-	if !a.hasTargetRef(routing.TargetTag, clean) {
-		a.ruleEditor.targets = append(a.ruleEditor.targets, routing.TargetRef{Kind: routing.TargetTag, Value: clean})
-		bumpRev(a.sig.ruleEditorRev)
-	}
+	a.ruleEditor.appendTarget(routing.TargetRef{Kind: routing.TargetTag, Value: clean})
 }
 
 func (a *app) moveTargetRef(idx int, delta int) {
-	next := idx + delta
-	if idx < 0 || idx >= len(a.ruleEditor.targets) || next < 0 || next >= len(a.ruleEditor.targets) {
-		return
-	}
-	a.ruleEditor.targets[idx], a.ruleEditor.targets[next] = a.ruleEditor.targets[next], a.ruleEditor.targets[idx]
-	bumpRev(a.sig.ruleEditorRev)
+	a.ruleEditor.moveTargetRef(idx, delta)
 }
 
 type targetChipItem struct {
@@ -193,19 +148,19 @@ type targetChipItem struct {
 
 func (a *app) renderProxyTargetPicker() {
 	targetsMemo := ui.NewMemoFunc(func() []targetChipItem {
-		_ = a.sig.ruleEditorRev.Get()
-		isOrder := a.sig.ruleEditorDispatchIdx.Get() == 1
-		n := len(a.ruleEditor.targets)
+		targets := a.ruleEditor.targets.Get()
+		isOrder := a.ruleEditor.dispatchIdx.Get() == 1
+		n := len(targets)
 		items := make([]targetChipItem, n)
-		for i, t := range a.ruleEditor.targets {
+		for i, t := range targets {
 			items[i] = targetChipItem{idx: i, total: n, ref: t, isOrder: isOrder}
 		}
 		return items
-	}, nil)
+	}, slices.Equal)
 
 	visibleNodesMemo := ui.NewMemoFunc(func() []config.Service {
 		_ = a.sig.services.Get()
-		q := strings.ToLower(strings.TrimSpace(a.sig.ruleEditorTargetQuery.Get()))
+		q := strings.ToLower(strings.TrimSpace(a.ruleEditor.targetQuery.Get()))
 		if strings.HasPrefix(q, "#") {
 			return nil
 		}
@@ -231,7 +186,7 @@ func (a *app) renderProxyTargetPicker() {
 
 	visibleTagsMemo := ui.NewMemoFunc(func() []string {
 		_ = a.sig.services.Get()
-		q := strings.ToLower(strings.TrimSpace(a.sig.ruleEditorTargetQuery.Get()))
+		q := strings.ToLower(strings.TrimSpace(a.ruleEditor.targetQuery.Get()))
 		allTags := a.allKnownServiceTags()
 		tagFilter := strings.TrimSpace(strings.TrimPrefix(q, "#"))
 		var out []string
@@ -241,7 +196,7 @@ func (a *app) renderProxyTargetPicker() {
 			}
 		}
 		return out
-	}, nil)
+	}, slices.Equal)
 
 	ui.Column().Key("rule-proxy-target-picker").Style(s.Gap(dsSpaceMD), s.Padding(dsSpaceXS, 0, 0, 0)).Children(func() {
 		// Header row: Label + Mode Pill + Clear button
@@ -266,10 +221,7 @@ func (a *app) renderProxyTargetPicker() {
 						s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 					).
 					OnClick(func() {
-						a.ruleEditor.targets = nil
-						a.ruleEditor.targetQuery = ""
-						a.sig.ruleEditorTargetQuery.Set("")
-						bumpRev(a.sig.ruleEditorRev)
+						a.ruleEditor.clearTargets()
 					}).
 					Children(func() {
 						ui.Text(locales.RuleTargetClearAll).
@@ -384,7 +336,7 @@ func (a *app) renderProxyTargetPicker() {
 					})
 				})
 
-				targetInp := ui.TextInput(a.sig.ruleEditorTargetQuery).
+				targetInp := ui.TextInput(a.ruleEditor.targetQuery).
 					Placeholder(func() string {
 						cat := locales.Current()
 						if len(targetsMemo.Get()) > 0 {
@@ -393,11 +345,10 @@ func (a *app) renderProxyTargetPicker() {
 						return cat.RuleTargetHintEmpty()
 					}).
 					OnSubmit(func() {
-						q := strings.TrimSpace(a.sig.ruleEditorTargetQuery.Peek())
+						q := strings.TrimSpace(a.ruleEditor.targetQuery.Peek())
 						if q != "" {
 							a.addTargetFromQuery(q)
-							a.ruleEditor.targetQuery = ""
-							a.sig.ruleEditorTargetQuery.Set("")
+							a.ruleEditor.targetQuery.Set("")
 						}
 					})
 				targetInp.Key("rule-set-target-input").
@@ -408,14 +359,12 @@ func (a *app) renderProxyTargetPicker() {
 						s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent),
 					).
 					OnChange(func() {
-						q := a.sig.ruleEditorTargetQuery.Peek()
-						a.ruleEditor.targetQuery = q
-						if strings.Contains(q, ",") || strings.Contains(q, "\n") {
+						q := a.ruleEditor.targetQuery.Peek()
+						if strings.Contains(q, ",") || strings.Contains(q, "，") || strings.Contains(q, "\n") {
 							for _, pt := range parseCommaOrLines(q) {
 								a.addTargetFromQuery(pt)
 							}
-							a.ruleEditor.targetQuery = ""
-							a.sig.ruleEditorTargetQuery.Set("")
+							a.ruleEditor.targetQuery.Set("")
 						}
 					})
 			})
@@ -434,8 +383,7 @@ func (a *app) renderProxyTargetPicker() {
 						isBuiltinMemo := svcStore.Select(func(s *config.Service) bool { return s.IsBuiltinWarp() })
 						hasWarpMemo := svcStore.Select(func(s *config.Service) bool { return !s.IsBuiltinWarp() && s.EnableWARP })
 						selectedFn := func() bool {
-							_ = a.sig.ruleEditorRev.Get()
-							return a.hasTargetRef(routing.TargetNode, svcID)
+							return a.ruleEditor.hasTargetRefTracked(routing.TargetNode, svcID)
 						}
 						ui.ButtonBase().
 							Key("rule-pick-node-"+svcID).
@@ -447,8 +395,7 @@ func (a *app) renderProxyTargetPicker() {
 							).
 							OnClick(func() {
 								a.toggleTargetRef(routing.TargetNode, svcID)
-								a.ruleEditor.targetQuery = ""
-								a.sig.ruleEditorTargetQuery.Set("")
+								a.ruleEditor.targetQuery.Set("")
 							}).
 							Children(func() {
 								ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
@@ -483,8 +430,7 @@ func (a *app) renderProxyTargetPicker() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 						ui.For(visibleTagsMemo, func(t string) string { return t }, func(tagVal string) {
 							selectedFn := func() bool {
-								_ = a.sig.ruleEditorRev.Get()
-								return a.hasTargetRef(routing.TargetTag, tagVal)
+								return a.ruleEditor.hasTargetRefTracked(routing.TargetTag, tagVal)
 							}
 							ui.ButtonBase().
 								Key("rule-pick-tag-"+tagVal).
@@ -500,8 +446,7 @@ func (a *app) renderProxyTargetPicker() {
 								).
 								OnClick(func() {
 									a.toggleTargetRef(routing.TargetTag, tagVal)
-									a.ruleEditor.targetQuery = ""
-									a.sig.ruleEditorTargetQuery.Set("")
+									a.ruleEditor.targetQuery.Set("")
 								}).
 								Children(func() {
 									ui.Text("#"+tagVal).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
@@ -519,23 +464,16 @@ func (a *app) renderProxyTargetPicker() {
 				locales.RuleDispatchPolicyLabel,
 				func() string {
 					cat := locales.Current()
-					if a.sig.ruleEditorDispatchIdx.Get() == 1 {
+					if a.ruleEditor.dispatchIdx.Get() == 1 {
 						return cat.RuleDispatchOrderDesc()
 					}
 					return cat.RuleDispatchSmartDesc()
 				},
 				true,
 				func() {
-					segmentedOptions(a.sig.ruleEditorDispatchIdx, []segmentedOption{
+					segmentedOptions(a.ruleEditor.dispatchIdx, []segmentedOption{
 						{LabelFn: locales.RuleDispatchSmart},
 						{LabelFn: locales.RuleDispatchOrder},
-					}, func() {
-						if a.sig.ruleEditorDispatchIdx.Peek() == 1 {
-							a.ruleEditor.dispatchPolicy = routing.DispatchOrder
-						} else {
-							a.ruleEditor.dispatchPolicy = routing.DispatchSmart
-						}
-						bumpRev(a.sig.ruleEditorRev)
 					}).Key("rule-dispatch-policy")
 				},
 			)
@@ -548,19 +486,16 @@ func (a *app) renderProxyTargetPicker() {
 					locales.RuleStrictIsolationLabel,
 					func() string {
 						cat := locales.Current()
-						if !a.sig.ruleEditorStrictIso.Get() {
+						if !a.ruleEditor.strictIso.Get() {
 							return cat.RuleFallbackOpenDesc()
 						}
 						return cat.RuleFallbackStrictDesc()
 					},
 					true,
 					func() {
-						ui.Switch(a.sig.ruleEditorStrictIso, "").
+						ui.Switch(a.ruleEditor.strictIso, "").
 							Key("toggle-rule-strict-isolation").
-							Label("toggle-rule-strict-isolation").
-							OnChange(func() {
-								a.ruleEditor.strictIsolation = a.sig.ruleEditorStrictIso.Peek()
-							})
+							Label("toggle-rule-strict-isolation")
 					},
 				)
 			})
@@ -569,19 +504,20 @@ func (a *app) renderProxyTargetPicker() {
 }
 
 func (a *app) saveRuleEditor() {
+	meta := a.ruleEditor.meta.Peek()
 	var act routing.RouteAction
-	switch a.ruleEditor.actionIndex {
+	switch a.ruleEditor.actionIndex.Peek() {
 	case 0:
-		targets := append([]routing.TargetRef(nil), a.ruleEditor.targets...)
-		if q := strings.TrimSpace(a.ruleEditor.targetQuery); q != "" {
+		if q := strings.TrimSpace(a.ruleEditor.targetQuery.Peek()); q != "" {
 			for _, pt := range parseCommaOrLines(q) {
 				a.addTargetFromQuery(pt)
 			}
-			targets = append([]routing.TargetRef(nil), a.ruleEditor.targets...)
+			a.ruleEditor.targetQuery.Set("")
 		}
-		act = routing.NewProxyAction(targets, a.ruleEditor.dispatchPolicy, !a.ruleEditor.strictIsolation)
+		targets := slices.Clone(a.ruleEditor.targets.Peek())
+		act = routing.NewProxyAction(targets, a.ruleEditor.dispatchPolicy(), !a.ruleEditor.strictIso.Peek())
 	case 1:
-		if a.ruleEditor.directWarp && a.ruleEditor.ruleID != "preset-lan-direct" {
+		if a.ruleEditor.directWarp.Peek() && meta.RuleID != "preset-lan-direct" {
 			act = routing.NewWarpTargetAction()
 		} else {
 			act = routing.RouteAction{Type: routing.ActionDirect}
@@ -590,18 +526,15 @@ func (a *app) saveRuleEditor() {
 		act = routing.RouteAction{Type: routing.ActionBlock}
 	}
 
-	if a.ruleEditor.isFinal {
+	if meta.IsFinal {
 		wasWarp := a.state.RoutingFinal.TargetsNode(config.BuiltinWarpServiceID)
 		a.state.RoutingFinal = act
 		a.saveState()
 		if !wasWarp && act.TargetsNode(config.BuiltinWarpServiceID) {
 			a.startBuiltinWarpService()
 		}
-		returnToDetails := a.ruleEditor.returnToDrawer
-		a.ruleEditor.open = false
-		a.ruleEditor.errText = ""
-		a.ruleEditor.returnToDrawer = false
-		a.syncRuleEditorSignals()
+		returnToDetails := meta.ReturnToDrawer
+		a.ruleEditor.close()
 		if returnToDetails {
 			a.setActiveRuleDrawerID("final")
 		}
@@ -609,44 +542,43 @@ func (a *app) saveRuleEditor() {
 		return
 	}
 
-	name := strings.TrimSpace(a.ruleEditor.name)
+	name := strings.TrimSpace(a.ruleEditor.name.Peek())
 	if name == "" {
-		a.ruleEditor.errText = a.catalog().RuleNameRequired()
-		a.syncRuleEditorSignals()
+		a.ruleEditor.errText.Set(a.catalog().RuleNameRequired())
 		return
 	}
 
-	domains := parseLines(a.ruleEditor.domainsInput)
-	fullDomains := parseLines(a.ruleEditor.fullDomainsInput)
-	cidrs := parseLines(a.ruleEditor.cidrsInput)
-	keywords := parseCommaOrLines(a.ruleEditor.keywordsInput)
+	domains := parseLines(a.ruleEditor.domains.Peek())
+	fullDomains := parseLines(a.ruleEditor.fullDomains.Peek())
+	cidrs := parseLines(a.ruleEditor.cidrs.Peek())
+	keywords := parseCommaOrLines(a.ruleEditor.keywords.Peek())
 
-	geosites := append([]string(nil), a.ruleEditor.geosites...)
-	if q := strings.TrimSpace(a.ruleEditor.geositeQuery); q != "" {
+	geosites := slices.Clone(a.ruleEditor.geosites.Peek())
+	if q := strings.TrimSpace(a.ruleEditor.geositeQuery.Peek()); q != "" {
 		for _, pt := range parseCommaOrLines(q) {
 			addTag(&geosites, pt)
 		}
 	}
 
-	geoips := append([]string(nil), a.ruleEditor.geoips...)
-	if q := strings.TrimSpace(a.ruleEditor.geoipQuery); q != "" {
+	geoips := slices.Clone(a.ruleEditor.geoips.Peek())
+	if q := strings.TrimSpace(a.ruleEditor.geoipQuery.Peek()); q != "" {
 		for _, pt := range parseCommaOrLines(q) {
 			addTag(&geoips, pt)
 		}
 	}
 
 	if len(domains) == 0 && len(fullDomains) == 0 && len(cidrs) == 0 && len(keywords) == 0 && len(geosites) == 0 && len(geoips) == 0 {
-		a.ruleEditor.errText = a.catalog().RuleCriteriaRequired()
-		a.syncRuleEditorSignals()
+		a.ruleEditor.errText.Set(a.catalog().RuleCriteriaRequired())
 		return
 	}
 
+	desc := strings.TrimSpace(a.ruleEditor.desc.Peek())
 	shouldStartBuiltinWarp := false
-	if a.ruleEditor.isNew {
+	if meta.IsNew {
 		newRule := routing.Rule{
-			ID:            a.ruleEditor.ruleID,
+			ID:            meta.RuleID,
 			Name:          name,
-			Description:   strings.TrimSpace(a.ruleEditor.desc),
+			Description:   desc,
 			Enabled:       true,
 			DomainSuffix:  domains,
 			DomainFull:    fullDomains,
@@ -660,11 +592,11 @@ func (a *app) saveRuleEditor() {
 		shouldStartBuiltinWarp = act.TargetsNode(config.BuiltinWarpServiceID)
 	} else {
 		for i := range a.state.RoutingRules {
-			if a.state.RoutingRules[i].ID == a.ruleEditor.ruleID {
+			if a.state.RoutingRules[i].ID == meta.RuleID {
 				prevEnabled := a.state.RoutingRules[i].Enabled
 				wasWarp := a.state.RoutingRules[i].Action.TargetsNode(config.BuiltinWarpServiceID)
 				a.state.RoutingRules[i].Name = name
-				a.state.RoutingRules[i].Description = strings.TrimSpace(a.ruleEditor.desc)
+				a.state.RoutingRules[i].Description = desc
 				a.state.RoutingRules[i].DomainSuffix = domains
 				a.state.RoutingRules[i].DomainFull = fullDomains
 				a.state.RoutingRules[i].IPCidr = cidrs
@@ -682,12 +614,9 @@ func (a *app) saveRuleEditor() {
 	if shouldStartBuiltinWarp {
 		a.startBuiltinWarpService()
 	}
-	returnToDetails := a.ruleEditor.returnToDrawer && !a.ruleEditor.isNew
-	savedID := a.ruleEditor.ruleID
-	a.ruleEditor.open = false
-	a.ruleEditor.errText = ""
-	a.ruleEditor.returnToDrawer = false
-	a.syncRuleEditorSignals()
+	returnToDetails := meta.ReturnToDrawer && !meta.IsNew
+	savedID := meta.RuleID
+	a.ruleEditor.close()
 	if returnToDetails && savedID != "" {
 		a.setActiveRuleDrawerID(savedID)
 	}
@@ -1451,31 +1380,11 @@ func (a *app) renderFinalFallbackCard() {
 }
 
 func (a *app) renderRuleEditorDrawer() {
-	ui.Show(a.sig.ruleEditorOpen.Get, func() {
+	ui.Show(a.ruleEditor.open.Get, func() {
 		ui.Overlay(func() {
 			if a.ruleEditor.scroll == nil {
 				a.ruleEditor.scroll = ui.NewScrollState()
 			}
-
-			metaMemo := ui.NewMemo(func() struct {
-				isNew          bool
-				isFinal        bool
-				returnToDrawer bool
-				ruleID         string
-			} {
-				_ = a.sig.ruleEditorRev.Get()
-				return struct {
-					isNew          bool
-					isFinal        bool
-					returnToDrawer bool
-					ruleID         string
-				}{
-					isNew:          a.ruleEditor.isNew,
-					isFinal:        a.ruleEditor.isFinal,
-					returnToDrawer: a.ruleEditor.returnToDrawer,
-					ruleID:         a.ruleEditor.ruleID,
-				}
-			})
 
 			dsDrawerShell(dsDrawerSpec{
 				BackdropKey: "rule-editor-backdrop",
@@ -1486,8 +1395,8 @@ func (a *app) renderRuleEditorDrawer() {
 				dsDrawerHeader(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
 						ui.Show(func() bool {
-							m := metaMemo.Get()
-							return m.returnToDrawer && !m.isNew
+							m := a.ruleEditor.meta.Get()
+							return m.ReturnToDrawer && !m.IsNew
 						}, func() {
 							quietRowIconButton(iconArrowLeft, locales.EditorBackToDetails, false, false).
 								Key("rule-editor-back-header").
@@ -1495,12 +1404,12 @@ func (a *app) renderRuleEditorDrawer() {
 								OnClick(func() { a.dismissRuleEditorDrawer(true) })
 						})
 						ui.Text(func() string {
-							m := metaMemo.Get()
+							m := a.ruleEditor.meta.Get()
 							cat := locales.Current()
-							if m.isFinal {
+							if m.IsFinal {
 								return cat.EditFinalRule()
 							}
-							if m.isNew {
+							if m.IsNew {
 								return cat.NewRule()
 							}
 							return cat.EditRule()
@@ -1521,24 +1430,22 @@ func (a *app) renderRuleEditorDrawer() {
 
 				dsDrawerErrorBanner(
 					"rule-editor-error-row", "btn-copy-rule-error",
-					a.sig.ruleEditorErr.Get,
+					a.ruleEditor.errText.Get,
 					locales.BtnCopy,
 					locales.ActionCopyError,
-					func() { a.writeClipboard(a.sig.ruleEditorErr.Peek(), a.catalog().ToastErrorCopied()) },
+					func() { a.writeClipboard(a.ruleEditor.errText.Peek(), a.catalog().ToastErrorCopied()) },
 				)
 
 				dsDrawerBody("rule-editor-scroll", a.ruleEditor.scroll, func() {
 					// Card 1: Rule Identity
 					dsCard(func() {
-						ui.Show(func() bool { return !metaMemo.Get().isFinal }, func() {
+						ui.Show(func() bool { return !a.ruleEditor.meta.Get().IsFinal }, func() {
 							ui.Box().Key("rule-editor-identity-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-								labeledInput("rule-set-name", locales.RuleNameLabel, a.sig.ruleEditorName, "规则名称").
-									OnChange(func() { a.ruleEditor.name = a.sig.ruleEditorName.Peek() })
-								labeledInput("rule-set-desc", locales.RuleDescLabel, a.sig.ruleEditorDesc, "可选说明").
-									OnChange(func() { a.ruleEditor.desc = a.sig.ruleEditorDesc.Peek() })
+								labeledInput("rule-set-name", locales.RuleNameLabel, a.ruleEditor.name, "规则名称")
+								labeledInput("rule-set-desc", locales.RuleDescLabel, a.ruleEditor.desc, "可选说明")
 							})
 						})
-						ui.Show(func() bool { return metaMemo.Get().isFinal }, func() {
+						ui.Show(func() bool { return a.ruleEditor.meta.Get().IsFinal }, func() {
 							ui.Text(locales.RoutingFinalDesc).
 								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.LineHeight(dsLineHeightBody))
 						})
@@ -1553,44 +1460,39 @@ func (a *app) renderRuleEditorDrawer() {
 								{LabelFn: locales.RoutingDirect, ActiveColor: pal.text},
 								{LabelFn: locales.RoutingBlock, ActiveColor: pal.redText},
 							}
-							fullWidthSegmentedOptions(a.sig.ruleEditorActionIdx, actionOpts, func() {
-								a.ruleEditor.actionIndex = a.sig.ruleEditorActionIdx.Peek()
-							}).Key("rule-set-action")
+							fullWidthSegmentedOptions(a.ruleEditor.actionIndex, actionOpts).Key("rule-set-action")
 
-							ui.Show(func() bool { return a.sig.ruleEditorActionIdx.Get() == 0 }, func() {
+							ui.Show(func() bool { return a.ruleEditor.actionIndex.Get() == 0 }, func() {
 								dsHintText(locales.RuleActionProxyHint, pal.textDim)
 							})
 							ui.Show(func() bool {
-								return a.sig.ruleEditorActionIdx.Get() == 1 && metaMemo.Get().ruleID == "preset-lan-direct"
+								return a.ruleEditor.actionIndex.Get() == 1 && a.ruleEditor.meta.Get().RuleID == "preset-lan-direct"
 							}, func() {
 								dsHintText(locales.RuleActionDirectHint, pal.textDim)
 							})
-							ui.Show(func() bool { return a.sig.ruleEditorActionIdx.Get() == 2 }, func() {
+							ui.Show(func() bool { return a.ruleEditor.actionIndex.Get() == 2 }, func() {
 								dsHintText(locales.RuleDrawerDescBlock, pal.redText)
 							})
 						})
 
-						ui.Show(func() bool { return a.sig.ruleEditorActionIdx.Get() == 0 }, func() {
+						ui.Show(func() bool { return a.ruleEditor.actionIndex.Get() == 0 }, func() {
 							a.renderProxyTargetPicker()
 						})
 						ui.Show(func() bool {
-							return a.sig.ruleEditorActionIdx.Get() == 1 && metaMemo.Get().ruleID != "preset-lan-direct"
+							return a.ruleEditor.actionIndex.Get() == 1 && a.ruleEditor.meta.Get().RuleID != "preset-lan-direct"
 						}, func() {
 							dsInsetBox("rule-direct-warp-box", func() {
 								ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
 									ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(dsSpaceMD)).Children(func() {
 										ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.Grow(1)).Children(func() {
 											dsInsetTitle(locales.RuleDirectWarpTitle)
-											ui.Show(a.sig.ruleEditorDirectWarp.Get, func() {
+											ui.Show(a.ruleEditor.directWarp.Get, func() {
 												tagPill(locales.RoutingWarp, pal.greenText, pal.greenBg)
 											})
 										})
-										ui.Switch(a.sig.ruleEditorDirectWarp, "").
+										ui.Switch(a.ruleEditor.directWarp, "").
 											Key("toggle-rule-direct-warp").
-											Label("toggle-rule-direct-warp").
-											OnChange(func() {
-												a.ruleEditor.directWarp = a.sig.ruleEditorDirectWarp.Peek()
-											})
+											Label("toggle-rule-direct-warp")
 									})
 									dsHintText(locales.RuleDirectWarpDesc, pal.textMuted)
 								})
@@ -1598,13 +1500,13 @@ func (a *app) renderRuleEditorDrawer() {
 								dsHintText(
 									func() string {
 										cat := locales.Current()
-										if a.sig.ruleEditorDirectWarp.Get() {
+										if a.ruleEditor.directWarp.Get() {
 											return cat.RuleActionWarpHint()
 										}
 										return cat.RuleActionDirectHint()
 									},
 									func() s.Color {
-										if a.sig.ruleEditorDirectWarp.Get() {
+										if a.ruleEditor.directWarp.Get() {
 											return pal.greenText
 										}
 										return pal.textDim
@@ -1615,70 +1517,64 @@ func (a *app) renderRuleEditorDrawer() {
 					})
 
 					// Card 3: Matching Criteria
-					ui.Show(func() bool { return !metaMemo.Get().isFinal }, func() {
+					ui.Show(func() bool { return !a.ruleEditor.meta.Get().IsFinal }, func() {
 						dsCard(func() {
 							ui.Column().Style(s.Gap(dsSpaceSM)).Children(func() {
 								dsSectionLabel(locales.RuleEditorSectionCriteria)
-								fullWidthSegmentedOptions(a.sig.ruleEditorTab, []segmentedOption{
+								fullWidthSegmentedOptions(a.ruleEditor.tab, []segmentedOption{
 									{LabelFn: locales.RuleTabGeoData},
 									{LabelFn: locales.RuleTabCriteria},
-								}, func() {
-									a.ruleEditor.tab = a.sig.ruleEditorTab.Peek()
 								}).Key("rule-criteria-tabs")
 							})
-							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() == 0 }, func() {
+							ui.Show(func() bool { return a.ruleEditor.tab.Get() == 0 }, func() {
 								a.renderGeoChipsTagField(
 									"rule-set-geosite",
 									locales.RuleGeoSiteLabel,
-									a.sig.ruleEditorGeoSites,
-									&a.ruleEditor.geosites,
-									a.sig.ruleEditorGeoSiteQuery,
-									&a.ruleEditor.geositeQuery,
+									a.ruleEditor.geosites,
+									a.ruleEditor.geositeQuery,
 									locales.RuleGeoSiteHint,
 									a.availableGeoSiteTags,
 								)
 								a.renderGeoChipsTagField(
 									"rule-set-geoip",
 									locales.RuleGeoIPLabel,
-									a.sig.ruleEditorGeoIPs,
-									&a.ruleEditor.geoips,
-									a.sig.ruleEditorGeoIPQuery,
-									&a.ruleEditor.geoipQuery,
+									a.ruleEditor.geoips,
+									a.ruleEditor.geoipQuery,
 									locales.RuleGeoIPHint,
 									a.availableGeoIPTags,
 								)
 							})
-							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() != 0 }, func() {
+							ui.Show(func() bool { return a.ruleEditor.tab.Get() != 0 }, func() {
 								labeledTextArea(
 									"rule-set-domains",
 									locales.RuleDomainsLabel,
-									a.sig.ruleEditorDomains,
+									a.ruleEditor.domains,
 									locales.RuleDomainsHint,
 									2, 4,
-								).OnChange(func() { a.ruleEditor.domainsInput = a.sig.ruleEditorDomains.Peek() })
+								)
 
 								labeledTextArea(
 									"rule-set-full-domains",
 									locales.RuleFullDomainsLabel,
-									a.sig.ruleEditorFullDomains,
+									a.ruleEditor.fullDomains,
 									locales.RuleFullDomainsHint,
 									2, 3,
-								).OnChange(func() { a.ruleEditor.fullDomainsInput = a.sig.ruleEditorFullDomains.Peek() })
+								)
 
 								labeledTextArea(
 									"rule-set-cidrs",
 									locales.RuleCIDRsLabel,
-									a.sig.ruleEditorCIDRs,
+									a.ruleEditor.cidrs,
 									locales.RuleCIDRsHint,
 									2, 3,
-								).OnChange(func() { a.ruleEditor.cidrsInput = a.sig.ruleEditorCIDRs.Peek() })
+								)
 
 								labeledInput(
 									"rule-set-keywords",
 									locales.RuleKeywordsLabel,
-									a.sig.ruleEditorKeywords,
+									a.ruleEditor.keywords,
 									locales.RuleKeywordsHint,
-								).OnChange(func() { a.ruleEditor.keywordsInput = a.sig.ruleEditorKeywords.Peek() })
+								)
 							})
 						})
 					})
@@ -1686,8 +1582,8 @@ func (a *app) renderRuleEditorDrawer() {
 
 				dsDrawerFooter(func() {
 					ui.Show(func() bool {
-						m := metaMemo.Get()
-						return m.returnToDrawer && !m.isNew
+						m := a.ruleEditor.meta.Get()
+						return m.ReturnToDrawer && !m.IsNew
 					}, func() {
 						subtleActionChip(iconArrowLeft, locales.EditorBackToDetails, false).
 							Key("rule-editor-back-to-details").

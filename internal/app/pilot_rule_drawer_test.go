@@ -200,9 +200,10 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 		t.Fatalf("click edit button: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "" || !a.ruleEditor.open || !a.ruleEditor.returnToDrawer || a.ruleEditor.ruleID != "preset-ai-services" {
+	m := a.ruleEditor.meta.Peek()
+	if a.activeRuleDrawerID != "" || !a.ruleEditor.open.Peek() || !m.ReturnToDrawer || m.RuleID != "preset-ai-services" {
 		t.Fatalf("unexpected rule editor handoff state: drawer=%q open=%v return=%v id=%q",
-			a.activeRuleDrawerID, a.ruleEditor.open, a.ruleEditor.returnToDrawer, a.ruleEditor.ruleID)
+			a.activeRuleDrawerID, a.ruleEditor.open.Peek(), m.ReturnToDrawer, m.RuleID)
 	}
 
 	// 4. Open final fallback rule: displays FINAL, omits quick toggle switch, closes on Escape.

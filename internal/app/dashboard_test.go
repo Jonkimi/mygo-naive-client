@@ -223,14 +223,13 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	if a.dashboardFailureDrawerOpen {
 		t.Fatalf("expected quick-fix click to close failure drawer")
 	}
-	if a.activeTab != TabRouting || !a.ruleEditor.open || a.ruleEditor.domainsInput != "registry.npmjs.org" {
+	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "registry.npmjs.org" {
 		t.Fatalf("expected quick-fix to open Routing rule editor for registry.npmjs.org, got tab=%v open=%v domains=%q",
-			a.activeTab, a.ruleEditor.open, a.ruleEditor.domainsInput)
+			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek())
 	}
 
 	// Returning to Dashboard and clicking Dismiss All resolves all anomalies and removes the pill.
-	a.ruleEditor.open = false
-	a.syncRuleEditorSignals()
+	a.ruleEditor.close()
 	a.setActiveTab(TabDashboard)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

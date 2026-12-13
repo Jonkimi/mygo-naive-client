@@ -117,9 +117,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("click RuleDrawerEdit: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.activeRuleDrawerID != "" || !a.ruleEditor.open || !a.ruleEditor.returnToDrawer {
+	if a.activeRuleDrawerID != "" || !a.ruleEditor.open.Peek() || !a.ruleEditor.meta.Peek().ReturnToDrawer {
 		t.Fatalf("expected transition from details drawer to rule editor drawer, active=%q open=%v return=%v",
-			a.activeRuleDrawerID, a.ruleEditor.open, a.ruleEditor.returnToDrawer)
+			a.activeRuleDrawerID, a.ruleEditor.open.Peek(), a.ruleEditor.meta.Peek().ReturnToDrawer)
 	}
 
 	// 3. Click Back to Details -> restores Details Drawer
@@ -127,9 +127,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("click EditorBackToDetails: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.open || a.activeRuleDrawerID != "preset-block-ads" {
+	if a.ruleEditor.open.Peek() || a.activeRuleDrawerID != "preset-block-ads" {
 		t.Fatalf("expected Back to Details to restore rule details drawer, open=%v active=%q",
-			a.ruleEditor.open, a.activeRuleDrawerID)
+			a.ruleEditor.open.Peek(), a.activeRuleDrawerID)
 	}
 
 	// 4. Edit again, save -> returns to Details Drawer
@@ -141,9 +141,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("save rule from editor drawer: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.open || a.activeRuleDrawerID != "preset-block-ads" {
+	if a.ruleEditor.open.Peek() || a.activeRuleDrawerID != "preset-block-ads" {
 		t.Fatalf("expected saving from details-originated editor to reopen details drawer, open=%v active=%q",
-			a.ruleEditor.open, a.activeRuleDrawerID)
+			a.ruleEditor.open.Peek(), a.activeRuleDrawerID)
 	}
 
 	// 5. Re-open editor and press Escape -> dismisses editor without reopening details
@@ -153,9 +153,9 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
-	if a.ruleEditor.open || a.activeRuleDrawerID != "" {
+	if a.ruleEditor.open.Peek() || a.activeRuleDrawerID != "" {
 		t.Fatalf("expected Escape to dismiss rule editor drawer cleanly, open=%v active=%q",
-			a.ruleEditor.open, a.activeRuleDrawerID)
+			a.ruleEditor.open.Peek(), a.activeRuleDrawerID)
 	}
 }
 
@@ -498,7 +498,7 @@ func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 		if !okAL {
 			t.Fatalf("[%s] missing Outbound Action label %q", mode, cat.RuleActionLabel())
 		}
-		if a.ruleEditor.actionIndex == 0 {
+		if a.ruleEditor.actionIndex.Peek() == 0 {
 			targetLabelRect, okTL := tt.Find(cat.RuleTargetLabel())
 			if !okTL {
 				t.Fatalf("[%s] missing Outbound Target label %q", mode, cat.RuleTargetLabel())
@@ -543,7 +543,7 @@ func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 				mode, cancelBtn.Bounds.H, confirmBtn.Bounds.H)
 		}
 
-		if a.ruleEditor.actionIndex == 0 {
+		if a.ruleEditor.actionIndex.Peek() == 0 {
 			smartRect, okS := tt.Find(cat.RuleDispatchSmart())
 			orderRect, okO := tt.Find(cat.RuleDispatchOrder())
 			if !okS || !okO {
@@ -577,24 +577,24 @@ func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 		t.Fatalf("click Ordered Failover segment: %v", err)
 	}
 	tt.Frame()
-	if a.ruleEditor.dispatchPolicy != routing.DispatchOrder {
-		t.Fatalf("expected dispatchPolicy=%q after clicking Ordered Failover, got %q", routing.DispatchOrder, a.ruleEditor.dispatchPolicy)
+	if a.ruleEditor.dispatchPolicy() != routing.DispatchOrder {
+		t.Fatalf("expected dispatchPolicy=%q after clicking Ordered Failover, got %q", routing.DispatchOrder, a.ruleEditor.dispatchPolicy())
 	}
 
 	if err := tt.Click(cat.RoutingDirect()); err != nil {
 		t.Fatalf("click Direct segment: %v", err)
 	}
 	tt.Frame()
-	if a.ruleEditor.actionIndex != 1 {
-		t.Fatalf("expected actionIndex=1 after clicking Direct, got %d", a.ruleEditor.actionIndex)
+	if a.ruleEditor.actionIndex.Peek() != 1 {
+		t.Fatalf("expected actionIndex=1 after clicking Direct, got %d", a.ruleEditor.actionIndex.Peek())
 	}
 
 	if err := tt.Click(cat.RoutingBlock()); err != nil {
 		t.Fatalf("click Block segment: %v", err)
 	}
 	tt.Frame()
-	if a.ruleEditor.actionIndex != 2 {
-		t.Fatalf("expected actionIndex=2 after clicking Block, got %d", a.ruleEditor.actionIndex)
+	if a.ruleEditor.actionIndex.Peek() != 2 {
+		t.Fatalf("expected actionIndex=2 after clicking Block, got %d", a.ruleEditor.actionIndex.Peek())
 	}
 
 	a.dismissRuleEditorDrawer(false)

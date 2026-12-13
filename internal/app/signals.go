@@ -132,29 +132,10 @@ type uiSignals struct {
 	tunnelTokenVisible     *ui.Signal[bool]
 	tunnelPostQuantum      *ui.Signal[bool]
 
-	// Routing page & Rule Editor drawer UI state
+	// Routing page UI state
 	routingSearch           *ui.Signal[string]
 	showRoutingStrategyHelp *ui.Signal[bool]
 	openRoutingMoreMenu     *ui.Signal[bool]
-	ruleEditorOpen          *ui.Signal[bool]
-	ruleEditorRev           *ui.Signal[uint64]
-	ruleEditorErr           *ui.Signal[string]
-	ruleEditorTab           *ui.Signal[int]
-	ruleEditorName          *ui.Signal[string]
-	ruleEditorDesc          *ui.Signal[string]
-	ruleEditorActionIdx     *ui.Signal[int]
-	ruleEditorDirectWarp    *ui.Signal[bool]
-	ruleEditorTargetQuery   *ui.Signal[string]
-	ruleEditorDispatchIdx   *ui.Signal[int]
-	ruleEditorStrictIso     *ui.Signal[bool]
-	ruleEditorDomains       *ui.Signal[string]
-	ruleEditorFullDomains   *ui.Signal[string]
-	ruleEditorCIDRs         *ui.Signal[string]
-	ruleEditorKeywords      *ui.Signal[string]
-	ruleEditorGeoSites      *ui.Signal[[]string]
-	ruleEditorGeoSiteQuery  *ui.Signal[string]
-	ruleEditorGeoIPs        *ui.Signal[[]string]
-	ruleEditorGeoIPQuery    *ui.Signal[string]
 
 	// Node Editor drawer & Import/Delete dialogs UI state
 	editorOpen          *ui.Signal[bool]
@@ -400,25 +381,6 @@ func (a *app) initSignals() {
 		routingSearch:           ui.NewSignal(a.routingSearch),
 		showRoutingStrategyHelp: ui.NewSignal(a.showRoutingStrategyHelp),
 		openRoutingMoreMenu:     ui.NewSignal(a.openRoutingMoreMenu),
-		ruleEditorOpen:          ui.NewSignal(a.ruleEditor.open),
-		ruleEditorRev:           ui.NewSignal[uint64](0),
-		ruleEditorErr:           ui.NewSignal(a.ruleEditor.errText),
-		ruleEditorTab:           ui.NewSignal(a.ruleEditor.tab),
-		ruleEditorName:          ui.NewSignal(a.ruleEditor.name),
-		ruleEditorDesc:          ui.NewSignal(a.ruleEditor.desc),
-		ruleEditorActionIdx:     ui.NewSignal(a.ruleEditor.actionIndex),
-		ruleEditorDirectWarp:    ui.NewSignal(a.ruleEditor.directWarp),
-		ruleEditorTargetQuery:   ui.NewSignal(a.ruleEditor.targetQuery),
-		ruleEditorDispatchIdx:   ui.NewSignal(0),
-		ruleEditorStrictIso:     ui.NewSignal(a.ruleEditor.strictIsolation),
-		ruleEditorDomains:       ui.NewSignal(a.ruleEditor.domainsInput),
-		ruleEditorFullDomains:   ui.NewSignal(a.ruleEditor.fullDomainsInput),
-		ruleEditorCIDRs:         ui.NewSignal(a.ruleEditor.cidrsInput),
-		ruleEditorKeywords:      ui.NewSignal(a.ruleEditor.keywordsInput),
-		ruleEditorGeoSites:      ui.NewSignalFunc(slices.Clone(a.ruleEditor.geosites), slices.Equal),
-		ruleEditorGeoSiteQuery:  ui.NewSignal(a.ruleEditor.geositeQuery),
-		ruleEditorGeoIPs:        ui.NewSignalFunc(slices.Clone(a.ruleEditor.geoips), slices.Equal),
-		ruleEditorGeoIPQuery:    ui.NewSignal(a.ruleEditor.geoipQuery),
 
 		editorOpen:          ui.NewSignal(a.editor.open),
 		editorRev:           ui.NewSignal[uint64](0),
@@ -860,35 +822,6 @@ func (a *app) syncCloudflareStateSignals() {
 	a.sig.tunnelToken.Set(a.state.Cloudflare.Tunnel.Token)
 	a.sig.tunnelTokenVisible.Set(a.tunnelTokenVisible)
 	a.sig.tunnelPostQuantum.Set(a.state.Cloudflare.Tunnel.PostQuantum)
-}
-
-func (a *app) syncRuleEditorSignals() {
-	if a.sig.ruleEditorOpen == nil {
-		return
-	}
-	a.sig.ruleEditorOpen.Set(a.ruleEditor.open)
-	a.sig.ruleEditorErr.Set(a.ruleEditor.errText)
-	a.sig.ruleEditorTab.Set(a.ruleEditor.tab)
-	a.sig.ruleEditorName.Set(a.ruleEditor.name)
-	a.sig.ruleEditorDesc.Set(a.ruleEditor.desc)
-	a.sig.ruleEditorActionIdx.Set(a.ruleEditor.actionIndex)
-	a.sig.ruleEditorDirectWarp.Set(a.ruleEditor.directWarp)
-	a.sig.ruleEditorTargetQuery.Set(a.ruleEditor.targetQuery)
-	polIdx := 0
-	if a.ruleEditor.dispatchPolicy == routing.DispatchOrder {
-		polIdx = 1
-	}
-	a.sig.ruleEditorDispatchIdx.Set(polIdx)
-	a.sig.ruleEditorStrictIso.Set(a.ruleEditor.strictIsolation)
-	a.sig.ruleEditorDomains.Set(a.ruleEditor.domainsInput)
-	a.sig.ruleEditorFullDomains.Set(a.ruleEditor.fullDomainsInput)
-	a.sig.ruleEditorCIDRs.Set(a.ruleEditor.cidrsInput)
-	a.sig.ruleEditorKeywords.Set(a.ruleEditor.keywordsInput)
-	a.sig.ruleEditorGeoSites.Set(slices.Clone(a.ruleEditor.geosites))
-	a.sig.ruleEditorGeoSiteQuery.Set(a.ruleEditor.geositeQuery)
-	a.sig.ruleEditorGeoIPs.Set(slices.Clone(a.ruleEditor.geoips))
-	a.sig.ruleEditorGeoIPQuery.Set(a.ruleEditor.geoipQuery)
-	bumpRev(a.sig.ruleEditorRev)
 }
 
 func (a *app) syncImportDialogSignals() {

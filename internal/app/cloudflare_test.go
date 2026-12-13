@@ -1730,7 +1730,7 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 
 	// Editing domains on the already-WARP rule without changing action must NOT revive it.
 	a.openEditRuleDialog(customRule)
-	a.ruleEditor.domainsInput = "example.com\nexample.org"
+	a.ruleEditor.domains.Set("example.com\nexample.org")
 	a.saveRuleEditor()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
