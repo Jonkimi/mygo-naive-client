@@ -437,7 +437,7 @@ func TestTrafficConnectionTracker_ForceCloseActiveConns(t *testing.T) {
 	wTCP := tracker.RoutedConnection(context.Background(), c1, adapter.InboundContext{
 		Source:      M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), 54010),
 		Domain:      "api.openai.com",
-		Destination: M.Socksaddr{Fqdn: "api.openai.com", Port: 443},
+		Destination: M.SocksaddrFrom(netip.MustParseAddr("104.18.32.47"), 443),
 	}, nil, &stubDirectOutbound{tag: "node-jp"})
 
 	// 2. UDP packet connection.
@@ -462,16 +462,20 @@ func TestTrafficConnectionTracker_ForceCloseActiveConns(t *testing.T) {
 		t.Fatalf("expected 3 active conns, got %d", len(snaps))
 	}
 
-	// Verify node ID, display name, and WARP chaining resolution on tracked conns, then close TCP individually.
+	// Verify node ID, display name, DestIP, and WARP chaining resolution on tracked conns, then close TCP individually.
 	var tcpID uint64
 	for _, s := range snaps {
 		if s.Target == "api.openai.com" {
 			tcpID = s.ID
-			if s.OutboundNodeID != "node-jp" || !s.ChainedWarp || s.OutboundLabel != "JP-Tokyo-01 → WARP" || s.Port != 443 || !s.CanClose {
+			if s.OutboundNodeID != "node-jp" || !s.ChainedWarp || s.OutboundLabel != "JP-Tokyo-01 → WARP" || s.DestIP != "104.18.32.47" || s.Port != 443 || !s.CanClose {
 				t.Fatalf("unexpected TCP active conn metadata: %+v", s)
 			}
-		} else if s.OutboundNodeID != "direct" || s.ChainedWarp {
-			t.Fatalf("expected direct outbound metadata on non-proxy conn, got %+v", s)
+		} else if s.Target == "1.1.1.1" {
+			if s.DestIP != "1.1.1.1" || s.OutboundNodeID != "direct" || s.ChainedWarp {
+				t.Fatalf("unexpected TUN flow metadata: %+v", s)
+			}
+		} else if s.DestIP != "" || s.OutboundNodeID != "direct" || s.ChainedWarp {
+			t.Fatalf("expected direct outbound metadata without DestIP on FQDN UDP conn, got %+v", s)
 		}
 	}
 	if tcpID == 0 || !stats.CloseActiveConn(tcpID) {

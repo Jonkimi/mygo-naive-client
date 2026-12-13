@@ -665,6 +665,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		Network:       "tcp",
 		AppName:       "Cursor",
 		Target:        "api.openai.com",
+		DestIP:        "104.18.32.47",
 		Port:          443,
 		LaneID:        "preset-ai-services",
 		OutboundLabel: "JP-Tokyo-01 → WARP",
@@ -702,8 +703,13 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 	if a.activeTab != TabInsights || a.insightsSubTab != 2 {
 		t.Fatalf("expected Dashboard active connections click to open TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insightsSubTab)
 	}
-	if !tt.HasText("api.openai.com:443") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
-		t.Fatalf("expected active connections list to display TCP/UDP targets and resolved outbound, texts: %v", tt.Texts())
+	if !tt.HasText("api.openai.com:443") || !tt.HasText("104.18.32.47") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
+		t.Fatalf("expected active connections list to display TCP/UDP targets, dest IP, and resolved outbound, texts: %v", tt.Texts())
+	}
+	// Verify search filter also matches connections by destination IP.
+	ipFiltered := filterAndSortActiveConns(a.buildActiveConnRows(a.traffic.ActiveConnsSnapshot(), cur), 0, "104.18.32", connsSortRate, false)
+	if len(ipFiltered) != 1 || ipFiltered[0].Target != "api.openai.com" {
+		t.Fatalf("expected DestIP search to match only api.openai.com, got %+v", ipFiltered)
 	}
 
 	// 2. Network filter UDP hides TCP conn, All restores both.

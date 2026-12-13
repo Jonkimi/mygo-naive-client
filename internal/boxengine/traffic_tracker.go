@@ -139,6 +139,13 @@ func resolveAppNameFromMetadata(metadata adapter.InboundContext) string {
 	return telemetry.AppNameSystem
 }
 
+func resolveDestIPFromMetadata(metadata adapter.InboundContext) string {
+	if !metadata.Destination.Addr.IsValid() {
+		return ""
+	}
+	return metadata.Destination.Addr.Unmap().String()
+}
+
 func resolveTargetFromMetadata(ctx context.Context, metadata adapter.InboundContext) string {
 	if dom := extractDomainFromMetadata(metadata); dom != "" {
 		return dom
@@ -212,6 +219,7 @@ type trafficFlowTracker struct {
 	appName        string
 	laneID         string
 	target         string
+	destIP         string
 	port           uint16
 	outboundNodeID string
 	outboundLabel  string
@@ -259,6 +267,7 @@ func (f *trafficFlowTracker) FlowEstablished() {
 			Network:        f.network,
 			AppName:        f.appName,
 			Target:         f.target,
+			DestIP:         f.destIP,
 			Port:           f.port,
 			LaneID:         f.laneID,
 			OutboundNodeID: f.outboundNodeID,
@@ -354,6 +363,7 @@ func (t *TrafficConnectionTracker) RoutedConnection(ctx context.Context, conn ne
 		Network:        "tcp",
 		AppName:        appName,
 		Target:         target,
+		DestIP:         resolveDestIPFromMetadata(metadata),
 		Port:           metadata.Destination.Port,
 		LaneID:         laneID,
 		OutboundNodeID: outboundNodeID,
@@ -420,6 +430,7 @@ func (t *TrafficConnectionTracker) RoutedPacketConnection(ctx context.Context, c
 		Network:        "udp",
 		AppName:        appName,
 		Target:         target,
+		DestIP:         resolveDestIPFromMetadata(metadata),
 		Port:           metadata.Destination.Port,
 		LaneID:         laneID,
 		OutboundNodeID: outboundNodeID,
@@ -460,6 +471,7 @@ func (t *TrafficConnectionTracker) RoutedFlow(ctx context.Context, metadata adap
 		appName:        resolveAppNameFromMetadata(metadata),
 		laneID:         meta.LaneID,
 		target:         target,
+		destIP:         resolveDestIPFromMetadata(metadata),
 		port:           metadata.Destination.Port,
 		outboundNodeID: outboundNodeID,
 		outboundLabel:  outboundLabel,

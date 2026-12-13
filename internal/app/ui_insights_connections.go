@@ -32,6 +32,7 @@ type activeConnRow struct {
 	AppDisplay    string
 	Target        string
 	TargetDisplay string
+	DestIP        string
 	Port          uint16
 	LaneID        string
 	LaneLabel     string
@@ -174,6 +175,7 @@ func (a *app) buildActiveConnRows(snaps []telemetry.ActiveConnSnapshot, now time
 			AppDisplay:    a.dashboardAppDisplayName(snap.AppName),
 			Target:        snap.Target,
 			TargetDisplay: formatConnTargetPort(snap.Target, snap.Port),
+			DestIP:        snap.DestIP,
 			Port:          snap.Port,
 			LaneID:        snap.LaneID,
 			LaneLabel:     a.dashboardLaneLabelByID(snap.LaneID),
@@ -206,6 +208,7 @@ func filterAndSortActiveConns(rows []activeConnRow, netFilter int, query string,
 			if !strings.Contains(strings.ToLower(r.AppDisplay), q) &&
 				!strings.Contains(strings.ToLower(r.AppRaw), q) &&
 				!strings.Contains(strings.ToLower(r.TargetDisplay), q) &&
+				!strings.Contains(strings.ToLower(r.DestIP), q) &&
 				!strings.Contains(strings.ToLower(r.LaneLabel), q) &&
 				!strings.Contains(strings.ToLower(r.OutboundLabel), q) {
 				continue
@@ -585,7 +588,7 @@ func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], connID uin
 				)
 			})
 
-		// Col 2: Target domain/IP:port + TCP/UDP micro badge
+		// Col 2: Target domain/IP:port + TCP/UDP micro badge, with resolved destination IP subline when distinct
 		netUpper := strings.ToUpper(initialRow.Network)
 		netBg := pal.elevated
 		netFg := pal.textDim
@@ -593,16 +596,29 @@ func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], connID uin
 			netBg = pal.amberBg
 			netFg = pal.amberText
 		}
-		ui.Row().Tooltip(initialRow.TargetDisplay).
-			Style(s.Grow(1), s.Shrink(1), s.MinWidth(105), s.Align(s.Center), s.Gap(5)).
+		showDestIP := initialRow.DestIP != "" && !strings.EqualFold(initialRow.DestIP, initialRow.Target)
+		targetTooltip := initialRow.TargetDisplay
+		if showDestIP {
+			targetTooltip = initialRow.TargetDisplay + " (" + initialRow.DestIP + ")"
+		}
+		ui.Column().Tooltip(targetTooltip).
+			Style(s.Grow(1), s.Shrink(1), s.MinWidth(105), s.Justify(s.Center), s.Gap(1)).
 			Children(func() {
-				ui.Text(initialRow.TargetDisplay).Style(
-					s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Medium),
-					s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
-				)
-				ui.Row().Style(s.Padding(1, 4, 1, 4), s.Radius(dsRadiusXS), s.Background(netBg), s.NoShrink(true)).Children(func() {
-					ui.Text(netUpper).Style(s.Font("monospace"), s.FontSize(9), s.FontWeight(s.Semibold), s.TextColor(netFg), s.NoWrap(true))
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
+					ui.Text(initialRow.TargetDisplay).Style(
+						s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Medium),
+						s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+					)
+					ui.Row().Style(s.Padding(1, 4, 1, 4), s.Radius(dsRadiusXS), s.Background(netBg), s.NoShrink(true)).Children(func() {
+						ui.Text(netUpper).Style(s.Font("monospace"), s.FontSize(9), s.FontWeight(s.Semibold), s.TextColor(netFg), s.NoWrap(true))
+					})
 				})
+				if showDestIP {
+					ui.Text(initialRow.DestIP).Style(
+						s.Font("monospace"), s.FontSize(dsFontMicro),
+						s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"),
+					)
+				}
 			})
 
 		// Col 3: Route / Outbound (2 lines: Lane + Exit Node)

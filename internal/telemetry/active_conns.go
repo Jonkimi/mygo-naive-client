@@ -12,6 +12,7 @@ type ActiveConnMeta struct {
 	Network        string // "tcp" or "udp"
 	AppName        string
 	Target         string // sniffed domain, destination FQDN, or IP string
+	DestIP         string // destination IP address when known (e.g. TUN mode or direct IP)
 	Port           uint16
 	LaneID         string
 	OutboundNodeID string // resolved service ID, "direct", "warp", "tailscale", etc.
@@ -26,6 +27,7 @@ type ActiveConnSnapshot struct {
 	Network        string
 	AppName        string
 	Target         string
+	DestIP         string
 	Port           uint16
 	LaneID         string
 	OutboundNodeID string
@@ -55,6 +57,7 @@ type activeConnState struct {
 	network        string
 	appName        string
 	target         string
+	destIP         string
 	port           uint16
 	laneID         string
 	outboundNodeID string
@@ -90,6 +93,7 @@ func (t *TrafficStats) OpenTrackedConn(meta ActiveConnMeta) uint64 {
 	app := normalizeAppName(meta.AppName)
 	lane := normalizeLaneID(meta.LaneID)
 	target := normalizeTargetHost(meta.Target)
+	destIP := strings.TrimSpace(meta.DestIP)
 	netName := normalizeNetwork(meta.Network)
 	outboundNodeID := strings.TrimSpace(meta.OutboundNodeID)
 	outbound := strings.TrimSpace(meta.OutboundLabel)
@@ -108,6 +112,7 @@ func (t *TrafficStats) OpenTrackedConn(meta ActiveConnMeta) uint64 {
 		network:        netName,
 		appName:        app,
 		target:         target,
+		destIP:         destIP,
 		port:           meta.Port,
 		laneID:         lane,
 		outboundNodeID: outboundNodeID,
@@ -181,6 +186,7 @@ func (t *TrafficStats) ActiveConnsSnapshot() []ActiveConnSnapshot {
 			Network:        ac.network,
 			AppName:        ac.appName,
 			Target:         ac.target,
+			DestIP:         ac.destIP,
 			Port:           ac.port,
 			LaneID:         ac.laneID,
 			OutboundNodeID: ac.outboundNodeID,
