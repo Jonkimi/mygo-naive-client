@@ -20,7 +20,6 @@ import (
 	"naive-client/internal/sysproxy"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/tunhelper"
-	"naive-client/internal/updater"
 	"naive-client/locales"
 )
 
@@ -82,7 +81,6 @@ func (m *mockTunDev) UpdateRouteOptions(options tun.Options) error {
 var (
 	sharedMockNaiveOnce   sync.Once
 	sharedMockNaivePath   string
-	sharedMockNaiveInfo   os.FileInfo
 	sharedMockNaiveErr    error
 	resetLocaleTesterOnce sync.Once
 	resetLocaleTester     *ui.Tester
@@ -136,13 +134,7 @@ done
 			sharedMockNaiveErr = err
 			return
 		}
-		info, err := os.Stat(p)
-		if err != nil {
-			sharedMockNaiveErr = err
-			return
-		}
 		sharedMockNaivePath = p
-		sharedMockNaiveInfo = info
 	})
 	if sharedMockNaiveErr == nil && sharedMockNaivePath != "" {
 		if err := os.Link(sharedMockNaivePath, binPath); err == nil {
@@ -152,15 +144,6 @@ done
 	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
 		t.Fatalf("write mock naive: %v", err)
 	}
-}
-
-func fastDetectMockNaiveVersion(binPath string) string {
-	if binPath != "" && sharedMockNaiveInfo != nil {
-		if fi, err := os.Stat(binPath); err == nil && os.SameFile(fi, sharedMockNaiveInfo) {
-			return sharedMockNaiveVersion
-		}
-	}
-	return updater.DetectLocalVersion(binPath)
 }
 
 func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Tester, string) {
@@ -174,8 +157,12 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	_ = os.MkdirAll(filepath.Dir(binPath), 0o755)
 	installMockNaiveBinary(t, binPath)
 
-	a := newAppWithTailnet(tmpDir, tailnet.NewDetectorWithClient(noopTailnetClient{}), false)
+	a := newApp(tmpDir)
 	a.headless = true
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(noopTailnetClient{}))
 	a.mockNodeResolver = func(host string) []net.IP {
 		if a.tailnetMgr != nil {
 			st := a.tailnetMgr.Status()
@@ -185,7 +172,6 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 		}
 		return nil
 	}
-	a.mockDetectNaiveVersion = fastDetectMockNaiveVersion
 	a.setActiveTab(TabNodes)
 	a.sysproxy = sysproxy.NewWithExecutor(func(name string, args ...string) ([]byte, error) {
 		if name == "networksetup" && len(args) > 0 && args[0] == "-listallnetworkservices" {
@@ -195,6 +181,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	}, filepath.Join(tmpDir, "network-recovery.json"))
 	a.state.Language = locales.LangZhHans
 	a.state.AutoCheckUpdate = false
+	a.state.InstalledNaiveTag = sharedMockNaiveVersion
 	a.state.Services = initialServices
 	a.saveState()
 	a.initSubsystems()

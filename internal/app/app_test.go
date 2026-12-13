@@ -63,7 +63,9 @@ func TestMainPanel_MultiServiceStartStopAndExportV2rayN(t *testing.T) {
 
 	a, tt, _ := newTestApp(t, svcs)
 
-	// Verify initial state shows both services stopped and core version detected
+	// Verify initial state detects core version from the binary when InstalledNaiveTag is unset
+	a.state.InstalledNaiveTag = ""
+	a.syncBinaryPathAndVersion()
 	if a.localVersion != "v143.0.7499.109-2" {
 		t.Fatalf("expected detected local version v143.0.7499.109-2, got %q", a.localVersion)
 	}

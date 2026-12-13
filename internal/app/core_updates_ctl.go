@@ -19,11 +19,7 @@ func (a *app) syncBinaryPathAndVersion() {
 	if a.state.InstalledNaiveTag != "" && strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
 		a.localVersion = a.state.InstalledNaiveTag
 	} else {
-		if a.mockDetectNaiveVersion != nil {
-			detected = a.mockDetectNaiveVersion(binPath)
-		} else {
-			detected = updater.DetectLocalVersion(binPath)
-		}
+		detected = updater.DetectLocalVersion(binPath)
 		a.localVersion = detected
 	}
 	if a.latestRelease != nil {

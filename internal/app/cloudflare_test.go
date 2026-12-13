@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -1253,10 +1254,14 @@ func TestSidecar_StartGatewayLockedPreservesBuiltPortsForSig(t *testing.T) {
 }
 
 type blockingTailnetClient struct {
+	armed   atomic.Bool
 	release chan struct{}
 }
 
 func (b *blockingTailnetClient) Status(ctx context.Context) (*ipnstate.Status, error) {
+	if !b.armed.Load() {
+		return &ipnstate.Status{BackendState: "Running"}, nil
+	}
 	select {
 	case <-b.release:
 		return &ipnstate.Status{BackendState: "Running"}, nil
@@ -1609,9 +1614,10 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 	}
 	a.state.TailnetEnabled = true
 	a.state.TailnetMode = string(tailnet.ModeHost)
-	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(&blockingTailnetClient{release: releaseTailnet}))
-	a.tailnetMgr.SetHostDetectTimeout(80 * time.Millisecond)
+	blockingClient := &blockingTailnetClient{release: releaseTailnet}
+	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(blockingClient))
 	defer a.tailnetMgr.Close()
+	a.tailnetMgr.Refresh(context.Background())
 
 	a.state.GatewayPort = freeLocalPort(t)
 	a.state.GatewayEnabled = true
@@ -1648,6 +1654,10 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 		t.Fatalf("toggle enable warp: %v", err)
 	}
 	tt.Frame()
+
+	// Arm the blocking Tailnet client right before saving so any synchronous tailnet call
+	// inside saveEditorService blocks past the 500ms assertion without stalling test setup.
+	blockingClient.armed.Store(true)
 
 	saveDone := make(chan struct{})
 	go func() {

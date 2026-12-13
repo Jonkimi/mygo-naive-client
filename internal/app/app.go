@@ -87,10 +87,9 @@ type app struct {
 	lanIPsCache        []string
 	lanIPsUpdatedAt    time.Time
 	listLANIPsFn       func() []string
-	mockTunDevice          func() (*tunhelper.ReceivedDevice, error)
-	mockTunCreator         func(options tun.Options) (tun.Tun, error)
-	mockNodeResolver       func(host string) []net.IP
-	mockDetectNaiveVersion func(binPath string) string
+	mockTunDevice      func() (*tunhelper.ReceivedDevice, error)
+	mockTunCreator     func(options tun.Options) (tun.Tun, error)
+	mockNodeResolver   func(host string) []net.IP
 	resolvedNodeIPs    map[string][]net.IP
 	resolvedNodeMu     sync.RWMutex
 	gatewayLifecycleMu sync.Mutex
@@ -431,10 +430,6 @@ func (a *app) quitApp() {
 }
 
 func newApp(dataDir string) *app {
-	return newAppWithTailnet(dataDir, nil, true)
-}
-
-func newAppWithTailnet(dataDir string, detector *tailnet.Detector, warmTailnet bool) *app {
 	recPath := filepath.Join(dataDir, "network-recovery.json")
 	st := defaultPersistedState()
 	blk := blocker.NewEngine(blocker.Options{
@@ -443,10 +438,7 @@ func newAppWithTailnet(dataDir string, detector *tailnet.Detector, warmTailnet b
 		Disabled:  !st.BlockerEnabled,
 	})
 	tnCfg := st.tailnetConfig()
-	tnMgr := tailnet.NewManager(tnCfg, detector)
-	if warmTailnet {
-		tnMgr.WarmHostDetection()
-	}
+	tnMgr := tailnet.NewManager(tnCfg, nil)
 	a := &app{
 		dataDir:        dataDir,
 		state:          st,
@@ -739,6 +731,9 @@ func (a *app) initSubsystems() {
 			}
 			a.scheduleTailnetGatewaySync()
 		})
+		if !a.headless {
+			a.tailnetMgr.WarmHostDetection()
+		}
 	}
 }
 
