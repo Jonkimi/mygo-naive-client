@@ -246,7 +246,9 @@ func RunHelper(args []string) error {
 		_ = TeardownRoutes(name, excludeIPs)
 		return fmt.Errorf("setup routes: %w", err)
 	}
+	stopWatcher := startRouteWatcher()
 	defer func() {
+		stopWatcher()
 		_ = TeardownRoutes(name, excludeIPs)
 	}()
 
@@ -254,6 +256,7 @@ func RunHelper(args []string) error {
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		<-sigCh
+		stopWatcher()
 		_ = TeardownRoutes(name, excludeIPs)
 		_ = closeFD(fd)
 		os.Exit(0)

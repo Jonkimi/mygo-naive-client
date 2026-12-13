@@ -3,6 +3,7 @@
 package tunhelper
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,13 +77,223 @@ func TestBuildDarwinIPv6Routes(t *testing.T) {
 		t.Fatalf("unexpected IPv6 exclude commands: %v", cmds)
 	}
 
-	// 2. Default route builder installs IPv6 half-default routes when installIPv6 is true.
+	// 2. Default route builder installs non-zero-base subrange routes (never 0.0.0.0/1 or ::/1)
+	// so XNU's rt_primary_default does not overwrite primary_ifscope to utun.
 	defRoutes := buildDarwinDefaultRouteCommands("utun9", true)
-	if len(defRoutes) != 4 {
-		t.Fatalf("expected 4 default routes (v4+v6), got %v", defRoutes)
+	wantCount := len(darwinCaptureSubrangesV4) + len(darwinCaptureSubrangesV6)
+	if len(defRoutes) != wantCount {
+		t.Fatalf("expected %d subrange routes (v4+v6), got %d: %v", wantCount, len(defRoutes), defRoutes)
 	}
-	if !reflect.DeepEqual(defRoutes[2], []string{"route", "-q", "-n", "add", "-inet6", "::/1", "-interface", "utun9"}) {
-		t.Fatalf("unexpected ::/1 route command: %v", defRoutes[2])
+	for _, cmd := range defRoutes {
+		for _, tok := range cmd {
+			if tok == "0.0.0.0/1" || tok == "::/1" {
+				t.Fatalf("darwin capture routes must not include all-zero destination 0.0.0.0/1 or ::/1: %v", cmd)
+			}
+		}
+	}
+	if !reflect.DeepEqual(defRoutes[0], []string{"route", "-q", "-n", "add", "-net", "1.0.0.0/8", "-interface", "utun9"}) {
+		t.Fatalf("unexpected first IPv4 subrange route command: %v", defRoutes[0])
+	}
+	v6Start := len(darwinCaptureSubrangesV4)
+	if !reflect.DeepEqual(defRoutes[v6Start], []string{"route", "-q", "-n", "add", "-inet6", "100::/8", "-interface", "utun9"}) {
+		t.Fatalf("unexpected first IPv6 subrange route command: %v", defRoutes[v6Start])
+	}
+}
+
+// Regression: macOS TUN previously installed 0.0.0.0/1 and ::/1 (hijacking XNU's primary_ifscope)
+// and omitted RTF_IFSCOPE default routes on the primary physical interface, causing sing-box direct
+// sockets bound with IP_BOUND_IF/IPV6_BOUND_IF to fail with ENETUNREACH / EHOSTUNREACH.
+func TestDarwinRouteManager_ScopedDefaultLifecycleAndReconcile(t *testing.T) {
+	var ran [][]string
+	gw4, iface4 := "192.168.0.1", "en0"
+	gw6, iface6 := "fe80::1%en0", "en0"
+
+	mgr := &darwinRouteManager{
+		run: func(args ...string) error {
+			cp := append([]string(nil), args...)
+			ran = append(ran, cp)
+			return nil
+		},
+		getGW4: func() (string, string) { return gw4, iface4 },
+		getGW6: func() (string, string) { return gw6, iface6 },
+	}
+
+	hasCmd := func(cmds [][]string, want ...string) bool {
+		for _, c := range cmds {
+			if reflect.DeepEqual(c, want) {
+				return true
+			}
+		}
+		return false
+	}
+
+	installIPv6 := mgr.setup("utun15", []string{"223.5.5.5", "2400:3200::1"}, false)
+	if !installIPv6 {
+		t.Fatal("expected installIPv6=true when physical IPv6 default gateway exists")
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-ifscope", "en0", "default", "192.168.0.1") {
+		t.Fatalf("missing IPv4 -ifscope default route in setup commands: %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-inet6", "-ifscope", "en0", "default", "fe80::1%en0") {
+		t.Fatalf("missing IPv6 -ifscope default route in setup commands: %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-net", "1.0.0.0/8", "-interface", "utun15") {
+		t.Fatalf("missing 1.0.0.0/8 subrange capture route in setup commands: %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-inet6", "2000::/3", "-interface", "utun15") {
+		t.Fatalf("missing 2000::/3 subrange capture route in setup commands: %v", ran)
+	}
+
+	// Reconciling with unchanged gateways must be a complete no-op to avoid AF_ROUTE feedback loops.
+	ran = nil
+	mgr.reconcile()
+	if len(ran) != 0 {
+		t.Fatalf("expected no commands when physical gateways did not change, got %v", ran)
+	}
+
+	// Switching IPv4 physical gateway/interface must replace the old owned -ifscope route and IPv4 excludes only.
+	gw4, iface4 = "10.0.0.1", "en5"
+	mgr.reconcile()
+	if !hasCmd(ran, "route", "-q", "-n", "delete", "-ifscope", "en0", "default") {
+		t.Fatalf("expected old en0 IPv4 -ifscope route to be deleted on switch, got %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-ifscope", "en5", "default", "10.0.0.1") {
+		t.Fatalf("expected new en5 IPv4 -ifscope route to be added on switch, got %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "delete", "-host", "223.5.5.5") ||
+		!hasCmd(ran, "route", "-q", "-n", "add", "-host", "223.5.5.5", "10.0.0.1") {
+		t.Fatalf("expected IPv4 exclude route to be refreshed for new gateway, got %v", ran)
+	}
+	if hasCmd(ran, "route", "-q", "-n", "delete", "-inet6", "2400:3200::1/128") {
+		t.Fatalf("IPv4-only gateway change must not churn unchanged IPv6 exclude routes: %v", ran)
+	}
+
+	// Teardown must delete owned -ifscope routes, new subrange routes, and legacy 0.0.0.0/1 & ::/1 routes.
+	ran = nil
+	mgr.teardown("utun15", nil)
+	if !hasCmd(ran, "route", "-q", "-n", "delete", "-ifscope", "en5", "default") {
+		t.Fatalf("expected owned en5 IPv4 -ifscope route to be removed on teardown, got %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "delete", "-inet6", "-ifscope", "en0", "default") {
+		t.Fatalf("expected owned en0 IPv6 -ifscope route to be removed on teardown, got %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "delete", "-net", "1.0.0.0/8", "-interface", "utun15") ||
+		!hasCmd(ran, "route", "-q", "-n", "delete", "-net", "0.0.0.0/1") ||
+		!hasCmd(ran, "route", "-q", "-n", "delete", "-inet6", "::/1") {
+		t.Fatalf("expected subrange and legacy 0/1 & ::/1 routes to be removed on teardown, got %v", ran)
+	}
+}
+
+// Tests that teardown preserves pre-existing configd-managed -ifscope default routes when add returns EEXIST.
+func TestDarwinRouteManager_PreservesPreexistingScopedDefault(t *testing.T) {
+	var ran [][]string
+	mgr := &darwinRouteManager{
+		run: func(args ...string) error {
+			cp := append([]string(nil), args...)
+			ran = append(ran, cp)
+			// Simulate EEXIST when adding an already-existing configd -ifscope route.
+			if len(args) >= 6 && args[3] == "add" && args[4] == "-ifscope" {
+				return errors.New("file exists")
+			}
+			return nil
+		},
+		getGW4: func() (string, string) { return "192.168.0.1", "en0" },
+		getGW6: func() (string, string) { return "", "" },
+	}
+
+	mgr.setup("utun15", nil, false)
+	ran = nil
+	mgr.teardown("utun15", nil)
+	for _, cmd := range ran {
+		if len(cmd) >= 6 && cmd[3] == "delete" && cmd[4] == "-ifscope" {
+			t.Fatalf("teardown must not delete pre-existing -ifscope route it did not create: %v", cmd)
+		}
+	}
+}
+
+// Regression: during a fast sleep/wake or Wi-Fi flap returning to the same interface and gateway,
+// XNU may purge the -ifscope default route while (gw, iface) appears unchanged; reconcile must
+// detect the missing IFSCOPE flag and restore the scoped default and exclude routes.
+func TestDarwinRouteManager_RestoresScopedDefaultAfterSameGatewayFlap(t *testing.T) {
+	globalOnly := "   route to: default\n" +
+		"destination: default\n" +
+		"       mask: default\n" +
+		"    gateway: 192.168.0.1\n" +
+		"  interface: en0\n" +
+		"      flags: <UP,GATEWAY,DONE,STATIC,PRCLONING,GLOBAL>\n"
+	if parseDarwinRouteHasIfscope(globalOnly, "en0") {
+		t.Fatal("expected global default route without IFSCOPE flag to return false")
+	}
+
+	scopedEn0 := "   route to: default\n" +
+		"destination: default\n" +
+		"       mask: default\n" +
+		"    gateway: 192.168.0.1\n" +
+		"  interface: en0\n" +
+		"      flags: <UP,GATEWAY,DONE,STATIC,IFSCOPE>\n"
+	if !parseDarwinRouteHasIfscope(scopedEn0, "en0") {
+		t.Fatal("expected en0 route with IFSCOPE flag to return true")
+	}
+	if parseDarwinRouteHasIfscope(scopedEn0, "en5") {
+		t.Fatal("expected en0 IFSCOPE route not to match en5")
+	}
+
+	var ran [][]string
+	scopedV4Present := true
+	scopedV6Present := true
+	mgr := &darwinRouteManager{
+		run: func(args ...string) error {
+			cp := append([]string(nil), args...)
+			ran = append(ran, cp)
+			return nil
+		},
+		getGW4: func() (string, string) { return "192.168.0.1", "en0" },
+		getGW6: func() (string, string) { return "fe80::1%en0", "en0" },
+		hasScopedDefault: func(iface string, isV6 bool) bool {
+			if isV6 {
+				return scopedV6Present
+			}
+			return scopedV4Present
+		},
+	}
+
+	hasCmd := func(cmds [][]string, want ...string) bool {
+		for _, c := range cmds {
+			if reflect.DeepEqual(c, want) {
+				return true
+			}
+		}
+		return false
+	}
+
+	mgr.setup("utun15", []string{"223.5.5.5", "2400:3200::1"}, false)
+
+	// Steady state: both scoped routes present -> reconcile is a no-op.
+	ran = nil
+	mgr.reconcile()
+	if len(ran) != 0 {
+		t.Fatalf("expected steady-state reconcile to be a no-op, got %v", ran)
+	}
+
+	// Simulate kernel purging en0's IPv4 -ifscope route during a fast sleep/wake flap.
+	scopedV4Present = false
+	mgr.reconcile()
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-ifscope", "en0", "default", "192.168.0.1") {
+		t.Fatalf("expected reconcile to restore missing IPv4 -ifscope route, got %v", ran)
+	}
+	if !hasCmd(ran, "route", "-q", "-n", "add", "-host", "223.5.5.5", "192.168.0.1") {
+		t.Fatalf("expected reconcile to refresh IPv4 exclude route after flap, got %v", ran)
+	}
+	if hasCmd(ran, "route", "-q", "-n", "add", "-inet6", "-ifscope", "en0", "default", "fe80::1%en0") {
+		t.Fatalf("healthy IPv6 -ifscope route must not be re-added on IPv4-only flap: %v", ran)
+	}
+
+	// Once restored, next reconcile is a no-op again.
+	scopedV4Present = true
+	ran = nil
+	mgr.reconcile()
+	if len(ran) != 0 {
+		t.Fatalf("expected reconcile after restoration to be a no-op, got %v", ran)
 	}
 }
 

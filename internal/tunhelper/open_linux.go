@@ -255,3 +255,7 @@ func TeardownRoutes(name string, excludeIPs []string) error {
 	}
 	return nil
 }
+
+func startRouteWatcher() func() {
+	return func() {}
+}

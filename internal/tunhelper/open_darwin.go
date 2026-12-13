@@ -9,11 +9,77 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
 const utunControlName = "com.apple.net.utun_control"
+
+// darwinCaptureSubrangesV4 and darwinCaptureSubrangesV6 cover the routable IPv4/IPv6 space
+// without installing 0.0.0.0/1 or ::/1. On macOS (XNU), any unscoped route whose destination
+// address is all-zeros (SA_DEFAULT) triggers rt_primary_default() and overwrites the kernel's
+// primary_ifscope to the utun interface, breaking IP_BOUND_IF/IPV6_BOUND_IF direct dials.
+var (
+	darwinCaptureSubrangesV4 = []string{
+		"1.0.0.0/8",
+		"2.0.0.0/7",
+		"4.0.0.0/6",
+		"8.0.0.0/5",
+		"16.0.0.0/4",
+		"32.0.0.0/3",
+		"64.0.0.0/2",
+		"128.0.0.0/1",
+	}
+	darwinCaptureSubrangesV6 = []string{
+		"100::/8",
+		"200::/7",
+		"400::/6",
+		"800::/5",
+		"1000::/4",
+		"2000::/3",
+		"4000::/2",
+		"8000::/1",
+	}
+	darwinLegacyCaptureRoutesV4 = []string{"0.0.0.0/1"}
+	darwinLegacyCaptureRoutesV6 = []string{"::/1"}
+)
+
+type darwinRouteRunner func(args ...string) error
+
+type darwinRouteManager struct {
+	mu               sync.Mutex
+	run              darwinRouteRunner
+	getGW4           func() (string, string)
+	getGW6           func() (string, string)
+	hasScopedDefault func(iface string, isV6 bool) bool
+	excludeIPs       []string
+	v4GW             string
+	v4Iface          string
+	v4ScopedOwned    bool
+	v6GW             string
+	v6Iface          string
+	v6ScopedOwned    bool
+}
+
+func defaultDarwinRouteRunner(args ...string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	return exec.Command(args[0], args[1:]...).Run()
+}
+
+func newDarwinRouteManager() *darwinRouteManager {
+	return &darwinRouteManager{
+		run:              defaultDarwinRouteRunner,
+		getGW4:           getDefaultGateway,
+		getGW6:           getDefaultGatewayV6,
+		hasScopedDefault: hasDarwinScopedDefaultRoute,
+	}
+}
+
+var activeDarwinRoutes = newDarwinRouteManager()
 
 // OpenPlatformTUN creates and opens a macOS utun interface socket and retrieves its assigned name.
 func OpenPlatformTUN() (int, string, error) {
@@ -85,8 +151,8 @@ func isBypassSafeCIDR(ipNet *net.IPNet) bool {
 	return isBypassSafe(ipNet.IP)
 }
 
-// SetupRoutes configures system routes (0/1 and 128/1) pointing to the utun interface on macOS,
-// installs direct host/subnet routes for excludeIPs to bypass the TUN interface,
+// SetupRoutes configures system routes pointing to the utun interface on macOS,
+// installs interface-scoped physical default routes and exclude host/subnet routes,
 // and installs a high-priority DynamicStore DNS entry for Split DNS hijacking.
 func SetupRoutes(name string, excludeIPs []string) error {
 	return SetupRoutesWithOptions(name, excludeIPs, false)
@@ -97,21 +163,9 @@ func SetupRoutes(name string, excludeIPs []string) error {
 func SetupRoutesWithOptions(name string, excludeIPs []string, forceIPv6Route bool) error {
 	_ = teardownRoutesInternal(name, excludeIPs, false)
 
-	gw4, iface4 := getDefaultGateway()
-	gw6, iface6 := getDefaultGatewayV6()
+	installIPv6 := activeDarwinRoutes.setup(name, excludeIPs, forceIPv6Route)
 
-	// 1. Install specific host/subnet routes for node and Anycast IPs to bypass TUN directly via physical gateway
-	for _, r := range buildDarwinExcludeRouteCommands(excludeIPs, gw4, iface4, gw6, iface6) {
-		_ = exec.Command(r[0], r[1:]...).Run()
-	}
-
-	// 2. Install default 0/1 and 128/1 routes pointing to utun
-	installIPv6 := forceIPv6Route || checkDarwinIPv6()
-	for _, r := range buildDarwinDefaultRouteCommands(name, installIPv6) {
-		_ = exec.Command(r[0], r[1:]...).Run()
-	}
-
-	// 3. Configure macOS DynamicStore DNS so utun intercepts all DNS requests with highest priority
+	// Configure macOS DynamicStore DNS so utun intercepts all DNS requests with highest priority
 	setupDarwinDNS(name, installIPv6)
 
 	_ = exec.Command("dscacheutil", "-flushcache").Run()
@@ -119,7 +173,183 @@ func SetupRoutesWithOptions(name string, excludeIPs []string, forceIPv6Route boo
 	return nil
 }
 
+func (m *darwinRouteManager) setup(name string, excludeIPs []string, forceIPv6Route bool) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	gw4, iface4 := m.getGW4()
+	gw6, iface6 := m.getGW6()
+
+	m.excludeIPs = append([]string(nil), excludeIPs...)
+	m.v4GW, m.v4Iface, m.v4ScopedOwned = gw4, iface4, m.ensureScopedDefaultLocked(iface4, gw4, false)
+	m.v6GW, m.v6Iface, m.v6ScopedOwned = gw6, iface6, m.ensureScopedDefaultLocked(iface6, gw6, true)
+
+	// 1. Install specific host/subnet routes for node and Anycast IPs to bypass TUN directly via physical gateway
+	for _, r := range buildDarwinExcludeRouteCommands(excludeIPs, gw4, iface4, gw6, iface6) {
+		_ = m.run(r...)
+	}
+
+	// 2. Install non-zero-base subrange capture routes pointing to utun
+	installIPv6 := forceIPv6Route || gw6 != "" || iface6 != ""
+	for _, r := range buildDarwinDefaultRouteCommands(name, installIPv6) {
+		_ = m.run(r...)
+	}
+	return installIPv6
+}
+
+func (m *darwinRouteManager) ensureScopedDefaultLocked(iface, gw string, isV6 bool) bool {
+	addCmd := buildDarwinScopedDefaultRouteCommand("add", iface, gw, isV6)
+	if len(addCmd) == 0 {
+		return false
+	}
+	if err := m.run(addCmd...); err == nil {
+		return true
+	}
+	// An RTF_IFSCOPE default route already exists on iface (e.g. owned by configd or a
+	// stale entry from a crashed helper). Update its gateway if we have an explicit one,
+	// but mark owned=false so teardown does not delete a configd-managed route.
+	if gw != "" {
+		if chgCmd := buildDarwinScopedDefaultRouteCommand("change", iface, gw, isV6); len(chgCmd) > 0 {
+			_ = m.run(chgCmd...)
+		}
+	}
+	return false
+}
+
+func (m *darwinRouteManager) hasScopedDefaultLocked(iface string, isV6 bool) bool {
+	if iface == "" || m.hasScopedDefault == nil {
+		return true
+	}
+	return m.hasScopedDefault(iface, isV6)
+}
+
+func (m *darwinRouteManager) reconcile() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	gw4, iface4 := m.getGW4()
+	gw6, iface6 := m.getGW6()
+
+	v4Changed := gw4 != m.v4GW || iface4 != m.v4Iface
+	v6Changed := gw6 != m.v6GW || iface6 != m.v6Iface
+	v4RestoreScoped := !v4Changed && iface4 != "" && !m.hasScopedDefaultLocked(iface4, false)
+	v6RestoreScoped := !v6Changed && iface6 != "" && !m.hasScopedDefaultLocked(iface6, true)
+	if !v4Changed && !v6Changed && !v4RestoreScoped && !v6RestoreScoped {
+		return
+	}
+
+	if v4Changed {
+		if m.v4ScopedOwned && m.v4Iface != "" {
+			if delCmd := buildDarwinScopedDefaultRouteDeleteCommand(m.v4Iface, false); len(delCmd) > 0 {
+				_ = m.run(delCmd...)
+			}
+		}
+		for _, r := range buildDarwinExcludeDeleteCommands(m.excludeIPs, true, false) {
+			_ = m.run(r...)
+		}
+		m.v4GW, m.v4Iface = gw4, iface4
+		m.v4ScopedOwned = m.ensureScopedDefaultLocked(iface4, gw4, false)
+	} else if v4RestoreScoped {
+		if owned := m.ensureScopedDefaultLocked(iface4, gw4, false); owned {
+			m.v4ScopedOwned = true
+		}
+	}
+
+	if v6Changed {
+		if m.v6ScopedOwned && m.v6Iface != "" {
+			if delCmd := buildDarwinScopedDefaultRouteDeleteCommand(m.v6Iface, true); len(delCmd) > 0 {
+				_ = m.run(delCmd...)
+			}
+		}
+		for _, r := range buildDarwinExcludeDeleteCommands(m.excludeIPs, false, true) {
+			_ = m.run(r...)
+		}
+		m.v6GW, m.v6Iface = gw6, iface6
+		m.v6ScopedOwned = m.ensureScopedDefaultLocked(iface6, gw6, true)
+	} else if v6RestoreScoped {
+		if owned := m.ensureScopedDefaultLocked(iface6, gw6, true); owned {
+			m.v6ScopedOwned = true
+		}
+	}
+
+	if v4Changed || v4RestoreScoped {
+		for _, r := range buildDarwinExcludeRouteCommandsForFamily(m.excludeIPs, gw4, iface4, gw6, iface6, true, false) {
+			_ = m.run(r...)
+		}
+	}
+	if v6Changed || v6RestoreScoped {
+		for _, r := range buildDarwinExcludeRouteCommandsForFamily(m.excludeIPs, gw4, iface4, gw6, iface6, false, true) {
+			_ = m.run(r...)
+		}
+	}
+}
+
+func (m *darwinRouteManager) teardown(name string, excludeIPs []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.v4ScopedOwned && m.v4Iface != "" {
+		if delCmd := buildDarwinScopedDefaultRouteDeleteCommand(m.v4Iface, false); len(delCmd) > 0 {
+			_ = m.run(delCmd...)
+		}
+	}
+	if m.v6ScopedOwned && m.v6Iface != "" {
+		if delCmd := buildDarwinScopedDefaultRouteDeleteCommand(m.v6Iface, true); len(delCmd) > 0 {
+			_ = m.run(delCmd...)
+		}
+	}
+	m.v4GW, m.v4Iface, m.v4ScopedOwned = "", "", false
+	m.v6GW, m.v6Iface, m.v6ScopedOwned = "", "", false
+
+	combinedExcludes := excludeIPs
+	if len(combinedExcludes) == 0 && len(m.excludeIPs) > 0 {
+		combinedExcludes = m.excludeIPs
+	}
+	m.excludeIPs = nil
+
+	for _, r := range buildDarwinExcludeDeleteCommands(combinedExcludes, true, true) {
+		_ = m.run(r...)
+	}
+	for _, r := range buildDarwinTeardownRouteCommands(name) {
+		_ = m.run(r...)
+	}
+}
+
+func buildDarwinScopedDefaultRouteCommand(action, iface, gw string, isV6 bool) []string {
+	iface = strings.TrimSpace(iface)
+	gw = strings.TrimSpace(gw)
+	if iface == "" {
+		return nil
+	}
+	cmd := []string{"route", "-q", "-n", action}
+	if isV6 {
+		cmd = append(cmd, "-inet6")
+	}
+	cmd = append(cmd, "-ifscope", iface, "default")
+	if gw != "" {
+		cmd = append(cmd, gw)
+	} else {
+		cmd = append(cmd, "-interface", iface)
+	}
+	return cmd
+}
+
+func buildDarwinScopedDefaultRouteDeleteCommand(iface string, isV6 bool) []string {
+	iface = strings.TrimSpace(iface)
+	if iface == "" {
+		return nil
+	}
+	if isV6 {
+		return []string{"route", "-q", "-n", "delete", "-inet6", "-ifscope", iface, "default"}
+	}
+	return []string{"route", "-q", "-n", "delete", "-ifscope", iface, "default"}
+}
+
 func buildDarwinExcludeRouteCommands(excludeIPs []string, gw4, iface4, gw6, iface6 string) [][]string {
+	return buildDarwinExcludeRouteCommandsForFamily(excludeIPs, gw4, iface4, gw6, iface6, true, true)
+}
+
+func buildDarwinExcludeRouteCommandsForFamily(excludeIPs []string, gw4, iface4, gw6, iface6 string, includeV4, includeV6 bool) [][]string {
 	var cmds [][]string
 	for _, entry := range excludeIPs {
 		trimmed := strings.TrimSpace(entry)
@@ -132,12 +362,18 @@ func buildDarwinExcludeRouteCommands(excludeIPs []string, gw4, iface4, gw6, ifac
 				continue
 			}
 			if ipNet.IP.To4() != nil {
+				if !includeV4 {
+					continue
+				}
 				if gw4 != "" {
 					cmds = append(cmds, []string{"route", "-q", "-n", "add", "-net", ipNet.String(), gw4})
 				} else if iface4 != "" {
 					cmds = append(cmds, []string{"route", "-q", "-n", "add", "-net", ipNet.String(), "-interface", iface4})
 				}
 			} else {
+				if !includeV6 {
+					continue
+				}
 				if gw6 != "" {
 					cmds = append(cmds, []string{"route", "-q", "-n", "add", "-inet6", ipNet.String(), gw6})
 				} else if iface6 != "" {
@@ -153,12 +389,18 @@ func buildDarwinExcludeRouteCommands(excludeIPs []string, gw4, iface4, gw6, ifac
 			continue
 		}
 		if ip.To4() != nil {
+			if !includeV4 {
+				continue
+			}
 			if gw4 != "" {
 				cmds = append(cmds, []string{"route", "-q", "-n", "add", "-host", ip.String(), gw4})
 			} else if iface4 != "" {
 				cmds = append(cmds, []string{"route", "-q", "-n", "add", "-host", ip.String(), "-interface", iface4})
 			}
 		} else {
+			if !includeV6 {
+				continue
+			}
 			target := ip.String() + "/128"
 			if gw6 != "" {
 				cmds = append(cmds, []string{"route", "-q", "-n", "add", "-inet6", target, gw6})
@@ -172,21 +414,80 @@ func buildDarwinExcludeRouteCommands(excludeIPs []string, gw4, iface4, gw6, ifac
 	return cmds
 }
 
+func buildDarwinExcludeDeleteCommands(excludeIPs []string, includeV4, includeV6 bool) [][]string {
+	var cmds [][]string
+	for _, entry := range excludeIPs {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
+		}
+		if strings.Contains(trimmed, "/") {
+			_, ipNet, err := net.ParseCIDR(trimmed)
+			if err != nil || !isBypassSafeCIDR(ipNet) {
+				continue
+			}
+			if ipNet.IP.To4() != nil {
+				if includeV4 {
+					cmds = append(cmds, []string{"route", "-q", "-n", "delete", "-net", ipNet.String()})
+				}
+			} else if includeV6 {
+				cmds = append(cmds, []string{"route", "-q", "-n", "delete", "-inet6", ipNet.String()})
+			}
+			continue
+		}
+		ip := net.ParseIP(strings.Trim(trimmed, "[]"))
+		if !isBypassSafe(ip) {
+			continue
+		}
+		if ip.To4() != nil {
+			if includeV4 {
+				cmds = append(cmds, []string{"route", "-q", "-n", "delete", "-host", ip.String()})
+			}
+		} else if includeV6 {
+			cmds = append(cmds, []string{"route", "-q", "-n", "delete", "-inet6", ip.String() + "/128"})
+		}
+	}
+	return cmds
+}
+
 func buildDarwinDefaultRouteCommands(name string, installIPv6 bool) [][]string {
-	routes := [][]string{
-		{"route", "-q", "-n", "add", "-net", "0.0.0.0/1", "-interface", name},
-		{"route", "-q", "-n", "add", "-net", "128.0.0.0/1", "-interface", name},
+	routes := make([][]string, 0, len(darwinCaptureSubrangesV4)+len(darwinCaptureSubrangesV6))
+	for _, cidr := range darwinCaptureSubrangesV4 {
+		routes = append(routes, []string{"route", "-q", "-n", "add", "-net", cidr, "-interface", name})
 	}
 	if installIPv6 {
-		routes = append(routes,
-			[]string{"route", "-q", "-n", "add", "-inet6", "::/1", "-interface", name},
-			[]string{"route", "-q", "-n", "add", "-inet6", "8000::/1", "-interface", name},
-		)
+		for _, cidr := range darwinCaptureSubrangesV6 {
+			routes = append(routes, []string{"route", "-q", "-n", "add", "-inet6", cidr, "-interface", name})
+		}
 	}
 	return routes
 }
 
-// TeardownRoutes removes the 0/1 and 128/1 routes, node host routes, and DynamicStore DNS on macOS.
+func buildDarwinTeardownRouteCommands(name string) [][]string {
+	allV4 := append(append([]string(nil), darwinCaptureSubrangesV4...), darwinLegacyCaptureRoutesV4...)
+	allV6 := append(append([]string(nil), darwinCaptureSubrangesV6...), darwinLegacyCaptureRoutesV6...)
+
+	var routes [][]string
+	if name != "" {
+		for _, cidr := range allV4 {
+			routes = append(routes, []string{"route", "-q", "-n", "delete", "-net", cidr, "-interface", name})
+		}
+		for _, cidr := range allV6 {
+			routes = append(routes, []string{"route", "-q", "-n", "delete", "-inet6", cidr, "-interface", name})
+		}
+	}
+	// Also clean without interface constraint in case interface was deleted or changed across restarts
+	for _, cidr := range allV4 {
+		routes = append(routes, []string{"route", "-q", "-n", "delete", "-net", cidr})
+	}
+	for _, cidr := range allV6 {
+		routes = append(routes, []string{"route", "-q", "-n", "delete", "-inet6", cidr})
+	}
+	return routes
+}
+
+// TeardownRoutes removes the TUN capture routes, owned ifscope default routes, node host routes,
+// and DynamicStore DNS on macOS.
 func TeardownRoutes(name string, excludeIPs []string) error {
 	return teardownRoutesInternal(name, excludeIPs, true)
 }
@@ -199,58 +500,89 @@ func teardownRoutesInternal(name string, excludeIPs []string, flushDNS bool) err
 		cleanupStaleDarwinDNS()
 	}
 
-	for _, entry := range excludeIPs {
-		trimmed := strings.TrimSpace(entry)
-		if trimmed == "" {
-			continue
-		}
-		if strings.Contains(trimmed, "/") {
-			_, ipNet, err := net.ParseCIDR(trimmed)
-			if err != nil || !isBypassSafeCIDR(ipNet) {
-				continue
-			}
-			if ipNet.IP.To4() != nil {
-				_ = exec.Command("route", "-q", "-n", "delete", "-net", ipNet.String()).Run()
-			} else {
-				_ = exec.Command("route", "-q", "-n", "delete", "-inet6", ipNet.String()).Run()
-			}
-			continue
-		}
-		ip := net.ParseIP(strings.Trim(trimmed, "[]"))
-		if !isBypassSafe(ip) {
-			continue
-		}
-		if ip.To4() != nil {
-			_ = exec.Command("route", "-q", "-n", "delete", "-host", ip.String()).Run()
-		} else {
-			_ = exec.Command("route", "-q", "-n", "delete", "-inet6", ip.String()+"/128").Run()
-		}
-	}
+	activeDarwinRoutes.teardown(name, excludeIPs)
 
-	var routes [][]string
-	if name != "" {
-		routes = append(routes,
-			[]string{"route", "-q", "-n", "delete", "-net", "0.0.0.0/1", "-interface", name},
-			[]string{"route", "-q", "-n", "delete", "-net", "128.0.0.0/1", "-interface", name},
-			[]string{"route", "-q", "-n", "delete", "-inet6", "::/1", "-interface", name},
-			[]string{"route", "-q", "-n", "delete", "-inet6", "8000::/1", "-interface", name},
-		)
-	}
-	// Also clean without interface constraint in case interface was deleted or changed across restarts
-	routes = append(routes,
-		[]string{"route", "-q", "-n", "delete", "-net", "0.0.0.0/1"},
-		[]string{"route", "-q", "-n", "delete", "-net", "128.0.0.0/1"},
-		[]string{"route", "-q", "-n", "delete", "-inet6", "::/1"},
-		[]string{"route", "-q", "-n", "delete", "-inet6", "8000::/1"},
-	)
-	for _, r := range routes {
-		_ = exec.Command(r[0], r[1:]...).Run()
-	}
 	if flushDNS {
 		_ = exec.Command("dscacheutil", "-flushcache").Run()
 		_ = exec.Command("killall", "-HUP", "mDNSResponder").Run()
 	}
 	return nil
+}
+
+// startRouteWatcher monitors macOS AF_ROUTE notifications so that if the physical default
+// gateway or interface changes while TUN is active (e.g. Wi-Fi switch, Ethernet plug-in,
+// sleep/wake), the interface-scoped physical default routes and exclude routes stay synced.
+func startRouteWatcher() func() {
+	fd, err := unix.Socket(unix.AF_ROUTE, unix.SOCK_RAW, 0)
+	if err != nil {
+		return func() {}
+	}
+	if err := unix.SetNonblock(fd, true); err != nil {
+		_ = unix.Close(fd)
+		return func() {}
+	}
+	routeFile := os.NewFile(uintptr(fd), "af_route")
+
+	done := make(chan struct{})
+	var stopOnce sync.Once
+	var timerMu sync.Mutex
+	var debounce *time.Timer
+
+	scheduleReconcile := func() {
+		timerMu.Lock()
+		defer timerMu.Unlock()
+		select {
+		case <-done:
+			return
+		default:
+		}
+		if debounce == nil {
+			debounce = time.AfterFunc(500*time.Millisecond, func() {
+				select {
+				case <-done:
+					return
+				default:
+					activeDarwinRoutes.reconcile()
+				}
+			})
+		} else {
+			debounce.Reset(500 * time.Millisecond)
+		}
+	}
+
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, readErr := routeFile.Read(buf)
+			if readErr != nil {
+				select {
+				case <-done:
+					return
+				default:
+					return
+				}
+			}
+			if n < 4 {
+				continue
+			}
+			switch buf[3] {
+			case unix.RTM_ADD, unix.RTM_DELETE, unix.RTM_CHANGE, unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:
+				scheduleReconcile()
+			}
+		}
+	}()
+
+	return func() {
+		stopOnce.Do(func() {
+			close(done)
+			timerMu.Lock()
+			if debounce != nil {
+				debounce.Stop()
+			}
+			timerMu.Unlock()
+			_ = routeFile.Close()
+		})
+	}
 }
 
 func setupDarwinDNS(ifName string, includeIPv6 bool) {
@@ -478,4 +810,51 @@ func parseDarwinRouteOutput(out string) (string, string) {
 		return "", ""
 	}
 	return gw, iface
+}
+
+func hasDarwinScopedDefaultRoute(iface string, isV6 bool) bool {
+	iface = strings.TrimSpace(iface)
+	if iface == "" {
+		return false
+	}
+	args := []string{"-n", "get"}
+	if isV6 {
+		args = append(args, "-inet6")
+	}
+	args = append(args, "-ifscope", iface, "default")
+	out, err := exec.Command("route", args...).Output()
+	if err != nil {
+		return false
+	}
+	return parseDarwinRouteHasIfscope(string(out), iface)
+}
+
+func parseDarwinRouteHasIfscope(out, wantIface string) bool {
+	var gotIface string
+	var hasIfscope bool
+	for _, l := range strings.Split(out, "\n") {
+		fields := strings.Fields(l)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "interface:":
+			gotIface = fields[1]
+		case "flags:":
+			flagStr := strings.Trim(fields[1], "<>")
+			for _, f := range strings.Split(flagStr, ",") {
+				if f == "IFSCOPE" {
+					hasIfscope = true
+					break
+				}
+			}
+		}
+	}
+	if !hasIfscope {
+		return false
+	}
+	if wantIface != "" && gotIface != wantIface {
+		return false
+	}
+	return true
 }
