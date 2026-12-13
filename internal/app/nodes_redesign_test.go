@@ -847,7 +847,7 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("open Edit again from details drawer: %v", err)
 	}
 	tt.Advance(400 * time.Millisecond)
-	if (tt.Animating() || tt.FrameRequested()) {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected settled editor drawer to be idle with FramePending=false")
 	}
 	if err := tt.Click(cat.Cancel()); err != nil {
@@ -858,7 +858,7 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("expected Cancel to close editor and not reopen details drawer, got open=%v drawerID=%q",
 			a.editor.open, a.activeNodeDrawerID)
 	}
-	if (tt.Animating() || tt.FrameRequested()) {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected settled node list after closing editor drawer to have FramePending=false")
 	}
 	assertGraphHealthy(t, tt)

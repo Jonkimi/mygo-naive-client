@@ -76,29 +76,29 @@ type editorForm struct {
 	noPostQuantum  bool
 
 	// Multi-protocol (VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC)
-	server             string
-	serverPort         string
-	uuid               string
-	password           string
-	securityIndex      int // 0: tls, 1: reality, 2: none
-	vmessSecIndex      int // 0: tls, 1: none
-	sni                string
-	alpnInput          string
-	fingerprint        string
-	publicKey          string
-	shortID            string
-	spiderX            string
-	flowIndex          int // 0: xtls-rprx-vision, 1: none
-	networkIndex       int // 0: tcp, 1: ws, 2: grpc, 3: xhttp
-	path               string
-	host               string
-	serviceName        string
-	method             string
-	vmessMethod        string
-	congestionCtl      string
-	upMbps             string
-	downMbps           string
-	zeroRTT            bool
+	server        string
+	serverPort    string
+	uuid          string
+	password      string
+	securityIndex int // 0: tls, 1: reality, 2: none
+	vmessSecIndex int // 0: tls, 1: none
+	sni           string
+	alpnInput     string
+	fingerprint   string
+	publicKey     string
+	shortID       string
+	spiderX       string
+	flowIndex     int // 0: xtls-rprx-vision, 1: none
+	networkIndex  int // 0: tcp, 1: ws, 2: grpc, 3: xhttp
+	path          string
+	host          string
+	serviceName   string
+	method        string
+	vmessMethod   string
+	congestionCtl string
+	upMbps        string
+	downMbps      string
+	zeroRTT       bool
 
 	// External SOCKS5 / HTTP
 	externalURI string
@@ -990,7 +990,7 @@ func (a *app) renderFingerprintField(key string) {
 }
 
 func (a *app) renderEditorServerPortRow(keyPrefix, portPlaceholder string) {
-	ui.Box().Key("editor-srv-port-" + keyPrefix).Style(s.Columns(s.Tracks(s.Fr(3), s.Fr(1))), s.Gap(10)).Children(func() {
+	ui.Box().Key("editor-srv-port-"+keyPrefix).Style(s.Columns(s.Tracks(s.Fr(3), s.Fr(1))), s.Gap(10)).Children(func() {
 		labeledInput("inp-"+keyPrefix+"-server", func() string { return a.catalogTracked().ServerLabel() }, a.sig.editorServer, "example.com").
 			OnChange(func() { a.editor.server = a.sig.editorServer.Peek() })
 		labeledInput("inp-"+keyPrefix+"-port", func() string { return a.catalogTracked().ServerPortLabel() }, a.sig.editorServerPort, portPlaceholder).

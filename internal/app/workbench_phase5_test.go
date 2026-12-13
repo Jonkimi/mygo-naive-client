@@ -38,7 +38,7 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	a.editor.securityIndex = 1 // REALITY
 	a.editor.publicKey = "pbk-test-key-123"
 	a.editor.shortID = "sid-test"
-	a.editor.flowIndex = 0 // xtls-rprx-vision
+	a.editor.flowIndex = 0   // xtls-rprx-vision
 	a.editor.engineIndex = 0 // SingBox default
 
 	// 3. Verify preview tab generates sing-box outbound
@@ -187,12 +187,12 @@ func TestServiceCard_ProtocolAndEngineCapsule(t *testing.T) {
 		UUID:       "uuid-123",
 	}
 	naiveSvc := config.Service{
-		ID:        "naive-01",
-		Name:      "SG-Naive",
-		Protocol:  config.ProtoNaive,
-		Engine:    config.EngineSidecar,
-		Listens:   []string{"socks://127.0.0.1:0"},
-		Proxies:   []string{"https://user:pass@sg.node.com"},
+		ID:       "naive-01",
+		Name:     "SG-Naive",
+		Protocol: config.ProtoNaive,
+		Engine:   config.EngineSidecar,
+		Listens:  []string{"socks://127.0.0.1:0"},
+		Proxies:  []string{"https://user:pass@sg.node.com"},
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{vlessSvc, naiveSvc})

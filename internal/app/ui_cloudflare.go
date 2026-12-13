@@ -138,7 +138,7 @@ func (a *app) renderCloudflarePage() {
 
 func (a *app) renderWarpTransportGuide(keyPrefix string, modeIdxFn func() int, compact bool) {
 	if compact {
-		ui.Column().Key(keyPrefix + "-guide").Style(
+		ui.Column().Key(keyPrefix+"-guide").Style(
 			s.Gap(3), s.Padding(8, 10, 8, 10), s.Radius(6),
 			s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 		).Children(func() {
@@ -166,7 +166,7 @@ func (a *app) renderWarpTransportGuide(keyPrefix string, modeIdxFn func() int, c
 			return cat.CloudflareWarpTransportWireGuardSummary()
 		}
 		return cat.CloudflareWarpTransportMasqueSummary()
-	}).Key(keyPrefix + "-summary").Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.4))
+	}).Key(keyPrefix+"-summary").Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.4))
 }
 
 func warpScanProtocolLabel(proto string) string {
@@ -216,10 +216,10 @@ func (a *app) attachedWarpNodeMeta(svc config.Service) string {
 }
 
 type warpTransportSegOption struct {
-	modeKey     warp.Mode
-	a11y        string
-	a11yFn      func() string
-	label       string
+	modeKey warp.Mode
+	a11y    string
+	a11yFn  func() string
+	label   string
 }
 
 func (a *app) renderWarpTransportTile(
@@ -799,8 +799,8 @@ func (a *app) renderCloudflareWarpView() {
 									})
 									ui.Row().Style(s.Align(s.Center), s.Gap(16), s.NoShrink(true)).Children(func() {
 										ui.Text(warpScanProtocolLabel(res.Protocol)).Style(s.FontSize(11), s.TextColor(pal.textDim), s.Width(72), s.TextAlign(s.End), s.NoWrap(true))
-										ui.Text(fmt.Sprintf("%d%% loss", lossPct)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.Width(54), s.TextAlign(s.End), s.NoWrap(true))
-										ui.Text(fmt.Sprintf("%d ms", rttMs)).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(rttCol), s.Width(50), s.TextAlign(s.End), s.NoWrap(true))
+										ui.Textf("%d%% loss", lossPct).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.Width(54), s.TextAlign(s.End), s.NoWrap(true))
+										ui.Textf("%d ms", rttMs).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(rttCol), s.Width(50), s.TextAlign(s.End), s.NoWrap(true))
 									})
 								})
 						})
@@ -874,7 +874,7 @@ func (a *app) renderCloudflareWarpView() {
 					}, nil)
 
 					ui.ButtonBase().
-						Key("warp-attached-node-" + svcID).
+						Key("warp-attached-node-"+svcID).
 						Label(func() string { return rowMemo.Get().svc.Name }).
 						Style(
 							s.Width(s.Fill), s.Padding(10, 12, 10, 12), s.Radius(8),

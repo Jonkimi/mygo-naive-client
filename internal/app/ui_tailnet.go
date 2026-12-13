@@ -22,8 +22,6 @@ type tailnetPageViewState struct {
 }
 
 func (a *app) renderTailnetPage() {
-	c := ui.Current()
-
 	stateMemo := ui.NewMemoFunc(func() tailnetPageViewState {
 		_ = a.sig.tailnetRev.Get()
 		_ = a.sig.tailnetModeIdx.Get()
@@ -165,14 +163,14 @@ func (a *app) renderTailnetPage() {
 				a.renderTailnetSharingCard()
 
 				// Discovered Peers
-				a.renderTailnetPeersCard(c, stateMemo)
+				a.renderTailnetPeersCard(stateMemo)
 
 				// Advanced Embedded Settings (Only shown in Embedded mode or when Auto falls back to Embedded)
 				ui.Show(func() bool {
 					vm := stateMemo.Get()
 					return vm.mode == string(tailnet.ModeEmbedded) || vm.st.ActiveMode == tailnet.ModeEmbedded
 				}, func() {
-					a.renderTailnetAdvancedCard(c, stateMemo)
+					a.renderTailnetAdvancedCard(stateMemo)
 				})
 			})
 		})
@@ -415,7 +413,8 @@ type tailnetPeerRowItem struct {
 	currentExitNode string
 }
 
-func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPageViewState]) {
+func (a *app) renderTailnetPeersCard(stateMemo *ui.Memo[tailnetPageViewState]) {
+	c := ui.Current()
 	type peersSnap struct {
 		keys            []string
 		byKey           map[string]tailnetPeerRowItem
@@ -545,7 +544,7 @@ func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPa
 						ui.Row().Style(s.NoShrink(true)).Children(func() {
 							ui.Show(isCurrentExitFn, func() {
 								ui.ButtonBase().
-									Key("btn-exit-active-" + initial.peer.ID).
+									Key("btn-exit-active-"+initial.peer.ID).
 									Label("btn-exit-active").
 									Style(
 										s.Padding(5, 10, 5, 10), s.Radius(6),
@@ -586,7 +585,8 @@ func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPa
 	})
 }
 
-func (a *app) renderTailnetAdvancedCard(c *ui.Context, stateMemo *ui.Memo[tailnetPageViewState]) {
+func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]) {
+	c := ui.Current()
 	ui.Column().Key("tailnet-advanced-card").Style(
 		s.Padding(16), s.Radius(10),
 		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(12),

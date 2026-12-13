@@ -376,15 +376,15 @@ type sidebarEngineStatusSnapshot struct {
 	gwDetail        string
 	gwTipColor      s.Color
 
-	tsDotColor   s.Color
-	tsBadgeText  string
-	tsBadgeFg    s.Color
-	tsBadgeBg    s.Color
-	tsModeName   string
-	tsIP         string
-	tsDetail     string
-	tsTipColor   s.Color
-	tsShowMode   bool
+	tsDotColor  s.Color
+	tsBadgeText string
+	tsBadgeFg   s.Color
+	tsBadgeBg   s.Color
+	tsModeName  string
+	tsIP        string
+	tsDetail    string
+	tsTipColor  s.Color
+	tsShowMode  bool
 
 	activeMode      string
 	activeModeLabel string
@@ -825,7 +825,7 @@ func (a *app) renderSidebarEngineStatusPill() {
 					renderModeBtn := func(modeID string, label func() string) {
 						isSelected := func() bool { return snapMemo.Get().activeMode == modeID }
 						ui.ButtonBase().
-							Key("btn-mode-" + modeID).
+							Key("btn-mode-"+modeID).
 							Label(label).
 							Style(
 								styleSidebarExpandedModeBtn,

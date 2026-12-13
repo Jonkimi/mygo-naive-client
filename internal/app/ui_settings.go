@@ -674,7 +674,7 @@ func (a *app) renderSettingsGatewayTab() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 					ui.For(localAddrsMemo, func(addr string) string { return addr }, func(addr string) {
 						ui.ButtonBase().
-							Key("page-set-gateway-local-addr-" + addr).
+							Key("page-set-gateway-local-addr-"+addr).
 							Label(addr).
 							Style(
 								s.Padding(4, 8, 4, 8), s.Radius(5),
@@ -735,7 +735,7 @@ func (a *app) renderSettingsGatewayTab() {
 								return net.JoinHostPort(ip, strconv.Itoa(gwMemo.Get().port))
 							}
 							ui.ButtonBase().
-								Key("page-set-gateway-lan-addr-" + ip).
+								Key("page-set-gateway-lan-addr-"+ip).
 								Label(addrFn).
 								Style(
 									s.Padding(4, 8, 4, 8), s.Radius(5),
@@ -960,20 +960,20 @@ func (a *app) renderSettingsGatewayTab() {
 }
 
 type settingsCoreViewState struct {
-	busy                 bool
-	localVersion         string
-	hasUpdate            bool
-	latestNaiveTag       string
-	updatingCore         bool
-	localXrayVersion     string
-	hasXrayUpdate        bool
-	latestXrayTag        string
-	updatingXrayCore     bool
-	hasGeoData           bool
-	localGeodataVersion  string
-	hasGeodataUpdate     bool
-	latestGeodataTag     string
-	updatingGeoData      bool
+	busy                bool
+	localVersion        string
+	hasUpdate           bool
+	latestNaiveTag      string
+	updatingCore        bool
+	localXrayVersion    string
+	hasXrayUpdate       bool
+	latestXrayTag       string
+	updatingXrayCore    bool
+	hasGeoData          bool
+	localGeodataVersion string
+	hasGeodataUpdate    bool
+	latestGeodataTag    string
+	updatingGeoData     bool
 }
 
 func (a *app) renderSettingsCoreTab() {

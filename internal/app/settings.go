@@ -43,56 +43,56 @@ const (
 
 // PersistedState holds the client settings and configured NaiveProxy services.
 type PersistedState struct {
-	Services                []config.Service    `json:"services"`
-	Language                string              `json:"language,omitempty"`
-	Appearance              string              `json:"appearance,omitempty"`
-	AppIcon                 string              `json:"appIcon,omitempty"`
-	SidebarCollapsed        bool                `json:"sidebarCollapsed,omitempty"`
-	DashboardTopologyView   string              `json:"dashboardTopologyView,omitempty"`
-	GatewayEnabled          bool                `json:"gatewayEnabled"`
-	GatewayPort             int                 `json:"gatewayPort,omitempty"`
-	GatewayAllowLAN         bool                `json:"gatewayAllowLan,omitempty"`
-	DomesticDNS             string              `json:"domesticDns,omitempty"`
-	RemoteDNS               string              `json:"remoteDns,omitempty"`
-	BootstrapDNS            string              `json:"bootstrapDns,omitempty"`
-	BootstrapDoH            string              `json:"bootstrapDoH,omitempty"` // Deprecated alias
-	RemoteDoH               string              `json:"remoteDoH,omitempty"`    // Deprecated alias
-	PreferIPv4              bool                `json:"preferIpv4"`
-	DNSStrategy             string              `json:"dnsStrategy,omitempty"`
-	DirectDNSStrategy       string              `json:"directDnsStrategy,omitempty"`
-	ProxyDNSStrategy        string              `json:"proxyDnsStrategy,omitempty"`
-	DNSOptimisticCache      bool                `json:"dnsOptimisticCache"`
-	TrafficMode             string              `json:"trafficMode,omitempty"`
-	SystemProxyBypass       []string            `json:"systemProxyBypass,omitempty"`
-	RoutingRules            []routing.Rule      `json:"routingRules,omitempty"`
-	RoutingFinal            routing.RouteAction `json:"routingFinal,omitempty"`
-	AutoCheckUpdate         bool                `json:"autoCheckUpdate"`
-	AutoCheckXray           bool                `json:"autoCheckXray"`
-	AutoUpdateCore          bool                `json:"autoUpdateCore"`
-	AutoUpdateXray          bool                `json:"autoUpdateXray"`
-	UseRunningServiceForUpd bool                `json:"useRunningServiceForUpdate"`
-	AutoProbeOnStart        bool                `json:"autoProbeOnStart"`
-	AutoProbePeriodic       bool                `json:"autoProbePeriodic"`
-	AutoProbeInterval       int                 `json:"autoProbeInterval"`
-	GitHubMirror            string              `json:"githubMirror,omitempty"`
-	UpdateProxy             string              `json:"updateProxy,omitempty"`
-	ProbeURL                string              `json:"probeUrl,omitempty"`
-	DownloadTestURL         string              `json:"downloadTestUrl,omitempty"`
-	CustomNaiveBinaryPath   string              `json:"customNaiveBinaryPath,omitempty"`
-	LastKnownRemoteTag      string              `json:"lastKnownRemoteTag,omitempty"`
-	InstalledNaiveTag       string              `json:"installedNaiveTag,omitempty"`
-	InstalledNaiveSHA256    string              `json:"installedNaiveSha256,omitempty"`
-	CustomXrayBinaryPath    string              `json:"customXrayBinaryPath,omitempty"`
-	LastKnownRemoteXrayTag  string              `json:"lastKnownRemoteXrayTag,omitempty"`
-	InstalledXrayTag        string              `json:"installedXrayTag,omitempty"`
-	InstalledXraySHA256     string              `json:"installedXraySha256,omitempty"`
-	LastKnownRemoteGeodataTag string            `json:"lastKnownRemoteGeodataTag,omitempty"`
-	InstalledGeodataTag     string              `json:"installedGeodataTag,omitempty"`
-	BlockerEnabled          bool                `json:"blockerEnabled"`
-	BlockerBlockAds         bool                `json:"blockerBlockAds"`
-	BlockerSubscriptions    []string            `json:"blockerSubscriptions,omitempty"`
-	BlockerAllowlist        []string            `json:"blockerAllowlist,omitempty"`
-	BlockerDenylist         []string            `json:"blockerDenylist,omitempty"`
+	Services                  []config.Service    `json:"services"`
+	Language                  string              `json:"language,omitempty"`
+	Appearance                string              `json:"appearance,omitempty"`
+	AppIcon                   string              `json:"appIcon,omitempty"`
+	SidebarCollapsed          bool                `json:"sidebarCollapsed,omitempty"`
+	DashboardTopologyView     string              `json:"dashboardTopologyView,omitempty"`
+	GatewayEnabled            bool                `json:"gatewayEnabled"`
+	GatewayPort               int                 `json:"gatewayPort,omitempty"`
+	GatewayAllowLAN           bool                `json:"gatewayAllowLan,omitempty"`
+	DomesticDNS               string              `json:"domesticDns,omitempty"`
+	RemoteDNS                 string              `json:"remoteDns,omitempty"`
+	BootstrapDNS              string              `json:"bootstrapDns,omitempty"`
+	BootstrapDoH              string              `json:"bootstrapDoH,omitempty"` // Deprecated alias
+	RemoteDoH                 string              `json:"remoteDoH,omitempty"`    // Deprecated alias
+	PreferIPv4                bool                `json:"preferIpv4"`
+	DNSStrategy               string              `json:"dnsStrategy,omitempty"`
+	DirectDNSStrategy         string              `json:"directDnsStrategy,omitempty"`
+	ProxyDNSStrategy          string              `json:"proxyDnsStrategy,omitempty"`
+	DNSOptimisticCache        bool                `json:"dnsOptimisticCache"`
+	TrafficMode               string              `json:"trafficMode,omitempty"`
+	SystemProxyBypass         []string            `json:"systemProxyBypass,omitempty"`
+	RoutingRules              []routing.Rule      `json:"routingRules,omitempty"`
+	RoutingFinal              routing.RouteAction `json:"routingFinal,omitempty"`
+	AutoCheckUpdate           bool                `json:"autoCheckUpdate"`
+	AutoCheckXray             bool                `json:"autoCheckXray"`
+	AutoUpdateCore            bool                `json:"autoUpdateCore"`
+	AutoUpdateXray            bool                `json:"autoUpdateXray"`
+	UseRunningServiceForUpd   bool                `json:"useRunningServiceForUpdate"`
+	AutoProbeOnStart          bool                `json:"autoProbeOnStart"`
+	AutoProbePeriodic         bool                `json:"autoProbePeriodic"`
+	AutoProbeInterval         int                 `json:"autoProbeInterval"`
+	GitHubMirror              string              `json:"githubMirror,omitempty"`
+	UpdateProxy               string              `json:"updateProxy,omitempty"`
+	ProbeURL                  string              `json:"probeUrl,omitempty"`
+	DownloadTestURL           string              `json:"downloadTestUrl,omitempty"`
+	CustomNaiveBinaryPath     string              `json:"customNaiveBinaryPath,omitempty"`
+	LastKnownRemoteTag        string              `json:"lastKnownRemoteTag,omitempty"`
+	InstalledNaiveTag         string              `json:"installedNaiveTag,omitempty"`
+	InstalledNaiveSHA256      string              `json:"installedNaiveSha256,omitempty"`
+	CustomXrayBinaryPath      string              `json:"customXrayBinaryPath,omitempty"`
+	LastKnownRemoteXrayTag    string              `json:"lastKnownRemoteXrayTag,omitempty"`
+	InstalledXrayTag          string              `json:"installedXrayTag,omitempty"`
+	InstalledXraySHA256       string              `json:"installedXraySha256,omitempty"`
+	LastKnownRemoteGeodataTag string              `json:"lastKnownRemoteGeodataTag,omitempty"`
+	InstalledGeodataTag       string              `json:"installedGeodataTag,omitempty"`
+	BlockerEnabled            bool                `json:"blockerEnabled"`
+	BlockerBlockAds           bool                `json:"blockerBlockAds"`
+	BlockerSubscriptions      []string            `json:"blockerSubscriptions,omitempty"`
+	BlockerAllowlist          []string            `json:"blockerAllowlist,omitempty"`
+	BlockerDenylist           []string            `json:"blockerDenylist,omitempty"`
 
 	// Tailnet integration (ADR-0007)
 	TailnetEnabled         bool     `json:"tailnetEnabled"`
@@ -205,8 +205,8 @@ func defaultPersistedState() PersistedState {
 				Protocol:      "auto",
 			},
 		},
-		LogLevel:                "warn",
-		NodeSortMode:            nodeSortCustom,
+		LogLevel:     "warn",
+		NodeSortMode: nodeSortCustom,
 	}
 }
 

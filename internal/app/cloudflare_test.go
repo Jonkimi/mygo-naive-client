@@ -973,7 +973,7 @@ func TestCloudflareTunnelView_GatewayHintPasteAndIdleBudget(t *testing.T) {
 	// 4. Verify idle frame budget on both Cloudflare subtabs
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if (tt.Animating() || tt.FrameRequested()) {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("idle Cloudflare Tunnel view should not continuously request animation frames")
 	}
 	a.setCloudflareSubTab(0)
@@ -1265,8 +1265,8 @@ func (b *blockingTailnetClient) Status(ctx context.Context) (*ipnstate.Status, e
 	}
 }
 
-func (b *blockingTailnetClient) SetExitNode(context.Context, string) error { return nil }
-func (b *blockingTailnetClient) SetUseExitNode(context.Context, bool) error  { return nil }
+func (b *blockingTailnetClient) SetExitNode(context.Context, string) error  { return nil }
+func (b *blockingTailnetClient) SetUseExitNode(context.Context, bool) error { return nil }
 
 func TestNodeEditor_CreateDirectWARPNode(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)

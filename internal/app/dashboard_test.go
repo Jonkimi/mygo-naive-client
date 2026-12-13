@@ -50,12 +50,12 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 			Proxies:  []string{"https://u:p@jp.example.com"},
 		},
 		{
-			ID:       "svc-sg",
-			Name:     "SG-Edge-02",
-			Protocol: config.ProtoVLESS,
-			Engine:   config.EngineSingBox,
-			Tags:     []string{"Media"},
-			Server:   "sg.example.com",
+			ID:         "svc-sg",
+			Name:       "SG-Edge-02",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			Tags:       []string{"Media"},
+			Server:     "sg.example.com",
 			ServerPort: 443,
 		},
 	}
@@ -748,5 +748,3 @@ func TestDashboard_TelemetryTickReusesRowsWithoutRemake(t *testing.T) {
 	}
 	assertGraphHealthy(t, tt)
 }
-
-

@@ -3163,7 +3163,6 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 	}
 }
 
-
 // Tests that selecting DNS options in the settings UI dropdowns updates state.
 func TestApp_DnsSelectDropdownUI(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
@@ -4901,4 +4900,3 @@ func TestWindowActionShortcuts(t *testing.T) {
 		t.Fatalf("expected Cmd/Ctrl+Q to set quitting=true")
 	}
 }
-

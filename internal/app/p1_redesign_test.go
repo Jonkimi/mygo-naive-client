@@ -181,7 +181,7 @@ func TestP1Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.dismissRuleEditorDrawer(false)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Routing page requested frames (lang=%s width=%d)", lang, width)
 			}
 
@@ -189,7 +189,7 @@ func TestP1Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setActiveRuleDrawerID("preset-ai-services")
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Rule Details drawer requested frames (lang=%s width=%d)", lang, width)
 			}
 			a.setActiveRuleDrawerID("")
@@ -199,7 +199,7 @@ func TestP1Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.openCreateRuleDialog()
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Rule Editor drawer requested frames (lang=%s width=%d)", lang, width)
 			}
 			a.dismissRuleEditorDrawer(false)
@@ -211,7 +211,7 @@ func TestP1Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 				a.setCloudflareSubTab(sub)
 				tt.Frame()
 				tt.Advance(500 * time.Millisecond)
-				if (tt.Animating() || tt.FrameRequested()) {
+				if tt.Animating() || tt.FrameRequested() {
 					t.Fatalf("idle Cloudflare subtab %d requested frames (lang=%s width=%d)", sub, lang, width)
 				}
 			}

@@ -644,7 +644,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		a.state.Appearance = appearance
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
-		if (tt.Animating() || tt.FrameRequested()) {
+		if tt.Animating() || tt.FrameRequested() {
 			t.Fatalf("expected idle Insights Traffic Statistics (%s) not to request extra frames", appearance)
 		}
 	}
@@ -789,7 +789,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		a.state.Appearance = appearance
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
-		if (tt.Animating() || tt.FrameRequested()) {
+		if tt.Animating() || tt.FrameRequested() {
 			t.Fatalf("expected idle Insights Active Connections (%s) not to request extra frames", appearance)
 		}
 	}
@@ -848,6 +848,3 @@ func TestInsights_TelemetryTickReusesTrafficAndConnRows(t *testing.T) {
 	}
 	assertGraphHealthy(t, tt)
 }
-
-
-

@@ -159,7 +159,7 @@ func (a *app) renderChipsTagInput(
 		})
 
 		// Container box mimicking a chip-input field
-		ui.Row().Key(key + "-container").Style(
+		ui.Row().Key(key+"-container").Style(
 			s.Align(s.Center), s.Gap(6), s.Wrap(true),
 			s.Padding(6, 8, 6, 8), s.Radius(6),
 			s.BorderWidth(1),
@@ -189,7 +189,7 @@ func (a *app) renderChipsTagInput(
 					ui.Show(func() bool { return !isDisabledMemo.Get() }, func() {
 						ui.ButtonBase().
 							Key(fmt.Sprintf("%s-del-%s", key, tagVal)).
-							Label("del-tag-" + tagVal).
+							Label("del-tag-"+tagVal).
 							Style(s.Radius(999), s.PaddingX(2), s.Background(s.Transparent)).
 							OnClick(func() {
 								var newTags []string
@@ -217,7 +217,7 @@ func (a *app) renderChipsTagInput(
 					return placeholderFn()
 				}).
 				ReadOnly(isDisabledMemo.Get)
-			inp.Key(key + "-input").
+			inp.Key(key+"-input").
 				Label(labelFn).
 				Disabled(isDisabledMemo.Get).
 				Style(
@@ -241,7 +241,7 @@ func (a *app) renderChipsTagInput(
 		// Suggestions or download guidance
 		ui.Show(isDisabledMemo.Get, func() {
 			ui.ButtonBase().
-				Key(key + "-guide-download").
+				Key(key+"-guide-download").
 				Style(
 					s.Radius(4), s.PaddingX(8), s.PaddingY(3),
 					s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.amber.Alpha(0.3)),
@@ -279,7 +279,7 @@ func (a *app) renderChipsTagInput(
 							bumpRev(a.sig.ruleEditorRev)
 						}).
 						Children(func() {
-							ui.Text("+ " + sugTag).Style(s.FontSize(11), s.TextColor(pal.accentText))
+							ui.Text("+ "+sugTag).Style(s.FontSize(11), s.TextColor(pal.accentText))
 						})
 				})
 			})
@@ -504,7 +504,7 @@ func (a *app) renderProxyTargetPicker() {
 						s.Background(chipBg), s.BorderWidth(1), s.BorderColor(chipBorder),
 					).Children(func() {
 						if item.isOrder && item.total > 1 {
-							ui.Text(fmt.Sprintf("%d.", chipIdx+1)).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+							ui.Textf("%d.", chipIdx+1).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
 						}
 						if isNode {
 							ui.Box().Style(
@@ -531,8 +531,8 @@ func (a *app) renderProxyTargetPicker() {
 						if item.isOrder && item.total > 1 {
 							if chipIdx > 0 {
 								ui.ButtonBase().
-									Key(chipKey + "-left").
-									Label("move-left-" + ref.Value).
+									Key(chipKey+"-left").
+									Label("move-left-"+ref.Value).
 									Style(s.Radius(3), s.PaddingX(3), s.Background(s.Transparent)).
 									OnClick(func() { a.moveTargetRef(chipIdx, -1) }).
 									Children(func() {
@@ -541,8 +541,8 @@ func (a *app) renderProxyTargetPicker() {
 							}
 							if chipIdx < item.total-1 {
 								ui.ButtonBase().
-									Key(chipKey + "-right").
-									Label("move-right-" + ref.Value).
+									Key(chipKey+"-right").
+									Label("move-right-"+ref.Value).
 									Style(s.Radius(3), s.PaddingX(3), s.Background(s.Transparent)).
 									OnClick(func() { a.moveTargetRef(chipIdx, 1) }).
 									Children(func() {
@@ -552,7 +552,7 @@ func (a *app) renderProxyTargetPicker() {
 						}
 						ui.ButtonBase().
 							Key(fmt.Sprintf("rule-target-del-%s-%s", ref.Kind, ref.Value)).
-							Label("del-target-" + ref.Value).
+							Label("del-target-"+ref.Value).
 							Style(s.Radius(999), s.PaddingX(2), s.Background(s.Transparent)).
 							OnClick(func() { a.toggleTargetRef(ref.Kind, ref.Value) }).
 							Children(func() {
@@ -610,8 +610,8 @@ func (a *app) renderProxyTargetPicker() {
 							return a.hasTargetRef(routing.TargetNode, svcID)
 						}
 						ui.ButtonBase().
-							Key("rule-pick-node-" + svcID).
-							Label("pick-node-" + svcID).
+							Key("rule-pick-node-"+svcID).
+							Label("pick-node-"+svcID).
 							Style(
 								s.Radius(5), s.PaddingX(8), s.PaddingY(4), s.BorderWidth(1),
 								s.Dynamic(func() s.Attr {
@@ -662,8 +662,8 @@ func (a *app) renderProxyTargetPicker() {
 								return a.hasTargetRef(routing.TargetTag, tagVal)
 							}
 							ui.ButtonBase().
-								Key("rule-pick-tag-" + tagVal).
-								Label("pick-tag-" + tagVal).
+								Key("rule-pick-tag-"+tagVal).
+								Label("pick-tag-"+tagVal).
 								Style(
 									s.Radius(5), s.PaddingX(8), s.PaddingY(3), s.BorderWidth(1),
 									s.Dynamic(func() s.Attr {
@@ -679,7 +679,7 @@ func (a *app) renderProxyTargetPicker() {
 									a.sig.ruleEditorTargetQuery.Set("")
 								}).
 								Children(func() {
-									ui.Text("#" + tagVal).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
+									ui.Text("#"+tagVal).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
 								})
 						})
 					})

@@ -12,9 +12,9 @@ const (
 	// so Asia-Pacific <-> Americas trans-Pacific arcs never wrap across the map edge.
 	worldMapSplitLon float32 = -28.0
 	worldMapMaxLon   float32 = 332.0 // worldMapSplitLon + 360
-	worldMapMinLat float32 = -55.0
-	worldMapMaxLat float32 = 78.0
-	worldMapAspect float32 = 2.15
+	worldMapMinLat   float32 = -55.0
+	worldMapMaxLat   float32 = 78.0
+	worldMapAspect   float32 = 2.15
 
 	mapGlobalDegRatio   float32 = (worldMapMaxLon - worldMapSplitLon) / (worldMapMaxLat - worldMapMinLat)
 	mapMinManualSpanLon float32 = 80.0

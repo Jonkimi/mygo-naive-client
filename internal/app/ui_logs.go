@@ -319,7 +319,7 @@ func (a *app) renderLogsEngineLevelSelect() {
 			item := item
 			selected := item.key == activeKey
 			opt := sel.Item(item.key).
-				Label("btn-engine-level-" + item.key).
+				Label("btn-engine-level-"+item.key).
 				Style(
 					s.Width(s.Fill), s.Height(28), s.Padding(0, 10, 0, 10), s.Radius(6),
 					s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
@@ -539,7 +539,7 @@ func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
 				}
 				dotCol := a.nodeLogStatusDotColor(svc.ID)
 				opt := sel.Item(svc.ID).
-					Label("btn-logs-node-" + svc.ID).
+					Label("btn-logs-node-"+svc.ID).
 					Style(
 						s.Width(s.Fill), s.Padding(6, 10, 6, 10), s.Radius(6),
 						s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10),

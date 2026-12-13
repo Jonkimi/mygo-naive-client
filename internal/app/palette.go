@@ -883,7 +883,7 @@ func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key str
 		})
 
 		toggleBtn := ui.ButtonBase().
-			Key(key + "-toggle").
+			Key(key+"-toggle").
 			KeepFocus().
 			Label(toggleLabel).
 			Style(

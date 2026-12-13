@@ -235,7 +235,7 @@ func TestP2Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setInsightsShowManageRules(false)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Insights page requested frames (lang=%s width=%d)", lang, width)
 			}
 
@@ -243,7 +243,7 @@ func TestP2Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setInsightsShowManageRules(true)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Insights rules drawer requested frames (lang=%s width=%d)", lang, width)
 			}
 			a.setInsightsShowManageRules(false)
@@ -254,7 +254,7 @@ func TestP2Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setLogsSubTab(0)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Logs Gateway view requested frames (lang=%s width=%d)", lang, width)
 			}
 
@@ -262,7 +262,7 @@ func TestP2Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setLogsSubTab(1)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Logs Nodes view requested frames (lang=%s width=%d)", lang, width)
 			}
 		}

@@ -818,12 +818,12 @@ func (a *app) renderInsightsQueryLogs() {
 
 					// Col 6: Chain
 					type chainParts struct {
-						prefix     string
-						target     string
-						hasArrow   bool
-						isWarp     bool
-						errText    string
-						fullChain  string
+						prefix    string
+						target    string
+						hasArrow  bool
+						isWarp    bool
+						errText   string
+						fullChain string
 					}
 					chainMemo := ui.NewMemo(func() chainParts {
 						cur := rowMemo.Get()

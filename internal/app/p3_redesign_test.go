@@ -216,7 +216,7 @@ func TestP3Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			a.setActiveTab(TabTailnet)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if (tt.Animating() || tt.FrameRequested()) {
+			if tt.Animating() || tt.FrameRequested() {
 				t.Fatalf("idle Tailnet page requested frames (lang=%s width=%d)", lang, width)
 			}
 
@@ -228,7 +228,7 @@ func TestP3Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 				a.settingsExpandXrayAdv = (sub == 2)
 				tt.Frame()
 				tt.Advance(500 * time.Millisecond)
-				if (tt.Animating() || tt.FrameRequested()) {
+				if tt.Animating() || tt.FrameRequested() {
 					t.Fatalf("idle Settings tab %d requested frames (lang=%s width=%d)", sub, lang, width)
 				}
 			}
@@ -335,7 +335,7 @@ func TestUnifiedSegmentedHierarchyAndInteraction(t *testing.T) {
 	}
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if (tt.Animating() || tt.FrameRequested()) {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected zero idle frames on Logs after filter click")
 	}
 

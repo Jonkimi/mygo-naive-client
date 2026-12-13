@@ -104,39 +104,39 @@ type app struct {
 	state PersistedState
 	mgr   *runner.Manager
 
-	tracker        *telemetry.Tracker
-	failureMonitor *telemetry.FailureMonitor
-	traffic        *telemetry.TrafficStats
-	regions        *telemetry.RegionResolver
-	gateway         *boxengine.Engine
-	startingGateway *boxengine.Engine
-	gatewayStarting bool
-	lastGatewayErr  error
-	lastGatewaySig  string
-	gwSnap          gatewayConfigSnapshot
-	stateRev        uint64
-	persistedRev    uint64
-	sysproxyMu     sync.Mutex    // serializes access to sysproxyOps and worker lifecycle
-	sysproxyOps    []func()      // FIFO queue so slow networksetup calls stay ordered off the UI thread
-	sysproxySignal chan struct{} // buffered(1) wakeup signal for the sysproxy worker
-	sysproxyClosed bool
-	sysproxy       *sysproxy.Sysproxy
-	router          *routing.Router
-	blocker         *blocker.Engine
-	tailnetMgr      *tailnet.Manager
-	tailnetUnsub    func()
-	tailnetSyncMu   sync.Mutex
-	tailnetSyncTimer *time.Timer
-	tunDevice       *tunhelper.ReceivedDevice
-	tunForceIPv6    bool
-	lanIPsCache     []string
-	lanIPsUpdatedAt time.Time
-	listLANIPsFn    func() []string
-	mockTunDevice    func() (*tunhelper.ReceivedDevice, error)
-	mockTunCreator   func(options tun.Options) (tun.Tun, error)
-	mockNodeResolver func(host string) []net.IP
-	resolvedNodeIPs  map[string][]net.IP
-	resolvedNodeMu   sync.RWMutex
+	tracker            *telemetry.Tracker
+	failureMonitor     *telemetry.FailureMonitor
+	traffic            *telemetry.TrafficStats
+	regions            *telemetry.RegionResolver
+	gateway            *boxengine.Engine
+	startingGateway    *boxengine.Engine
+	gatewayStarting    bool
+	lastGatewayErr     error
+	lastGatewaySig     string
+	gwSnap             gatewayConfigSnapshot
+	stateRev           uint64
+	persistedRev       uint64
+	sysproxyMu         sync.Mutex    // serializes access to sysproxyOps and worker lifecycle
+	sysproxyOps        []func()      // FIFO queue so slow networksetup calls stay ordered off the UI thread
+	sysproxySignal     chan struct{} // buffered(1) wakeup signal for the sysproxy worker
+	sysproxyClosed     bool
+	sysproxy           *sysproxy.Sysproxy
+	router             *routing.Router
+	blocker            *blocker.Engine
+	tailnetMgr         *tailnet.Manager
+	tailnetUnsub       func()
+	tailnetSyncMu      sync.Mutex
+	tailnetSyncTimer   *time.Timer
+	tunDevice          *tunhelper.ReceivedDevice
+	tunForceIPv6       bool
+	lanIPsCache        []string
+	lanIPsUpdatedAt    time.Time
+	listLANIPsFn       func() []string
+	mockTunDevice      func() (*tunhelper.ReceivedDevice, error)
+	mockTunCreator     func(options tun.Options) (tun.Tun, error)
+	mockNodeResolver   func(host string) []net.IP
+	resolvedNodeIPs    map[string][]net.IP
+	resolvedNodeMu     sync.RWMutex
 	gatewayLifecycleMu sync.Mutex
 	gatewayMu          sync.Mutex
 	gatewaySyncMu      sync.Mutex
@@ -150,11 +150,11 @@ type app struct {
 	uiCtx              *ui.Context
 	sig                uiSignals
 
-	localVersion    string
-	latestRelease   *updater.Release
-	hasUpdate       bool
-	checkingUpdate  bool
-	updatingCore    bool
+	localVersion   string
+	latestRelease  *updater.Release
+	hasUpdate      bool
+	checkingUpdate bool
+	updatingCore   bool
 
 	localXrayVersion   string
 	latestXrayRelease  *updater.Release
@@ -168,16 +168,16 @@ type app struct {
 	hasGeodataUpdate      bool
 	checkingGeodataUpdate bool
 	updatingGeoData       bool
-	geoSiteTags     []string
-	geoIPTags       []string
-	cachedIPDB      *geodata.GeoIPDB
-	cachedSiteDB    *geodata.GeoSiteDB
-	cachedIPTags    []string
-	cachedSiteTags  []string
-	cachedAdsRules  *blocker.ParsedRules
-	updateStageText string
-	updatePercent   float64
-	updateError     string
+	geoSiteTags           []string
+	geoIPTags             []string
+	cachedIPDB            *geodata.GeoIPDB
+	cachedSiteDB          *geodata.GeoSiteDB
+	cachedIPTags          []string
+	cachedSiteTags        []string
+	cachedAdsRules        *blocker.ParsedRules
+	updateStageText       string
+	updatePercent         float64
+	updateError           string
 
 	stateLoaded               bool
 	openAtLogin               bool
@@ -189,24 +189,24 @@ type app struct {
 	clientAutoDownloadUpdates bool
 	clientLastUpdateCheck     time.Time
 	clientAvailableVersion    string
-	gatewayPortInput       string
-	autoProbeIntervalInput string
-	expandedLogs           map[string]bool
-	telemetryUIMu          sync.Mutex
-	lastTelemetryUI        time.Time
-	telemetryPending       bool
-	recoveryProbeMu        sync.Mutex
-	lastRecoveryProbeAt    map[string]time.Time
-	halfOpenProbing        map[string]bool
-	cooldownTimers         map[string]*time.Timer
-	ipv6ProbeMu            sync.Mutex
-	ipv6Probing            map[string]bool
-	ipv6ProbeURLs          []string
-	geoProbeMu             sync.Mutex
-	geoProbing             map[string]bool
-	geoProbeURLs           []string
-	entryGeoByIP           map[string]telemetry.GeoPoint
-	entryGeoProbeURLFn     func(ip string) []string
+	gatewayPortInput          string
+	autoProbeIntervalInput    string
+	expandedLogs              map[string]bool
+	telemetryUIMu             sync.Mutex
+	lastTelemetryUI           time.Time
+	telemetryPending          bool
+	recoveryProbeMu           sync.Mutex
+	lastRecoveryProbeAt       map[string]time.Time
+	halfOpenProbing           map[string]bool
+	cooldownTimers            map[string]*time.Timer
+	ipv6ProbeMu               sync.Mutex
+	ipv6Probing               map[string]bool
+	ipv6ProbeURLs             []string
+	geoProbeMu                sync.Mutex
+	geoProbing                map[string]bool
+	geoProbeURLs              []string
+	entryGeoByIP              map[string]telemetry.GeoPoint
+	entryGeoProbeURLFn        func(ip string) []string
 
 	activeTab                  TabID
 	dashboardSelectedLane      string
@@ -227,31 +227,31 @@ type app struct {
 	dashboardAppsScroll        *ui.ScrollState
 	dashboardEwmaScroll        *ui.ScrollState
 	dashboardFailureScroll     *ui.ScrollState
-	activeLogDrawerID      string
-	logDrawerLastID        string
-	logDrawerSearch        string
-	logDrawerLevel         string
-	logDrawerPaused        bool
-	logDrawerFrozenEntries []runner.LogEntry
-	logDrawerScroll        *ui.ScrollState
-	logDrawerFollow        bool
-	logDrawerLastMaxSeq    uint64
-	activeRuleDrawerID     string
-	activeNodeDrawerID string
-	nodeDrawerLastID   string
-	nodeDrawerHelpOpen bool
-	nodeDrawerJSONOpen bool
-	activeTagFilter    string
-	searchQuery        string
-	onlyRunningFilter  bool
-	openNodeMenuID     string
-	openBatchMenu      bool
-	selectedNodeID     string
-	nodeSearchInput    ui.Element
-	serviceList        *ui.ListElement[config.Service, string]
-	latencySortOrder   []string
-	latencySortReady   bool
-	lastRenderedTab    TabID
+	activeLogDrawerID          string
+	logDrawerLastID            string
+	logDrawerSearch            string
+	logDrawerLevel             string
+	logDrawerPaused            bool
+	logDrawerFrozenEntries     []runner.LogEntry
+	logDrawerScroll            *ui.ScrollState
+	logDrawerFollow            bool
+	logDrawerLastMaxSeq        uint64
+	activeRuleDrawerID         string
+	activeNodeDrawerID         string
+	nodeDrawerLastID           string
+	nodeDrawerHelpOpen         bool
+	nodeDrawerJSONOpen         bool
+	activeTagFilter            string
+	searchQuery                string
+	onlyRunningFilter          bool
+	openNodeMenuID             string
+	openBatchMenu              bool
+	selectedNodeID             string
+	nodeSearchInput            ui.Element
+	serviceList                *ui.ListElement[config.Service, string]
+	latencySortOrder           []string
+	latencySortReady           bool
+	lastRenderedTab            TabID
 
 	routingSearch           string
 	openRoutingMoreMenu     bool
@@ -563,15 +563,15 @@ func newApp(dataDir string) *app {
 		stateLoaded:            dataDir != "",
 		clientAutoCheckUpdates: true,
 		expandedLogs:           make(map[string]bool),
-		tracker:        telemetry.NewTracker(),
-		failureMonitor: telemetry.NewFailureMonitor(500),
-		traffic:        telemetry.NewTrafficStats(),
-		regions:        telemetry.NewRegionResolver(),
-		sysproxy:       sysproxy.New(recPath),
-		router:         routing.NewRouter(st.RoutingRules, st.RoutingFinal),
-		blocker:        blk,
-		tailnetMgr:     tnMgr,
-		quitCh:         make(chan struct{}),
+		tracker:                telemetry.NewTracker(),
+		failureMonitor:         telemetry.NewFailureMonitor(500),
+		traffic:                telemetry.NewTrafficStats(),
+		regions:                telemetry.NewRegionResolver(),
+		sysproxy:               sysproxy.New(recPath),
+		router:                 routing.NewRouter(st.RoutingRules, st.RoutingFinal),
+		blocker:                blk,
+		tailnetMgr:             tnMgr,
+		quitCh:                 make(chan struct{}),
 	}
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
 		a.dispatchUI(func() {
@@ -1628,7 +1628,8 @@ func (a *app) setUIQueueEnabled(enabled bool) {
 	a.uiQueueMu.Unlock()
 }
 
-func (a *app) attachUIContext(c *ui.Context) {
+func (a *app) bindUIContext() {
+	c := ui.Current()
 	a.uiQueueMu.Lock()
 	a.uiCtx = c
 	pending := a.uiQueue
@@ -1643,14 +1644,13 @@ func (a *app) attachUIContext(c *ui.Context) {
 			}
 		})
 	}
-}
-
-func (a *app) detachUIContext(c *ui.Context) {
-	a.uiQueueMu.Lock()
-	if a.uiCtx == c {
-		a.uiCtx = nil
-	}
-	a.uiQueueMu.Unlock()
+	ui.OnCleanup(func() {
+		a.uiQueueMu.Lock()
+		if a.uiCtx == c {
+			a.uiCtx = nil
+		}
+		a.uiQueueMu.Unlock()
+	})
 }
 
 // drainUI executes queued headless UI callbacks on the caller's UI/test
@@ -2786,19 +2786,19 @@ func cloneRoutingRules(rules []routing.Rule) []routing.Rule {
 }
 
 type gatewayConfigSnapshot struct {
-	Initialized       bool
-	GatewayEnabled    bool
-	GatewayPort       int
-	GatewayAllowLAN   bool
-	TrafficMode       string
-	Services          []config.Service
-	Rules             []routing.Rule
-	Final             routing.RouteAction
-	GeoSiteDB         *geodata.GeoSiteDB
-	GeoIPDB           *geodata.GeoIPDB
-	GeoTag            string
-	BootstrapDomains  []string
-	BootstrapDNS      string
+	Initialized        bool
+	GatewayEnabled     bool
+	GatewayPort        int
+	GatewayAllowLAN    bool
+	TrafficMode        string
+	Services           []config.Service
+	Rules              []routing.Rule
+	Final              routing.RouteAction
+	GeoSiteDB          *geodata.GeoSiteDB
+	GeoIPDB            *geodata.GeoIPDB
+	GeoTag             string
+	BootstrapDomains   []string
+	BootstrapDNS       string
 	DomesticDNS        string
 	RemoteDNS          string
 	PreferIPv4         bool
@@ -2807,11 +2807,11 @@ type gatewayConfigSnapshot struct {
 	ProxyDNSStrategy   string
 	DNSOptimisticCache bool
 	LogLevel           string
-	TailnetEnabled    bool
-	TailnetMode       string
-	TailnetStateSig   string
-	Cloudflare        warp.Config
-	SystemProxyBypass []string
+	TailnetEnabled     bool
+	TailnetMode        string
+	TailnetStateSig    string
+	Cloudflare         warp.Config
+	SystemProxyBypass  []string
 }
 
 func cloneGatewayConfigSnapshot(snap gatewayConfigSnapshot) gatewayConfigSnapshot {
@@ -2831,19 +2831,19 @@ func (a *app) buildGatewaySnapshotFromUI() gatewayConfigSnapshot {
 	cf.Account = a.state.Cloudflare.Account.Clone()
 	a.gatewayMu.Unlock()
 	return gatewayConfigSnapshot{
-		Initialized:       true,
-		GatewayEnabled:    a.state.GatewayEnabled,
-		GatewayPort:       a.state.GatewayPort,
-		GatewayAllowLAN:   a.state.GatewayAllowLAN,
-		TrafficMode:       a.state.TrafficMode,
-		Services:          cloneServices(a.state.Services),
-		Rules:             cloneRoutingRules(a.state.RoutingRules),
-		Final:             cloneRouteAction(a.state.RoutingFinal),
-		GeoSiteDB:         a.cachedSiteDB,
-		GeoIPDB:           a.cachedIPDB,
-		GeoTag:            a.localGeodataVersion,
-		BootstrapDomains:  a.collectBootstrapDomains(),
-		BootstrapDNS:      a.state.BootstrapDNS,
+		Initialized:        true,
+		GatewayEnabled:     a.state.GatewayEnabled,
+		GatewayPort:        a.state.GatewayPort,
+		GatewayAllowLAN:    a.state.GatewayAllowLAN,
+		TrafficMode:        a.state.TrafficMode,
+		Services:           cloneServices(a.state.Services),
+		Rules:              cloneRoutingRules(a.state.RoutingRules),
+		Final:              cloneRouteAction(a.state.RoutingFinal),
+		GeoSiteDB:          a.cachedSiteDB,
+		GeoIPDB:            a.cachedIPDB,
+		GeoTag:             a.localGeodataVersion,
+		BootstrapDomains:   a.collectBootstrapDomains(),
+		BootstrapDNS:       a.state.BootstrapDNS,
 		DomesticDNS:        a.effectiveDomesticDNS(),
 		RemoteDNS:          a.effectiveRemoteDNS(),
 		PreferIPv4:         a.state.PreferIPv4,
@@ -2852,11 +2852,11 @@ func (a *app) buildGatewaySnapshotFromUI() gatewayConfigSnapshot {
 		ProxyDNSStrategy:   normalizeOptionalDNSStrategy(a.state.ProxyDNSStrategy),
 		DNSOptimisticCache: a.state.DNSOptimisticCache,
 		LogLevel:           a.state.LogLevel,
-		TailnetEnabled:    a.state.TailnetEnabled,
-		TailnetMode:       a.state.TailnetMode,
-		TailnetStateSig:   a.currentTailnetStateSig(),
-		Cloudflare:        cf,
-		SystemProxyBypass: append([]string(nil), a.state.SystemProxyBypass...),
+		TailnetEnabled:     a.state.TailnetEnabled,
+		TailnetMode:        a.state.TailnetMode,
+		TailnetStateSig:    a.currentTailnetStateSig(),
+		Cloudflare:         cf,
+		SystemProxyBypass:  append([]string(nil), a.state.SystemProxyBypass...),
 	}
 }
 
@@ -3176,7 +3176,6 @@ func (a *app) nodeIPResolver() func(host string) []net.IP {
 		return ips
 	}
 }
-
 
 func (a *app) getGateway() *boxengine.Engine {
 	a.gatewayMu.Lock()
@@ -3553,9 +3552,9 @@ func (a *app) startGatewayLocked() error {
 				a.handleGatewayCloudflareAccountUpdate(eng, acc)
 			})
 		},
-		StateDir:              a.userDataDir(),
-		LogLevel:              normalizeLogLevel(snap.LogLevel),
-		OnLog:                 a.appendGatewayLog,
+		StateDir: a.userDataDir(),
+		LogLevel: normalizeLogLevel(snap.LogLevel),
+		OnLog:    a.appendGatewayLog,
 		OnTelemetryUpdate: func() {
 			a.notifyTelemetryUI()
 		},
@@ -4819,19 +4818,19 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		}
 	}
 	sigObj := struct {
-		Port             int
-		AllowLAN         bool
-		TrafficMode      string
-		Svcs             []svcSig
-		AllocatedPorts   map[string]int
-		Rules            []routing.Rule
-		Final            routing.RouteAction
-		HasSiteDB        bool
-		HasIPDB          bool
-		GeoTag           string
-		BootstrapDomains []string
-		Bootstrap        string
-		Domestic         string
+		Port               int
+		AllowLAN           bool
+		TrafficMode        string
+		Svcs               []svcSig
+		AllocatedPorts     map[string]int
+		Rules              []routing.Rule
+		Final              routing.RouteAction
+		HasSiteDB          bool
+		HasIPDB            bool
+		GeoTag             string
+		BootstrapDomains   []string
+		Bootstrap          string
+		Domestic           string
 		Remote             string
 		PreferIPv4         bool
 		DNSStrategy        string
@@ -4840,22 +4839,22 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		DNSOptimisticCache bool
 		TailnetEnabled     bool
 		TailnetMode        string
-		TailnetStateSig  string
-		Cloudflare       warp.Config
+		TailnetStateSig    string
+		Cloudflare         warp.Config
 	}{
-		Port:             snap.GatewayPort,
-		AllowLAN:         snap.GatewayAllowLAN,
-		TrafficMode:      engineTrafficMode(snap.TrafficMode),
-		Svcs:             svcs,
-		AllocatedPorts:   allocPorts,
-		Rules:            snap.Rules,
-		Final:            snap.Final,
-		HasSiteDB:        snap.GeoSiteDB != nil,
-		HasIPDB:          snap.GeoIPDB != nil,
-		GeoTag:           snap.GeoTag,
-		BootstrapDomains: snap.BootstrapDomains,
-		Bootstrap:        snap.BootstrapDNS,
-		Domestic:         snap.DomesticDNS,
+		Port:               snap.GatewayPort,
+		AllowLAN:           snap.GatewayAllowLAN,
+		TrafficMode:        engineTrafficMode(snap.TrafficMode),
+		Svcs:               svcs,
+		AllocatedPorts:     allocPorts,
+		Rules:              snap.Rules,
+		Final:              snap.Final,
+		HasSiteDB:          snap.GeoSiteDB != nil,
+		HasIPDB:            snap.GeoIPDB != nil,
+		GeoTag:             snap.GeoTag,
+		BootstrapDomains:   snap.BootstrapDomains,
+		Bootstrap:          snap.BootstrapDNS,
+		Domestic:           snap.DomesticDNS,
 		Remote:             snap.RemoteDNS,
 		PreferIPv4:         snap.PreferIPv4,
 		DNSStrategy:        snap.DNSStrategy,
@@ -4863,9 +4862,9 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		ProxyDNSStrategy:   snap.ProxyDNSStrategy,
 		DNSOptimisticCache: snap.DNSOptimisticCache,
 		TailnetEnabled:     snap.TailnetEnabled,
-		TailnetMode:      snap.TailnetMode,
-		TailnetStateSig:  snap.TailnetStateSig,
-		Cloudflare:       snap.Cloudflare,
+		TailnetMode:        snap.TailnetMode,
+		TailnetStateSig:    snap.TailnetStateSig,
+		Cloudflare:         snap.Cloudflare,
 	}
 	return fmt.Sprintf("%#v", sigObj)
 }
@@ -5092,11 +5091,6 @@ func (a *app) syncBuiltinWarpService() {
 		}
 	}
 }
-
-
-
-
-
 
 func (a *app) blockerAsDNS() blocker.Blocker {
 	if a.blocker != nil {

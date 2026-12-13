@@ -21,7 +21,7 @@ import (
 )
 
 type mockAppHostClient struct {
-	statusFunc        func(ctx context.Context) (*ipnstate.Status, error)
+	statusFunc         func(ctx context.Context) (*ipnstate.Status, error)
 	setExitNodeFunc    func(ctx context.Context, id string) error
 	setUseExitNodeFunc func(ctx context.Context, on bool) error
 }
@@ -539,4 +539,3 @@ func TestTailnetErrorBanner_CopyError(t *testing.T) {
 	}
 	assertGraphHealthy(t, tt)
 }
-

@@ -121,13 +121,8 @@ var (
 )
 
 func (a *app) view() {
-	c := ui.Current()
-	a.attachUIContext(c)
-	ui.OnCleanup(func() {
-		a.detachUIContext(c)
-	})
-
-	a.bindThemeWatch(c)
+	a.bindUIContext()
+	a.bindThemeWatch()
 
 	// Tab-change side effects handled in Watch (never in view body).
 	ui.Watch(a.sig.activeTab.Get, func(tab, prev TabID) {
@@ -261,7 +256,8 @@ func (a *app) view() {
 
 // bindThemeWatch keeps the window's theme synchronized with a.sig.appearance.
 // In "system" mode, SetThemes hands system light/dark tracking directly to MyGo.
-func (a *app) bindThemeWatch(c *ui.Context) {
+func (a *app) bindThemeWatch() {
+	c := ui.Current()
 	ui.Watch(a.sig.appearance.Get, func(mode, _ string) {
 		switch mode {
 		case appearanceDark:
@@ -1024,8 +1020,8 @@ func (a *app) renderServiceCard(
 			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				if canDragReorder {
 					ui.Row().
-						Key("drag-handle-" + svcID).
-						Label("drag-node-" + svcID).
+						Key("drag-handle-"+svcID).
+						Label("drag-node-"+svcID).
 						Tooltip(func() string { return a.catalogTracked().NodeDragReorderTooltip() }).
 						Style(
 							s.Width(14), s.Height(28),
@@ -1747,8 +1743,8 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool { return errInfoMemo.Get().isMissingCore }, func() {
 				ui.ButtonBase().
-					Key("btn-install-core-" + svcID).
-					Label("btn-install-core-" + svcID).
+					Key("btn-install-core-"+svcID).
+					Label("btn-install-core-"+svcID).
 					Tooltip(func() string { return a.catalogTracked().EngineStatusPillHint() }).
 					Style(s.Padding(4, 8, 4, 8), s.Radius(6), s.Background(pal.accent)).
 					OnClick(func() {
@@ -1798,8 +1794,8 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 				})
 
 			ui.ButtonBase().
-				Key("btn-copy-error-" + svcID).
-				Label("btn-copy-error-" + svcID).
+				Key("btn-copy-error-"+svcID).
+				Label("btn-copy-error-"+svcID).
 				Tooltip(func() string { return a.catalogTracked().ActionCopyError() }).
 				Style(
 					s.Width(24), s.Height(24), s.Radius(6),

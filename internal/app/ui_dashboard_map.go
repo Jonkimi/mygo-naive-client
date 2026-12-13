@@ -1073,7 +1073,7 @@ func (a *app) renderDashboardTrajectoryMap(
 
 	// Container holds the rasterized basemap bitmap + live arcs, plus declarative interactive node buttons on top.
 	container := ui.Box().
-		Key(keyPrefix + "-surface").
+		Key(keyPrefix+"-surface").
 		Style(
 			s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0),
 			s.Radius(dsRadiusMD),
@@ -2085,7 +2085,7 @@ func (a *app) renderDashboardTrajectoryMap(
 		// Background gesture layer sits strictly underneath node anchors and floating buttons as a sibling,
 		// so drag-to-pan and double-click-to-zoom never intercept button clicks.
 		ui.Box().
-			Key(keyPrefix + "-gestures").
+			Key(keyPrefix+"-gestures").
 			Style(
 				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
 				s.Background(s.Transparent),
@@ -2207,8 +2207,8 @@ func (a *app) renderDashboardTrajectoryMap(
 
 			ui.Show(func() bool { return origPosMemo.Get().visible }, func() {
 				ui.ButtonBase().
-					Key(keyPrefix + "-origin").
-					Label(keyPrefix + "-origin").
+					Key(keyPrefix+"-origin").
+					Label(keyPrefix+"-origin").
 					Tooltip(func() string {
 						return formatOriginMapTooltip(sceneMemo.Get(), a.catalogTracked())
 					}).

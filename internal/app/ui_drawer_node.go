@@ -319,8 +319,8 @@ func (a *app) renderNodeDrawerDiagnosticBanner(stateMemo *ui.Memo[nodeDrawerView
 }
 
 type nodeDrawerMetrics struct {
-	ewmaText, ewmaSub string
-	ewmaColor         s.Color
+	ewmaText, ewmaSub   string
+	ewmaColor           s.Color
 	probeText, probeTip string
 	probeColor          s.Color
 	probeCompact        bool
