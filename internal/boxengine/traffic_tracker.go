@@ -3,12 +3,14 @@ package boxengine
 import (
 	"context"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"naive-client/internal/routing"
 	"naive-client/internal/telemetry"
+	"naive-client/internal/tunhelper"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-tun"
@@ -111,9 +113,25 @@ func (t *TrafficConnectionTracker) resolveOutboundInfo(target string, matchOutbo
 	return tag, tag, false
 }
 
+var (
+	tunLocalPrefixV4 = netip.MustParsePrefix(tunhelper.TunIPv4Prefix)
+	tunLocalPrefixV6 = netip.MustParsePrefix(tunhelper.TunIPv6Prefix)
+)
+
+func isLocalTunSourceAddr(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	addr = addr.Unmap()
+	return tunLocalPrefixV4.Contains(addr) || tunLocalPrefixV6.Contains(addr)
+}
+
 func resolveAppNameFromMetadata(metadata adapter.InboundContext) string {
 	if procName, _ := extractProcessInfoFromMetadata(&metadata); procName != "" {
 		return procName
+	}
+	if metadata.InboundType == "tun" || metadata.Inbound == "tun-in" || isLocalTunSourceAddr(metadata.Source.Addr) {
+		return telemetry.AppNameSystem
 	}
 	if metadata.Source.Addr.IsValid() && !metadata.Source.Addr.IsLoopback() && !metadata.Source.Addr.IsUnspecified() {
 		return telemetry.AppNameLAN

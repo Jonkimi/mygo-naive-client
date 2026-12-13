@@ -493,3 +493,73 @@ func TestTrafficConnectionTracker_ForceCloseActiveConns(t *testing.T) {
 	}
 }
 
+// Regression: unresolved local TUN connections have non-loopback TUN source IPs (172.19.0.1 /
+// fdfe:dcba:9876::1) and were previously misclassified as remote LAN clients instead of System.
+func TestResolveAppNameFromMetadata_TunLocalVsRemoteLAN(t *testing.T) {
+	cases := []struct {
+		name string
+		meta adapter.InboundContext
+		want string
+	}{
+		{
+			name: "tun inbound with TUN IPv4 source falls back to System",
+			meta: adapter.InboundContext{
+				Inbound:     "tun-in",
+				InboundType: "tun",
+				Source:      M.SocksaddrFrom(netip.MustParseAddr("172.19.0.1"), 51234),
+			},
+			want: telemetry.AppNameSystem,
+		},
+		{
+			name: "tun inbound with host LAN IPv4 source falls back to System",
+			meta: adapter.InboundContext{
+				Inbound:     "tun-in",
+				InboundType: "tun",
+				Source:      M.SocksaddrFrom(netip.MustParseAddr("192.168.0.107"), 51235),
+			},
+			want: telemetry.AppNameSystem,
+		},
+		{
+			name: "TUN IPv6 source without inbound tag falls back to System",
+			meta: adapter.InboundContext{
+				Source: M.SocksaddrFrom(netip.MustParseAddr("fdfe:dcba:9876::1"), 51236),
+			},
+			want: telemetry.AppNameSystem,
+		},
+		{
+			name: "mixed inbound from remote LAN client stays LAN",
+			meta: adapter.InboundContext{
+				Inbound:     "mixed-in",
+				InboundType: "mixed",
+				Source:      M.SocksaddrFrom(netip.MustParseAddr("192.168.0.105"), 40000),
+			},
+			want: telemetry.AppNameLAN,
+		},
+		{
+			name: "mixed inbound from Tailnet client stays LAN",
+			meta: adapter.InboundContext{
+				Inbound:     "tailnet-mixed-in",
+				InboundType: "mixed",
+				Source:      M.SocksaddrFrom(netip.MustParseAddr("100.89.64.20"), 40001),
+			},
+			want: telemetry.AppNameLAN,
+		},
+		{
+			name: "tun inbound with resolved process keeps process name",
+			meta: adapter.InboundContext{
+				Inbound:     "tun-in",
+				InboundType: "tun",
+				Source:      M.SocksaddrFrom(netip.MustParseAddr("172.19.0.1"), 51237),
+				ProcessInfo: &adapter.ConnectionOwner{ProcessPath: "/Applications/Safari.app/Contents/MacOS/Safari"},
+			},
+			want: "Safari",
+		},
+	}
+
+	for _, tc := range cases {
+		if got := resolveAppNameFromMetadata(tc.meta); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
