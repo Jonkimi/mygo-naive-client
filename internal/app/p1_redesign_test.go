@@ -413,13 +413,61 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 
 // Regression test: previously the Outbound Action segmented control (rule-set-action) in New/Edit Rule
 // used compactSegmentedControl inside a stretched Column, producing a thin (~17px) track with the
-// three segments clustered on the left and empty track space on the right. It must render as a
-// full-width, equal-column segmented control with comfortable vertical sizing and interactive clicks.
+// three segments clustered on the left and empty track space on the right, and later after migrating to
+// MyGo 1.0 SegmentedBase lacked Justify(Center) so segment labels sat flush-left instead of centered.
+// It must render as a full-width, equal-column segmented control with centered labels, comfortable
+// vertical sizing, and interactive clicks.
 func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
+	tt.Resize(900, 960)
 	a.setActiveTab(TabRouting)
 	tt.Frame()
 	cat := a.catalog()
+
+	assertTextCenteredInSegment := func(mode, name string, rect ui.Rect) {
+		t.Helper()
+		img := tt.Image()
+		b := img.Bounds()
+		x0 := max(b.Min.X, int(math.Ceil(float64(rect.X)))+6)
+		x1 := min(b.Max.X, int(math.Floor(float64(rect.X+rect.W)))-6)
+		y0 := max(b.Min.Y, int(math.Ceil(float64(rect.Y)))+4)
+		y1 := min(b.Max.Y, int(math.Floor(float64(rect.Y+rect.H)))-4)
+		if x1 <= x0 || y1 <= y0 {
+			t.Fatalf("[%s] segment %q interior too small: rect=%+v", mode, name, rect)
+		}
+		// Sample background from top-left corner of interior (away from centered text).
+		// Use the corner with the same color as the opposite corner to be resilient if text is near one edge.
+		bg := img.RGBAAt(x1-1, y0)
+		diff := func(c1, c2 uint8) int {
+			if c1 > c2 {
+				return int(c1 - c2)
+			}
+			return int(c2 - c1)
+		}
+		minX, maxX := x1, x0-1
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				px := img.RGBAAt(x, y)
+				if diff(px.R, bg.R)+diff(px.G, bg.G)+diff(px.B, bg.B) > 24 {
+					if x < minX {
+						minX = x
+					}
+					if x > maxX {
+						maxX = x
+					}
+				}
+			}
+		}
+		if maxX < minX {
+			t.Fatalf("[%s] segment %q rendered no visible text pixels inside %+v", mode, name, rect)
+		}
+		glyphMidX := float64(minX+maxX) / 2.0
+		segMidX := float64(rect.X) + float64(rect.W)/2.0
+		if math.Abs(glyphMidX-segMidX) > 3.0 {
+			t.Fatalf("[%s] expected %q label centered horizontally inside segment (segMid=%.1f, glyphMid=%.1f, glyphs=[%d..%d], rect=%+v)",
+				mode, name, segMidX, glyphMidX, minX, maxX, rect)
+		}
+	}
 
 	assertActionSegments := func(mode string) {
 		t.Helper()
@@ -440,6 +488,59 @@ func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 		if math.Abs(float64(proxyRect.Y-directRect.Y)) > 0.5 || math.Abs(float64(directRect.Y-blockRect.Y)) > 0.5 {
 			t.Fatalf("[%s] expected segments aligned on same row, got proxy=%+v direct=%+v block=%+v",
 				mode, proxyRect, directRect, blockRect)
+		}
+		assertTextCenteredInSegment(mode, cat.RoutingProxy(), proxyRect)
+		assertTextCenteredInSegment(mode, cat.RoutingDirect(), directRect)
+		assertTextCenteredInSegment(mode, cat.RoutingBlock(), blockRect)
+
+		// Verify section typography alignment: Outbound Action and Outbound Target share dsSectionLabel height.
+		actionLabelRect, okAL := tt.Find(cat.RuleActionLabel())
+		if !okAL {
+			t.Fatalf("[%s] missing Outbound Action label %q", mode, cat.RuleActionLabel())
+		}
+		if a.ruleEditor.actionIndex == 0 {
+			targetLabelRect, okTL := tt.Find(cat.RuleTargetLabel())
+			if !okTL {
+				t.Fatalf("[%s] missing Outbound Target label %q", mode, cat.RuleTargetLabel())
+			}
+			if math.Abs(float64(actionLabelRect.H-targetLabelRect.H)) > 0.5 {
+				t.Fatalf("[%s] expected Outbound Action (H=%.2f) and Outbound Target (H=%.2f) to use the same dsSectionLabel scale",
+					mode, actionLabelRect.H, targetLabelRect.H)
+			}
+		}
+
+		// Verify Matching Criteria segmented control sits in Card 3 below Outbound Action (not in the top header),
+		// with equal full-width segments and centered labels.
+		geoRect, okG := tt.Find(cat.RuleTabGeoData())
+		critRect, okC := tt.Find(cat.RuleTabCriteria())
+		if !okG || !okC {
+			t.Fatalf("[%s] missing criteria tab rects: geo=%v criteria=%v", mode, okG, okC)
+		}
+		if geoRect.Y <= proxyRect.Y+proxyRect.H {
+			t.Fatalf("[%s] expected criteria tabs inside Card 3 below Outbound Action (actionBottom=%.1f), got geo=%+v",
+				mode, proxyRect.Y+proxyRect.H, geoRect)
+		}
+		if geoRect.W < 150 || math.Abs(float64(geoRect.W-critRect.W)) > 1 {
+			t.Fatalf("[%s] expected equal full-width criteria segments >= 150px, got geo=%+v criteria=%+v",
+				mode, geoRect, critRect)
+		}
+		assertTextCenteredInSegment(mode, cat.RuleTabGeoData(), geoRect)
+		assertTextCenteredInSegment(mode, cat.RuleTabCriteria(), critRect)
+
+		// Verify drawer footer buttons are right-aligned and share identical height even when left back-button is hidden.
+		cancelBtn, okCancel := tt.AccessByRole(ui.RoleButton, cat.Cancel())
+		confirmBtn, okConfirm := tt.AccessByRole(ui.RoleButton, cat.Confirm())
+		if !okCancel || !okConfirm {
+			t.Fatalf("[%s] missing footer buttons: cancel=%v confirm=%v", mode, okCancel, okConfirm)
+		}
+		drawerMidX := float64(proxyRect.X) + float64(proxyRect.W)*1.5
+		if float64(cancelBtn.Bounds.X) < drawerMidX {
+			t.Fatalf("[%s] expected footer actions right-aligned (X >= %.1f), got cancel=%+v confirm=%+v",
+				mode, drawerMidX, cancelBtn.Bounds, confirmBtn.Bounds)
+		}
+		if math.Abs(float64(cancelBtn.Bounds.H-confirmBtn.Bounds.H)) > 0.5 {
+			t.Fatalf("[%s] expected Cancel (H=%.2f) and Confirm (H=%.2f) buttons to share identical height",
+				mode, cancelBtn.Bounds.H, confirmBtn.Bounds.H)
 		}
 
 		if a.ruleEditor.actionIndex == 0 {
@@ -506,4 +607,5 @@ func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
 	assertActionSegments("edit-rule")
+	assertGraphHealthy(t, tt)
 }

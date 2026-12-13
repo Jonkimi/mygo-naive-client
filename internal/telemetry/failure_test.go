@@ -194,3 +194,49 @@ func TestFailureMonitor_ResolveAllAndListUnresolved(t *testing.T) {
 		t.Fatalf("expected 0 unresolved after resolving root domain github.com, got %d", fm.UnresolvedCount())
 	}
 }
+
+// Tests that ResolveItem only resolves the exact target+action entry without cascading to subdomains or sibling actions.
+func TestFailureMonitor_ResolveItemExact(t *testing.T) {
+	fm := NewFailureMonitor(10)
+	changes := 0
+	fm.SetOnChange(func() { changes++ })
+
+	fm.Record(FailureEvent{
+		Category:       FailureDirect,
+		Target:         "github.com",
+		OriginalAction: "DIRECT",
+		Error:          errors.New("timeout"),
+	})
+	fm.Record(FailureEvent{
+		Category:       FailureDirect,
+		Target:         "api.github.com",
+		OriginalAction: "DIRECT",
+		Error:          errors.New("timeout"),
+	})
+	fm.Record(FailureEvent{
+		Category:       FailureProxy,
+		Target:         "github.com",
+		OriginalAction: "PROXY_POOL",
+		Error:          errors.New("eof"),
+	})
+
+	changesBefore := changes
+	fm.ResolveItem("github.com", "DIRECT")
+	if changes != changesBefore+1 {
+		t.Fatalf("expected onChange to fire once on ResolveItem, got delta %d", changes-changesBefore)
+	}
+	if fm.UnresolvedCount() != 2 {
+		t.Fatalf("expected 2 unresolved items remaining, got %d", fm.UnresolvedCount())
+	}
+	for _, it := range fm.ListUnresolved() {
+		if it.Target == "github.com" && it.OriginalAction == "DIRECT" {
+			t.Fatalf("expected github.com|DIRECT to be resolved")
+		}
+	}
+
+	// Resolving the same already-resolved entry is a no-op and does not notify.
+	fm.ResolveItem("github.com", "DIRECT")
+	if changes != changesBefore+1 {
+		t.Fatalf("expected duplicate ResolveItem not to notify, got delta %d", changes-changesBefore)
+	}
+}

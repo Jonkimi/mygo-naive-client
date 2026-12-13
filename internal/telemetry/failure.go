@@ -250,6 +250,39 @@ func (fm *FailureMonitor) resolveLocked(target string) bool {
 	return changed
 }
 
+// ResolveItem marks the exact aggregated failure entry (cleaned target + original action) as resolved.
+func (fm *FailureMonitor) ResolveItem(target, originalAction string) {
+	if fm == nil {
+		return
+	}
+	if !fm.resolveItemLocked(target, originalAction) {
+		return
+	}
+	fm.notifyChange()
+}
+
+func (fm *FailureMonitor) resolveItemLocked(target, originalAction string) bool {
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+
+	clean := cleanTarget(target)
+	if clean == "" {
+		return false
+	}
+
+	key := clean + "|" + strings.TrimSpace(originalAction)
+	item, ok := fm.items[key]
+	if !ok || item.Resolved {
+		return false
+	}
+	item.Resolved = true
+	fm.unresolved--
+	if fm.unresolved < 0 {
+		fm.unresolved = 0
+	}
+	return true
+}
+
 // ResolveAll marks all failure entries as resolved.
 func (fm *FailureMonitor) ResolveAll() {
 	if fm == nil {

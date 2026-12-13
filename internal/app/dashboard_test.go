@@ -259,6 +259,90 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	assertGraphHealthy(t, tt)
 }
 
+// FailureMonitor drawer allows ignoring a single anomaly without dismissing sibling subdomains, and switches to All Clear once the last item is ignored.
+func TestDashboard_FailureMonitorDismissSingle(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	a.setActiveTab(TabDashboard)
+	tt.Frame()
+
+	a.failureMonitor.Record(telemetry.FailureEvent{
+		Category:       telemetry.FailureDirect,
+		Target:         "github.com",
+		Port:           443,
+		OriginalAction: "DIRECT",
+		OriginalRule:   "大陆直连",
+		Error:          errors.New("i/o timeout"),
+	})
+	a.failureMonitor.Record(telemetry.FailureEvent{
+		Category:       telemetry.FailureDirect,
+		Target:         "api.github.com",
+		Port:           443,
+		OriginalAction: "DIRECT",
+		OriginalRule:   "大陆直连",
+		Error:          errors.New("connection reset by peer"),
+	})
+	tt.Frame()
+
+	if err := tt.Click("btn-dash-open-failures"); err != nil {
+		t.Fatalf("open failure drawer: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if !tt.HasExactText("github.com:443") || !tt.HasExactText("api.github.com:443") {
+		t.Fatalf("expected both failure targets inside failure drawer")
+	}
+
+	// Dismissing root domain github.com removes only that entry and leaves api.github.com intact.
+	if err := tt.Click("btn-dash-fm-dismiss-github.com"); err != nil {
+		t.Fatalf("click single dismiss for github.com: %v", err)
+	}
+	tt.Frame()
+
+	if !a.dashboardFailureDrawerOpen {
+		t.Fatalf("expected drawer to stay open after dismissing a single anomaly")
+	}
+	if got := len(a.failureMonitor.ListUnresolved()); got != 1 {
+		t.Fatalf("expected 1 unresolved failure remaining, got %d", got)
+	}
+	if tt.HasExactText("github.com:443") {
+		t.Fatalf("expected github.com:443 to be removed from drawer")
+	}
+	if !tt.HasExactText("api.github.com:443") {
+		t.Fatalf("expected api.github.com:443 to remain visible in drawer")
+	}
+
+	// Dismissing the last anomaly transitions the drawer to All Clear and removes the header anomaly pill.
+	if err := tt.Click("btn-dash-fm-dismiss-api.github.com"); err != nil {
+		t.Fatalf("click single dismiss for api.github.com: %v", err)
+	}
+	tt.Frame()
+
+	if got := len(a.failureMonitor.ListUnresolved()); got != 0 {
+		t.Fatalf("expected 0 unresolved failures after dismissing last item, got %d", got)
+	}
+	if !tt.HasText(a.catalog().DashboardFailureAllClear()) {
+		t.Fatalf("expected All Clear badge after dismissing last failure")
+	}
+	if err := tt.Click("btn-dash-fm-dismiss-all"); err == nil {
+		t.Fatalf("expected Dismiss All button to be hidden when unresolved count is 0")
+	}
+
+	if err := tt.Click(a.catalog().NodeDrawerClose()); err != nil {
+		t.Fatalf("close failure drawer: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if err := tt.Click("btn-dash-open-failures"); err == nil {
+		t.Fatalf("expected header anomaly pill to be hidden when 0 failures remain")
+	}
+	if tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("expected idle Dashboard after closing failure drawer not to request extra frames")
+	}
+	assertGraphHealthy(t, tt)
+}
+
 // Idle Dashboard views in both Light and Dark themes must not request unnecessary animation frames.
 func TestDashboard_IdleFrameBudget(t *testing.T) {
 	svcs := []config.Service{

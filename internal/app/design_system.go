@@ -187,6 +187,16 @@ var (
 		s.FontWeight(s.Semibold),
 		s.TextColor(pal.text),
 	)
+	styleInsetTitle = s.Of(
+		s.FontSize(dsFontLabel),
+		s.FontWeight(s.Semibold),
+		s.TextColor(pal.text),
+	)
+	styleFieldLabel = s.Of(
+		s.FontSize(dsFontLabel),
+		s.FontWeight(s.Medium),
+		s.TextColor(pal.text),
+	)
 	styleHintText = s.Of(
 		s.FontSize(dsFontCaption),
 		s.LineHeight(dsLineHeightBody),
@@ -362,7 +372,9 @@ func dsDrawerBody(key string, scroll *ui.ScrollState, children func()) ui.Elemen
 func dsDrawerFooter(left, right func()) {
 	ui.Row().Style(styleDrawerFooter).Children(func() {
 		if left != nil {
-			left()
+			// Always mount a persistent left wrapper so conditional ui.Show children
+			// inside left never collapse SpaceBetween and pull right actions to the left.
+			ui.Row().Style(s.Align(s.Center)).Children(left)
 		} else {
 			ui.Box()
 		}
@@ -435,6 +447,16 @@ func dsSectionLabel[V ui.StringValue](text V) {
 	ui.Text(text).Style(styleSectionLabel)
 }
 
+// dsInsetTitle renders a nested setting or inset-box heading one step below dsSectionLabel.
+func dsInsetTitle[V ui.StringValue](text V) {
+	ui.Text(text).Style(styleInsetTitle)
+}
+
+// dsFieldLabel renders a form field label using the unified typography scale.
+func dsFieldLabel[V ui.StringValue](text V) {
+	ui.Text(text).Style(styleFieldLabel)
+}
+
 // dsHintText renders secondary helper or warning text with unified caption line-height.
 func dsHintText[V ui.StringValue, C s.ColorValue](text V, col C) {
 	ui.Text(text).Style(styleHintText, s.TextColor(col))
@@ -449,7 +471,7 @@ func dsSettingHeaderRow[T, D ui.StringValue](key string, title T, desc D, hasDes
 	}
 	col.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-			ui.Text(title).Style(styleSectionLabel, s.Grow(1), s.MinWidth(0))
+			ui.Text(title).Style(styleInsetTitle, s.Grow(1), s.MinWidth(0))
 			if control != nil {
 				ui.Row().Style(s.NoShrink(true)).Children(control)
 			}

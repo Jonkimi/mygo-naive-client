@@ -150,10 +150,10 @@ func (a *app) renderChipsTagInput(
 		return filterSuggestedTags(knownMemo.Get(), tagsMemo.Get(), querySig.Get(), 7)
 	}, nil)
 
-	ui.Column().Style(s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Gap(dsSpaceSM)).Children(func() {
 		// Label row with count
-		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-			ui.Text(labelFn).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+			dsFieldLabel(labelFn)
 			ui.Show(func() bool { return len(tagsMemo.Get()) > 0 }, func() {
 				tagPill(func() string { return fmt.Sprintf("%d", len(tagsMemo.Get())) }, pal.accentText, pal.accentBg)
 			})
@@ -161,8 +161,8 @@ func (a *app) renderChipsTagInput(
 
 		// Container box mimicking a chip-input field
 		ui.Row().Key(key+"-container").Style(
-			s.Align(s.Center), s.Gap(6), s.Wrap(true),
-			s.Padding(6, 8, 6, 8), s.Radius(6),
+			s.Align(s.Center), s.Gap(dsSpaceSM), s.Wrap(true),
+			s.Padding(dsSpaceSM, dsSpaceMD, dsSpaceSM, dsSpaceMD), s.Radius(dsRadiusSM),
 			s.BorderWidth(1),
 			s.Dynamic(func() s.Attr {
 				if isDisabledMemo.Get() {
@@ -222,7 +222,8 @@ func (a *app) renderChipsTagInput(
 				Label(labelFn).
 				Disabled(isDisabledMemo.Get).
 				Style(
-					s.Height(24), s.Radius(4), s.FontSize(11),
+					s.MinHeight(22), s.Height(22), s.Padding(2, 4), s.Radius(dsRadiusXS),
+					s.FontSize(dsFontBody), s.Grow(1), s.MinWidth(100),
 					s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent),
 				).
 				OnChange(func() {
@@ -244,7 +245,7 @@ func (a *app) renderChipsTagInput(
 			ui.ButtonBase().
 				Key(key+"-guide-download").
 				Style(
-					s.Radius(4), s.PaddingX(8), s.PaddingY(3),
+					s.Radius(dsRadiusSM), s.PaddingX(10), s.PaddingY(5),
 					s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.amber.Alpha(0.3)),
 				).
 				OnClick(func() {
@@ -253,8 +254,8 @@ func (a *app) renderChipsTagInput(
 					}
 				}).
 				Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-						ui.Icon(iconDownload).Style(s.Width(11), s.Height(11), s.TextColor(pal.amberText))
+					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceXS)).Children(func() {
+						ui.Icon(iconDownload).Style(s.Width(12), s.Height(12), s.TextColor(pal.amberText))
 						ui.Text(func() string {
 							_ = a.sig.coreVersionsRev.Get()
 							cat := locales.Current()
@@ -262,7 +263,7 @@ func (a *app) renderChipsTagInput(
 								return cat.GeodataDownloading()
 							}
 							return cat.GeodataDownloadGuide()
-						}).Style(s.FontSize(11), s.TextColor(pal.amberText))
+						}).Style(s.FontSize(dsFontCaption), s.TextColor(pal.amberText))
 					})
 				})
 		})
@@ -423,12 +424,11 @@ func (a *app) renderProxyTargetPicker() {
 		return out
 	}, nil)
 
-	ui.Column().Key("rule-proxy-target-picker").Style(s.Gap(6)).Children(func() {
+	ui.Column().Key("rule-proxy-target-picker").Style(s.Gap(dsSpaceMD), s.Padding(dsSpaceXS, 0, 0, 0)).Children(func() {
 		// Header row: Label + Mode Pill + Clear button
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(locales.RuleTargetLabel).
-					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(dsSpaceMD)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+				dsSectionLabel(locales.RuleTargetLabel)
 				tagPill(func() string {
 					items := targetsMemo.Get()
 					if len(items) == 0 {
@@ -442,7 +442,8 @@ func (a *app) renderProxyTargetPicker() {
 					Key("btn-clear-rule-targets").
 					Label(locales.RuleTargetClearAll).
 					Style(
-						s.Radius(4), s.PaddingX(8), s.PaddingY(2),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Radius(dsRadiusXS), s.PaddingX(dsSpaceMD), s.PaddingY(3),
 						s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 					).
 					OnClick(func() {
@@ -453,7 +454,7 @@ func (a *app) renderProxyTargetPicker() {
 					}).
 					Children(func() {
 						ui.Text(locales.RuleTargetClearAll).
-							Style(s.FontSize(11), s.TextColor(pal.textMuted))
+							Style(s.FontSize(dsFontCaption), s.TextColor(pal.textMuted))
 					})
 			})
 		})
@@ -583,7 +584,8 @@ func (a *app) renderProxyTargetPicker() {
 				targetInp.Key("rule-set-target-input").
 					Label(locales.RuleTargetLabel).
 					Style(
-						s.Height(24), s.Radius(4), s.FontSize(11), s.Grow(1), s.MinWidth(160),
+						s.MinHeight(22), s.Height(22), s.Padding(2, 4), s.Radius(dsRadiusXS),
+						s.FontSize(dsFontBody), s.Grow(1), s.MinWidth(140),
 						s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent),
 					).
 					OnChange(func() {
@@ -669,7 +671,7 @@ func (a *app) renderProxyTargetPicker() {
 								Key("rule-pick-tag-"+tagVal).
 								Label("pick-tag-"+tagVal).
 								Style(
-									s.Radius(5), s.PaddingX(8), s.PaddingY(3), s.BorderWidth(1),
+									s.Radius(5), s.PaddingX(8), s.PaddingY(4), s.BorderWidth(1),
 									s.Dynamic(func() s.Attr {
 										if selectedFn() {
 											return s.Of(s.Background(pal.accentBg), s.BorderColor(pal.accent.Alpha(0.5)))
@@ -1690,14 +1692,6 @@ func (a *app) renderRuleEditorDrawer() {
 					})
 				}, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
-						ui.Show(func() bool { return !metaMemo.Get().isFinal }, func() {
-							segmentedOptions(a.sig.ruleEditorTab, []segmentedOption{
-								{LabelFn: locales.RuleTabGeoData},
-								{LabelFn: locales.RuleTabCriteria},
-							}, func() {
-								a.ruleEditor.tab = a.sig.ruleEditorTab.Peek()
-							}).Key("rule-criteria-tabs")
-						})
 						quietRowIconButton(iconClose, locales.RuleDrawerClose, false, false).
 							Key("btn-close-rule-editor").
 							Label("btn-close-rule-editor").
@@ -1767,7 +1761,7 @@ func (a *app) renderRuleEditorDrawer() {
 								ui.Column().Style(s.Gap(dsSpaceXS)).Children(func() {
 									ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(dsSpaceMD)).Children(func() {
 										ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.Grow(1)).Children(func() {
-											dsSectionLabel(locales.RuleDirectWarpTitle)
+											dsInsetTitle(locales.RuleDirectWarpTitle)
 											ui.Show(a.sig.ruleEditorDirectWarp.Get, func() {
 												tagPill(locales.RoutingWarp, pal.greenText, pal.greenBg)
 											})
@@ -1804,6 +1798,15 @@ func (a *app) renderRuleEditorDrawer() {
 					// Card 3: Matching Criteria
 					ui.Show(func() bool { return !metaMemo.Get().isFinal }, func() {
 						dsCard(func() {
+							ui.Column().Style(s.Gap(dsSpaceSM)).Children(func() {
+								dsSectionLabel(locales.RuleEditorSectionCriteria)
+								fullWidthSegmentedOptions(a.sig.ruleEditorTab, []segmentedOption{
+									{LabelFn: locales.RuleTabGeoData},
+									{LabelFn: locales.RuleTabCriteria},
+								}, func() {
+									a.ruleEditor.tab = a.sig.ruleEditorTab.Peek()
+								}).Key("rule-criteria-tabs")
+							})
 							ui.Show(func() bool { return a.sig.ruleEditorTab.Get() == 0 }, func() {
 								a.renderChipsTagInput(
 									"rule-set-geosite",
@@ -1875,9 +1878,11 @@ func (a *app) renderRuleEditorDrawer() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceMD), s.NoShrink(true)).Children(func() {
 						ui.Button(locales.Cancel).
 							Key("btn-cancel-rule-editor").
+							Style(s.Height(dsHeightControl)).
 							OnClick(func() { a.dismissRuleEditorDrawer(false) })
-						primaryPillButton(nil, locales.Confirm, pal.accent, false).
+						ui.PrimaryButton(locales.Confirm).
 							Key("btn-save-rule-editor").
+							Style(s.Height(dsHeightControl)).
 							OnClick(func() { a.saveRuleEditor() })
 					})
 				})

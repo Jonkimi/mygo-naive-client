@@ -1131,6 +1131,7 @@
       "count": { "type": "int" }
     }
   },
+  "dashboardFailureDismiss": "Dismiss",
   "dashboardFailureDismissAll": "Dismiss All",
   "dashboardFailureOpenInsights": "Open Insights →",
   "dashboardSpeedDownload": "Download",

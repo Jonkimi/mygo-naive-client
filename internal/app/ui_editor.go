@@ -900,6 +900,7 @@ func (a *app) renderEditorDrawer() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceMD), s.NoShrink(true)).Children(func() {
 						ui.Button(locales.Cancel).
 							Key("editor-cancel").
+							Style(s.Height(dsHeightControl)).
 							OnClick(func() { a.dismissEditorDrawer(false) })
 						ui.PrimaryButton(func() string {
 							cat := locales.Current()
@@ -909,6 +910,7 @@ func (a *app) renderEditorDrawer() {
 							return cat.EditorSaveEdit()
 						}).
 							Key("editor-save").
+							Style(s.Height(dsHeightControl)).
 							OnClick(func() { a.saveEditorService() })
 					})
 				})

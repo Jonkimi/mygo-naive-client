@@ -1850,10 +1850,12 @@ func (a *app) renderDashboardFailureDrawer() {
 					})
 
 					ui.Show(func() bool { return len(failMemo.Get()) > 0 }, func() {
-						ui.ForStore(failMemo, func(it telemetry.AggregatedFailure) string { return it.Target }, func(itemMemo *ui.Store[telemetry.AggregatedFailure]) {
-							target := itemMemo.Peek().Target
+						ui.ForStore(failMemo, func(it telemetry.AggregatedFailure) string { return it.Target + "|" + it.OriginalAction }, func(itemMemo *ui.Store[telemetry.AggregatedFailure]) {
+							first := itemMemo.Peek()
+							target := first.Target
+							rowKey := first.Target + "|" + first.OriginalAction
 
-							ui.Row().Key("dash-fm-"+target).Style(
+							ui.Row().Key("dash-fm-"+rowKey).Style(
 								s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10),
 								s.Padding(10, 12, 10, 12), s.Radius(dsRadiusMD),
 								s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.cardBorder()),
@@ -1890,19 +1892,41 @@ func (a *app) renderDashboardFailureDrawer() {
 									})
 								})
 
-								compactStripButton("btn-dash-fm-fix-"+target, func() string {
-									cat := locales.Current()
-									if itemMemo.Get().RecommendedAction == "DIRECT" {
-										return cat.DashboardFailureSuggestDirect()
-									}
-									return cat.DashboardFailureSuggestProxy()
-								}, pal.accentText).
-									Key("btn-dash-fm-fix-" + target).
-									OnClick(func() {
-										cur := itemMemo.Peek()
-										a.setDashboardFailureDrawerOpen(false)
-										a.openCreateRuleDialogWithTarget(cur.Target, cur.RecommendedAction)
-									})
+								ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+									compactStripButton("btn-dash-fm-fix-"+target, func() string {
+										cat := locales.Current()
+										if itemMemo.Get().RecommendedAction == "DIRECT" {
+											return cat.DashboardFailureSuggestDirect()
+										}
+										return cat.DashboardFailureSuggestProxy()
+									}, pal.accentText).
+										Key("btn-dash-fm-fix-" + rowKey).
+										OnClick(func() {
+											cur := itemMemo.Peek()
+											a.setDashboardFailureDrawerOpen(false)
+											a.openCreateRuleDialogWithTarget(cur.Target, cur.RecommendedAction)
+										})
+
+									ui.ButtonBase().
+										Key("btn-dash-fm-dismiss-" + rowKey).
+										Label("btn-dash-fm-dismiss-" + target).
+										Style(
+											s.Padding(4, 8, 4, 8), s.Radius(dsRadiusSM),
+											s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center),
+											s.Hover(s.Background(pal.cardHover)),
+											s.Pressed(s.Background(pal.elevated)),
+										).
+										OnClick(func() {
+											cur := itemMemo.Peek()
+											if a.failureMonitor != nil {
+												a.failureMonitor.ResolveItem(cur.Target, cur.OriginalAction)
+											}
+										}).
+										Children(func() {
+											ui.Text(locales.DashboardFailureDismiss).
+												Style(s.FontSize(dsFontCaption), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+										})
+								})
 							})
 						})
 					})

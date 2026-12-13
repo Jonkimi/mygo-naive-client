@@ -10150,6 +10150,18 @@ func (msgs Messages) DashboardFailureAlertPill(count int) string {
 	return Catalog.Format(msgs.locale, "dashboardFailureAlertPill", map[string]any{"count": count})
 }
 
+// DashboardFailureDismiss says "Dismiss"
+// in the language the app shows.
+func DashboardFailureDismiss() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardFailureDismiss() })
+}
+
+// DashboardFailureDismiss says "Dismiss"
+// in the language of msgs.
+func (msgs Messages) DashboardFailureDismiss() string {
+	return Catalog.Format(msgs.locale, "dashboardFailureDismiss", nil)
+}
+
 // DashboardFailureDismissAll says "Dismiss All"
 // in the language the app shows.
 func DashboardFailureDismissAll() string {

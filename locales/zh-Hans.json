@@ -1045,6 +1045,7 @@
   "dashboardHeaderPool": "代理池 {online}/{total}",
   "dashboardHeaderBlocked": "24h 拦截 {count}",
   "dashboardFailureAlertPill": "{count} 条异常",
+  "dashboardFailureDismiss": "忽略",
   "dashboardFailureDismissAll": "全部忽略",
   "dashboardFailureOpenInsights": "前往洞察页 →",
   "dashboardSpeedDownload": "下载",

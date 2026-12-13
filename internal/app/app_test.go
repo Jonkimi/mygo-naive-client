@@ -2386,6 +2386,7 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	}
 
 	// Create a rule with GeoSite and GeoIP using quick-pick suggestions
+	tt.Resize(900, 960)
 	a.openCreateRuleDialog()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

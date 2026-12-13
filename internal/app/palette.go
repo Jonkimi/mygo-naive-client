@@ -502,6 +502,8 @@ var (
 		s.Background(pal.segTrackBg),
 	)
 	styleSegItemBase = s.Of(
+		s.Align(s.Center),
+		s.Justify(s.Center),
 		s.TextColor(pal.textMuted),
 		s.Hover(s.Background(pal.segHoverBg), s.TextColor(pal.text)),
 		s.Pressed(s.Background(pal.borderSubtle), s.TextColor(pal.text)),
@@ -777,7 +779,7 @@ func renderSegmentedTrack(selected *ui.Signal[int], opts []segmentedOption, st s
 				seg.Label(opt.Label)
 			}
 			seg.Children(func() {
-				txtAttr := s.Of(s.FontSize(fontSize), s.FontWeight(s.Medium), s.SingleLine(true))
+				txtAttr := s.Of(s.FontSize(fontSize), s.FontWeight(s.Medium), s.SingleLine(true), s.TextAlign(s.Center))
 				if st == segmentedFullWidth {
 					txtAttr = s.Of(txtAttr, s.Ellipsis("…"))
 				}
@@ -815,7 +817,7 @@ func fullWidthSegmentedOptions(selected *ui.Signal[int], opts []segmentedOption,
 func labeledInput[L ui.StringValue, P ui.StringValue](key string, label L, value *ui.Signal[string], placeholder P) *ui.TextInputElement {
 	var inp *ui.TextInputElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		dsFieldLabel(label)
 		inp = ui.TextInput(value).Placeholder(placeholder)
 		inp.Key(key).Label(label)
 	})
@@ -914,7 +916,7 @@ func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key str
 func labeledCombobox[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) *ui.TextInputElement {
 	var inp *ui.TextInputElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		dsFieldLabel(label)
 		_, inp = comboboxField(key, label, toggleLabel, value, placeholder, optionsFn, onChoose)
 	})
 	return inp
@@ -923,7 +925,7 @@ func labeledCombobox[L ui.StringValue, T ui.StringValue, P ui.StringValue](key s
 func labeledTextArea[L ui.StringValue, P ui.StringValue](key string, label L, value *ui.Signal[string], placeholder P, minLines, maxLines int) *ui.TextAreaElement {
 	var area *ui.TextAreaElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+		dsFieldLabel(label)
 		area = ui.TextArea(value).Lines(minLines, maxLines).Placeholder(placeholder)
 		area.Key(key).Label(label)
 	})
