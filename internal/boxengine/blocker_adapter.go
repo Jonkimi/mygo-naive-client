@@ -31,6 +31,7 @@ type blockerTransportRegistry struct {
 	tailnetSuffix      string
 	tailnetHostRecords map[string][]string
 	skipDomain         func(domain string) bool
+	detourResolver     func(serverTag string) string
 }
 
 func (r *blockerTransportRegistry) OptionTypes() []string {
@@ -53,10 +54,11 @@ func (r *blockerTransportRegistry) CreateDNSTransport(ctx context.Context, logge
 		return tr, nil
 	}
 	return &blockerDNSTransport{
-		underlying: tr,
-		blocker:    r.blocker,
-		fm:         r.fm,
-		skipDomain: r.skipDomain,
+		underlying:     tr,
+		blocker:        r.blocker,
+		fm:             r.fm,
+		skipDomain:     r.skipDomain,
+		detourResolver: r.detourResolver,
 	}, nil
 }
 
@@ -219,10 +221,11 @@ func (t *tailscaleHostDNSTransport) ExchangeAsync(ctx context.Context, message *
 }
 
 type blockerDNSTransport struct {
-	underlying adapter.DNSTransport
-	blocker    *blocker.Engine
-	fm         *telemetry.FailureMonitor
-	skipDomain func(domain string) bool
+	underlying     adapter.DNSTransport
+	blocker        *blocker.Engine
+	fm             *telemetry.FailureMonitor
+	skipDomain     func(domain string) bool
+	detourResolver func(serverTag string) string
 }
 
 func (t *blockerDNSTransport) Type() string {
@@ -249,6 +252,18 @@ func (t *blockerDNSTransport) Reset() {
 	t.underlying.Reset()
 }
 
+func (t *blockerDNSTransport) resolvedDetour() string {
+	if t.detourResolver == nil {
+		return ""
+	}
+	return t.detourResolver(t.underlying.Tag())
+}
+
+func (t *blockerDNSTransport) failureRuleLabel() string {
+	chain := formatDNSChainWithDetour(t.underlying.Tag(), t.resolvedDetour(), false, "")
+	return "DNS (" + chain + ")"
+}
+
 func (t *blockerDNSTransport) handleQuery(ctx context.Context, q mDNS.Question) (*mDNS.Msg, bool, int64) {
 	if t.blocker == nil {
 		return nil, false, 0
@@ -258,7 +273,7 @@ func (t *blockerDNSTransport) handleQuery(ctx context.Context, q mDNS.Question) 
 		return nil, false, 0
 	}
 	blocked, rule, verdict := t.blocker.Evaluate(domain)
-	chain := formatDNSChain(t.underlying.Tag(), blocked, rule, q.Qtype)
+	chain := formatDNSChainWithDetour(t.underlying.Tag(), t.resolvedDetour(), blocked, rule, q.Qtype)
 	var logID int64
 	if t.blocker.Logger() != nil {
 		logID = t.blocker.Logger().RecordWithChain(domain, blocker.SourceDNS, verdict, rule, chain)
@@ -302,7 +317,7 @@ func (t *blockerDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (
 			Category:       telemetry.FailureDNS,
 			Target:         domain,
 			OriginalAction: "dns",
-			OriginalRule:   "DNS (" + t.underlying.Tag() + ")",
+			OriginalRule:   t.failureRuleLabel(),
 			Error:          err,
 		})
 	}
@@ -692,18 +707,7 @@ func formatRouteRule(r adapter.Rule) string {
 	return s
 }
 
-func formatGatewayChain(target string, matchedRule adapter.Rule, matchOutbound adapter.Outbound, blocked bool, blockerRule string, nodeNameResolver func(nodeID string) string, chainedWarpChecker ...func(nodeID string) bool) string {
-	if blocked {
-		if blockerRule != "" {
-			return blockerRule + " -> block"
-		}
-		return "block"
-	}
-	var isChainedWarp func(string) bool
-	if len(chainedWarpChecker) > 0 {
-		isChainedWarp = chainedWarpChecker[0]
-	}
-	rulePart := formatRouteRule(matchedRule)
+func formatOutboundTargetChain(target string, matchOutbound adapter.Outbound, nodeNameResolver func(nodeID string) string, isChainedWarp func(nodeID string) bool) string {
 	outboundPart := "direct"
 	if matchOutbound != nil && matchOutbound.Tag() != "" {
 		tag := matchOutbound.Tag()
@@ -720,7 +724,6 @@ func formatGatewayChain(target string, matchedRule adapter.Rule, matchOutbound a
 			outboundPart += " -> WARP"
 		}
 	}
-	chain := rulePart + " -> " + outboundPart
 	current := matchOutbound
 	for {
 		if bo, ok := current.(*blockerOutbound); ok {
@@ -743,7 +746,7 @@ func formatGatewayChain(target string, matchedRule adapter.Rule, matchOutbound a
 				}
 			}
 			if nodeName != "" {
-				out := rulePart + " -> " + nodeName
+				out := nodeName
 				if isChainedWarp != nil && isChainedWarp(candID) {
 					out += " -> WARP"
 				}
@@ -752,9 +755,9 @@ func formatGatewayChain(target string, matchedRule adapter.Rule, matchOutbound a
 		}
 		if strings.HasPrefix(outboundPart, "POOL:") {
 			if pool.DispatchPolicy() == routing.DispatchOrder {
-				chain = rulePart + " -> POOL(order)"
+				outboundPart = "POOL(order)"
 			} else {
-				chain = rulePart + " -> POOL"
+				outboundPart = "POOL"
 			}
 		}
 		if candID := pool.SelectCandidate(target); candID != "" {
@@ -765,17 +768,37 @@ func formatGatewayChain(target string, matchedRule adapter.Rule, matchOutbound a
 				}
 			}
 			if nodeName != "" {
-				chain = chain + " -> " + nodeName
+				outboundPart = outboundPart + " -> " + nodeName
 				if isChainedWarp != nil && isChainedWarp(candID) {
-					chain += " -> WARP"
+					outboundPart += " -> WARP"
 				}
 			}
 		}
 	}
-	return chain
+	return outboundPart
+}
+
+func formatGatewayChain(target string, matchedRule adapter.Rule, matchOutbound adapter.Outbound, blocked bool, blockerRule string, nodeNameResolver func(nodeID string) string, chainedWarpChecker ...func(nodeID string) bool) string {
+	if blocked {
+		if blockerRule != "" {
+			return blockerRule + " -> block"
+		}
+		return "block"
+	}
+	var isChainedWarp func(string) bool
+	if len(chainedWarpChecker) > 0 {
+		isChainedWarp = chainedWarpChecker[0]
+	}
+	rulePart := formatRouteRule(matchedRule)
+	outboundPart := formatOutboundTargetChain(target, matchOutbound, nodeNameResolver, isChainedWarp)
+	return rulePart + " -> " + outboundPart
 }
 
 func formatDNSChain(serverTag string, blocked bool, blockerRule string, qtypes ...uint16) string {
+	return formatDNSChainWithDetour(serverTag, "", blocked, blockerRule, qtypes...)
+}
+
+func formatDNSChainWithDetour(serverTag, detourChain string, blocked bool, blockerRule string, qtypes ...uint16) string {
 	if blocked {
 		targetIP := "0.0.0.0"
 		if len(qtypes) > 0 && qtypes[0] == mDNS.TypeAAAA {
@@ -786,20 +809,31 @@ func formatDNSChain(serverTag string, blocked bool, blockerRule string, qtypes .
 		}
 		return "block -> " + targetIP
 	}
+	detourChain = strings.TrimSpace(detourChain)
 	switch {
 	case serverTag == "domestic-doh":
-		return "direct -> domestic-doh"
+		return "domestic-doh -> direct"
 	case serverTag == "remote-doh" || strings.HasPrefix(serverTag, "remote-doh-"):
-		return "proxy -> " + serverTag
-	case serverTag == "tailscale-dns" || serverTag == "tailscale-host-dns":
-		return "tailnet -> " + serverTag
+		if detourChain != "" {
+			return "remote-doh -> " + detourChain
+		}
+		return "remote-doh -> proxy"
 	case serverTag == "bootstrap-dns":
-		return "bootstrap -> direct"
+		return "bootstrap-dns -> direct"
+	case serverTag == "tailscale-host-dns":
+		return "tailscale-dns -> tailnet-direct"
+	case serverTag == "tailscale-dns":
+		return "tailscale-dns -> tailscale-ep"
+	case serverTag == "local-dns":
+		return "local-dns -> local"
 	default:
 		if serverTag != "" {
-			return "server(" + serverTag + ")"
+			if detourChain != "" {
+				return serverTag + " -> " + detourChain
+			}
+			return serverTag
 		}
-		return "server"
+		return "dns"
 	}
 }
 

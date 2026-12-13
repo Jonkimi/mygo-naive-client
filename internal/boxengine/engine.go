@@ -183,6 +183,7 @@ type Engine struct {
 	ruleMetas         []RouteRuleMeta
 	ruleIndex         map[adapter.Rule]RouteRuleMeta
 	ruleNameByStr     map[string]string
+	dnsServerMeta     map[string]dnsServerMeta
 	staticInfraDomains map[string]bool
 	nodeInfraDomains   map[string]bool
 	onTelemetryUpdate         func()
@@ -489,6 +490,7 @@ func createBoxContext(ctx context.Context, eng *Engine) context.Context {
 			tailnetSuffix:      eng.tailnetMagicDNSSuffix,
 			tailnetHostRecords: eng.tailnetHostRecords,
 			skipDomain:         eng.IsInfrastructureDomain,
+			detourResolver:     eng.resolveDNSDetourChain,
 		}
 	}
 
@@ -2768,7 +2770,9 @@ func (e *Engine) buildConfig(ctx context.Context, opts EngineOptions, host strin
 	if endpoints := buildEndpointsConfig(opts); len(endpoints) > 0 {
 		configMap["endpoints"] = endpoints
 	}
-	configMap["dns"] = buildDNSConfig(opts, finalOutbound, allBootstrapDomains)
+	dnsCfg := buildDNSConfig(opts, finalOutbound, allBootstrapDomains)
+	configMap["dns"] = dnsCfg
+	e.dnsServerMeta = extractDNSServerMeta(dnsCfg)
 	routeCfg, ruleMetas := buildRouteConfigWithMeta(opts, finalOutbound, allBootstrapDomains)
 	configMap["route"] = routeCfg
 	e.ruleMetas = ruleMetas
@@ -2901,6 +2905,78 @@ func buildDNSServerMap(tag string, rawAddr string, detour string, domainResolver
 		m["domain_resolver"] = domainResolver
 	}
 	return m
+}
+
+type dnsServerMeta struct {
+	Detour string
+	Host   string
+}
+
+func extractDNSServerMeta(dnsCfg map[string]any) map[string]dnsServerMeta {
+	servers, _ := dnsCfg["servers"].([]map[string]any)
+	if len(servers) == 0 {
+		return nil
+	}
+	meta := make(map[string]dnsServerMeta, len(servers))
+	for _, s := range servers {
+		tag, _ := s["tag"].(string)
+		if tag == "" {
+			continue
+		}
+		detour, _ := s["detour"].(string)
+		host, _ := s["server"].(string)
+		meta[tag] = dnsServerMeta{
+			Detour: strings.TrimSpace(detour),
+			Host:   strings.TrimSpace(host),
+		}
+	}
+	return meta
+}
+
+func (e *Engine) resolveDNSDetourChain(serverTag string) string {
+	if e == nil {
+		return ""
+	}
+	e.mu.RLock()
+	meta, ok := e.dnsServerMeta[serverTag]
+	b := e.box
+	e.mu.RUnlock()
+	if !ok {
+		return ""
+	}
+	detour := meta.Detour
+	if detour == "" {
+		return "direct"
+	}
+
+	var matchedOutbound adapter.Outbound
+	if b != nil && b.Outbound() != nil {
+		if ob, found := b.Outbound().Outbound(detour); found {
+			matchedOutbound = ob
+		}
+	}
+	if matchedOutbound != nil {
+		return formatOutboundTargetChain(meta.Host, matchedOutbound, e.GetNodeName, e.IsChainedWarp)
+	}
+	if strings.HasPrefix(detour, "node-") {
+		name := e.GetNodeName(detour)
+		if e.IsChainedWarp(detour) {
+			name += " -> WARP"
+		}
+		return name
+	}
+	if strings.HasPrefix(detour, "POOL:node:") {
+		nodeID := strings.TrimPrefix(detour, "POOL:node:")
+		name := e.GetNodeName(nodeID)
+		if e.IsChainedWarp(nodeID) {
+			name += " -> WARP"
+		}
+		return name
+	}
+	if strings.HasPrefix(detour, "POOL:") {
+		return "POOL"
+	}
+	return detour
 }
 
 func isCategoryAdsRule(r routing.Rule) bool {

@@ -2709,3 +2709,117 @@ func TestEngine_LocalProxyAddrs(t *testing.T) {
 		}
 	}
 }
+
+// Tests that DNS query chains in Insights resolve per-outbound remote-doh-<hash> tags into
+// consistent "<resolver> -> <outbound>" chains without leaking internal hashes.
+func TestEngine_DNSChainFormattingResolvesOutboundTargets(t *testing.T) {
+	eng, err := New(EngineOptions{
+		ListenAddr: "127.0.0.1:0",
+		Services: []config.Service{
+			{
+				ID:       "svc-us",
+				Name:     "US Node",
+				Protocol: config.ProtoNaive,
+				Server:   "198.51.100.1",
+				Listens:  []string{"socks://127.0.0.1:10821"},
+				Tags:     []string{"US"},
+			},
+			{
+				ID:         "svc-warp",
+				Name:       "Chained Node",
+				Protocol:   config.ProtoNaive,
+				Server:     "198.51.100.2",
+				Listens:    []string{"socks://127.0.0.1:10822"},
+				EnableWARP: true,
+			},
+		},
+		AllocatedPorts: map[string]int{
+			"svc-us":   10821,
+			"svc-warp": 10822,
+		},
+		ActiveIDs: map[string]bool{
+			"svc-us":   true,
+			"svc-warp": true,
+		},
+		Rules: []routing.Rule{
+			{
+				ID:           "r-single-node",
+				Enabled:      true,
+				DomainSuffix: []string{"openai.com"},
+				Action:       routing.RouteAction{Type: routing.ActionProxyService, ServiceID: "svc-us"},
+			},
+			{
+				ID:           "r-tag-pool",
+				Enabled:      true,
+				DomainSuffix: []string{"netflix.com"},
+				Action:       routing.RouteAction{Type: routing.ActionProxyTag, Tags: []string{"US"}},
+			},
+		},
+		FinalAction: "proxy_pool",
+	})
+	if err != nil {
+		t.Fatalf("New Engine failed: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+
+	singleNodeTag := remoteDoHTagForOutbound("POOL:node:svc-us")
+	tagPoolTag := remoteDoHTagForOutbound("PROXY_TAG:US")
+	chainedWarpTag := remoteDoHTagForOutbound("node-svc-warp")
+
+	cases := []struct {
+		name      string
+		serverTag string
+		want      string
+	}{
+		{
+			name:      "default remote-doh resolves pool and active candidate",
+			serverTag: "remote-doh",
+			want:      "remote-doh -> PROXY_POOL -> US Node",
+		},
+		{
+			name:      "single-node remote-doh hides hash and shows node name",
+			serverTag: singleNodeTag,
+			want:      "remote-doh -> US Node",
+		},
+		{
+			name:      "tag-pool remote-doh hides hash and shows tag pool and candidate",
+			serverTag: tagPoolTag,
+			want:      "remote-doh -> PROXY_TAG:US -> US Node",
+		},
+		{
+			name:      "chained WARP node remote-doh shows WARP suffix",
+			serverTag: chainedWarpTag,
+			want:      "remote-doh -> Chained Node -> WARP",
+		},
+		{
+			name:      "domestic-doh uses resolver -> outbound order",
+			serverTag: "domestic-doh",
+			want:      "domestic-doh -> direct",
+		},
+		{
+			name:      "bootstrap-dns uses resolver -> outbound order",
+			serverTag: "bootstrap-dns",
+			want:      "bootstrap-dns -> direct",
+		},
+		{
+			name:      "tailscale-host-dns uses readable tailscale label",
+			serverTag: "tailscale-host-dns",
+			want:      "tailscale-dns -> tailnet-direct",
+		},
+		{
+			name:      "local-dns uses readable local label",
+			serverTag: "local-dns",
+			want:      "local-dns -> local",
+		},
+	}
+
+	for _, tc := range cases {
+		got := formatDNSChainWithDetour(tc.serverTag, eng.resolveDNSDetourChain(tc.serverTag), false, "")
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+		if strings.Contains(got, "remote-doh-") {
+			t.Errorf("%s: DNS chain leaked internal hash tag: %q", tc.name, got)
+		}
+	}
+}
