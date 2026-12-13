@@ -1286,10 +1286,10 @@ func TestNodeEditor_CreateDirectWARPNode(t *testing.T) {
 		t.Fatalf("ProtoWARP not found in editorProtocols")
 	}
 
-	a.editor.name = "My Direct WARP"
-	a.editor.protoIndex = warpProtoIndex
-	a.editor.warpModeIndex = 0 // MASQUE (index 0 for direct WARP)
-	a.editor.warpEndpoint = "162.159.198.2:443"
+	a.editor.name.Set("My Direct WARP")
+	a.editor.setProtocolIndex(warpProtoIndex)
+	a.editor.warpModeIndex.Set(0) // MASQUE (index 0 for direct WARP)
+	a.editor.warpEndpoint.Set("162.159.198.2:443")
 
 	svc, err := a.buildServiceFromEditor()
 	if err != nil {
@@ -1319,9 +1319,9 @@ func TestNodeEditor_EnableWARPOnProxyNode(t *testing.T) {
 	a.openEditServiceDialog(svc)
 	tt.Frame()
 
-	a.editor.enableWARP = true
-	a.editor.warpModeIndex = 1 // WireGuard (default for chained proxy+WARP)
-	a.editor.warpEndpoint = "162.159.192.1:2408"
+	a.editor.enableWARP.Set(true)
+	a.editor.warpModeIndex.Set(1) // WireGuard (default for chained proxy+WARP)
+	a.editor.warpEndpoint.Set("162.159.192.1:2408")
 
 	updated, err := a.buildServiceFromEditor()
 	if err != nil {
@@ -1362,11 +1362,11 @@ func TestCloudflareWarpPreferH2_ToggleAndNodeEditorAndSignature(t *testing.T) {
 	tt.Frame()
 	for i, p := range editorProtocols {
 		if p == config.ProtoWARP {
-			a.editor.protoIndex = i
+			a.editor.setProtocolIndex(i)
 			break
 		}
 	}
-	a.editor.name = "WARP H2 First"
+	a.editor.name.Set("WARP H2 First")
 	svc, err := a.buildServiceFromEditor()
 	if err != nil {
 		t.Fatalf("buildServiceFromEditor failed: %v", err)
@@ -1427,7 +1427,7 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 		t.Fatalf("toggle enable warp: %v", err)
 	}
 	tt.Frame()
-	if !a.editor.enableWARP {
+	if !a.editor.enableWARP.Peek() {
 		t.Fatalf("expected editor.enableWARP to become true")
 	}
 
@@ -1547,7 +1547,7 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 		t.Fatalf("toggle disable warp: %v", err)
 	}
 	tt.Frame()
-	if a.editor.enableWARP {
+	if a.editor.enableWARP.Peek() {
 		t.Fatalf("expected editor.enableWARP to become false")
 	}
 	a.saveEditorService()

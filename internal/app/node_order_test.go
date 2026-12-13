@@ -170,7 +170,7 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 
 	// Editing a pinned node preserves Pinned; cloning a pinned node creates an unpinned clone.
 	a.openEditServiceDialog(a.state.Services[0])
-	a.editor.name = "Node-4-Edited"
+	a.editor.name.Set("Node-4-Edited")
 	a.saveEditorService()
 	if !a.state.Services[0].Pinned || a.state.Services[0].Name != "Node-4-Edited" {
 		t.Fatalf("expected editing pinned service to preserve Pinned=true, got %+v", a.state.Services[0])

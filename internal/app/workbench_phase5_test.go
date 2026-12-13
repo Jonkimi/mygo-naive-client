@@ -23,26 +23,26 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	a.openCreateServiceDialog()
 	tt.Frame()
 
-	if !a.editor.open || !a.editor.isNew {
+	if !a.editor.open.Peek() || !a.editor.meta.Peek().IsNew {
 		t.Fatalf("expected editor dialog to be open and isNew=true")
 	}
 
 	// 2. Configure VLESS protocol with REALITY
-	a.editor.name = "US-VLESS-Node"
-	a.editor.tagsQuery = "us, fast"
+	a.editor.name.Set("US-VLESS-Node")
+	a.editor.tagsQuery.Set("us, fast")
 	// Set protocol to VLESS (index 1 in editorProtocols)
-	a.editor.protoIndex = 1
-	a.editor.server = "vless.example.com"
-	a.editor.serverPort = "443"
-	a.editor.uuid = "12345678-1234-1234-1234-123456789abc"
-	a.editor.securityIndex = 1 // REALITY
-	a.editor.publicKey = "pbk-test-key-123"
-	a.editor.shortID = "sid-test"
-	a.editor.flowIndex = 0   // xtls-rprx-vision
-	a.editor.engineIndex = 0 // SingBox default
+	a.editor.setProtocolIndex(1)
+	a.editor.server.Set("vless.example.com")
+	a.editor.serverPort.Set("443")
+	a.editor.uuid.Set("12345678-1234-1234-1234-123456789abc")
+	a.editor.securityIndex.Set(1) // REALITY
+	a.editor.publicKey.Set("pbk-test-key-123")
+	a.editor.shortID.Set("sid-test")
+	a.editor.flowIndex.Set(0)   // xtls-rprx-vision
+	a.editor.engineIndex.Set(0) // SingBox default
 
 	// 3. Verify preview tab generates sing-box outbound
-	a.editor.tab = 2
+	a.editor.tab.Set(2)
 	tt.Frame()
 	svcPreview, err := a.buildServiceFromEditor()
 	if err != nil {
@@ -53,12 +53,12 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	}
 
 	// 4. Switch engine to Sidecar (Xray) and verify autoLoopback
-	a.editor.tab = 0
-	a.editor.engineIndex = 1 // Sidecar
-	a.editor.autoLoopback = true
+	a.editor.tab.Set(0)
+	a.editor.engineIndex.Set(1) // Sidecar
+	a.editor.autoLoopback.Set(true)
 
 	// Verify preview tab generates Xray config
-	a.editor.tab = 2
+	a.editor.tab.Set(2)
 	tt.Frame()
 	svcSidecar, err := a.buildServiceFromEditor()
 	if err != nil {
@@ -75,8 +75,8 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	a.saveEditorService()
 	tt.Frame()
 
-	if a.editor.open {
-		t.Fatalf("expected editor dialog to close on save, errText=%q", a.editor.errText)
+	if a.editor.open.Peek() {
+		t.Fatalf("expected editor dialog to close on save, errText=%q", a.editor.errText.Peek())
 	}
 	if len(a.state.Services) != 1 {
 		t.Fatalf("expected 1 service in state, got %d", len(a.state.Services))
@@ -96,18 +96,18 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	a.openEditServiceDialog(saved)
 	tt.Frame()
 
-	if a.editor.isNew {
+	if a.editor.meta.Peek().IsNew {
 		t.Fatalf("expected isNew=false when editing existing service")
 	}
-	if !slices.Equal(a.editor.tags, []string{"us", "fast"}) || a.editor.tagsQuery != "" {
-		t.Fatalf("expected populated tags [us fast] and empty query, got tags=%v query=%q", a.editor.tags, a.editor.tagsQuery)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"us", "fast"}) || a.editor.tagsQuery.Peek() != "" {
+		t.Fatalf("expected populated tags [us fast] and empty query, got tags=%v query=%q", a.editor.tags.Peek(), a.editor.tagsQuery.Peek())
 	}
-	if a.editor.protoIndex != 1 || a.editor.engineIndex != 1 {
-		t.Fatalf("editor did not populate protoIndex or engineIndex correctly: proto=%d, engine=%d", a.editor.protoIndex, a.editor.engineIndex)
+	if a.editor.protoIndex.Peek() != 1 || a.editor.engineIndex.Peek() != 1 {
+		t.Fatalf("editor did not populate protoIndex or engineIndex correctly: proto=%d, engine=%d", a.editor.protoIndex.Peek(), a.editor.engineIndex.Peek())
 	}
 
 	// Switch to SingBox and save
-	a.editor.engineIndex = 0
+	a.editor.engineIndex.Set(0)
 	a.saveEditorService()
 	tt.Frame()
 
@@ -134,17 +134,13 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 		t.Fatalf("expected '+ HK' and '+ AI' suggestion chips, got texts: %v", tt.Texts())
 	}
 
-	// Click quick-pick suggestion chip to add tag (should not bump coarse editorRev).
-	revBefore := a.sig.editorRev.Peek()
+	// Click quick-pick suggestion chip to add tag.
 	if err := tt.Click("+ AI"); err != nil {
 		t.Fatalf("click '+ AI': %v", err)
 	}
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI"}) || !slices.Equal(a.sig.editorTags.Peek(), []string{"AI"}) {
-		t.Fatalf("expected tags [AI] after clicking suggestion, got model=%v sig=%v", a.editor.tags, a.sig.editorTags.Peek())
-	}
-	if a.sig.editorRev.Peek() != revBefore {
-		t.Fatalf("expected tag edit to update editorTags signal without bumping coarse editorRev")
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI"}) {
+		t.Fatalf("expected tags [AI] after clicking suggestion, got %v", a.editor.tags.Peek())
 	}
 	if tt.HasText("+ AI") {
 		t.Fatalf("expected '+ AI' suggestion to disappear once selected")
@@ -156,28 +152,28 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 	}
 	tt.Type("#fast,")
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI", "fast"}) {
-		t.Fatalf("expected tags [AI fast] after comma input, got %v", a.editor.tags)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI", "fast"}) {
+		t.Fatalf("expected tags [AI fast] after comma input, got %v", a.editor.tags.Peek())
 	}
 
 	tt.Type("ai，")
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI", "fast"}) {
-		t.Fatalf("expected case-insensitive duplicate 'ai' ignored, got %v", a.editor.tags)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI", "fast"}) {
+		t.Fatalf("expected case-insensitive duplicate 'ai' ignored, got %v", a.editor.tags.Peek())
 	}
 
 	tt.Type("gaming")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI", "fast", "gaming"}) {
-		t.Fatalf("expected tags [AI fast gaming] after Enter, got %v", a.editor.tags)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI", "fast", "gaming"}) {
+		t.Fatalf("expected tags [AI fast gaming] after Enter, got %v", a.editor.tags.Peek())
 	}
 
 	// Backspace on empty input removes the last chip.
 	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI", "fast"}) {
-		t.Fatalf("expected Backspace on empty input to remove last tag, got %v", a.editor.tags)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI", "fast"}) {
+		t.Fatalf("expected Backspace on empty input to remove last tag, got %v", a.editor.tags.Peek())
 	}
 
 	// Clicking '×' removes the specific tag chip.
@@ -185,8 +181,8 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 		t.Fatalf("click 'del-tag-fast': %v", err)
 	}
 	tt.Frame()
-	if !slices.Equal(a.editor.tags, []string{"AI"}) {
-		t.Fatalf("expected tags [AI] after clicking delete button, got %v", a.editor.tags)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI"}) {
+		t.Fatalf("expected tags [AI] after clicking delete button, got %v", a.editor.tags.Peek())
 	}
 
 	// Uncommitted text in the input should still be saved when submitting the form.
@@ -196,14 +192,14 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 	tt.Type("jp")
 	tt.Frame()
 
-	a.editor.name = "JP-Node"
-	a.editor.proxyInput = "https://user:pass@jp.example.com:443"
+	a.editor.name.Set("JP-Node")
+	a.editor.proxyInput.Set("https://user:pass@jp.example.com:443")
 	a.saveEditorService()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.editor.open {
-		t.Fatalf("expected editor to close after save, err=%q", a.editor.errText)
+	if a.editor.open.Peek() {
+		t.Fatalf("expected editor to close after save, err=%q", a.editor.errText.Peek())
 	}
 	var saved config.Service
 	found := false
@@ -225,8 +221,8 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 	a.openEditServiceDialog(saved)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !slices.Equal(a.editor.tags, []string{"AI", "jp"}) || a.editor.tagsQuery != "" {
-		t.Fatalf("expected edit mode tags [AI jp] and empty query, got tags=%v query=%q", a.editor.tags, a.editor.tagsQuery)
+	if !slices.Equal(a.editor.tags.Peek(), []string{"AI", "jp"}) || a.editor.tagsQuery.Peek() != "" {
+		t.Fatalf("expected edit mode tags [AI jp] and empty query, got tags=%v query=%q", a.editor.tags.Peek(), a.editor.tagsQuery.Peek())
 	}
 	if _, ok := tt.Find("del-tag-jp"); !ok {
 		t.Fatalf("expected delete chip button 'del-tag-jp' in edit mode")
@@ -544,11 +540,11 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 	}
 	tt.Frame()
 
-	if editorProtocols[a.editor.protoIndex] != config.ProtoVMess {
-		t.Fatalf("expected protoIndex to switch to VMess via UI click, got %v", editorProtocols[a.editor.protoIndex])
+	if a.editor.protocol() != config.ProtoVMess {
+		t.Fatalf("expected protoIndex to switch to VMess via UI click, got %v", a.editor.protocol())
 	}
-	if a.editor.vmessSecIndex != 0 || a.editor.fingerprint != "chrome" {
-		t.Fatalf("expected VMess default TLS with chrome fingerprint, got sec=%d fp=%q", a.editor.vmessSecIndex, a.editor.fingerprint)
+	if a.editor.vmessSecIndex.Peek() != 0 || a.editor.fingerprint.Peek() != "chrome" {
+		t.Fatalf("expected VMess default TLS with chrome fingerprint, got sec=%d fp=%q", a.editor.vmessSecIndex.Peek(), a.editor.fingerprint.Peek())
 	}
 
 	// Verify toggling engine segmented control works directly on persistent state
@@ -556,15 +552,15 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 		t.Fatalf("click Xray engine segment: %v", err)
 	}
 	tt.Frame()
-	if a.editor.engineIndex != 1 {
-		t.Fatalf("expected engineIndex=1 after clicking Xray sidecar, got %d", a.editor.engineIndex)
+	if a.editor.engineIndex.Peek() != 1 {
+		t.Fatalf("expected engineIndex=1 after clicking Xray sidecar, got %d", a.editor.engineIndex.Peek())
 	}
 	if err := tt.Click(a.catalog().EngineSingBox()); err != nil {
 		t.Fatalf("click SingBox engine segment: %v", err)
 	}
 	tt.Frame()
-	if a.editor.engineIndex != 0 {
-		t.Fatalf("expected engineIndex=0 after clicking Sing-Box, got %d", a.editor.engineIndex)
+	if a.editor.engineIndex.Peek() != 0 {
+		t.Fatalf("expected engineIndex=0 after clicking Sing-Box, got %d", a.editor.engineIndex.Peek())
 	}
 
 	// Scroll down inside the editor form so transport controls are visible in the viewport
@@ -576,12 +572,11 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 		t.Fatalf("click ws segment: %v", err)
 	}
 	tt.Frame()
-	a.editor.name = "VMess-WSS"
-	a.editor.server = "104.16.1.1"
-	a.editor.uuid = "23ad6b10-8d1a-40f7-8ad0-e3e35ff382a3"
-	a.editor.path = "/vmess"
-	a.editor.host = "cdn.example.com"
-	a.syncEditorSignals()
+	a.editor.name.Set("VMess-WSS")
+	a.editor.server.Set("104.16.1.1")
+	a.editor.uuid.Set("23ad6b10-8d1a-40f7-8ad0-e3e35ff382a3")
+	a.editor.path.Set("/vmess")
+	a.editor.host.Set("cdn.example.com")
 	tt.Frame()
 
 	if err := tt.Click(a.catalog().EditorSaveCreate()); err != nil {
@@ -591,7 +586,7 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 
 	if len(a.state.Services) != 1 {
-		t.Fatalf("expected 1 saved service, got %d (err=%q)", len(a.state.Services), a.editor.errText)
+		t.Fatalf("expected 1 saved service, got %d (err=%q)", len(a.state.Services), a.editor.errText.Peek())
 	}
 	saved := a.state.Services[0]
 	if saved.EffectiveProtocol() != config.ProtoVMess || saved.Security != "tls" || saved.Network != "ws" || saved.Host != "cdn.example.com" {
@@ -614,28 +609,28 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.editor.vmessSecIndex != 1 {
-		t.Fatalf("expected vmessSecIndex=1 for Security=none, got %d", a.editor.vmessSecIndex)
+	if a.editor.vmessSecIndex.Peek() != 1 {
+		t.Fatalf("expected vmessSecIndex=1 for Security=none, got %d", a.editor.vmessSecIndex.Peek())
 	}
-	if a.editor.fingerprint != "" {
-		t.Fatalf("expected empty fingerprint for plain VMess, got %q", a.editor.fingerprint)
+	if a.editor.fingerprint.Peek() != "" {
+		t.Fatalf("expected empty fingerprint for plain VMess, got %q", a.editor.fingerprint.Peek())
 	}
-	if a.editor.serviceName != "LegacySvc" {
-		t.Fatalf("expected legacy grpc Path to populate serviceName, got %q", a.editor.serviceName)
+	if a.editor.serviceName.Peek() != "LegacySvc" {
+		t.Fatalf("expected legacy grpc Path to populate serviceName, got %q", a.editor.serviceName.Peek())
 	}
 	// Toggling security from None -> TLS via UI must restore default chrome fingerprint
 	if err := tt.Click("TLS"); err != nil {
 		t.Fatalf("click TLS segment on plain VMess: %v", err)
 	}
 	tt.Frame()
-	if a.editor.vmessSecIndex != 0 || a.editor.fingerprint != "chrome" {
-		t.Fatalf("expected TLS switch to populate chrome fingerprint, got sec=%d fp=%q", a.editor.vmessSecIndex, a.editor.fingerprint)
+	if a.editor.vmessSecIndex.Peek() != 0 || a.editor.fingerprint.Peek() != "chrome" {
+		t.Fatalf("expected TLS switch to populate chrome fingerprint, got sec=%d fp=%q", a.editor.vmessSecIndex.Peek(), a.editor.fingerprint.Peek())
 	}
 	if err := tt.Click("None"); err != nil {
 		t.Fatalf("click None segment on VMess: %v", err)
 	}
 	tt.Frame()
-	a.editor.serviceName = "UpdatedSvc"
+	a.editor.serviceName.Set("UpdatedSvc")
 	builtLegacy, err := a.buildServiceFromEditor()
 	if err != nil {
 		t.Fatalf("buildServiceFromEditor failed: %v", err)
@@ -664,8 +659,8 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 		t.Fatalf("select VMess from VLESS xhttp: %v", err)
 	}
 	tt.Frame()
-	if a.editor.networkIndex != 0 {
-		t.Fatalf("expected networkIndex reset to 0 (tcp) when switching VLESS xhttp -> VMess, got %d", a.editor.networkIndex)
+	if a.editor.networkIndex.Peek() != 0 {
+		t.Fatalf("expected networkIndex reset to 0 (tcp) when switching VLESS xhttp -> VMess, got %d", a.editor.networkIndex.Peek())
 	}
 
 	// 4. Regression: switching from Shadowsocks to VMess must clear SS method (even if shared cipher name)
@@ -687,8 +682,8 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 		t.Fatalf("select VMess from SS: %v", err)
 	}
 	tt.Frame()
-	if a.editor.method != "" {
-		t.Fatalf("expected SS method to be cleared when switching to VMess, got %q", a.editor.method)
+	if a.editor.method.Peek() != "" {
+		t.Fatalf("expected SS method to be cleared when switching to VMess, got %q", a.editor.method.Peek())
 	}
 }
 
@@ -729,8 +724,8 @@ func TestEditor_ALPNComboboxCandidates(t *testing.T) {
 		t.Fatalf("click http/1.1 candidate: %v", err)
 	}
 	tt.Frame()
-	if a.editor.alpnInput != "http/1.1" {
-		t.Fatalf("expected alpnInput='http/1.1', got %q", a.editor.alpnInput)
+	if a.editor.alpnInput.Peek() != "http/1.1" {
+		t.Fatalf("expected alpnInput='http/1.1', got %q", a.editor.alpnInput.Peek())
 	}
 	if tt.HasText("h2, http/1.1") {
 		t.Fatalf("expected ALPN popup to close after selection, still visible: %q", tt.Texts())
@@ -745,8 +740,8 @@ func TestEditor_ALPNComboboxCandidates(t *testing.T) {
 		t.Fatalf("click auto option: %v", err)
 	}
 	tt.Frame()
-	if a.editor.alpnInput != "" {
-		t.Fatalf("expected alpnInput cleared by auto option, got %q", a.editor.alpnInput)
+	if a.editor.alpnInput.Peek() != "" {
+		t.Fatalf("expected alpnInput cleared by auto option, got %q", a.editor.alpnInput.Peek())
 	}
 
 	// 4. Blur, then click the input field itself -> opens candidates; typing filters them and preserves custom text on blur.
@@ -774,8 +769,8 @@ func TestEditor_ALPNComboboxCandidates(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if a.editor.alpnInput != "h2, custom/1" {
-		t.Fatalf("expected custom ALPN input preserved on blur, got %q", a.editor.alpnInput)
+	if a.editor.alpnInput.Peek() != "h2, custom/1" {
+		t.Fatalf("expected custom ALPN input preserved on blur, got %q", a.editor.alpnInput.Peek())
 	}
 
 	built, err := a.buildServiceFromEditor()
@@ -809,8 +804,8 @@ func TestEditor_VMessCipherSelectionAndSave(t *testing.T) {
 	a.openEditServiceDialog(vmessSvc)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if a.editor.vmessMethod != "auto" {
-		t.Fatalf("expected default vmessMethod='auto', got %q", a.editor.vmessMethod)
+	if a.editor.vmessMethod.Peek() != "auto" {
+		t.Fatalf("expected default vmessMethod='auto', got %q", a.editor.vmessMethod.Peek())
 	}
 
 	// 2. Selecting "aes-128-gcm" from the UI dropdown updates vmessMethod and persists on save
@@ -822,8 +817,8 @@ func TestEditor_VMessCipherSelectionAndSave(t *testing.T) {
 		t.Fatalf("select aes-128-gcm cipher: %v", err)
 	}
 	tt.Frame()
-	if a.editor.vmessMethod != "aes-128-gcm" {
-		t.Fatalf("expected vmessMethod='aes-128-gcm', got %q", a.editor.vmessMethod)
+	if a.editor.vmessMethod.Peek() != "aes-128-gcm" {
+		t.Fatalf("expected vmessMethod='aes-128-gcm', got %q", a.editor.vmessMethod.Peek())
 	}
 
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
@@ -844,8 +839,8 @@ func TestEditor_VMessCipherSelectionAndSave(t *testing.T) {
 	// 3. Re-opening saved node preserves the selected cipher in UI state
 	a.openEditServiceDialog(saved)
 	tt.Frame()
-	if a.editor.vmessMethod != "aes-128-gcm" {
-		t.Fatalf("expected reopened vmessMethod='aes-128-gcm', got %q", a.editor.vmessMethod)
+	if a.editor.vmessMethod.Peek() != "aes-128-gcm" {
+		t.Fatalf("expected reopened vmessMethod='aes-128-gcm', got %q", a.editor.vmessMethod.Peek())
 	}
 
 	// 4. Regression: editing sing-box outbound fields (Method/Host/Path/SNI/ServerPort) must change
@@ -904,8 +899,8 @@ func TestEditor_FingerprintComboboxCandidates(t *testing.T) {
 		t.Fatalf("click firefox candidate: %v", err)
 	}
 	tt.Frame()
-	if a.editor.fingerprint != "firefox" {
-		t.Fatalf("expected fingerprint='firefox', got %q", a.editor.fingerprint)
+	if a.editor.fingerprint.Peek() != "firefox" {
+		t.Fatalf("expected fingerprint='firefox', got %q", a.editor.fingerprint.Peek())
 	}
 	if tt.HasText("safari") {
 		t.Fatalf("expected fingerprint popup to close after selection, still visible: %q", tt.Texts())
@@ -921,8 +916,8 @@ func TestEditor_FingerprintComboboxCandidates(t *testing.T) {
 
 	a.openEditServiceDialog(a.state.Services[0])
 	tt.Frame()
-	if a.editor.fingerprint != "firefox" {
-		t.Fatalf("expected reopened Fingerprint='firefox', got %q", a.editor.fingerprint)
+	if a.editor.fingerprint.Peek() != "firefox" {
+		t.Fatalf("expected reopened Fingerprint='firefox', got %q", a.editor.fingerprint.Peek())
 	}
 }
 
@@ -971,8 +966,8 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	tt.Type("50")
 	tt.Frame()
 
-	if a.editor.upMbps != "50" || a.editor.downMbps != "200" {
-		t.Fatalf("expected editor upMbps='50' downMbps='200', got upMbps=%q downMbps=%q", a.editor.upMbps, a.editor.downMbps)
+	if a.editor.upMbps.Peek() != "50" || a.editor.downMbps.Peek() != "200" {
+		t.Fatalf("expected editor upMbps='50' downMbps='200', got upMbps=%q downMbps=%q", a.editor.upMbps.Peek(), a.editor.downMbps.Peek())
 	}
 
 	// Switch to Preview tab and verify Sing-Box JSON includes up_mbps and down_mbps.
@@ -989,13 +984,12 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 		t.Fatalf("click Basic tab: %v", err)
 	}
 	tt.Frame()
-	a.editor.upMbps = "abc"
-	a.syncEditorSignals()
+	a.editor.upMbps.Set("abc")
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
 		t.Fatalf("click Save Edit with invalid up_mbps: %v", err)
 	}
 	tt.Frame()
-	if !a.editor.open || a.editor.errText == "" {
+	if !a.editor.open.Peek() || a.editor.errText.Peek() == "" {
 		t.Fatalf("expected invalid up_mbps to keep editor open with error banner")
 	}
 	if a.state.Services[0].UpMbps != 0 {
@@ -1003,15 +997,14 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	}
 
 	// Fix up_mbps and save cleanly.
-	a.editor.upMbps = "50"
-	a.syncEditorSignals()
+	a.editor.upMbps.Set("50")
 	sigBefore := a.gatewayConfigSignature()
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
 		t.Fatalf("click Save Edit: %v", err)
 	}
 	tt.Frame()
-	if a.editor.open {
-		t.Fatalf("expected valid edit to close editor, errText=%q", a.editor.errText)
+	if a.editor.open.Peek() {
+		t.Fatalf("expected valid edit to close editor, errText=%q", a.editor.errText.Peek())
 	}
 	saved := a.state.Services[0]
 	if saved.UpMbps != 50 || saved.DownMbps != 200 {
@@ -1024,7 +1017,7 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	// Re-open saved node and verify values populate back into editor fields.
 	a.openEditServiceDialog(saved)
 	tt.Frame()
-	if a.editor.upMbps != "50" || a.editor.downMbps != "200" {
-		t.Fatalf("expected reopened editor upMbps='50' downMbps='200', got upMbps=%q downMbps=%q", a.editor.upMbps, a.editor.downMbps)
+	if a.editor.upMbps.Peek() != "50" || a.editor.downMbps.Peek() != "200" {
+		t.Fatalf("expected reopened editor upMbps='50' downMbps='200', got upMbps=%q downMbps=%q", a.editor.upMbps.Peek(), a.editor.downMbps.Peek())
 	}
 }

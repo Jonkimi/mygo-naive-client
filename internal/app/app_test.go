@@ -4863,8 +4863,8 @@ func TestWindowActionShortcuts(t *testing.T) {
 	// Cmd/Ctrl+N opens the new node editor drawer.
 	tt.Key(ui.Cmd, ui.KeyN)
 	tt.Advance(300 * time.Millisecond)
-	if !a.editor.open || !a.editor.isNew {
-		t.Fatalf("expected Cmd/Ctrl+N to open new node editor, got open=%v isNew=%v", a.editor.open, a.editor.isNew)
+	if !a.editor.open.Peek() || !a.editor.meta.Peek().IsNew {
+		t.Fatalf("expected Cmd/Ctrl+N to open new node editor, got open=%v isNew=%v", a.editor.open.Peek(), a.editor.meta.Peek().IsNew)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)

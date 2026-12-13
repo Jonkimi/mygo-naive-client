@@ -762,8 +762,8 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("click NewNode CTA: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if !a.editor.open || !a.editor.isNew || a.editor.returnToDrawer {
-		t.Fatalf("unexpected create drawer state: open=%v isNew=%v returnToDrawer=%v", a.editor.open, a.editor.isNew, a.editor.returnToDrawer)
+	if !a.editor.open.Peek() || !a.editor.meta.Peek().IsNew || a.editor.meta.Peek().ReturnToDrawer {
+		t.Fatalf("unexpected create drawer state: open=%v isNew=%v returnToDrawer=%v", a.editor.open.Peek(), a.editor.meta.Peek().IsNew, a.editor.meta.Peek().ReturnToDrawer)
 	}
 	if !tt.HasText(cat.NewNodeTitle()) || !tt.HasText(cat.EditorSaveCreate()) {
 		t.Fatalf("expected Create drawer title %q and CTA %q, got texts: %v", cat.NewNodeTitle(), cat.EditorSaveCreate(), tt.Texts())
@@ -788,7 +788,7 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
-	if a.editor.open {
+	if a.editor.open.Peek() {
 		t.Fatalf("expected Esc to close editor drawer")
 	}
 
@@ -800,18 +800,18 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("click Edit in details drawer: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if !a.editor.open || !a.editor.returnToDrawer || a.activeNodeDrawerID != "" {
+	if !a.editor.open.Peek() || !a.editor.meta.Peek().ReturnToDrawer || a.activeNodeDrawerID != "" {
 		t.Fatalf("expected transition from details to edit drawer with returnToDrawer=true, got editor.open=%v returnToDrawer=%v drawerID=%q",
-			a.editor.open, a.editor.returnToDrawer, a.activeNodeDrawerID)
+			a.editor.open.Peek(), a.editor.meta.Peek().ReturnToDrawer, a.activeNodeDrawerID)
 	}
-	a.editor.name = "HK-TempUnsaved"
+	a.editor.name.Set("HK-TempUnsaved")
 	if err := tt.Click(cat.EditorBackToDetails()); err != nil {
 		t.Fatalf("click Back to Details: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.editor.open || a.activeNodeDrawerID != svc.ID {
+	if a.editor.open.Peek() || a.activeNodeDrawerID != svc.ID {
 		t.Fatalf("expected Back to Details to close editor and restore details drawer %q, got open=%v drawerID=%q",
-			svc.ID, a.editor.open, a.activeNodeDrawerID)
+			svc.ID, a.editor.open.Peek(), a.activeNodeDrawerID)
 	}
 	if a.state.Services[0].Name != "HK-Original" {
 		t.Fatalf("expected Back to Details to leave saved service unchanged, got %q", a.state.Services[0].Name)
@@ -825,17 +825,17 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("toggle AutoStart switch in Group A card: %v", err)
 	}
 	tt.Frame()
-	if !a.editor.autoStart {
+	if !a.editor.autoStart.Peek() {
 		t.Fatalf("expected editor.autoStart=true after clicking AutoStart row in Group A")
 	}
-	a.editor.name = "HK-Updated"
+	a.editor.name.Set("HK-Updated")
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
 		t.Fatalf("click Save Edit: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.editor.open || a.activeNodeDrawerID != svc.ID {
+	if a.editor.open.Peek() || a.activeNodeDrawerID != svc.ID {
 		t.Fatalf("expected saving edit opened from details drawer to return to details drawer %q, got open=%v drawerID=%q",
-			svc.ID, a.editor.open, a.activeNodeDrawerID)
+			svc.ID, a.editor.open.Peek(), a.activeNodeDrawerID)
 	}
 	if a.state.Services[0].Name != "HK-Updated" || !a.state.Services[0].AutoStart {
 		t.Fatalf("expected saved service updated with Name='HK-Updated' AutoStart=true, got %+v", a.state.Services[0])
@@ -855,9 +855,9 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("click Cancel in editor drawer: %v", err)
 	}
 	tt.Advance(400 * time.Millisecond)
-	if a.editor.open || a.activeNodeDrawerID != "" {
+	if a.editor.open.Peek() || a.activeNodeDrawerID != "" {
 		t.Fatalf("expected Cancel to close editor and not reopen details drawer, got open=%v drawerID=%q",
-			a.editor.open, a.activeNodeDrawerID)
+			a.editor.open.Peek(), a.activeNodeDrawerID)
 	}
 	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected settled node list after closing editor drawer to have FramePending=false")

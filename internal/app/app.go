@@ -269,7 +269,7 @@ type app struct {
 	batchCancel  context.CancelFunc
 	batchRunID   uint64
 
-	editor     editorForm
+	editor     *editorState
 	importDlg  importDialogState
 	deleteDlg  deleteDialogState
 	ruleEditor *ruleEditorState
@@ -544,6 +544,7 @@ func newApp(dataDir string) *app {
 		router:                 routing.NewRouter(st.RoutingRules, st.RoutingFinal),
 		blocker:                blk,
 		tailnetMgr:             tnMgr,
+		editor:                 newEditorState(),
 		ruleEditor:             newRuleEditorState(),
 		quitCh:                 make(chan struct{}),
 	}

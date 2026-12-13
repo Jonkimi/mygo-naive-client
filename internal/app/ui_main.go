@@ -788,7 +788,7 @@ func (a *app) renderServiceList() {
 }
 
 func (a *app) hasNodeListOverlayOpen() bool {
-	return a.editor.open || a.importDlg.open || a.deleteDlg.open ||
+	return a.editor.open.Peek() || a.importDlg.open || a.deleteDlg.open ||
 		a.activeNodeDrawerID != "" || a.activeLogDrawerID != "" || a.activeRuleDrawerID != ""
 }
 

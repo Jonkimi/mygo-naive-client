@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -17,32 +16,6 @@ import (
 	"naive-client/locales"
 )
 
-var editorProtocols = []config.Protocol{
-	config.ProtoNaive,
-	config.ProtoVLESS,
-	config.ProtoVMess,
-	config.ProtoTrojan,
-	config.ProtoShadowsocks,
-	config.ProtoHysteria2,
-	config.ProtoTUIC,
-	config.ProtoSOCKS5,
-	config.ProtoHTTP,
-	config.ProtoWARP,
-}
-
-var editorProtocolNames = []string{
-	"NaiveProxy",
-	"VLESS",
-	"VMess",
-	"Trojan",
-	"Shadowsocks",
-	"Hysteria2",
-	"TUIC",
-	"SOCKS5 (External)",
-	"HTTP (External)",
-	"Cloudflare WARP (Direct)",
-}
-
 var vmessCipherOptions = []string{
 	"auto",
 	"aes-128-gcm",
@@ -50,153 +23,6 @@ var vmessCipherOptions = []string{
 	"zero",
 	"none",
 	"aes-128-cfb",
-}
-
-type editorForm struct {
-	open           bool
-	isNew          bool
-	returnToDrawer bool
-	tab            int
-	scroll         *ui.ScrollState
-	errText        string
-	svcID          string
-	name           string
-	autoStart      bool
-	tags           []string
-	tagsQuery      string
-
-	// Protocol & Execution Engine
-	protoIndex  int
-	protoName   string
-	engineIndex int // 0: Sing-Box, 1: Sidecar
-
-	// Sidecar Loopback
-	autoLoopback bool
-	listenInput  string
-
-	// NaiveProxy
-	proxyInput     string
-	concurrencyStr string
-	noPostQuantum  bool
-
-	// Multi-protocol (VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC)
-	server        string
-	serverPort    string
-	uuid          string
-	password      string
-	securityIndex int // 0: tls, 1: reality, 2: none
-	vmessSecIndex int // 0: tls, 1: none
-	sni           string
-	alpnInput     string
-	fingerprint   string
-	publicKey     string
-	shortID       string
-	spiderX       string
-	flowIndex     int // 0: xtls-rprx-vision, 1: none
-	networkIndex  int // 0: tcp, 1: ws, 2: grpc, 3: xhttp
-	path          string
-	host          string
-	serviceName   string
-	method        string
-	vmessMethod   string
-	congestionCtl string
-	upMbps        string
-	downMbps      string
-	zeroRTT       bool
-
-	// External SOCKS5 / HTTP
-	externalURI string
-
-	// Cloudflare WARP
-	enableWARP         bool
-	warpModeIndex      int // 0: MASQUE, 1: WireGuard
-	warpMasquePreferH2 bool
-	warpEndpoint       string
-	warpPrivateKey     string
-	warpIPv4           string
-	warpIPv6           string
-
-	ipv6ModeIndex int // 0: Auto, 1: Supported, 2: Unsupported
-	udpModeIndex  int // 0: Auto, 1: Supported, 2: Unsupported
-
-	// Advanced Naive fields
-	tunnelTimeout string
-	idleTimeout   string
-	extraHeaders  string
-	hostRules     string
-	resolverRange string
-	enableLog     bool
-	logFile       string
-	logNetLog     string
-	sslKeyLogFile string
-	extraJSON     string
-}
-
-func (a *app) syncEditorSignals() {
-	if a.sig.editorOpen == nil {
-		return
-	}
-	a.sig.editorOpen.Set(a.editor.open)
-	a.sig.editorErr.Set(a.editor.errText)
-	a.sig.editorTab.Set(a.editor.tab)
-	a.sig.editorName.Set(a.editor.name)
-	a.sig.editorTags.Set(slices.Clone(a.editor.tags))
-	a.sig.editorTagsQuery.Set(a.editor.tagsQuery)
-	a.sig.editorAutoStart.Set(a.editor.autoStart)
-	if a.editor.protoIndex >= 0 && a.editor.protoIndex < len(editorProtocolNames) {
-		a.editor.protoName = editorProtocolNames[a.editor.protoIndex]
-	}
-	a.sig.editorProtoName.Set(a.editor.protoName)
-	a.sig.editorEngineIdx.Set(a.editor.engineIndex)
-	a.sig.editorAutoLoopback.Set(a.editor.autoLoopback)
-	a.sig.editorListen.Set(a.editor.listenInput)
-	a.sig.editorProxy.Set(a.editor.proxyInput)
-	a.sig.editorConcurrency.Set(a.editor.concurrencyStr)
-	a.sig.editorNoPQ.Set(a.editor.noPostQuantum)
-	a.sig.editorServer.Set(a.editor.server)
-	a.sig.editorServerPort.Set(a.editor.serverPort)
-	a.sig.editorUUID.Set(a.editor.uuid)
-	a.sig.editorPassword.Set(a.editor.password)
-	a.sig.editorSecIdx.Set(a.editor.securityIndex)
-	a.sig.editorVMessSecIdx.Set(a.editor.vmessSecIndex)
-	a.sig.editorSNI.Set(a.editor.sni)
-	a.sig.editorALPN.Set(a.editor.alpnInput)
-	a.sig.editorFingerprint.Set(a.editor.fingerprint)
-	a.sig.editorPublicKey.Set(a.editor.publicKey)
-	a.sig.editorShortID.Set(a.editor.shortID)
-	a.sig.editorSpiderX.Set(a.editor.spiderX)
-	a.sig.editorFlowIdx.Set(a.editor.flowIndex)
-	a.sig.editorNetIdx.Set(a.editor.networkIndex)
-	a.sig.editorPath.Set(a.editor.path)
-	a.sig.editorHost.Set(a.editor.host)
-	a.sig.editorServiceName.Set(a.editor.serviceName)
-	a.sig.editorMethod.Set(a.editor.method)
-	a.sig.editorVMessMethod.Set(a.editor.vmessMethod)
-	a.sig.editorCongestionCtl.Set(a.editor.congestionCtl)
-	a.sig.editorUpMbps.Set(a.editor.upMbps)
-	a.sig.editorDownMbps.Set(a.editor.downMbps)
-	a.sig.editorZeroRTT.Set(a.editor.zeroRTT)
-	a.sig.editorExternalURI.Set(a.editor.externalURI)
-	a.sig.editorEnableWARP.Set(a.editor.enableWARP)
-	a.sig.editorWarpModeIdx.Set(a.editor.warpModeIndex)
-	a.sig.editorWarpMasqueH2.Set(a.editor.warpMasquePreferH2)
-	a.sig.editorWarpEndpoint.Set(a.editor.warpEndpoint)
-	a.sig.editorWarpPrivKey.Set(a.editor.warpPrivateKey)
-	a.sig.editorWarpIPv4.Set(a.editor.warpIPv4)
-	a.sig.editorWarpIPv6.Set(a.editor.warpIPv6)
-	a.sig.editorIPv6ModeIdx.Set(a.editor.ipv6ModeIndex)
-	a.sig.editorUDPModeIdx.Set(a.editor.udpModeIndex)
-	a.sig.editorTunnelTimeout.Set(a.editor.tunnelTimeout)
-	a.sig.editorIdleTimeout.Set(a.editor.idleTimeout)
-	a.sig.editorExtraHeaders.Set(a.editor.extraHeaders)
-	a.sig.editorHostRules.Set(a.editor.hostRules)
-	a.sig.editorResolverRange.Set(a.editor.resolverRange)
-	a.sig.editorEnableLog.Set(a.editor.enableLog)
-	a.sig.editorLogFile.Set(a.editor.logFile)
-	a.sig.editorLogNetLog.Set(a.editor.logNetLog)
-	a.sig.editorSSLKeyLog.Set(a.editor.sslKeyLogFile)
-	a.sig.editorExtraJSON.Set(a.editor.extraJSON)
-	bumpRev(a.sig.editorRev)
 }
 
 func (a *app) clearActiveOverlaysForEditor() {
@@ -226,14 +52,11 @@ func (a *app) openEditServiceFromDrawer(svc config.Service) {
 }
 
 func (a *app) dismissEditorDrawer(returnToDetails bool) {
-	targetID := a.editor.svcID
-	goBack := returnToDetails && a.editor.returnToDrawer && !a.editor.isNew && targetID != ""
-	a.editor.open = false
-	a.editor.errText = ""
-	a.editor.returnToDrawer = false
-	a.syncEditorSignals()
+	m := a.editor.meta.Peek()
+	goBack := returnToDetails && m.ReturnToDrawer && !m.IsNew && m.SvcID != ""
+	a.editor.close()
 	if goBack {
-		a.setActiveNodeDrawerID(targetID)
+		a.setActiveNodeDrawerID(m.SvcID)
 	}
 }
 
@@ -402,166 +225,154 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		addTag(&editorTags, t)
 	}
 
-	a.editor = editorForm{
-		open:               true,
-		isNew:              isNew,
-		returnToDrawer:     returnToDrawer,
-		tab:                0,
-		scroll:             ui.NewScrollState(),
-		svcID:              svc.ID,
-		name:               svc.Name,
-		autoStart:          svc.AutoStart,
-		tags:               editorTags,
-		tagsQuery:          "",
-		protoIndex:         protoIdx,
-		protoName:          editorProtocolNames[protoIdx],
-		engineIndex:        engineIdx,
-		autoLoopback:       autoLoop,
-		listenInput:        listens,
-		proxyInput:         proxies,
-		server:             svc.Server,
-		serverPort:         serverPortStr,
-		uuid:               svc.UUID,
-		password:           svc.Password,
-		securityIndex:      secIdx,
-		vmessSecIndex:      vmessSecIdx,
-		sni:                svc.SNI,
-		alpnInput:          strings.Join(svc.ALPN, ", "),
-		fingerprint:        fingerprint,
-		publicKey:          svc.PublicKey,
-		shortID:            svc.ShortID,
-		spiderX:            svc.SpiderX,
-		flowIndex:          flowIdx,
-		networkIndex:       netIdx,
-		path:               svc.Path,
-		host:               svc.Host,
-		serviceName:        serviceName,
-		method:             method,
-		vmessMethod:        vmessMethod,
-		congestionCtl:      congestion,
-		upMbps:             upMbps,
-		downMbps:           downMbps,
-		zeroRTT:            svc.ZeroRTTHandshake,
-		externalURI:        svc.ExternalURI,
-		enableWARP:         svc.EnableWARP,
-		warpModeIndex:      warpModeIdx,
-		warpMasquePreferH2: warpMasquePreferH2,
-		warpEndpoint:       warpEndpoint,
-		warpPrivateKey:     warpPrivKey,
-		warpIPv4:           warpIPv4,
-		warpIPv6:           warpIPv6,
-		ipv6ModeIndex:      ipv6ModeIdx,
-		udpModeIndex:       udpModeIdx,
-		concurrencyStr:     conc,
-		tunnelTimeout:      tunnel,
-		idleTimeout:        idle,
-		extraHeaders:       strings.ReplaceAll(svc.ExtraHeaders, "\r\n", "\n"),
-		hostRules:          svc.HostResolverRules,
-		resolverRange:      svc.ResolverRange,
-		enableLog:          svc.EnableLog,
-		logFile:            svc.LogFile,
-		logNetLog:          svc.LogNetLog,
-		sslKeyLogFile:      svc.SSLKeyLogFile,
-		noPostQuantum:      svc.NoPostQuantum,
-		extraJSON:          svc.ExtraJSON,
-	}
-	a.syncEditorSignals()
-}
-
-func (a *app) editorIPv6Mode() string {
-	switch a.editor.ipv6ModeIndex {
-	case 1:
-		return config.IPv6ModeSupported
-	case 2:
-		return config.IPv6ModeUnsupported
-	default:
-		return config.IPv6ModeAuto
-	}
-}
-
-func (a *app) editorUDPMode() string {
-	switch a.editor.udpModeIndex {
-	case 1:
-		return config.UDPModeSupported
-	case 2:
-		return config.UDPModeUnsupported
-	default:
-		return config.UDPModeAuto
-	}
+	a.editor.load(editorSeed{
+		Meta: editorMeta{
+			IsNew:          isNew,
+			ReturnToDrawer: returnToDrawer,
+			SvcID:          svc.ID,
+		},
+		Tab:                0,
+		Name:               svc.Name,
+		AutoStart:          svc.AutoStart,
+		Tags:               editorTags,
+		ProtoIndex:         protoIdx,
+		EngineIndex:        engineIdx,
+		AutoLoopback:       autoLoop,
+		ListenInput:        listens,
+		ProxyInput:         proxies,
+		Server:             svc.Server,
+		ServerPort:         serverPortStr,
+		UUID:               svc.UUID,
+		Password:           svc.Password,
+		SecurityIndex:      secIdx,
+		VMessSecIndex:      vmessSecIdx,
+		SNI:                svc.SNI,
+		ALPNInput:          strings.Join(svc.ALPN, ", "),
+		Fingerprint:        fingerprint,
+		PublicKey:          svc.PublicKey,
+		ShortID:            svc.ShortID,
+		SpiderX:            svc.SpiderX,
+		FlowIndex:          flowIdx,
+		NetworkIndex:       netIdx,
+		Path:               svc.Path,
+		Host:               svc.Host,
+		ServiceName:        serviceName,
+		Method:             method,
+		VMessMethod:        vmessMethod,
+		CongestionCtl:      congestion,
+		UpMbps:             upMbps,
+		DownMbps:           downMbps,
+		ZeroRTT:            svc.ZeroRTTHandshake,
+		ExternalURI:        svc.ExternalURI,
+		EnableWARP:         svc.EnableWARP,
+		WarpModeIndex:      warpModeIdx,
+		WarpMasquePreferH2: warpMasquePreferH2,
+		WarpEndpoint:       warpEndpoint,
+		WarpPrivateKey:     warpPrivKey,
+		WarpIPv4:           warpIPv4,
+		WarpIPv6:           warpIPv6,
+		IPv6ModeIndex:      ipv6ModeIdx,
+		UDPModeIndex:       udpModeIdx,
+		ConcurrencyStr:     conc,
+		TunnelTimeout:      tunnel,
+		IdleTimeout:        idle,
+		ExtraHeaders:       strings.ReplaceAll(svc.ExtraHeaders, "\r\n", "\n"),
+		HostRules:          svc.HostResolverRules,
+		ResolverRange:      svc.ResolverRange,
+		EnableLog:          svc.EnableLog,
+		LogFile:            svc.LogFile,
+		LogNetLog:          svc.LogNetLog,
+		SSLKeyLogFile:      svc.SSLKeyLogFile,
+		NoPostQuantum:      svc.NoPostQuantum,
+		ExtraJSON:          svc.ExtraJSON,
+	})
 }
 
 func (a *app) buildServiceFromEditor() (config.Service, error) {
-	proto := editorProtocols[a.editor.protoIndex]
+	return a.buildServiceFromEditorWith(false)
+}
+
+func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
+	ed := a.editor
+	meta := readEditorSignal(ed.meta, tracked)
+	proto := protocolAtIndex(readEditorSignal(ed.protoIndex, tracked))
 	var tags []string
-	for _, t := range a.editor.tags {
+	for _, t := range readEditorSignal(ed.tags, tracked) {
 		addTag(&tags, t)
 	}
-	if q := strings.TrimSpace(a.editor.tagsQuery); q != "" {
+	if q := strings.TrimSpace(readEditorSignal(ed.tagsQuery, tracked)); q != "" {
 		for _, pt := range parseCommaOrLines(q) {
 			addTag(&tags, pt)
 		}
 	}
 
 	engine := config.EngineSingBox
-	if proto == config.ProtoNaive || a.editor.engineIndex == 1 {
+	if proto == config.ProtoNaive || readEditorSignal(ed.engineIndex, tracked) == 1 {
 		engine = config.EngineSidecar
 	}
 
 	var listens []string
+	listenInput := readEditorSignal(ed.listenInput, tracked)
+	autoLoopback := readEditorSignal(ed.autoLoopback, tracked)
 	if engine == config.EngineSidecar {
-		if a.editor.autoLoopback {
+		if autoLoopback {
 			listens = []string{"socks://127.0.0.1:0"}
 		} else {
-			listens = splitMultiValues(a.editor.listenInput)
+			listens = splitMultiValues(listenInput)
 		}
-	} else if strings.TrimSpace(a.editor.listenInput) != "" && !a.editor.autoLoopback {
-		listens = splitMultiValues(a.editor.listenInput)
+	} else if strings.TrimSpace(listenInput) != "" && !autoLoopback {
+		listens = splitMultiValues(listenInput)
 	}
 
 	attachWARP := func(svc *config.Service) {
-		if a.editor.enableWARP {
+		if readEditorSignal(ed.enableWARP, tracked) {
 			transport := config.WarpTransportWireGuard
-			preferH2 := a.editor.warpMasquePreferH2
+			preferH2 := readEditorSignal(ed.warpMasquePreferH2, tracked)
 			if svc.IsTCPOnlyProxy() {
 				transport = config.WarpTransportMasque
 				preferH2 = true
-			} else if a.editor.warpModeIndex == 0 {
+			} else if readEditorSignal(ed.warpModeIndex, tracked) == 0 {
 				transport = config.WarpTransportMasque
 			}
 			svc.EnableWARP = true
 			svc.WARPConfig = &config.WarpNodeConfig{
 				Transport:      transport,
 				MasquePreferH2: &preferH2,
-				Endpoint:       strings.TrimSpace(a.editor.warpEndpoint),
-				PrivateKey:     strings.TrimSpace(a.editor.warpPrivateKey),
-				AddressIPv4:    strings.TrimSpace(a.editor.warpIPv4),
-				AddressIPv6:    strings.TrimSpace(a.editor.warpIPv6),
+				Endpoint:       strings.TrimSpace(readEditorSignal(ed.warpEndpoint, tracked)),
+				PrivateKey:     strings.TrimSpace(readEditorSignal(ed.warpPrivateKey, tracked)),
+				AddressIPv4:    strings.TrimSpace(readEditorSignal(ed.warpIPv4, tracked)),
+				AddressIPv6:    strings.TrimSpace(readEditorSignal(ed.warpIPv6, tracked)),
 			}
 		}
 	}
 
+	name := strings.TrimSpace(readEditorSignal(ed.name, tracked))
+	autoStart := readEditorSignal(ed.autoStart, tracked)
+	ipv6Mode := ed.ipv6Mode(tracked)
+	udpMode := ed.udpMode(tracked)
+
 	if proto == config.ProtoWARP {
 		transport := config.WarpTransportMasque
-		if a.editor.warpModeIndex == 1 {
+		if readEditorSignal(ed.warpModeIndex, tracked) == 1 {
 			transport = config.WarpTransportWireGuard
 		}
-		preferH2 := a.editor.warpMasquePreferH2
+		preferH2 := readEditorSignal(ed.warpMasquePreferH2, tracked)
 		svc := config.Service{
-			ID:        a.editor.svcID,
-			Name:      strings.TrimSpace(a.editor.name),
-			AutoStart: a.editor.autoStart,
+			ID:        meta.SvcID,
+			Name:      name,
+			AutoStart: autoStart,
 			Protocol:  config.ProtoWARP,
 			Engine:    config.EngineSingBox,
 			Tags:      tags,
-			IPv6Mode:  a.editorIPv6Mode(),
-			UDPMode:   a.editorUDPMode(),
+			IPv6Mode:  ipv6Mode,
+			UDPMode:   udpMode,
 			WARPConfig: &config.WarpNodeConfig{
 				Transport:      transport,
 				MasquePreferH2: &preferH2,
-				Endpoint:       strings.TrimSpace(a.editor.warpEndpoint),
-				PrivateKey:     strings.TrimSpace(a.editor.warpPrivateKey),
-				AddressIPv4:    strings.TrimSpace(a.editor.warpIPv4),
-				AddressIPv6:    strings.TrimSpace(a.editor.warpIPv6),
+				Endpoint:       strings.TrimSpace(readEditorSignal(ed.warpEndpoint, tracked)),
+				PrivateKey:     strings.TrimSpace(readEditorSignal(ed.warpPrivateKey, tracked)),
+				AddressIPv4:    strings.TrimSpace(readEditorSignal(ed.warpIPv4, tracked)),
+				AddressIPv6:    strings.TrimSpace(readEditorSignal(ed.warpIPv6, tracked)),
 			},
 		}
 		if err := svc.Validate(); err != nil {
@@ -572,16 +383,16 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 
 	if proto == config.ProtoSOCKS5 || proto == config.ProtoHTTP {
 		svc := config.Service{
-			ID:          a.editor.svcID,
-			Name:        strings.TrimSpace(a.editor.name),
-			AutoStart:   a.editor.autoStart,
+			ID:          meta.SvcID,
+			Name:        name,
+			AutoStart:   autoStart,
 			Kind:        config.KindExternalProxy,
 			Protocol:    proto,
 			Engine:      config.EngineSingBox,
 			Tags:        tags,
-			ExternalURI: strings.TrimSpace(a.editor.externalURI),
-			IPv6Mode:    a.editorIPv6Mode(),
-			UDPMode:     a.editorUDPMode(),
+			ExternalURI: strings.TrimSpace(readEditorSignal(ed.externalURI, tracked)),
+			IPv6Mode:    ipv6Mode,
+			UDPMode:     udpMode,
 		}
 		attachWARP(&svc)
 		if err := svc.Validate(); err != nil {
@@ -592,38 +403,38 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 
 	if proto == config.ProtoNaive {
 		svc := config.Service{
-			ID:                a.editor.svcID,
-			Name:              strings.TrimSpace(a.editor.name),
-			AutoStart:         a.editor.autoStart,
+			ID:                meta.SvcID,
+			Name:              name,
+			AutoStart:         autoStart,
 			Kind:              config.KindManagedNaive,
 			Protocol:          config.ProtoNaive,
 			Engine:            engine,
 			Tags:              tags,
 			Listens:           listens,
-			Proxies:           splitLinesNonEmpty(a.editor.proxyInput),
-			ExtraHeaders:      strings.TrimSpace(a.editor.extraHeaders),
-			HostResolverRules: strings.TrimSpace(a.editor.hostRules),
-			ResolverRange:     strings.TrimSpace(a.editor.resolverRange),
-			EnableLog:         a.editor.enableLog,
-			LogFile:           strings.TrimSpace(a.editor.logFile),
-			LogNetLog:         strings.TrimSpace(a.editor.logNetLog),
-			SSLKeyLogFile:     strings.TrimSpace(a.editor.sslKeyLogFile),
-			NoPostQuantum:     a.editor.noPostQuantum,
-			ExtraJSON:         strings.TrimSpace(a.editor.extraJSON),
-			IPv6Mode:          a.editorIPv6Mode(),
-			UDPMode:           a.editorUDPMode(),
+			Proxies:           splitLinesNonEmpty(readEditorSignal(ed.proxyInput, tracked)),
+			ExtraHeaders:      strings.TrimSpace(readEditorSignal(ed.extraHeaders, tracked)),
+			HostResolverRules: strings.TrimSpace(readEditorSignal(ed.hostRules, tracked)),
+			ResolverRange:     strings.TrimSpace(readEditorSignal(ed.resolverRange, tracked)),
+			EnableLog:         readEditorSignal(ed.enableLog, tracked),
+			LogFile:           strings.TrimSpace(readEditorSignal(ed.logFile, tracked)),
+			LogNetLog:         strings.TrimSpace(readEditorSignal(ed.logNetLog, tracked)),
+			SSLKeyLogFile:     strings.TrimSpace(readEditorSignal(ed.sslKeyLogFile, tracked)),
+			NoPostQuantum:     readEditorSignal(ed.noPostQuantum, tracked),
+			ExtraJSON:         strings.TrimSpace(readEditorSignal(ed.extraJSON, tracked)),
+			IPv6Mode:          ipv6Mode,
+			UDPMode:           udpMode,
 		}
-		if raw := strings.TrimSpace(a.editor.concurrencyStr); raw != "" {
+		if raw := strings.TrimSpace(readEditorSignal(ed.concurrencyStr, tracked)); raw != "" {
 			if v, err := strconv.Atoi(raw); err == nil {
 				svc.InsecureConcurrency = v
 			}
 		}
-		if raw := strings.TrimSpace(a.editor.tunnelTimeout); raw != "" {
+		if raw := strings.TrimSpace(readEditorSignal(ed.tunnelTimeout, tracked)); raw != "" {
 			if v, err := strconv.Atoi(raw); err == nil {
 				svc.TunnelTimeout = v
 			}
 		}
-		if raw := strings.TrimSpace(a.editor.idleTimeout); raw != "" {
+		if raw := strings.TrimSpace(readEditorSignal(ed.idleTimeout, tracked)); raw != "" {
 			if v, err := strconv.Atoi(raw); err == nil {
 				svc.IdleTimeout = v
 			}
@@ -637,21 +448,21 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 
 	// Multi-protocol (VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC)
 	port := 443
-	if pStr := strings.TrimSpace(a.editor.serverPort); pStr != "" {
+	if pStr := strings.TrimSpace(readEditorSignal(ed.serverPort, tracked)); pStr != "" {
 		if p, err := strconv.Atoi(pStr); err == nil && p > 0 && p <= 65535 {
 			port = p
 		}
 	}
 
 	sec := "tls"
-	switch a.editor.securityIndex {
+	switch readEditorSignal(ed.securityIndex, tracked) {
 	case 1:
 		sec = "reality"
 	case 2:
 		sec = "none"
 	}
 	if proto == config.ProtoVMess {
-		if a.editor.vmessSecIndex == 1 {
+		if readEditorSignal(ed.vmessSecIndex, tracked) == 1 {
 			sec = "none"
 		} else {
 			sec = "tls"
@@ -659,12 +470,12 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 	}
 
 	flow := ""
-	if a.editor.flowIndex == 0 && proto == config.ProtoVLESS {
+	if readEditorSignal(ed.flowIndex, tracked) == 0 && proto == config.ProtoVLESS {
 		flow = "xtls-rprx-vision"
 	}
 
 	netType := "tcp"
-	switch a.editor.networkIndex {
+	switch readEditorSignal(ed.networkIndex, tracked) {
 	case 1:
 		netType = "ws"
 	case 2:
@@ -675,23 +486,23 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 		}
 	}
 
-	method := strings.TrimSpace(a.editor.method)
+	method := strings.TrimSpace(readEditorSignal(ed.method, tracked))
 	if proto == config.ProtoVMess {
-		method = config.VMessSecurityOrAuto(a.editor.vmessMethod)
+		method = config.VMessSecurityOrAuto(readEditorSignal(ed.vmessMethod, tracked))
 	}
 
 	var alpn []string
-	for _, part := range strings.Split(a.editor.alpnInput, ",") {
+	for _, part := range strings.Split(readEditorSignal(ed.alpnInput, tracked), ",") {
 		if t := strings.TrimSpace(part); t != "" {
 			alpn = append(alpn, t)
 		}
 	}
 
-	sni := strings.TrimSpace(a.editor.sni)
-	fingerprint := strings.TrimSpace(a.editor.fingerprint)
-	path := strings.TrimSpace(a.editor.path)
-	host := strings.TrimSpace(a.editor.host)
-	serviceName := strings.TrimSpace(a.editor.serviceName)
+	sni := strings.TrimSpace(readEditorSignal(ed.sni, tracked))
+	fingerprint := strings.TrimSpace(readEditorSignal(ed.fingerprint, tracked))
+	path := strings.TrimSpace(readEditorSignal(ed.path, tracked))
+	host := strings.TrimSpace(readEditorSignal(ed.host, tracked))
+	serviceName := strings.TrimSpace(readEditorSignal(ed.serviceName, tracked))
 
 	if proto == config.ProtoVMess && sec == "none" {
 		sni = ""
@@ -712,55 +523,58 @@ func (a *app) buildServiceFromEditor() (config.Service, error) {
 	var upMbps, downMbps int
 	if proto == config.ProtoHysteria2 {
 		cat := a.catalog()
+		if tracked {
+			cat = locales.Current()
+		}
 		var ok bool
-		if upMbps, ok = parseOptionalNonNegInt(a.editor.upMbps); !ok {
+		if upMbps, ok = parseOptionalNonNegInt(readEditorSignal(ed.upMbps, tracked)); !ok {
 			return config.Service{}, fmt.Errorf("%s", cat.InvalidBandwidthMbps(cat.UpMbpsLabel()))
 		}
-		if downMbps, ok = parseOptionalNonNegInt(a.editor.downMbps); !ok {
+		if downMbps, ok = parseOptionalNonNegInt(readEditorSignal(ed.downMbps, tracked)); !ok {
 			return config.Service{}, fmt.Errorf("%s", cat.InvalidBandwidthMbps(cat.DownMbpsLabel()))
 		}
 	}
 
 	svc := config.Service{
-		ID:                   a.editor.svcID,
-		Name:                 strings.TrimSpace(a.editor.name),
-		AutoStart:            a.editor.autoStart,
+		ID:                   meta.SvcID,
+		Name:                 name,
+		AutoStart:            autoStart,
 		Kind:                 config.KindManagedNaive,
 		Protocol:             proto,
 		Engine:               engine,
 		Tags:                 tags,
 		Listens:              listens,
-		Server:               strings.TrimSpace(a.editor.server),
+		Server:               strings.TrimSpace(readEditorSignal(ed.server, tracked)),
 		ServerPort:           port,
-		UUID:                 strings.TrimSpace(a.editor.uuid),
-		Password:             strings.TrimSpace(a.editor.password),
+		UUID:                 strings.TrimSpace(readEditorSignal(ed.uuid, tracked)),
+		Password:             strings.TrimSpace(readEditorSignal(ed.password, tracked)),
 		Security:             sec,
 		SNI:                  sni,
 		ALPN:                 alpn,
 		Fingerprint:          fingerprint,
-		PublicKey:            strings.TrimSpace(a.editor.publicKey),
-		ShortID:              strings.TrimSpace(a.editor.shortID),
-		SpiderX:              strings.TrimSpace(a.editor.spiderX),
+		PublicKey:            strings.TrimSpace(readEditorSignal(ed.publicKey, tracked)),
+		ShortID:              strings.TrimSpace(readEditorSignal(ed.shortID, tracked)),
+		SpiderX:              strings.TrimSpace(readEditorSignal(ed.spiderX, tracked)),
 		Flow:                 flow,
 		Network:              netType,
 		Path:                 path,
 		Host:                 host,
 		ServiceName:          serviceName,
 		Method:               method,
-		CongestionController: strings.TrimSpace(a.editor.congestionCtl),
+		CongestionController: strings.TrimSpace(readEditorSignal(ed.congestionCtl, tracked)),
 		UpMbps:               upMbps,
 		DownMbps:             downMbps,
-		ZeroRTTHandshake:     a.editor.zeroRTT,
-		ExtraJSON:            strings.TrimSpace(a.editor.extraJSON),
-		IPv6Mode:             a.editorIPv6Mode(),
-		UDPMode:              a.editorUDPMode(),
+		ZeroRTTHandshake:     readEditorSignal(ed.zeroRTT, tracked),
+		ExtraJSON:            strings.TrimSpace(readEditorSignal(ed.extraJSON, tracked)),
+		IPv6Mode:             ipv6Mode,
+		UDPMode:              udpMode,
 	}
-	if raw := strings.TrimSpace(a.editor.concurrencyStr); raw != "" {
+	if raw := strings.TrimSpace(readEditorSignal(ed.concurrencyStr, tracked)); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
 			svc.InsecureConcurrency = v
 		}
 	}
-	svc.NoPostQuantum = a.editor.noPostQuantum
+	svc.NoPostQuantum = readEditorSignal(ed.noPostQuantum, tracked)
 	attachWARP(&svc)
 
 	if err := svc.Validate(); err != nil {
@@ -806,32 +620,11 @@ func splitLinesNonEmpty(raw string) []string {
 }
 
 func (a *app) renderEditorDrawer() {
-	ui.Show(a.sig.editorOpen.Get, func() {
+	ui.Show(a.editor.open.Get, func() {
 		ui.Overlay(func() {
 			if a.editor.scroll == nil {
 				a.editor.scroll = ui.NewScrollState()
 			}
-
-			metaMemo := ui.NewMemo(func() struct {
-				isNew          bool
-				returnToDrawer bool
-				proto          config.Protocol
-			} {
-				_ = a.sig.editorRev.Get()
-				proto := config.ProtoNaive
-				if a.editor.protoIndex >= 0 && a.editor.protoIndex < len(editorProtocols) {
-					proto = editorProtocols[a.editor.protoIndex]
-				}
-				return struct {
-					isNew          bool
-					returnToDrawer bool
-					proto          config.Protocol
-				}{
-					isNew:          a.editor.isNew,
-					returnToDrawer: a.editor.returnToDrawer,
-					proto:          proto,
-				}
-			})
 
 			dsDrawerShell(dsDrawerSpec{
 				BackdropKey: "editor-drawer-backdrop",
@@ -842,8 +635,8 @@ func (a *app) renderEditorDrawer() {
 				dsDrawerHeader(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
 						ui.Show(func() bool {
-							m := metaMemo.Get()
-							return m.returnToDrawer && !m.isNew
+							m := a.editor.meta.Get()
+							return m.ReturnToDrawer && !m.IsNew
 						}, func() {
 							quietRowIconButton(iconArrowLeft, locales.EditorBackToDetails, false, false).
 								Key("editor-back-header").
@@ -852,7 +645,7 @@ func (a *app) renderEditorDrawer() {
 						})
 						ui.Text(func() string {
 							cat := locales.Current()
-							if metaMemo.Get().isNew {
+							if a.editor.meta.Get().IsNew {
 								return cat.NewNodeTitle()
 							}
 							return cat.EditNodeTitle()
@@ -863,13 +656,10 @@ func (a *app) renderEditorDrawer() {
 					})
 				}, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
-						segmentedOptions(a.sig.editorTab, []segmentedOption{
+						segmentedOptions(a.editor.tab, []segmentedOption{
 							{LabelFn: locales.EditorTabBasic},
 							{LabelFn: locales.EditorTabAdvanced},
 							{LabelFn: locales.EditorTabPreview},
-						}, func() {
-							a.editor.tab = a.sig.editorTab.Peek()
-							bumpRev(a.sig.editorRev)
 						}).Key("editor-tabs")
 
 						quietRowIconButton(iconClose, locales.NodeDrawerClose, false, false).
@@ -881,19 +671,19 @@ func (a *app) renderEditorDrawer() {
 
 				dsDrawerErrorBanner(
 					"editor-error-row", "btn-copy-editor-error",
-					a.sig.editorErr.Get,
+					a.editor.errText.Get,
 					locales.BtnCopy,
 					locales.ActionCopyError,
-					func() { a.writeClipboard(a.sig.editorErr.Peek(), a.catalog().ToastErrorCopied()) },
+					func() { a.writeClipboard(a.editor.errText.Peek(), a.catalog().ToastErrorCopied()) },
 				)
 
 				dsDrawerBody("editor-scroll", a.editor.scroll, func() {
-					ui.DynamicOn(a.sig.editorTab.Get, func(tab int) {
+					ui.DynamicOn(a.editor.tab.Get, func(tab int) {
 						switch tab {
 						case 0:
-							a.renderEditorBasicTab(func() config.Protocol { return metaMemo.Get().proto })
+							a.renderEditorBasicTab(a.editor.protocolTracked)
 						case 1:
-							a.renderEditorAdvancedTab(func() config.Protocol { return metaMemo.Get().proto })
+							a.renderEditorAdvancedTab(a.editor.protocolTracked)
 						case 2:
 							a.renderEditorPreviewTab()
 						}
@@ -902,8 +692,8 @@ func (a *app) renderEditorDrawer() {
 
 				dsDrawerFooter(func() {
 					ui.Show(func() bool {
-						m := metaMemo.Get()
-						return m.returnToDrawer && !m.isNew
+						m := a.editor.meta.Get()
+						return m.ReturnToDrawer && !m.IsNew
 					}, func() {
 						subtleActionChip(iconArrowLeft, locales.EditorBackToDetails, false).
 							Key("editor-back-to-details").
@@ -917,7 +707,7 @@ func (a *app) renderEditorDrawer() {
 							OnClick(func() { a.dismissEditorDrawer(false) })
 						ui.PrimaryButton(func() string {
 							cat := locales.Current()
-							if metaMemo.Get().isNew {
+							if a.editor.meta.Get().IsNew {
 								return cat.EditorSaveCreate()
 							}
 							return cat.EditorSaveEdit()
@@ -934,49 +724,48 @@ func (a *app) renderEditorDrawer() {
 
 func (a *app) syncEditorFieldsForProtocolSwitch(oldProto, newProto config.Protocol) {
 	if newProto == config.ProtoNaive {
-		a.editor.engineIndex = 1
+		a.editor.engineIndex.Set(1)
 	} else {
-		a.editor.engineIndex = 0
+		a.editor.engineIndex.Set(0)
 	}
-	if newProto != config.ProtoVLESS && a.editor.networkIndex >= 3 {
-		a.editor.networkIndex = 0
+	if newProto != config.ProtoVLESS && a.editor.networkIndex.Peek() >= 3 {
+		a.editor.networkIndex.Set(0)
 	}
 	if oldProto == config.ProtoVLESS && newProto == config.ProtoVMess {
-		if a.editor.securityIndex == 2 {
-			a.editor.vmessSecIndex = 1
+		if a.editor.securityIndex.Peek() == 2 {
+			a.editor.vmessSecIndex.Set(1)
 		} else {
-			a.editor.vmessSecIndex = 0
+			a.editor.vmessSecIndex.Set(0)
 		}
 	} else if oldProto == config.ProtoVMess && newProto == config.ProtoVLESS {
-		if a.editor.vmessSecIndex == 1 {
-			a.editor.securityIndex = 2
-		} else if a.editor.securityIndex == 2 {
-			a.editor.securityIndex = 0
+		if a.editor.vmessSecIndex.Peek() == 1 {
+			a.editor.securityIndex.Set(2)
+		} else if a.editor.securityIndex.Peek() == 2 {
+			a.editor.securityIndex.Set(0)
 		}
 	}
 	switch newProto {
 	case config.ProtoVMess:
 		if oldProto != config.ProtoVMess {
-			a.editor.method = ""
-			a.editor.vmessMethod = "auto"
+			a.editor.method.Set("")
+			a.editor.vmessMethod.Set("auto")
 		}
 	case config.ProtoShadowsocks:
-		if oldProto != config.ProtoShadowsocks || strings.TrimSpace(a.editor.method) == "" {
-			a.editor.method = "2022-blake3-aes-128-gcm"
+		if oldProto != config.ProtoShadowsocks || strings.TrimSpace(a.editor.method.Peek()) == "" {
+			a.editor.method.Set("2022-blake3-aes-128-gcm")
 		}
 	}
-	if (newProto == config.ProtoVLESS || (newProto == config.ProtoVMess && a.editor.vmessSecIndex == 0)) && strings.TrimSpace(a.editor.fingerprint) == "" {
-		a.editor.fingerprint = "chrome"
+	if (newProto == config.ProtoVLESS || (newProto == config.ProtoVMess && a.editor.vmessSecIndex.Peek() == 0)) && strings.TrimSpace(a.editor.fingerprint.Peek()) == "" {
+		a.editor.fingerprint.Set("chrome")
 	}
-	a.syncEditorSignals()
 }
 
 func (a *app) renderALPNField(key string) {
-	inp := labeledCombobox(
+	labeledCombobox(
 		key,
 		locales.AlpnLabel,
 		locales.AlpnDropdownLabel,
-		a.sig.editorALPN,
+		a.editor.alpnInput,
 		locales.AlpnPlaceholder,
 		func() []comboboxOption {
 			cat := locales.Current()
@@ -989,15 +778,8 @@ func (a *app) renderALPNField(key string) {
 				{Value: "h3, h2, http/1.1", Label: "h3, h2, http/1.1"},
 			}
 		},
-		func(val string) {
-			a.editor.alpnInput = val
-			bumpRev(a.sig.editorRev)
-		},
+		nil,
 	)
-	inp.OnChange(func() {
-		a.editor.alpnInput = a.sig.editorALPN.Peek()
-		bumpRev(a.sig.editorRev)
-	})
 }
 
 func (a *app) renderFingerprintField(key string) {
@@ -1013,30 +795,21 @@ func (a *app) renderFingerprintField(key string) {
 		{Value: "360", Label: "360"},
 		{Value: "qq", Label: "qq"},
 	}
-	inp := labeledCombobox(
+	labeledCombobox(
 		key,
 		locales.FingerprintLabel,
 		locales.FingerprintDropdownLabel,
-		a.sig.editorFingerprint,
+		a.editor.fingerprint,
 		locales.FingerprintPlaceholder,
 		func() []comboboxOption { return opts },
-		func(val string) {
-			a.editor.fingerprint = val
-			bumpRev(a.sig.editorRev)
-		},
+		nil,
 	)
-	inp.OnChange(func() {
-		a.editor.fingerprint = a.sig.editorFingerprint.Peek()
-		bumpRev(a.sig.editorRev)
-	})
 }
 
 func (a *app) renderEditorServerPortRow(keyPrefix, portPlaceholder string) {
 	ui.Box().Key("editor-srv-port-"+keyPrefix).Style(s.Columns(s.Tracks(s.Fr(3), s.Fr(1))), s.Gap(10)).Children(func() {
-		labeledInput("inp-"+keyPrefix+"-server", locales.ServerLabel, a.sig.editorServer, "example.com").
-			OnChange(func() { a.editor.server = a.sig.editorServer.Peek() })
-		labeledInput("inp-"+keyPrefix+"-port", locales.ServerPortLabel, a.sig.editorServerPort, portPlaceholder).
-			OnChange(func() { a.editor.serverPort = a.sig.editorServerPort.Peek() })
+		labeledInput("inp-"+keyPrefix+"-server", locales.ServerLabel, a.editor.server, "example.com")
+		labeledInput("inp-"+keyPrefix+"-port", locales.ServerPortLabel, a.editor.serverPort, portPlaceholder)
 	})
 }
 
@@ -1055,13 +828,12 @@ func (a *app) renderEditorBasicTab(protoFn func() config.Protocol) {
 
 func (a *app) renderEditorIdentityCard() {
 	editorSectionCard(func() {
-		labeledInput("inp-name", locales.NodeNameLabel, a.sig.editorName, "HK-01").
-			OnChange(func() { a.editor.name = a.sig.editorName.Peek() })
+		labeledInput("inp-name", locales.NodeNameLabel, a.editor.name, "HK-01")
 		uikit.ChipsTagInput(uikit.ChipsTagInputProps{
 			Key:         "inp-tags",
 			Label:       locales.TagsLabel,
-			Tags:        a.sig.editorTags,
-			Query:       a.sig.editorTagsQuery,
+			Tags:        a.editor.tags,
+			Query:       a.editor.tagsQuery,
 			Placeholder: locales.TagsHint,
 			Suggestions: func() []string {
 				_ = a.sig.services.Get()
@@ -1069,13 +841,9 @@ func (a *app) renderEditorIdentityCard() {
 				_ = a.sig.routingFinal.Get()
 				return a.allKnownNodeEditorTags()
 			},
-			OnTagsChange:  func(tags []string) { a.editor.tags = tags },
-			OnQueryChange: func(q string) { a.editor.tagsQuery = q },
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-			switchRow("editor-autostart", locales.EditorAutoStartDesc, a.sig.editorAutoStart, func() {
-				a.editor.autoStart = a.sig.editorAutoStart.Peek()
-			})
+			switchRow("editor-autostart", locales.EditorAutoStartDesc, a.editor.autoStart, nil)
 		})
 	})
 }
@@ -1086,21 +854,18 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 			ui.Text(locales.ProtocolLabel).
 				Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
-			ui.Select(a.sig.editorProtoName, editorProtocolNames).
+			ui.Select(a.editor.protoName, editorProtocolNames).
 				Key("inp-proto-select").
 				Label(locales.ProtocolLabel).
 				Style(s.Width(220)).
 				OnChange(func() {
-					chosen := a.sig.editorProtoName.Peek()
-					a.editor.protoName = chosen
+					chosen := a.editor.protoName.Peek()
 					for i, name := range editorProtocolNames {
 						if name == chosen {
-							oldProto := editorProtocols[a.editor.protoIndex]
-							a.editor.protoIndex = i
+							oldProto := a.editor.protocol()
+							a.editor.protoIndex.Set(i)
 							if oldProto != editorProtocols[i] {
 								a.syncEditorFieldsForProtocolSwitch(oldProto, editorProtocols[i])
-							} else {
-								bumpRev(a.sig.editorRev)
 							}
 							break
 						}
@@ -1135,12 +900,9 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 				case config.ProtoNaive:
 					tagPill(locales.EngineSidecarNaive, pal.textMuted, pal.elevated)
 				case config.ProtoVLESS, config.ProtoVMess, config.ProtoTrojan, config.ProtoShadowsocks:
-					compactSegmentedOptions(a.sig.editorEngineIdx, []segmentedOption{
+					compactSegmentedOptions(a.editor.engineIndex, []segmentedOption{
 						{LabelFn: locales.EngineSingBox},
 						{LabelFn: locales.EngineSidecarXray},
-					}, func() {
-						a.editor.engineIndex = a.sig.editorEngineIdx.Peek()
-						bumpRev(a.sig.editorRev)
 					}).Key("editor-xray-engine")
 				case config.ProtoHysteria2, config.ProtoTUIC, config.ProtoWARP:
 					tagPill(locales.EngineSingBoxOnly, pal.textMuted, pal.elevated)
@@ -1154,20 +916,17 @@ func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 		ui.Show(func() bool {
 			proto := protoFn()
 			hasSidecar := proto == config.ProtoNaive || proto == config.ProtoVLESS || proto == config.ProtoVMess || proto == config.ProtoTrojan || proto == config.ProtoShadowsocks
-			return a.sig.editorEngineIdx.Get() == 1 && hasSidecar
+			return a.editor.engineIndex.Get() == 1 && hasSidecar
 		}, func() {
 			ui.Column().Style(
 				s.Gap(6), s.Padding(10, 0, 0, 0),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle),
 			).Children(func() {
-				switchRow("inp-auto-loopback", locales.AutoLoopbackPortLabel, a.sig.editorAutoLoopback, func() {
-					a.editor.autoLoopback = a.sig.editorAutoLoopback.Peek()
-				})
+				switchRow("inp-auto-loopback", locales.AutoLoopbackPortLabel, a.editor.autoLoopback, nil)
 				ui.Text(locales.AutoLoopbackPortShortDesc).
 					Style(s.FontSize(11), s.TextColor(pal.textDim))
-				ui.Show(func() bool { return !a.sig.editorAutoLoopback.Get() }, func() {
-					labeledInput("inp-listen", locales.ListenPortLabel, a.sig.editorListen, "socks://127.0.0.1:1080").
-						OnChange(func() { a.editor.listenInput = a.sig.editorListen.Peek() })
+				ui.Show(func() bool { return !a.editor.autoLoopback.Get() }, func() {
+					labeledInput("inp-listen", locales.ListenPortLabel, a.editor.listenInput, "socks://127.0.0.1:1080")
 				})
 			})
 		})
@@ -1187,233 +946,180 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 		switch proto {
 		case config.ProtoNaive:
 			ui.Column().Style(s.Gap(4)).Children(func() {
-				labeledInput("inp-proxy", locales.ProxyURILabel, a.sig.editorProxy, locales.ProxyURIHint).
-					OnChange(func() { a.editor.proxyInput = a.sig.editorProxy.Peek() })
+				labeledInput("inp-proxy", locales.ProxyURILabel, a.editor.proxyInput, locales.ProxyURIHint)
 				ui.Text(locales.EditorProxyHintFull).
 					Style(s.FontSize(11), s.TextColor(pal.textDim))
 			})
-			labeledInput("inp-concurrency-basic", locales.EditorConcurrencyLabel, a.sig.editorConcurrency, "1").
-				OnChange(func() { a.editor.concurrencyStr = a.sig.editorConcurrency.Peek() })
-			switchRow("inp-nopq-basic", locales.EditorNoPQLabel, a.sig.editorNoPQ, func() {
-				a.editor.noPostQuantum = a.sig.editorNoPQ.Peek()
-			})
+			labeledInput("inp-concurrency-basic", locales.EditorConcurrencyLabel, a.editor.concurrencyStr, "1")
+			switchRow("inp-nopq-basic", locales.EditorNoPQLabel, a.editor.noPostQuantum, nil)
 
 		case config.ProtoVLESS:
 			a.renderEditorServerPortRow("vless", "443")
-			labeledInput("inp-vless-uuid", locales.UuidLabel, a.sig.editorUUID, "a1b2c3d4-e5f6-7890-abcd-ef1234567890").
-				OnChange(func() { a.editor.uuid = a.sig.editorUUID.Peek() })
+			labeledInput("inp-vless-uuid", locales.UuidLabel, a.editor.uuid, "a1b2c3d4-e5f6-7890-abcd-ef1234567890")
 
 			ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.SecurityLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.sig.editorSecIdx, []string{"TLS", "REALITY", "None"}, func() {
-						a.editor.securityIndex = a.sig.editorSecIdx.Peek()
-					}).Key("inp-vless-sec")
+					compactSegmentedControl(a.editor.securityIndex, []string{"TLS", "REALITY", "None"}).Key("inp-vless-sec")
 				})
 
-				ui.Show(func() bool { return a.sig.editorSecIdx.Get() == 1 }, func() {
-					labeledInput("inp-vless-pbk", locales.PublicKeyLabel, a.sig.editorPublicKey, "publicKey...").
-						OnChange(func() { a.editor.publicKey = a.sig.editorPublicKey.Peek() })
+				ui.Show(func() bool { return a.editor.securityIndex.Get() == 1 }, func() {
+					labeledInput("inp-vless-pbk", locales.PublicKeyLabel, a.editor.publicKey, "publicKey...")
 					ui.Box().Key("editor-vless-reality-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vless-sid", locales.ShortIDLabel, a.sig.editorShortID, "shortId").
-							OnChange(func() { a.editor.shortID = a.sig.editorShortID.Peek() })
-						labeledInput("inp-vless-spx", locales.SpiderXLabel, a.sig.editorSpiderX, "/").
-							OnChange(func() { a.editor.spiderX = a.sig.editorSpiderX.Peek() })
+						labeledInput("inp-vless-sid", locales.ShortIDLabel, a.editor.shortID, "shortId")
+						labeledInput("inp-vless-spx", locales.SpiderXLabel, a.editor.spiderX, "/")
 					})
 				})
 
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.FlowLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.sig.editorFlowIdx, []string{"xtls-rprx-vision", "None"}, func() {
-						a.editor.flowIndex = a.sig.editorFlowIdx.Peek()
-					}).Key("inp-vless-flow")
+					compactSegmentedControl(a.editor.flowIndex, []string{"xtls-rprx-vision", "None"}).Key("inp-vless-flow")
 				})
 
-				ui.Show(func() bool { return a.sig.editorSecIdx.Get() != 2 }, func() {
+				ui.Show(func() bool { return a.editor.securityIndex.Get() != 2 }, func() {
 					ui.Box().Key("editor-vless-tls-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vless-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
-							OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
+						labeledInput("inp-vless-sni", locales.SniLabel, a.editor.sni, "domain.com")
 						a.renderFingerprintField("inp-vless-fp")
 					})
 				})
-				ui.Show(func() bool { return a.sig.editorSecIdx.Get() == 0 }, func() {
+				ui.Show(func() bool { return a.editor.securityIndex.Get() == 0 }, func() {
 					a.renderALPNField("inp-vless-alpn")
 				})
 
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.NetworkLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.sig.editorNetIdx, []string{"tcp", "ws", "grpc", "xhttp"}, func() {
-						a.editor.networkIndex = a.sig.editorNetIdx.Peek()
-					}).Key("inp-vless-net")
+					compactSegmentedControl(a.editor.networkIndex, []string{"tcp", "ws", "grpc", "xhttp"}).Key("inp-vless-net")
 				})
 
 				ui.Show(func() bool {
-					n := a.sig.editorNetIdx.Get()
+					n := a.editor.networkIndex.Get()
 					return n == 1 || n == 3
 				}, func() {
 					ui.Box().Key("editor-vless-ws-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vless-path", locales.PathLabel, a.sig.editorPath, "/").
-							OnChange(func() { a.editor.path = a.sig.editorPath.Peek() })
-						labeledInput("inp-vless-host", locales.HostHeaderLabel, a.sig.editorHost, "").
-							OnChange(func() { a.editor.host = a.sig.editorHost.Peek() })
+						labeledInput("inp-vless-path", locales.PathLabel, a.editor.path, "/")
+						labeledInput("inp-vless-host", locales.HostHeaderLabel, a.editor.host, "")
 					})
 				})
-				ui.Show(func() bool { return a.sig.editorNetIdx.Get() == 2 }, func() {
-					labeledInput("inp-vless-service", locales.ServiceNameLabel, a.sig.editorServiceName, "GunService").
-						OnChange(func() { a.editor.serviceName = a.sig.editorServiceName.Peek() })
+				ui.Show(func() bool { return a.editor.networkIndex.Get() == 2 }, func() {
+					labeledInput("inp-vless-service", locales.ServiceNameLabel, a.editor.serviceName, "GunService")
 				})
 			})
 
 		case config.ProtoVMess:
 			a.renderEditorServerPortRow("vmess", "443")
-			labeledInput("inp-vmess-uuid", locales.UuidLabel, a.sig.editorUUID, "a1b2c3d4-e5f6-7890-abcd-ef1234567890").
-				OnChange(func() { a.editor.uuid = a.sig.editorUUID.Peek() })
+			labeledInput("inp-vmess-uuid", locales.UuidLabel, a.editor.uuid, "a1b2c3d4-e5f6-7890-abcd-ef1234567890")
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 				ui.Text(locales.VmessMethodLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text), s.NoWrap(true))
-				ui.Select(a.sig.editorVMessMethod, vmessCipherOptions).
+				ui.Select(a.editor.vmessMethod, vmessCipherOptions).
 					Key("inp-vmess-method").
 					Label(locales.VmessMethodLabel).
-					Style(s.Width(220)).
-					OnChange(func() { a.editor.vmessMethod = a.sig.editorVMessMethod.Peek() })
+					Style(s.Width(220))
 			})
 
 			ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.SecurityLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.sig.editorVMessSecIdx, []string{"TLS", "None"}, func() {
-						a.editor.vmessSecIndex = a.sig.editorVMessSecIdx.Peek()
-						if a.editor.vmessSecIndex == 0 && strings.TrimSpace(a.editor.fingerprint) == "" {
-							a.editor.fingerprint = "chrome"
-							a.sig.editorFingerprint.Set("chrome")
+					compactSegmentedControl(a.editor.vmessSecIndex, []string{"TLS", "None"}, func() {
+						if a.editor.vmessSecIndex.Peek() == 0 && strings.TrimSpace(a.editor.fingerprint.Peek()) == "" {
+							a.editor.fingerprint.Set("chrome")
 						}
 					}).Key("inp-vmess-sec")
 				})
-				ui.Show(func() bool { return a.sig.editorVMessSecIdx.Get() == 0 }, func() {
+				ui.Show(func() bool { return a.editor.vmessSecIndex.Get() == 0 }, func() {
 					ui.Box().Key("editor-vmess-tls-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vmess-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
-							OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
+						labeledInput("inp-vmess-sni", locales.SniLabel, a.editor.sni, "domain.com")
 						a.renderFingerprintField("inp-vmess-fp")
 					})
 					a.renderALPNField("inp-vmess-alpn")
 				})
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.NetworkLabel).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.sig.editorNetIdx, []string{"tcp", "ws", "grpc"}, func() {
-						a.editor.networkIndex = a.sig.editorNetIdx.Peek()
-					}).Key("inp-vmess-net")
+					compactSegmentedControl(a.editor.networkIndex, []string{"tcp", "ws", "grpc"}).Key("inp-vmess-net")
 				})
-				ui.Show(func() bool { return a.sig.editorNetIdx.Get() == 1 }, func() {
+				ui.Show(func() bool { return a.editor.networkIndex.Get() == 1 }, func() {
 					ui.Box().Key("editor-vmess-ws-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-						labeledInput("inp-vmess-path", locales.PathLabel, a.sig.editorPath, "/").
-							OnChange(func() { a.editor.path = a.sig.editorPath.Peek() })
-						labeledInput("inp-vmess-host", locales.HostHeaderLabel, a.sig.editorHost, "").
-							OnChange(func() { a.editor.host = a.sig.editorHost.Peek() })
+						labeledInput("inp-vmess-path", locales.PathLabel, a.editor.path, "/")
+						labeledInput("inp-vmess-host", locales.HostHeaderLabel, a.editor.host, "")
 					})
 				})
-				ui.Show(func() bool { return a.sig.editorNetIdx.Get() == 2 }, func() {
-					labeledInput("inp-vmess-service", locales.ServiceNameLabel, a.sig.editorServiceName, "").
-						OnChange(func() { a.editor.serviceName = a.sig.editorServiceName.Peek() })
+				ui.Show(func() bool { return a.editor.networkIndex.Get() == 2 }, func() {
+					labeledInput("inp-vmess-service", locales.ServiceNameLabel, a.editor.serviceName, "")
 				})
 			})
 
 		case config.ProtoTrojan:
 			a.renderEditorServerPortRow("trojan", "443")
 			ui.Box().Key("editor-trojan-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-trojan-password", locales.PasswordLabel, a.sig.editorPassword, "password").
-					OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
-				labeledInput("inp-trojan-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
-					OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
+				labeledInput("inp-trojan-password", locales.PasswordLabel, a.editor.password, "password")
+				labeledInput("inp-trojan-sni", locales.SniLabel, a.editor.sni, "domain.com")
 			})
 			a.renderALPNField("inp-trojan-alpn")
 
 		case config.ProtoShadowsocks:
 			a.renderEditorServerPortRow("ss", "8388")
 			ui.Box().Key("editor-ss-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-ss-password", locales.PasswordLabel, a.sig.editorPassword, "password").
-					OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
-				labeledInput("inp-ss-method", locales.SsMethodLabel, a.sig.editorMethod, "2022-blake3-aes-128-gcm").
-					OnChange(func() { a.editor.method = a.sig.editorMethod.Peek() })
+				labeledInput("inp-ss-password", locales.PasswordLabel, a.editor.password, "password")
+				labeledInput("inp-ss-method", locales.SsMethodLabel, a.editor.method, "2022-blake3-aes-128-gcm")
 			})
 
 		case config.ProtoHysteria2:
 			a.renderEditorServerPortRow("hy2", "443")
-			labeledInput("inp-hy2-password", locales.PasswordLabel, a.sig.editorPassword, "password / user:password").
-				OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
+			labeledInput("inp-hy2-password", locales.PasswordLabel, a.editor.password, "password / user:password")
 			ui.Box().Key("editor-hy2-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-hy2-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
-					OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
-				labeledInput("inp-hy2-cc", locales.CongestionCtlLabel, a.sig.editorCongestionCtl, "bbr").
-					OnChange(func() { a.editor.congestionCtl = a.sig.editorCongestionCtl.Peek() })
+				labeledInput("inp-hy2-sni", locales.SniLabel, a.editor.sni, "domain.com")
+				labeledInput("inp-hy2-cc", locales.CongestionCtlLabel, a.editor.congestionCtl, "bbr")
 			})
 			ui.Box().Key("editor-hy2-bw-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-hy2-down-mbps", locales.DownMbpsLabel, a.sig.editorDownMbps, "Mbps").
-					OnChange(func() { a.editor.downMbps = a.sig.editorDownMbps.Peek() })
-				labeledInput("inp-hy2-up-mbps", locales.UpMbpsLabel, a.sig.editorUpMbps, "Mbps").
-					OnChange(func() { a.editor.upMbps = a.sig.editorUpMbps.Peek() })
+				labeledInput("inp-hy2-down-mbps", locales.DownMbpsLabel, a.editor.downMbps, "Mbps")
+				labeledInput("inp-hy2-up-mbps", locales.UpMbpsLabel, a.editor.upMbps, "Mbps")
 			})
 
 		case config.ProtoTUIC:
 			a.renderEditorServerPortRow("tuic", "443")
-			labeledInput("inp-tuic-uuid", locales.UuidLabel, a.sig.editorUUID, "uuid").
-				OnChange(func() { a.editor.uuid = a.sig.editorUUID.Peek() })
+			labeledInput("inp-tuic-uuid", locales.UuidLabel, a.editor.uuid, "uuid")
 			ui.Box().Key("editor-tuic-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-				labeledInput("inp-tuic-password", locales.PasswordLabel, a.sig.editorPassword, "password").
-					OnChange(func() { a.editor.password = a.sig.editorPassword.Peek() })
-				labeledInput("inp-tuic-sni", locales.SniLabel, a.sig.editorSNI, "domain.com").
-					OnChange(func() { a.editor.sni = a.sig.editorSNI.Peek() })
+				labeledInput("inp-tuic-password", locales.PasswordLabel, a.editor.password, "password")
+				labeledInput("inp-tuic-sni", locales.SniLabel, a.editor.sni, "domain.com")
 			})
-			switchRow("inp-tuic-zerortt", locales.ZeroRTTLabel, a.sig.editorZeroRTT, func() {
-				a.editor.zeroRTT = a.sig.editorZeroRTT.Peek()
-			})
+			switchRow("inp-tuic-zerortt", locales.ZeroRTTLabel, a.editor.zeroRTT, nil)
 
 		case config.ProtoSOCKS5, config.ProtoHTTP:
-			labeledInput("inp-external-uri", locales.ExternalURILabel, a.sig.editorExternalURI, locales.ExternalURIHint).
-				OnChange(func() { a.editor.externalURI = a.sig.editorExternalURI.Peek() })
+			labeledInput("inp-external-uri", locales.ExternalURILabel, a.editor.externalURI, locales.ExternalURIHint)
 
 		case config.ProtoWARP:
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.CloudflareWarpTransport).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.sig.editorWarpModeIdx, []string{"MASQUE", "WireGuard"}, func() {
-						a.editor.warpModeIndex = a.sig.editorWarpModeIdx.Peek()
-					}).Key("inp-warp-direct-transport")
+					compactSegmentedControl(a.editor.warpModeIndex, []string{"MASQUE", "WireGuard"}).Key("inp-warp-direct-transport")
 				})
-				a.renderWarpTransportGuide("editor-warp-direct", a.sig.editorWarpModeIdx.Get, true)
+				a.renderWarpTransportGuide("editor-warp-direct", a.editor.warpModeIndex.Get, true)
 			})
-			ui.Show(func() bool { return a.sig.editorWarpModeIdx.Get() == 0 }, func() {
+			ui.Show(func() bool { return a.editor.warpModeIndex.Get() == 0 }, func() {
 				ui.Column().Style(s.Gap(4), s.Padding(10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
-					switchRow("inp-warp-direct-prefer-h2", locales.CloudflareWarpPreferH2, a.sig.editorWarpMasqueH2, func() {
-						a.editor.warpMasquePreferH2 = a.sig.editorWarpMasqueH2.Peek()
-					})
+					switchRow("inp-warp-direct-prefer-h2", locales.CloudflareWarpPreferH2, a.editor.warpMasquePreferH2, nil)
 					ui.Text(locales.CloudflareWarpPreferH2Desc).Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
 				})
 			})
-			labeledInput("inp-warp-direct-endpoint", locales.CloudflareWarpCleanEndpoint, a.sig.editorWarpEndpoint, locales.CloudflareWarpCleanEndpointPlaceholder).
-				OnChange(func() { a.editor.warpEndpoint = a.sig.editorWarpEndpoint.Peek() })
+			labeledInput("inp-warp-direct-endpoint", locales.CloudflareWarpCleanEndpoint, a.editor.warpEndpoint, locales.CloudflareWarpCleanEndpointPlaceholder)
 		}
 	})
 }
 
 func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 	editorSectionCard(func() {
-		switchRow("inp-enable-warp-toggle", locales.NodeEditorEnableWarp, a.sig.editorEnableWARP, func() {
-			on := a.sig.editorEnableWARP.Peek()
-			a.editor.enableWARP = on
-			if on {
+		switchRow("inp-enable-warp-toggle", locales.NodeEditorEnableWarp, a.editor.enableWARP, func() {
+			if a.editor.enableWARP.Peek() {
 				if proto == config.ProtoNaive || proto == config.ProtoHTTP || a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
-					a.editor.warpModeIndex = 0
-					a.sig.editorWarpModeIdx.Set(0)
+					a.editor.warpModeIndex.Set(0)
 				} else {
-					a.editor.warpModeIndex = 1
-					a.sig.editorWarpModeIdx.Set(1)
+					a.editor.warpModeIndex.Set(1)
 				}
 			}
-			bumpRev(a.sig.editorRev)
 		})
 		ui.Text(locales.NodeEditorEnableWarpDesc).
 			Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
 
-		ui.Show(a.sig.editorEnableWARP.Get, func() {
+		ui.Show(a.editor.enableWARP.Get, func() {
 			ui.Column().Style(s.Gap(8), s.Padding(10, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
 				if proto == config.ProtoNaive || proto == config.ProtoHTTP {
 					ui.Row().Style(s.Gap(6), s.Padding(8, 10, 8, 10), s.Radius(6), s.Background(pal.accentBg)).Children(func() {
@@ -1425,26 +1131,21 @@ func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 							ui.Text(locales.CloudflareWarpChainedTransport).
 								Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-							compactSegmentedControl(a.sig.editorWarpModeIdx, []string{"MASQUE", "WireGuard"}, func() {
-								a.editor.warpModeIndex = a.sig.editorWarpModeIdx.Peek()
-							}).Key("inp-warp-chained-transport")
+							compactSegmentedControl(a.editor.warpModeIndex, []string{"MASQUE", "WireGuard"}).Key("inp-warp-chained-transport")
 						})
-						a.renderWarpTransportGuide("editor-warp-chained", a.sig.editorWarpModeIdx.Get, true)
+						a.renderWarpTransportGuide("editor-warp-chained", a.editor.warpModeIndex.Get, true)
 					})
 
-					ui.Show(func() bool { return a.sig.editorWarpModeIdx.Get() == 0 }, func() {
+					ui.Show(func() bool { return a.editor.warpModeIndex.Get() == 0 }, func() {
 						ui.Column().Style(s.Gap(4), s.Padding(10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
-							switchRow("inp-warp-chained-prefer-h2", locales.CloudflareWarpPreferH2, a.sig.editorWarpMasqueH2, func() {
-								a.editor.warpMasquePreferH2 = a.sig.editorWarpMasqueH2.Peek()
-							})
+							switchRow("inp-warp-chained-prefer-h2", locales.CloudflareWarpPreferH2, a.editor.warpMasquePreferH2, nil)
 							ui.Text(locales.CloudflareWarpPreferH2Desc).
 								Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
 						})
 					})
 				}
 
-				labeledInput("inp-warp-chained-endpoint", locales.CloudflareWarpCleanEndpoint, a.sig.editorWarpEndpoint, locales.CloudflareWarpChainedEndpointPlaceholder).
-					OnChange(func() { a.editor.warpEndpoint = a.sig.editorWarpEndpoint.Peek() })
+				labeledInput("inp-warp-chained-endpoint", locales.CloudflareWarpCleanEndpoint, a.editor.warpEndpoint, locales.CloudflareWarpChainedEndpointPlaceholder)
 			})
 		})
 	})
@@ -1453,18 +1154,15 @@ func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 	ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Show(func() bool {
-			return protoFn() == config.ProtoWARP || a.sig.editorEnableWARP.Get()
+			return protoFn() == config.ProtoWARP || a.editor.enableWARP.Get()
 		}, func() {
 			editorSectionCard(func() {
 				ui.Text(locales.EditorGroupWarpTransport).
 					Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
-				labeledInput("inp-warp-privkey-adv", locales.WarpCustomPrivKeyLabel, a.sig.editorWarpPrivKey, locales.WarpCustomPrivKeyHint).
-					OnChange(func() { a.editor.warpPrivateKey = a.sig.editorWarpPrivKey.Peek() })
+				labeledInput("inp-warp-privkey-adv", locales.WarpCustomPrivKeyLabel, a.editor.warpPrivateKey, locales.WarpCustomPrivKeyHint)
 				ui.Box().Key("editor-warp-ips-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-warp-ipv4-adv", locales.WarpCustomIPv4Label, a.sig.editorWarpIPv4, "172.16.0.2/32").
-						OnChange(func() { a.editor.warpIPv4 = a.sig.editorWarpIPv4.Peek() })
-					labeledInput("inp-warp-ipv6-adv", locales.WarpCustomIPv6Label, a.sig.editorWarpIPv6, "2606:4700:110:8a36::2/128").
-						OnChange(func() { a.editor.warpIPv6 = a.sig.editorWarpIPv6.Peek() })
+					labeledInput("inp-warp-ipv4-adv", locales.WarpCustomIPv4Label, a.editor.warpIPv4, "172.16.0.2/32")
+					labeledInput("inp-warp-ipv6-adv", locales.WarpCustomIPv6Label, a.editor.warpIPv6, "2606:4700:110:8a36::2/128")
 				})
 			})
 		})
@@ -1477,12 +1175,10 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.NodeIPv6CapabilityLabel).
 						Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedOptions(a.sig.editorIPv6ModeIdx, []segmentedOption{
+					compactSegmentedOptions(a.editor.ipv6ModeIndex, []segmentedOption{
 						{LabelFn: locales.NodeIPv6ModeAuto},
 						{LabelFn: locales.NodeIPv6ModeSupported},
 						{LabelFn: locales.NodeIPv6ModeUnsupported},
-					}, func() {
-						a.editor.ipv6ModeIndex = a.sig.editorIPv6ModeIdx.Peek()
 					}).Key("inp-node-ipv6-mode")
 				})
 				ui.Text(locales.NodeIPv6EditorHint).
@@ -1494,7 +1190,7 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				isStaticTCPOnly := func() bool {
 					p := protoFn()
-					return (p == config.ProtoNaive || p == config.ProtoHTTP) && !a.sig.editorEnableWARP.Get()
+					return (p == config.ProtoNaive || p == config.ProtoHTTP) && !a.editor.enableWARP.Get()
 				}
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.NodeUDPCapabilityLabel).
@@ -1503,12 +1199,10 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 						ui.Text(locales.NodeUDPStatusUnsupported).
 							Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.amberText))
 					}, func() {
-						compactSegmentedOptions(a.sig.editorUDPModeIdx, []segmentedOption{
+						compactSegmentedOptions(a.editor.udpModeIndex, []segmentedOption{
 							{LabelFn: locales.NodeUDPModeAuto},
 							{LabelFn: locales.NodeUDPModeSupported},
 							{LabelFn: locales.NodeUDPModeUnsupported},
-						}, func() {
-							a.editor.udpModeIndex = a.sig.editorUDPModeIdx.Peek()
 						}).Key("inp-node-udp-mode")
 					})
 				})
@@ -1525,54 +1219,36 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 
 			ui.Show(func() bool { return protoFn() == config.ProtoNaive }, func() {
 				ui.Box().Key("editor-naive-timeouts-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-tunnel-timeout", locales.EditorTunnelTimeoutLabel, a.sig.editorTunnelTimeout, "").
-						OnChange(func() { a.editor.tunnelTimeout = a.sig.editorTunnelTimeout.Peek() })
-					labeledInput("inp-idle-timeout", locales.EditorIdleTimeoutLabel, a.sig.editorIdleTimeout, "").
-						OnChange(func() { a.editor.idleTimeout = a.sig.editorIdleTimeout.Peek() })
+					labeledInput("inp-tunnel-timeout", locales.EditorTunnelTimeoutLabel, a.editor.tunnelTimeout, "")
+					labeledInput("inp-idle-timeout", locales.EditorIdleTimeoutLabel, a.editor.idleTimeout, "")
 				})
-				labeledInput("inp-extra-headers", locales.EditorExtraHeadersLabel, a.sig.editorExtraHeaders, "Header1: Value1").
-					OnChange(func() { a.editor.extraHeaders = a.sig.editorExtraHeaders.Peek() })
+				labeledInput("inp-extra-headers", locales.EditorExtraHeadersLabel, a.editor.extraHeaders, "Header1: Value1")
 				ui.Box().Key("editor-naive-rules-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-host-rules", locales.EditorHostRulesLabel, a.sig.editorHostRules, "MAP example.com 1.2.3.4").
-						OnChange(func() { a.editor.hostRules = a.sig.editorHostRules.Peek() })
-					labeledInput("inp-resolver-range", locales.EditorResolverRangeLabel, a.sig.editorResolverRange, "100.64.0.0/10").
-						OnChange(func() { a.editor.resolverRange = a.sig.editorResolverRange.Peek() })
+					labeledInput("inp-host-rules", locales.EditorHostRulesLabel, a.editor.hostRules, "MAP example.com 1.2.3.4")
+					labeledInput("inp-resolver-range", locales.EditorResolverRangeLabel, a.editor.resolverRange, "100.64.0.0/10")
 				})
-				switchRow("inp-enable-log", locales.EditorEnableLogLabel, a.sig.editorEnableLog, func() {
-					a.editor.enableLog = a.sig.editorEnableLog.Peek()
-				})
-				labeledInput("inp-log-file", locales.EditorLogFileLabel, a.sig.editorLogFile, locales.EditorLogFileHint).
-					OnChange(func() { a.editor.logFile = a.sig.editorLogFile.Peek() })
+				switchRow("inp-enable-log", locales.EditorEnableLogLabel, a.editor.enableLog, nil)
+				labeledInput("inp-log-file", locales.EditorLogFileLabel, a.editor.logFile, locales.EditorLogFileHint)
 				ui.Box().Key("editor-naive-logs-grid").Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
-					labeledInput("inp-net-log", locales.EditorNetLogLabel, a.sig.editorLogNetLog, "").
-						OnChange(func() { a.editor.logNetLog = a.sig.editorLogNetLog.Peek() })
-					labeledInput("inp-ssl-key-log", locales.EditorSSLKeyLogLabel, a.sig.editorSSLKeyLog, "").
-						OnChange(func() { a.editor.sslKeyLogFile = a.sig.editorSSLKeyLog.Peek() })
+					labeledInput("inp-net-log", locales.EditorNetLogLabel, a.editor.logNetLog, "")
+					labeledInput("inp-ssl-key-log", locales.EditorSSLKeyLogLabel, a.editor.sslKeyLogFile, "")
 				})
-				labeledInput("inp-extra-json", locales.EditorExtraJSONLabel, a.sig.editorExtraJSON, `{"padding": true}`).
-					OnChange(func() { a.editor.extraJSON = a.sig.editorExtraJSON.Peek() })
+				labeledInput("inp-extra-json", locales.EditorExtraJSONLabel, a.editor.extraJSON, `{"padding": true}`)
 			})
 
 			ui.Show(func() bool { return protoFn() != config.ProtoNaive }, func() {
-				labeledInput("inp-concurrency-adv", locales.EditorConcurrencyLabel, a.sig.editorConcurrency, "1").
-					OnChange(func() { a.editor.concurrencyStr = a.sig.editorConcurrency.Peek() })
-				switchRow("inp-nopq-adv", locales.EditorNoPQLabel, a.sig.editorNoPQ, func() {
-					a.editor.noPostQuantum = a.sig.editorNoPQ.Peek()
-				})
+				labeledInput("inp-concurrency-adv", locales.EditorConcurrencyLabel, a.editor.concurrencyStr, "1")
+				switchRow("inp-nopq-adv", locales.EditorNoPQLabel, a.editor.noPostQuantum, nil)
 
-				ui.Show(func() bool { return a.sig.editorEngineIdx.Get() == 1 }, func() {
+				ui.Show(func() bool { return a.editor.engineIndex.Get() == 1 }, func() {
 					ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-						switchRow("inp-enable-log", locales.EditorEnableLogLabel, a.sig.editorEnableLog, func() {
-							a.editor.enableLog = a.sig.editorEnableLog.Peek()
-						})
-						labeledInput("inp-log-file", locales.EditorLogFileLabel, a.sig.editorLogFile, locales.EditorLogFileHint).
-							OnChange(func() { a.editor.logFile = a.sig.editorLogFile.Peek() })
+						switchRow("inp-enable-log", locales.EditorEnableLogLabel, a.editor.enableLog, nil)
+						labeledInput("inp-log-file", locales.EditorLogFileLabel, a.editor.logFile, locales.EditorLogFileHint)
 					})
 				})
 
 				ui.Column().Style(s.Gap(4), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-					labeledInput("inp-extra-json", locales.EditorExtraJSONLabel, a.sig.editorExtraJSON, `{"mux": {"enabled": true}}`).
-						OnChange(func() { a.editor.extraJSON = a.sig.editorExtraJSON.Peek() })
+					labeledInput("inp-extra-json", locales.EditorExtraJSONLabel, a.editor.extraJSON, `{"mux": {"enabled": true}}`)
 					ui.Text(locales.EditorAdvancedCoreCustomDesc).
 						Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
 				})
@@ -1583,7 +1259,7 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 
 func (a *app) renderEditorPreviewTab() {
 	type previewState struct {
-		err         error
+		errMsg      string
 		isSidecar   bool
 		v2rayURI    string
 		shareURI    string
@@ -1591,12 +1267,11 @@ func (a *app) renderEditorPreviewTab() {
 		rawJSON     string
 		copiedToast string
 	}
-	previewMemo := ui.NewMemoFunc(func() previewState {
-		_ = a.sig.editorRev.Get()
+	previewMemo := ui.NewMemo(func() previewState {
 		cat := locales.Current()
-		svc, err := a.buildServiceFromEditor()
+		svc, err := a.buildServiceFromEditorWith(true)
 		if err != nil {
-			return previewState{err: err}
+			return previewState{errMsg: err.Error()}
 		}
 		jsonTitle, _ := nodeCoreJSONMeta(cat, svc)
 		rawJSON, copiedToast := buildNodeCoreConfigJSON(cat, svc)
@@ -1608,24 +1283,24 @@ func (a *app) renderEditorPreviewTab() {
 			rawJSON:     rawJSON,
 			copiedToast: copiedToast,
 		}
-	}, nil)
+	})
 
-	ui.Show(func() bool { return previewMemo.Get().err != nil }, func() {
+	ui.Show(func() bool { return previewMemo.Get().errMsg != "" }, func() {
 		ui.Row().Style(
 			s.PaddingX(12), s.PaddingY(10), s.Radius(8),
 			s.Background(pal.redBg), s.BorderWidth(1), s.BorderColor(pal.red.Alpha(0.24)),
 		).Children(func() {
 			ui.Text(func() string {
-				err := previewMemo.Get().err
-				if err == nil {
+				errMsg := previewMemo.Get().errMsg
+				if errMsg == "" {
 					return ""
 				}
-				return locales.ConfigValidationFailed(err.Error())
+				return locales.ConfigValidationFailed(errMsg)
 			}).Style(s.FontSize(12), s.TextColor(pal.redText))
 		})
 	})
 
-	ui.Show(func() bool { return previewMemo.Get().err == nil }, func() {
+	ui.Show(func() bool { return previewMemo.Get().errMsg == "" }, func() {
 		ui.Column().Style(s.Gap(12)).Children(func() {
 			ui.Show(func() bool { return previewMemo.Get().isSidecar }, func() {
 				editorSectionCard(func() {
@@ -1686,12 +1361,12 @@ func (a *app) renderEditorPreviewTab() {
 func (a *app) saveEditorService() {
 	svc, err := a.buildServiceFromEditor()
 	if err != nil {
-		a.editor.errText = err.Error()
-		a.syncEditorSignals()
+		a.editor.errText.Set(err.Error())
 		return
 	}
+	meta := a.editor.meta.Peek()
 	var shouldRestart bool
-	if a.editor.isNew {
+	if meta.IsNew {
 		a.insertNewServices(svc)
 		a.toast(a.catalog().ToastServiceCreated(svc.Name))
 	} else {
@@ -1728,13 +1403,10 @@ func (a *app) saveEditorService() {
 	}
 	a.rebuildTrayMenu()
 	returnID := ""
-	if a.editor.returnToDrawer && !a.editor.isNew {
+	if meta.ReturnToDrawer && !meta.IsNew {
 		returnID = svc.ID
 	}
-	a.editor.open = false
-	a.editor.errText = ""
-	a.editor.returnToDrawer = false
-	a.syncEditorSignals()
+	a.editor.close()
 	if returnID != "" {
 		a.setActiveNodeDrawerID(returnID)
 	}

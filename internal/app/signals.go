@@ -137,66 +137,7 @@ type uiSignals struct {
 	showRoutingStrategyHelp *ui.Signal[bool]
 	openRoutingMoreMenu     *ui.Signal[bool]
 
-	// Node Editor drawer & Import/Delete dialogs UI state
-	editorOpen          *ui.Signal[bool]
-	editorRev           *ui.Signal[uint64]
-	editorErr           *ui.Signal[string]
-	editorTab           *ui.Signal[int]
-	editorName          *ui.Signal[string]
-	editorTags          *ui.Signal[[]string]
-	editorTagsQuery     *ui.Signal[string]
-	editorAutoStart     *ui.Signal[bool]
-	editorProtoName     *ui.Signal[string]
-	editorEngineIdx     *ui.Signal[int]
-	editorAutoLoopback  *ui.Signal[bool]
-	editorListen        *ui.Signal[string]
-	editorProxy         *ui.Signal[string]
-	editorConcurrency   *ui.Signal[string]
-	editorNoPQ          *ui.Signal[bool]
-	editorServer        *ui.Signal[string]
-	editorServerPort    *ui.Signal[string]
-	editorUUID          *ui.Signal[string]
-	editorPassword      *ui.Signal[string]
-	editorSecIdx        *ui.Signal[int]
-	editorVMessSecIdx   *ui.Signal[int]
-	editorSNI           *ui.Signal[string]
-	editorALPN          *ui.Signal[string]
-	editorFingerprint   *ui.Signal[string]
-	editorPublicKey     *ui.Signal[string]
-	editorShortID       *ui.Signal[string]
-	editorSpiderX       *ui.Signal[string]
-	editorFlowIdx       *ui.Signal[int]
-	editorNetIdx        *ui.Signal[int]
-	editorPath          *ui.Signal[string]
-	editorHost          *ui.Signal[string]
-	editorServiceName   *ui.Signal[string]
-	editorMethod        *ui.Signal[string]
-	editorVMessMethod   *ui.Signal[string]
-	editorCongestionCtl *ui.Signal[string]
-	editorUpMbps        *ui.Signal[string]
-	editorDownMbps      *ui.Signal[string]
-	editorZeroRTT       *ui.Signal[bool]
-	editorExternalURI   *ui.Signal[string]
-	editorEnableWARP    *ui.Signal[bool]
-	editorWarpModeIdx   *ui.Signal[int]
-	editorWarpMasqueH2  *ui.Signal[bool]
-	editorWarpEndpoint  *ui.Signal[string]
-	editorWarpPrivKey   *ui.Signal[string]
-	editorWarpIPv4      *ui.Signal[string]
-	editorWarpIPv6      *ui.Signal[string]
-	editorIPv6ModeIdx   *ui.Signal[int]
-	editorUDPModeIdx    *ui.Signal[int]
-	editorTunnelTimeout *ui.Signal[string]
-	editorIdleTimeout   *ui.Signal[string]
-	editorExtraHeaders  *ui.Signal[string]
-	editorHostRules     *ui.Signal[string]
-	editorResolverRange *ui.Signal[string]
-	editorEnableLog     *ui.Signal[bool]
-	editorLogFile       *ui.Signal[string]
-	editorLogNetLog     *ui.Signal[string]
-	editorSSLKeyLog     *ui.Signal[string]
-	editorExtraJSON     *ui.Signal[string]
-
+	// Import/Delete dialogs UI state
 	importDlgOpen     *ui.Signal[bool]
 	importDlgRawInput *ui.Signal[string]
 	importDlgErr      *ui.Signal[string]
@@ -381,65 +322,6 @@ func (a *app) initSignals() {
 		routingSearch:           ui.NewSignal(a.routingSearch),
 		showRoutingStrategyHelp: ui.NewSignal(a.showRoutingStrategyHelp),
 		openRoutingMoreMenu:     ui.NewSignal(a.openRoutingMoreMenu),
-
-		editorOpen:          ui.NewSignal(a.editor.open),
-		editorRev:           ui.NewSignal[uint64](0),
-		editorErr:           ui.NewSignal(""),
-		editorTab:           ui.NewSignal(0),
-		editorName:          ui.NewSignal(""),
-		editorTags:          ui.NewSignalFunc([]string(nil), slices.Equal),
-		editorTagsQuery:     ui.NewSignal(""),
-		editorAutoStart:     ui.NewSignal(false),
-		editorProtoName:     ui.NewSignal("NaiveProxy"),
-		editorEngineIdx:     ui.NewSignal(1),
-		editorAutoLoopback:  ui.NewSignal(true),
-		editorListen:        ui.NewSignal(""),
-		editorProxy:         ui.NewSignal(""),
-		editorConcurrency:   ui.NewSignal(""),
-		editorNoPQ:          ui.NewSignal(false),
-		editorServer:        ui.NewSignal(""),
-		editorServerPort:    ui.NewSignal(""),
-		editorUUID:          ui.NewSignal(""),
-		editorPassword:      ui.NewSignal(""),
-		editorSecIdx:        ui.NewSignal(0),
-		editorVMessSecIdx:   ui.NewSignal(0),
-		editorSNI:           ui.NewSignal(""),
-		editorALPN:          ui.NewSignal(""),
-		editorFingerprint:   ui.NewSignal(""),
-		editorPublicKey:     ui.NewSignal(""),
-		editorShortID:       ui.NewSignal(""),
-		editorSpiderX:       ui.NewSignal(""),
-		editorFlowIdx:       ui.NewSignal(1),
-		editorNetIdx:        ui.NewSignal(0),
-		editorPath:          ui.NewSignal(""),
-		editorHost:          ui.NewSignal(""),
-		editorServiceName:   ui.NewSignal(""),
-		editorMethod:        ui.NewSignal(""),
-		editorVMessMethod:   ui.NewSignal("auto"),
-		editorCongestionCtl: ui.NewSignal(""),
-		editorUpMbps:        ui.NewSignal(""),
-		editorDownMbps:      ui.NewSignal(""),
-		editorZeroRTT:       ui.NewSignal(false),
-		editorExternalURI:   ui.NewSignal(""),
-		editorEnableWARP:    ui.NewSignal(false),
-		editorWarpModeIdx:   ui.NewSignal(0),
-		editorWarpMasqueH2:  ui.NewSignal(false),
-		editorWarpEndpoint:  ui.NewSignal(""),
-		editorWarpPrivKey:   ui.NewSignal(""),
-		editorWarpIPv4:      ui.NewSignal(""),
-		editorWarpIPv6:      ui.NewSignal(""),
-		editorIPv6ModeIdx:   ui.NewSignal(0),
-		editorUDPModeIdx:    ui.NewSignal(0),
-		editorTunnelTimeout: ui.NewSignal(""),
-		editorIdleTimeout:   ui.NewSignal(""),
-		editorExtraHeaders:  ui.NewSignal(""),
-		editorHostRules:     ui.NewSignal(""),
-		editorResolverRange: ui.NewSignal(""),
-		editorEnableLog:     ui.NewSignal(false),
-		editorLogFile:       ui.NewSignal(""),
-		editorLogNetLog:     ui.NewSignal(""),
-		editorSSLKeyLog:     ui.NewSignal(""),
-		editorExtraJSON:     ui.NewSignal(""),
 
 		importDlgOpen:     ui.NewSignal(a.importDlg.open),
 		importDlgRawInput: ui.NewSignal(a.importDlg.rawInput),
