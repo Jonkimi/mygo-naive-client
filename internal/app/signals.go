@@ -132,6 +132,92 @@ type uiSignals struct {
 	tunnelToken            *ui.Signal[string]
 	tunnelTokenVisible     *ui.Signal[bool]
 	tunnelPostQuantum      *ui.Signal[bool]
+
+	// Routing page & Rule Editor drawer UI state
+	routingSearch           *ui.Signal[string]
+	showRoutingStrategyHelp *ui.Signal[bool]
+	openRoutingMoreMenu     *ui.Signal[bool]
+	ruleEditorOpen          *ui.Signal[bool]
+	ruleEditorRev           *ui.Signal[uint64]
+	ruleEditorErr           *ui.Signal[string]
+	ruleEditorTab           *ui.Signal[int]
+	ruleEditorName          *ui.Signal[string]
+	ruleEditorDesc          *ui.Signal[string]
+	ruleEditorActionIdx     *ui.Signal[int]
+	ruleEditorDirectWarp    *ui.Signal[bool]
+	ruleEditorTargetQuery   *ui.Signal[string]
+	ruleEditorDispatchIdx   *ui.Signal[int]
+	ruleEditorStrictIso     *ui.Signal[bool]
+	ruleEditorDomains       *ui.Signal[string]
+	ruleEditorFullDomains   *ui.Signal[string]
+	ruleEditorCIDRs         *ui.Signal[string]
+	ruleEditorKeywords      *ui.Signal[string]
+	ruleEditorGeoSiteQuery  *ui.Signal[string]
+	ruleEditorGeoIPQuery    *ui.Signal[string]
+
+	// Node Editor drawer & Import/Delete dialogs UI state
+	editorOpen          *ui.Signal[bool]
+	editorRev           *ui.Signal[uint64]
+	editorErr           *ui.Signal[string]
+	editorTab           *ui.Signal[int]
+	editorName          *ui.Signal[string]
+	editorTags          *ui.Signal[string]
+	editorAutoStart     *ui.Signal[bool]
+	editorProtoName     *ui.Signal[string]
+	editorEngineIdx     *ui.Signal[int]
+	editorAutoLoopback  *ui.Signal[bool]
+	editorListen        *ui.Signal[string]
+	editorProxy         *ui.Signal[string]
+	editorConcurrency   *ui.Signal[string]
+	editorNoPQ          *ui.Signal[bool]
+	editorServer        *ui.Signal[string]
+	editorServerPort    *ui.Signal[string]
+	editorUUID          *ui.Signal[string]
+	editorPassword      *ui.Signal[string]
+	editorSecIdx        *ui.Signal[int]
+	editorVMessSecIdx   *ui.Signal[int]
+	editorSNI           *ui.Signal[string]
+	editorALPN          *ui.Signal[string]
+	editorFingerprint   *ui.Signal[string]
+	editorPublicKey     *ui.Signal[string]
+	editorShortID       *ui.Signal[string]
+	editorSpiderX       *ui.Signal[string]
+	editorFlowIdx       *ui.Signal[int]
+	editorNetIdx        *ui.Signal[int]
+	editorPath          *ui.Signal[string]
+	editorHost          *ui.Signal[string]
+	editorServiceName   *ui.Signal[string]
+	editorMethod        *ui.Signal[string]
+	editorVMessMethod   *ui.Signal[string]
+	editorCongestionCtl *ui.Signal[string]
+	editorUpMbps        *ui.Signal[string]
+	editorDownMbps      *ui.Signal[string]
+	editorZeroRTT       *ui.Signal[bool]
+	editorExternalURI   *ui.Signal[string]
+	editorEnableWARP    *ui.Signal[bool]
+	editorWarpModeIdx   *ui.Signal[int]
+	editorWarpMasqueH2  *ui.Signal[bool]
+	editorWarpEndpoint  *ui.Signal[string]
+	editorWarpPrivKey   *ui.Signal[string]
+	editorWarpIPv4      *ui.Signal[string]
+	editorWarpIPv6      *ui.Signal[string]
+	editorIPv6ModeIdx   *ui.Signal[int]
+	editorTunnelTimeout *ui.Signal[string]
+	editorIdleTimeout   *ui.Signal[string]
+	editorExtraHeaders  *ui.Signal[string]
+	editorHostRules     *ui.Signal[string]
+	editorResolverRange *ui.Signal[string]
+	editorEnableLog     *ui.Signal[bool]
+	editorLogFile       *ui.Signal[string]
+	editorLogNetLog     *ui.Signal[string]
+	editorSSLKeyLog     *ui.Signal[string]
+	editorExtraJSON     *ui.Signal[string]
+
+	importDlgOpen     *ui.Signal[bool]
+	importDlgRawInput *ui.Signal[string]
+	importDlgErr      *ui.Signal[string]
+	deleteDlgOpen     *ui.Signal[bool]
+	deleteDlgRev      *ui.Signal[uint64]
 }
 
 func (a *app) initSignals() {
@@ -248,6 +334,90 @@ func (a *app) initSignals() {
 		tunnelToken:            ui.NewSignal(a.state.Cloudflare.Tunnel.Token),
 		tunnelTokenVisible:     ui.NewSignal(a.tunnelTokenVisible),
 		tunnelPostQuantum:      ui.NewSignal(a.state.Cloudflare.Tunnel.PostQuantum),
+
+		routingSearch:           ui.NewSignal(a.routingSearch),
+		showRoutingStrategyHelp: ui.NewSignal(a.showRoutingStrategyHelp),
+		openRoutingMoreMenu:     ui.NewSignal(a.openRoutingMoreMenu),
+		ruleEditorOpen:          ui.NewSignal(a.ruleEditor.open),
+		ruleEditorRev:           ui.NewSignal[uint64](0),
+		ruleEditorErr:           ui.NewSignal(a.ruleEditor.errText),
+		ruleEditorTab:           ui.NewSignal(a.ruleEditor.tab),
+		ruleEditorName:          ui.NewSignal(a.ruleEditor.name),
+		ruleEditorDesc:          ui.NewSignal(a.ruleEditor.desc),
+		ruleEditorActionIdx:     ui.NewSignal(a.ruleEditor.actionIndex),
+		ruleEditorDirectWarp:    ui.NewSignal(a.ruleEditor.directWarp),
+		ruleEditorTargetQuery:   ui.NewSignal(a.ruleEditor.targetQuery),
+		ruleEditorDispatchIdx:   ui.NewSignal(0),
+		ruleEditorStrictIso:     ui.NewSignal(a.ruleEditor.strictIsolation),
+		ruleEditorDomains:       ui.NewSignal(a.ruleEditor.domainsInput),
+		ruleEditorFullDomains:   ui.NewSignal(a.ruleEditor.fullDomainsInput),
+		ruleEditorCIDRs:         ui.NewSignal(a.ruleEditor.cidrsInput),
+		ruleEditorKeywords:      ui.NewSignal(a.ruleEditor.keywordsInput),
+		ruleEditorGeoSiteQuery:  ui.NewSignal(a.ruleEditor.geositeQuery),
+		ruleEditorGeoIPQuery:    ui.NewSignal(a.ruleEditor.geoipQuery),
+
+		editorOpen:          ui.NewSignal(a.editor.open),
+		editorRev:           ui.NewSignal[uint64](0),
+		editorErr:           ui.NewSignal(""),
+		editorTab:           ui.NewSignal(0),
+		editorName:          ui.NewSignal(""),
+		editorTags:          ui.NewSignal(""),
+		editorAutoStart:     ui.NewSignal(false),
+		editorProtoName:     ui.NewSignal("NaiveProxy"),
+		editorEngineIdx:     ui.NewSignal(1),
+		editorAutoLoopback:  ui.NewSignal(true),
+		editorListen:        ui.NewSignal(""),
+		editorProxy:         ui.NewSignal(""),
+		editorConcurrency:   ui.NewSignal(""),
+		editorNoPQ:          ui.NewSignal(false),
+		editorServer:        ui.NewSignal(""),
+		editorServerPort:    ui.NewSignal(""),
+		editorUUID:          ui.NewSignal(""),
+		editorPassword:      ui.NewSignal(""),
+		editorSecIdx:        ui.NewSignal(0),
+		editorVMessSecIdx:   ui.NewSignal(0),
+		editorSNI:           ui.NewSignal(""),
+		editorALPN:          ui.NewSignal(""),
+		editorFingerprint:   ui.NewSignal(""),
+		editorPublicKey:     ui.NewSignal(""),
+		editorShortID:       ui.NewSignal(""),
+		editorSpiderX:       ui.NewSignal(""),
+		editorFlowIdx:       ui.NewSignal(1),
+		editorNetIdx:        ui.NewSignal(0),
+		editorPath:          ui.NewSignal(""),
+		editorHost:          ui.NewSignal(""),
+		editorServiceName:   ui.NewSignal(""),
+		editorMethod:        ui.NewSignal(""),
+		editorVMessMethod:   ui.NewSignal("auto"),
+		editorCongestionCtl: ui.NewSignal(""),
+		editorUpMbps:        ui.NewSignal(""),
+		editorDownMbps:      ui.NewSignal(""),
+		editorZeroRTT:       ui.NewSignal(false),
+		editorExternalURI:   ui.NewSignal(""),
+		editorEnableWARP:    ui.NewSignal(false),
+		editorWarpModeIdx:   ui.NewSignal(0),
+		editorWarpMasqueH2:  ui.NewSignal(false),
+		editorWarpEndpoint:  ui.NewSignal(""),
+		editorWarpPrivKey:   ui.NewSignal(""),
+		editorWarpIPv4:      ui.NewSignal(""),
+		editorWarpIPv6:      ui.NewSignal(""),
+		editorIPv6ModeIdx:   ui.NewSignal(0),
+		editorTunnelTimeout: ui.NewSignal(""),
+		editorIdleTimeout:   ui.NewSignal(""),
+		editorExtraHeaders:  ui.NewSignal(""),
+		editorHostRules:     ui.NewSignal(""),
+		editorResolverRange: ui.NewSignal(""),
+		editorEnableLog:     ui.NewSignal(false),
+		editorLogFile:       ui.NewSignal(""),
+		editorLogNetLog:     ui.NewSignal(""),
+		editorSSLKeyLog:     ui.NewSignal(""),
+		editorExtraJSON:     ui.NewSignal(""),
+
+		importDlgOpen:     ui.NewSignal(a.importDlg.open),
+		importDlgRawInput: ui.NewSignal(a.importDlg.rawInput),
+		importDlgErr:      ui.NewSignal(a.importDlg.errText),
+		deleteDlgOpen:     ui.NewSignal(a.deleteDlg.open),
+		deleteDlgRev:      ui.NewSignal[uint64](0),
 	}
 }
 
@@ -548,6 +718,50 @@ func (a *app) syncCloudflareStateSignals() {
 	a.sig.tunnelToken.Set(a.state.Cloudflare.Tunnel.Token)
 	a.sig.tunnelTokenVisible.Set(a.tunnelTokenVisible)
 	a.sig.tunnelPostQuantum.Set(a.state.Cloudflare.Tunnel.PostQuantum)
+}
+
+func (a *app) syncRuleEditorSignals() {
+	if a.sig.ruleEditorOpen == nil {
+		return
+	}
+	a.sig.ruleEditorOpen.Set(a.ruleEditor.open)
+	a.sig.ruleEditorErr.Set(a.ruleEditor.errText)
+	a.sig.ruleEditorTab.Set(a.ruleEditor.tab)
+	a.sig.ruleEditorName.Set(a.ruleEditor.name)
+	a.sig.ruleEditorDesc.Set(a.ruleEditor.desc)
+	a.sig.ruleEditorActionIdx.Set(a.ruleEditor.actionIndex)
+	a.sig.ruleEditorDirectWarp.Set(a.ruleEditor.directWarp)
+	a.sig.ruleEditorTargetQuery.Set(a.ruleEditor.targetQuery)
+	polIdx := 0
+	if a.ruleEditor.dispatchPolicy == routing.DispatchOrder {
+		polIdx = 1
+	}
+	a.sig.ruleEditorDispatchIdx.Set(polIdx)
+	a.sig.ruleEditorStrictIso.Set(a.ruleEditor.strictIsolation)
+	a.sig.ruleEditorDomains.Set(a.ruleEditor.domainsInput)
+	a.sig.ruleEditorFullDomains.Set(a.ruleEditor.fullDomainsInput)
+	a.sig.ruleEditorCIDRs.Set(a.ruleEditor.cidrsInput)
+	a.sig.ruleEditorKeywords.Set(a.ruleEditor.keywordsInput)
+	a.sig.ruleEditorGeoSiteQuery.Set(a.ruleEditor.geositeQuery)
+	a.sig.ruleEditorGeoIPQuery.Set(a.ruleEditor.geoipQuery)
+	bumpRev(a.sig.ruleEditorRev)
+}
+
+func (a *app) syncImportDialogSignals() {
+	if a.sig.importDlgOpen == nil {
+		return
+	}
+	a.sig.importDlgOpen.Set(a.importDlg.open)
+	a.sig.importDlgRawInput.Set(a.importDlg.rawInput)
+	a.sig.importDlgErr.Set(a.importDlg.errText)
+}
+
+func (a *app) syncDeleteDialogSignals() {
+	if a.sig.deleteDlgOpen == nil {
+		return
+	}
+	a.sig.deleteDlgOpen.Set(a.deleteDlg.open)
+	bumpRev(a.sig.deleteDlgRev)
 }
 
 func intToString(v int) string {

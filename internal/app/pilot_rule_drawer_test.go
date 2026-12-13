@@ -223,6 +223,8 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 	}
 
 	// 4. Open final fallback rule: displays FINAL, omits quick toggle switch, closes on Escape.
+	a.dismissRuleEditorDrawer(false)
+	tt.Advance(300 * time.Millisecond)
 	a.setActiveRuleDrawerID("final")
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText("FINAL") || !tt.HasText(cat.RoutingFinalFallback()) {

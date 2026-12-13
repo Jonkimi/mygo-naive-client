@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -45,6 +43,7 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 
 	// Non-matching search shows empty state with ResetFilters action
 	a.routingSearch = "definitely-no-rule-matches"
+	a.sig.routingSearch.Set(a.routingSearch)
 	tt.Frame()
 	if !tt.HasText(cat.RoutingEmptySearch()) {
 		t.Fatalf("expected empty search state %q", cat.RoutingEmptySearch())
@@ -79,16 +78,19 @@ func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 	// Switching away from TabRouting cleans up open popovers
 	a.openRoutingMoreMenu = true
 	a.showRoutingStrategyHelp = true
+	a.sig.openRoutingMoreMenu.Set(true)
+	a.sig.showRoutingStrategyHelp.Set(true)
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 	if a.openRoutingMoreMenu || a.showRoutingStrategyHelp {
 		t.Fatalf("expected routing popovers reset when switching tabs")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 
 	cat := a.catalog()
@@ -169,48 +171,47 @@ func TestP1Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{svc})
 
 	for _, lang := range []string{locales.LangZhHans, locales.LangEn} {
-		a.state.Language = lang
-		a.applyLanguagePolicy()
+		a.setLanguage(lang)
 		for _, width := range []int{440, 900} {
-			tt.SetSize(width, 660)
+			tt.Resize(float32(width), 660)
 
 			// Routing list idle check
-			a.activeTab = TabRouting
-			a.activeRuleDrawerID = ""
-			a.ruleEditor.open = false
+			a.setActiveTab(TabRouting)
+			a.setActiveRuleDrawerID("")
+			a.dismissRuleEditorDrawer(false)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Routing page requested frames (lang=%s width=%d)", lang, width)
 			}
 
 			// Routing details drawer idle check
-			a.activeRuleDrawerID = "preset-ai-services"
+			a.setActiveRuleDrawerID("preset-ai-services")
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Rule Details drawer requested frames (lang=%s width=%d)", lang, width)
 			}
-			a.activeRuleDrawerID = ""
+			a.setActiveRuleDrawerID("")
 			tt.Frame()
 
 			// Routing editor drawer idle check
 			a.openCreateRuleDialog()
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Rule Editor drawer requested frames (lang=%s width=%d)", lang, width)
 			}
-			a.ruleEditor.open = false
+			a.dismissRuleEditorDrawer(false)
 			tt.Frame()
 
 			// Cloudflare WARP & Tunnel subtabs idle check
-			a.activeTab = TabCloudflare
+			a.setActiveTab(TabCloudflare)
 			for sub := 0; sub <= 1; sub++ {
-				a.cloudflareSubTab = sub
+				a.setCloudflareSubTab(sub)
 				tt.Frame()
 				tt.Advance(500 * time.Millisecond)
-				if tt.FramePending() {
+				if (tt.Animating() || tt.FrameRequested()) {
 					t.Fatalf("idle Cloudflare subtab %d requested frames (lang=%s width=%d)", sub, lang, width)
 				}
 			}
@@ -338,9 +339,9 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 		{Endpoint: "188.114.97.3:443", Protocol: "h2", RTT: 55 * time.Millisecond, LossRate: 0.05},
 	}
 
-	tt.SetSize(900, 660)
-	a.activeTab = TabCloudflare
-	a.cloudflareSubTab = 0
+	tt.Resize(900, 660)
+	a.setActiveTab(TabCloudflare)
+	a.setCloudflareSubTab(0)
 	tt.Frame()
 
 	// 1. Verify scan result data formatting
@@ -416,7 +417,7 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 // full-width, equal-column segmented control with comfortable vertical sizing and interactive clicks.
 func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	tt.Frame()
 	cat := a.catalog()
 

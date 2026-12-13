@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/ui"
+
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
 	"naive-client/internal/runner"
@@ -332,12 +334,14 @@ func (a *app) openEditRuleFromDrawer(rule routing.Rule) {
 	a.setActiveRuleDrawerID("")
 	a.openEditRuleDialog(rule)
 	a.ruleEditor.returnToDrawer = true
+	a.syncRuleEditorSignals()
 }
 
 func (a *app) openEditFinalRuleFromDrawer() {
 	a.setActiveRuleDrawerID("")
 	a.openEditFinalRuleDialog()
 	a.ruleEditor.returnToDrawer = true
+	a.syncRuleEditorSignals()
 }
 
 func (a *app) dismissRuleEditorDrawer(reopenDetails bool) {
@@ -349,6 +353,7 @@ func (a *app) dismissRuleEditorDrawer(reopenDetails bool) {
 	a.ruleEditor.open = false
 	a.ruleEditor.errText = ""
 	a.ruleEditor.returnToDrawer = false
+	a.syncRuleEditorSignals()
 	if reopenDetails && wasReturn && targetID != "" {
 		a.setActiveRuleDrawerID(targetID)
 	}
@@ -365,7 +370,9 @@ func (a *app) openCreateRuleDialog() {
 		targets:         nil,
 		dispatchPolicy:  routing.DispatchSmart,
 		strictIsolation: true,
+		scroll:          ui.NewScrollState(),
 	}
+	a.syncRuleEditorSignals()
 	a.syncRoutingSignals()
 }
 
@@ -402,7 +409,9 @@ func (a *app) openEditRuleDialog(rule routing.Rule) {
 		geosites:         append([]string(nil), rule.GeoSite...),
 		geoips:           append([]string(nil), rule.GeoIP...),
 		tab:              initTab,
+		scroll:           ui.NewScrollState(),
 	}
+	a.syncRuleEditorSignals()
 	a.syncRoutingSignals()
 }
 
@@ -419,7 +428,9 @@ func (a *app) openEditFinalRuleDialog() {
 		targets:         a.state.RoutingFinal.NormalizedTargets(),
 		dispatchPolicy:  a.state.RoutingFinal.EffectiveDispatchPolicy(),
 		strictIsolation: !a.state.RoutingFinal.FallbackToPool,
+		scroll:          ui.NewScrollState(),
 	}
+	a.syncRuleEditorSignals()
 	a.syncRoutingSignals()
 }
 

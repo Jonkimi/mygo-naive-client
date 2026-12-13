@@ -136,6 +136,39 @@ func (a *app) renderCloudflarePage() {
 	})
 }
 
+func (a *app) renderWarpTransportGuide(keyPrefix string, modeIdxFn func() int, compact bool) {
+	if compact {
+		ui.Column().Key(keyPrefix + "-guide").Style(
+			s.Gap(3), s.Padding(8, 10, 8, 10), s.Radius(6),
+			s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+		).Children(func() {
+			ui.Text(func() string {
+				cat := a.catalogTracked()
+				if modeIdxFn() == 1 {
+					return cat.CloudflareWarpTransportWireGuardShort()
+				}
+				return cat.CloudflareWarpTransportMasqueShort()
+			}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.accent))
+			ui.Text(func() string {
+				cat := a.catalogTracked()
+				if modeIdxFn() == 1 {
+					return cat.CloudflareWarpTransportWireGuardDesc()
+				}
+				return cat.CloudflareWarpTransportMasqueDesc()
+			}).Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.4))
+		})
+		return
+	}
+
+	ui.Text(func() string {
+		cat := a.catalogTracked()
+		if modeIdxFn() == 1 {
+			return cat.CloudflareWarpTransportWireGuardSummary()
+		}
+		return cat.CloudflareWarpTransportMasqueSummary()
+	}).Key(keyPrefix + "-summary").Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.4))
+}
+
 func warpScanProtocolLabel(proto string) string {
 	switch strings.ToLower(strings.TrimSpace(proto)) {
 	case "wireguard":

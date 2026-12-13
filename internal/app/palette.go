@@ -923,7 +923,7 @@ func labeledCombobox[L ui.StringValue, T ui.StringValue, P ui.StringValue](key s
 	return inp
 }
 
-func labeledTextArea(key, label string, value *ui.Signal[string], placeholder string, minLines, maxLines int) *ui.TextAreaElement {
+func labeledTextArea[L ui.StringValue, P ui.StringValue](key string, label L, value *ui.Signal[string], placeholder P, minLines, maxLines int) *ui.TextAreaElement {
 	var area *ui.TextAreaElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))

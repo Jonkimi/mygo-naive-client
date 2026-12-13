@@ -2,52 +2,15 @@
 
 package app
 
-import (
-	"github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/ui"
 
-	"naive-client/internal/config"
-)
-
-// Temporary stubs for pages and dialogs still gated behind mygo_v0_legacy
-// during phased MyGo 1.0 migration. Each stub is removed as its owning file
-// migrates in Batches 3–5.
-
-func (a *app) openCreateServiceDialog() {
-	a.editor.open = true
-	a.editor.isNew = true
-}
-func (a *app) openImportDialog() {
-	a.importDlg.open = true
-}
-func (a *app) openEditServiceDialog(svc config.Service) {
-	a.editor.open = true
-	a.editor.isNew = false
-	a.editor.returnToDrawer = false
-	a.editor.svcID = svc.ID
-}
-func (a *app) openEditServiceFromDrawer(svc config.Service) {
-	a.setActiveNodeDrawerID("")
-	a.editor.open = true
-	a.editor.isNew = false
-	a.editor.returnToDrawer = true
-	a.editor.svcID = svc.ID
-}
-func (a *app) openDeleteServiceDialog(svc config.Service) {
-	a.deleteDlg.open = true
-	a.deleteDlg.svcID = svc.ID
-	a.deleteDlg.svcName = svc.Name
-}
+// Temporary stubs for Batch 5 pages still gated behind mygo_v0_legacy
+// during phased MyGo 1.0 migration. Removed completely in Batch 5.
 
 func (a *app) renderDashboardPage() {
 	a.renderPlaceholderPage(
 		func() string { return a.catalogTracked().NavDashboard() },
 		"MyGo 1.0 Migration · Pending Batch 5",
-	)
-}
-func (a *app) renderRoutingPage() {
-	a.renderPlaceholderPage(
-		func() string { return a.catalogTracked().NavRouting() },
-		"MyGo 1.0 Migration · Pending Batch 4",
 	)
 }
 func (a *app) renderInsightsPage() {
@@ -58,10 +21,6 @@ func (a *app) renderInsightsPage() {
 }
 
 func (a *app) renderDashboardFailureDrawer()    {}
-func (a *app) renderEditorDrawer()              {}
-func (a *app) renderImportDialog()              {}
-func (a *app) renderDeleteDialog()              {}
-func (a *app) renderRuleEditorDrawer()          {}
 func (a *app) renderInsightsManageRulesDrawer() {}
 
 type mapGeoWindow struct {
@@ -97,11 +56,4 @@ func (cam *dashboardMapCamera) reset() {
 	cam.LastEditAt = 0
 	cam.Dragging = false
 	cam.DragMoved = false
-}
-
-type editorForm struct {
-	open           bool
-	isNew          bool
-	returnToDrawer bool
-	svcID          string
 }

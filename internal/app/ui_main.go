@@ -145,6 +145,12 @@ func (a *app) view() {
 		if tab != TabRouting {
 			a.openRoutingMoreMenu = false
 			a.showRoutingStrategyHelp = false
+			if a.sig.openRoutingMoreMenu != nil {
+				a.sig.openRoutingMoreMenu.Set(false)
+			}
+			if a.sig.showRoutingStrategyHelp != nil {
+				a.sig.showRoutingStrategyHelp.Set(false)
+			}
 		}
 		if tab != TabInsights {
 			a.insightsShowManageRules = false
@@ -152,6 +158,12 @@ func (a *app) view() {
 		if tab != TabSettings {
 			a.dnsStrategyHelpOpen = false
 			a.dnsOptimisticHelpOpen = false
+			if a.sig.dnsStrategyHelpOpen != nil {
+				a.sig.dnsStrategyHelpOpen.Set(false)
+			}
+			if a.sig.dnsOptimisticHelpOpen != nil {
+				a.sig.dnsOptimisticHelpOpen.Set(false)
+			}
 		}
 		if tab == TabNodes && prev != TabNodes && a.nodeSortMode() == nodeSortLatency {
 			a.refreshLatencySortSnapshot()
