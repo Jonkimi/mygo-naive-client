@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -355,9 +356,14 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 		}
 	}, nil)
 
-	displayRowsMemo := ui.NewMemoFunc(func() []activeConnRow {
-		return viewMemo.Get().displayRows
-	}, nil)
+	displayRowIDsMemo := ui.NewMemoFunc(func() []uint64 {
+		rows := viewMemo.Get().displayRows
+		ids := make([]uint64, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		return ids
+	}, slices.Equal)
 
 	ui.Column().Key("insights-conns-body").Style(
 		s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
@@ -483,8 +489,8 @@ func (a *app) renderInsightsConnectionsView(activeConnsMemo *ui.Memo[insightsAct
 					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).
 					Children(func() {
 						ui.Column().Style(s.Width(s.Fill)).Children(func() {
-							ui.For(displayRowsMemo, func(row activeConnRow) uint64 { return row.ID }, func(row activeConnRow) {
-								a.renderInsightsConnRow(viewMemo, row)
+							ui.For(displayRowIDsMemo, func(id uint64) uint64 { return id }, func(connID uint64) {
+								a.renderInsightsConnRow(viewMemo, connID)
 							})
 							ui.Show(func() bool {
 								st := viewMemo.Get()
@@ -537,8 +543,13 @@ func (a *app) renderConnsSortHeader(key string, labelFn func() string, col int, 
 		})
 }
 
-func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], initialRow activeConnRow) {
-	connID := initialRow.ID
+var styleTableRowDivider = s.Of(
+	s.BorderWidth(0, 0, 1, 0),
+	s.BorderColor(pal.borderSubtle.Alpha(0.55)),
+)
+
+func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], connID uint64) {
+	initialRow := viewMemo.Peek().byID[connID].row
 	idStr := strconv.FormatUint(connID, 10)
 
 	rowMemo := ui.NewMemoFunc(func() (out struct {
@@ -559,13 +570,10 @@ func (a *app) renderInsightsConnRow(viewMemo *ui.Memo[connsViewSnap], initialRow
 
 	ui.Row().Key("conn-row-"+idStr).Style(
 		s.Width(s.Fill), s.Height(46), s.Padding(0, 8, 0, 8), s.Gap(6), s.Align(s.Center), s.Radius(dsRadiusXS),
-		s.Dynamic(func() s.Attr {
+		s.When(func() bool {
 			st := rowMemo.Get()
-			if st.idx < st.totalRows-1 {
-				return s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle.Alpha(0.55)))
-			}
-			return s.BorderWidth(0)
-		}),
+			return st.idx < st.totalRows-1
+		}, styleTableRowDivider),
 	).Children(func() {
 		// Col 1: App icon + name
 		ui.Row().Tooltip(func() string { return rowMemo.Get().row.AppDisplay }).

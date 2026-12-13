@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,6 +26,19 @@ const (
 	dashboardTopologyViewMap    = "map"
 	dashboardMapOriginDirectKey = "ORIGIN_DIRECT"
 	mapBasemapSettleDelay       = 130 * time.Millisecond
+)
+
+var (
+	styleDashMapExitRow = s.Of(
+		s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Radius(dsRadiusSM),
+		s.BorderWidth(1),
+		s.Background(pal.card), s.BorderColor(pal.borderSubtle),
+		s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.border)),
+	)
+	styleDashMapExitRowSelected = s.Of(
+		s.Background(pal.accentBg), s.BorderColor(pal.accent),
+		s.Hover(s.Background(pal.accentBg), s.BorderColor(pal.accent)),
+	)
 )
 
 // dashboardMapCanvasCache caches the static vector world basemap rasterized to an immutable RGBA Bitmap.
@@ -1067,11 +1081,6 @@ func (a *app) renderDashboardTrajectoryMap(
 			s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 			s.Overflow(s.Clip),
 		)
-	if expanded {
-		a.dashboardExpandedMapEl = container
-	} else {
-		a.dashboardMapEl = container
-	}
 	sizeReader := container.Size()
 
 	// Repaint canvas whenever scene, selection, hover, camera, theme, or language changes.
@@ -2062,9 +2071,14 @@ func (a *app) renderDashboardTrajectoryMap(
 		return mapClustersSnap{ordered: ordered, byKey: byKey}
 	}, nil)
 
-	orderedClustersMemo := ui.NewMemoFunc(func() []dashboardMapCluster {
-		return clustersSnapMemo.Get().ordered
-	}, nil)
+	orderedClusterKeysMemo := ui.NewMemoFunc(func() []string {
+		ordered := clustersSnapMemo.Get().ordered
+		keys := make([]string, len(ordered))
+		for i, cl := range ordered {
+			keys[i] = cl.Key
+		}
+		return keys
+	}, slices.Equal)
 
 	// Overlay declarative interactive buttons positioned from reactive container Size so hover/click/tooltip/a11y work natively.
 	container.Children(func() {
@@ -2223,8 +2237,8 @@ func (a *app) renderDashboardTrajectoryMap(
 			})
 
 			// Interactive clickable targets for each geographic cluster.
-			ui.For(orderedClustersMemo, func(cl dashboardMapCluster) string { return cl.Key }, func(cl dashboardMapCluster) {
-				clKey := cl.Key
+			ui.For(orderedClusterKeysMemo, func(k string) string { return k }, func(clKey string) {
+				initial := clustersSnapMemo.Peek().byKey[clKey]
 				btnLabel := keyPrefix + "-node-" + clKey
 
 				clPosMemo := ui.NewMemo(func() struct {
@@ -2277,7 +2291,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						Tooltip(func() string {
 							cur, ok := clustersSnapMemo.Get().byKey[clKey]
 							if !ok {
-								cur = cl
+								cur = initial
 							}
 							return formatMapClusterTooltip(cur, a.catalogTracked())
 						}).
@@ -2855,9 +2869,14 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 		}
 		return exitsSnap{exits: sc.Exits, byID: byID}
 	}, nil)
-	exitListMemo := ui.NewMemoFunc(func() []dashboardMapExitNode {
-		return exitsMemo.Get().exits
-	}, nil)
+	exitIDsMemo := ui.NewMemoFunc(func() []string {
+		exits := exitsMemo.Get().exits
+		ids := make([]string, len(exits))
+		for i, nd := range exits {
+			ids[i] = nd.NodeID
+		}
+		return ids
+	}, slices.Equal)
 
 	ui.Column().
 		Key("dash-map-exits-panel").
@@ -2898,13 +2917,13 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
 						})
 
-						ui.For(exitListMemo, func(nd dashboardMapExitNode) string { return nd.NodeID }, func(nd dashboardMapExitNode) {
-							nodeID := nd.NodeID
+						ui.For(exitIDsMemo, func(id string) string { return id }, func(nodeID string) {
+							initial := exitsMemo.Peek().byID[nodeID]
 							ndMemo := ui.NewMemoFunc(func() dashboardMapExitNode {
 								if cur, ok := exitsMemo.Get().byID[nodeID]; ok {
 									return cur
 								}
-								return nd
+								return initial
 							}, nil)
 
 							isSelFn := func() bool {
@@ -2914,34 +2933,14 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 								return selNode == nodeID || (selNode == "" && selKey == cur.ClusterKey)
 							}
 
-							rowHovered := ui.NewSignal(false)
 							ui.ButtonBase().
 								Key("dash-map-exit-"+nodeID).
 								Label("dash-map-exit-"+nodeID).
 								Style(
-									s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Radius(dsRadiusSM),
-									s.BorderWidth(1),
-									s.Background(func() s.Color {
-										if isSelFn() {
-											return pal.accentBg
-										}
-										if rowHovered.Get() {
-											return pal.cardHover
-										}
-										return pal.card
-									}),
-									s.BorderColor(func() s.Color {
-										if isSelFn() {
-											return pal.accent
-										}
-										if rowHovered.Get() {
-											return pal.border
-										}
-										return pal.borderSubtle
-									}),
+									styleDashMapExitRow,
+									s.When(isSelFn, styleDashMapExitRowSelected),
 								).
 								OnHover(func(in bool) {
-									rowHovered.Set(in)
 									cur := ndMemo.Peek()
 									if in {
 										a.setDashboardHoveredMap(cur.ClusterKey, nodeID)

@@ -573,7 +573,12 @@ var (
 		s.BorderColor(pal.border),
 		s.Shadow(pal.dropdownShadow()),
 	)
-	styleComboboxItem = s.Of(
+	styleQuietToolbarIconBtnActive = s.Of(
+		s.Background(pal.cardHover),
+		s.TextColor(pal.text),
+	)
+	styleComboboxItemSelected = s.Background(pal.elevated)
+	styleComboboxItem         = s.Of(
 		s.PaddingX(10),
 		s.PaddingY(6),
 		s.Radius(dsRadiusMD),
@@ -823,15 +828,12 @@ type comboboxOption struct {
 }
 
 // comboboxField renders an editable text input with a dropdown list of preset candidates.
-func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], inputRef *ui.Element, placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) (container ui.Element, inp *ui.TextInputElement) {
+func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) (container ui.Element, inp *ui.TextInputElement) {
 	container = ui.Column().Children(func() {
 		cb := ui.ComboboxBase(value)
 		inp = cb.Input
 		inp.Placeholder(placeholder)
 		inp.Key(key).Label(label).Style(styleComboboxInput)
-		if inputRef != nil {
-			inp.Ref(inputRef)
-		}
 
 		filtered := ui.NewMemoFunc(func() []comboboxOption {
 			options := optionsFn()
@@ -864,12 +866,7 @@ func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key str
 				ui.For(filtered, func(opt comboboxOption) string { return opt.Value + "\x00" + opt.Label }, func(opt comboboxOption) {
 					item := cb.Item(opt.Value).Style(
 						styleComboboxItem,
-						s.Dynamic(func() s.Attr {
-							if strings.TrimSpace(value.Get()) == opt.Value {
-								return s.Background(pal.elevated)
-							}
-							return s.Attr{}
-						}),
+						s.When(func() bool { return strings.TrimSpace(value.Get()) == opt.Value }, styleComboboxItemSelected),
 					)
 					if onChoose != nil {
 						item.OnClick(func() { onChoose(opt.Value) })
@@ -914,11 +911,11 @@ func comboboxField[L ui.StringValue, T ui.StringValue, P ui.StringValue](key str
 	return container, inp
 }
 
-func labeledCombobox[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], inputRef *ui.Element, placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) *ui.TextInputElement {
+func labeledCombobox[L ui.StringValue, T ui.StringValue, P ui.StringValue](key string, label L, toggleLabel T, value *ui.Signal[string], placeholder P, optionsFn func() []comboboxOption, onChoose func(string)) *ui.TextInputElement {
 	var inp *ui.TextInputElement
 	ui.Column().Style(s.Gap(5)).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-		_, inp = comboboxField(key, label, toggleLabel, value, inputRef, placeholder, optionsFn, onChoose)
+		_, inp = comboboxField(key, label, toggleLabel, value, placeholder, optionsFn, onChoose)
 	})
 	return inp
 }
@@ -1021,18 +1018,7 @@ func quietToolbarIconButton[L ui.StringValue](iconSVG *ui.SVG, label L, active b
 func quietToolbarIconButtonReactive[L ui.StringValue](iconSVG *ui.SVG, label L, active func() bool) ui.Element {
 	return ui.ButtonBase().Label(label).Style(
 		styleQuietToolbarIconBtn,
-		s.Background(func() s.Color {
-			if active() {
-				return pal.cardHover
-			}
-			return pal.card
-		}),
-		s.TextColor(func() s.Color {
-			if active() {
-				return pal.text
-			}
-			return pal.textMuted
-		}),
+		s.When(active, styleQuietToolbarIconBtnActive),
 	).Children(func() {
 		ui.Icon(iconSVG).Style(s.Width(15), s.Height(15))
 	})

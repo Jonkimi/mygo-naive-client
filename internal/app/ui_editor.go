@@ -84,9 +84,7 @@ type editorForm struct {
 	vmessSecIndex      int // 0: tls, 1: none
 	sni                string
 	alpnInput          string
-	alpnInputEl        ui.Element
 	fingerprint        string
-	fingerprintInputEl ui.Element
 	publicKey          string
 	shortID            string
 	spiderX            string
@@ -937,7 +935,6 @@ func (a *app) renderALPNField(key string) {
 		func() string { return a.catalogTracked().AlpnLabel() },
 		func() string { return a.catalogTracked().AlpnDropdownLabel() },
 		a.sig.editorALPN,
-		&a.editor.alpnInputEl,
 		func() string { return a.catalogTracked().AlpnPlaceholder() },
 		func() []comboboxOption {
 			cat := a.catalogTracked()
@@ -979,7 +976,6 @@ func (a *app) renderFingerprintField(key string) {
 		func() string { return a.catalogTracked().FingerprintLabel() },
 		func() string { return a.catalogTracked().FingerprintDropdownLabel() },
 		a.sig.editorFingerprint,
-		&a.editor.fingerprintInputEl,
 		func() string { return a.catalogTracked().FingerprintPlaceholder() },
 		func() []comboboxOption { return opts },
 		func(val string) {

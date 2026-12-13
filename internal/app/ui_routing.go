@@ -17,9 +17,6 @@ func (a *app) resetRoutingPresets() {
 	a.state.BlockerBlockAds = true
 	a.saveState()
 	a.toast("已恢复为默认分流预设")
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 func (a *app) cycleFinalAction() {
@@ -33,9 +30,6 @@ func (a *app) cycleFinalAction() {
 		a.state.RoutingFinal = routing.RouteAction{Type: routing.ActionProxyPool}
 	}
 	a.saveState()
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 func parseLines(text string) []string {
@@ -787,9 +781,6 @@ func (a *app) saveRuleEditor() {
 			a.setActiveRuleDrawerID("final")
 		}
 		a.toast("兜底出站策略已更新")
-		if a.win != nil {
-			a.win.Invalidate()
-		}
 		return
 	}
 
@@ -876,9 +867,6 @@ func (a *app) saveRuleEditor() {
 		a.setActiveRuleDrawerID(savedID)
 	}
 	a.toast("分流规则已更新")
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 func (a *app) ruleMatchesSearch(rule routing.Rule, lowerQuery string) bool {

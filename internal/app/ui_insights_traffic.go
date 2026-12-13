@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -246,9 +247,18 @@ func (a *app) renderInsightsTrafficView() {
 		}
 	}, nil)
 
-	rowsMemo := ui.NewMemoFunc(func() []trafficTableRow {
-		return viewMemo.Get().rows
-	}, nil)
+	rowKeysMemo := ui.NewMemoFunc(func() []string {
+		rows := viewMemo.Get().rows
+		keys := make([]string, len(rows))
+		for i, r := range rows {
+			if r.IsDomain {
+				keys[i] = "dom:" + r.Key
+			} else {
+				keys[i] = "app:" + r.Key
+			}
+		}
+		return keys
+	}, slices.Equal)
 
 	isDomainFn := func() bool { return viewMemo.Get().dim == 1 }
 
@@ -402,13 +412,10 @@ func (a *app) renderInsightsTrafficView() {
 					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).
 					Children(func() {
 						ui.Column().Style(s.Width(s.Fill)).Children(func() {
-							ui.For(rowsMemo, func(row trafficTableRow) string {
-								if row.IsDomain {
-									return "dom:" + row.Key
-								}
-								return "app:" + row.Key
-							}, func(row trafficTableRow) {
-								a.renderInsightsTrafficRow(viewMemo, row)
+							ui.For(rowKeysMemo, func(k string) string { return k }, func(k string) {
+								isDom := strings.HasPrefix(k, "dom:")
+								mapKey := k[4:]
+								a.renderInsightsTrafficRow(viewMemo, isDom, mapKey)
 							})
 						})
 					})
@@ -450,13 +457,12 @@ func (a *app) renderTrafficSortHeader(key string, labelFn func() string, col int
 		})
 }
 
-func (a *app) renderInsightsTrafficRow(viewMemo *ui.Memo[trafficViewSnap], initialRow trafficTableRow) {
-	rowKey := "traffic-row-app-" + initialRow.Key
-	if initialRow.IsDomain {
-		rowKey = "traffic-row-dom-" + initialRow.Key
+func (a *app) renderInsightsTrafficRow(viewMemo *ui.Memo[trafficViewSnap], isDomain bool, mapKey string) {
+	initialRow := viewMemo.Peek().byKey[mapKey].row
+	rowKey := "traffic-row-app-" + mapKey
+	if isDomain {
+		rowKey = "traffic-row-dom-" + mapKey
 	}
-	mapKey := initialRow.Key
-	isDomain := initialRow.IsDomain
 
 	rowMemo := ui.NewMemoFunc(func() (out struct {
 		idx         int
@@ -480,13 +486,10 @@ func (a *app) renderInsightsTrafficRow(viewMemo *ui.Memo[trafficViewSnap], initi
 
 	ui.Row().Key(rowKey).Style(
 		s.Width(s.Fill), s.Padding(8, 8, 8, 8), s.Gap(8), s.Align(s.Center), s.Radius(dsRadiusXS),
-		s.Dynamic(func() s.Attr {
+		s.When(func() bool {
 			st := rowMemo.Get()
-			if st.idx < st.totalRows-1 {
-				return s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle.Alpha(0.55)))
-			}
-			return s.BorderWidth(0)
-		}),
+			return st.idx < st.totalRows-1
+		}, styleTableRowDivider),
 	).Children(func() {
 		// Col 1: Rank
 		ui.Text(func() string { return fmt.Sprintf("%d", rowMemo.Get().idx+1) }).Style(

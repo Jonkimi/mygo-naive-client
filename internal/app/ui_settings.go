@@ -1459,7 +1459,6 @@ func (a *app) renderSettingsTelemetryTab() {
 			func() string { return a.catalogTracked().ProbeURLLabel() },
 			func() string { return a.catalogTracked().ProbeURLDropdownLabel() },
 			a.sig.probeURL,
-			&a.probeURLInput,
 			defaultProbeURL,
 			func() []comboboxOption { return probeURLPresetOptions(a.catalogTracked()) },
 			func(val string) {

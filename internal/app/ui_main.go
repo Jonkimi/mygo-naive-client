@@ -189,6 +189,18 @@ func (a *app) view() {
 		a.showRoutingStrategyHelp = false
 		a.dnsStrategyHelpOpen = false
 		a.dnsOptimisticHelpOpen = false
+		if a.sig.openRoutingMoreMenu != nil {
+			a.sig.openRoutingMoreMenu.Set(false)
+		}
+		if a.sig.showRoutingStrategyHelp != nil {
+			a.sig.showRoutingStrategyHelp.Set(false)
+		}
+		if a.sig.dnsStrategyHelpOpen != nil {
+			a.sig.dnsStrategyHelpOpen.Set(false)
+		}
+		if a.sig.dnsOptimisticHelpOpen != nil {
+			a.sig.dnsOptimisticHelpOpen.Set(false)
+		}
 		a.setSelectedNodeID("")
 	})
 	ui.Shortcut(ui.Cmd, ui.Key1, func() { a.setActiveTab(TabDashboard) })
@@ -275,8 +287,9 @@ func (a *app) renderPlaceholderPage[T, D ui.StringValue](title T, desc D) {
 func (a *app) renderToolbar() {
 	totalCountMemo := ui.NewMemo(func() int { return len(a.sig.services.Get()) })
 
-	// Sync search query signal edits back to plain field used by business helpers.
+	// Sync search query and batch popover open signal edits back to plain fields used by business helpers.
 	ui.Watch(a.sig.searchQuery.Get, func(q, _ string) { a.searchQuery = q })
+	ui.Watch(a.sig.openBatchMenu.Get, func(open, _ bool) { a.openBatchMenu = open })
 
 	dsPageHeader("nodes-header", false, func() {
 		// Left: Page title & quiet tabular running summary

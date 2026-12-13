@@ -191,8 +191,6 @@ type app struct {
 	clientAvailableVersion    string
 	gatewayPortInput       string
 	autoProbeIntervalInput string
-	probeURLInput          ui.Element
-	warpProbeURLInput      ui.Element
 	expandedLogs           map[string]bool
 	telemetryUIMu          sync.Mutex
 	lastTelemetryUI        time.Time
@@ -219,10 +217,6 @@ type app struct {
 	dashboardHoveredMapKey     string
 	dashboardHoveredMapNodeID  string
 	dashboardMapExitsScroll    *ui.ScrollState
-	dashboardMapEl             ui.Element
-	dashboardExpandedMapEl     ui.Element
-	dashboardAppsCardEl        ui.Element
-	dashboardEwmaCardEl        ui.Element
 	dashboardMapCanvas         dashboardMapCanvasCache
 	dashboardExpandedMapCanvas dashboardMapCanvasCache
 	dashboardMapCam            dashboardMapCamera
@@ -398,9 +392,6 @@ func (a *app) applyLanguagePolicy() {
 	mygo.App.SetLocale(tag)
 	a.rebuildTrayMenu()
 	a.installAppMenu()
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 func (a *app) findService(id string) (config.Service, bool) {
@@ -426,6 +417,10 @@ func Run() error {
 	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		a.showMainWindow()
+	})
+	mygo.App.OnLocaleChanged(func(string) {
+		a.rebuildTrayMenu()
+		a.installAppMenu()
 	})
 	mygo.App.OnWindowAllClosed(func() {
 		if a.tray == nil && runtime.GOOS != "darwin" {
@@ -889,7 +884,7 @@ func (a *app) boot() {
 		}
 	}
 
-	a.dispatchUI(nil)
+	a.dispatchUI(a.syncRuntimeSignals)
 
 	if a.state.AutoCheckUpdate {
 		a.triggerCheckUpdate(false)
@@ -920,7 +915,9 @@ func (a *app) refreshOriginTraceRegion() {
 		}
 		if pt, ok := telemetry.ParseOriginGeoJSON(body); ok {
 			a.regions.SetOriginGeo(pt)
-			a.dispatchUI(nil)
+			a.dispatchUI(func() {
+				bumpRev(a.sig.telemetryRev)
+			})
 			return
 		}
 	}
@@ -935,7 +932,9 @@ func (a *app) refreshOriginTraceRegion() {
 	loc, colo := telemetry.ParseCloudflareTrace(body)
 	if loc != "" || colo != "" {
 		a.regions.SetOriginTrace(loc, colo)
-		a.dispatchUI(nil)
+		a.dispatchUI(func() {
+			bumpRev(a.sig.telemetryRev)
+		})
 	}
 }
 
@@ -976,13 +975,11 @@ func (a *app) startTrafficSampler() {
 			return
 		case now := <-sampleTicker.C:
 			a.traffic.Sample(now)
-			if a.win != nil {
-				a.win.Update(func() {
-					if a.shouldRefreshTrafficUI() {
-						a.win.Invalidate()
-					}
-				})
-			}
+			a.dispatchUI(func() {
+				if a.shouldRefreshTrafficUI() {
+					bumpRev(a.sig.telemetryRev)
+				}
+			})
 		case <-flushTicker.C:
 			a.flushTrafficStats()
 		}
@@ -2460,9 +2457,6 @@ func (a *app) triggerWarpRegister() {
 	}
 	a.warpRegistering = true
 	bumpRev(a.sig.cloudflareRev)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 	accSnap := a.getCloudflareAccount()
 	licenseSnap := a.warpLicenseInput
 	go func() {
@@ -2470,9 +2464,6 @@ func (a *app) triggerWarpRegister() {
 			a.dispatchUI(func() {
 				a.warpRegistering = false
 				bumpRev(a.sig.cloudflareRev)
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 			})
 		}()
 		cli := warp.NewClient(nil)
@@ -2512,18 +2503,12 @@ func (a *app) triggerWarpBindLicense() {
 	}
 	a.warpBindingLicense = true
 	bumpRev(a.sig.cloudflareRev)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 	accSnap := a.getCloudflareAccount()
 	go func() {
 		defer func() {
 			a.dispatchUI(func() {
 				a.warpBindingLicense = false
 				bumpRev(a.sig.cloudflareRev)
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 			})
 		}()
 		cli := warp.NewClient(nil)
@@ -2592,9 +2577,6 @@ func (a *app) applyWarpCleanEndpoint(raw string) {
 	}
 	a.saveState()
 	a.resetWarpNodesHealth(false)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 func (a *app) triggerWarpEndpointScan() {
@@ -2603,9 +2585,6 @@ func (a *app) triggerWarpEndpointScan() {
 	}
 	a.warpScanning = true
 	bumpRev(a.sig.cloudflareRev)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 	mode := a.state.Cloudflare.EffectiveDirectMode()
 	preferH2 := a.state.Cloudflare.MasquePreferH2
 	acc := a.getCloudflareAccount()
@@ -2636,17 +2615,11 @@ func (a *app) triggerWarpEndpointScan() {
 			cat := a.catalog()
 			if err != nil {
 				a.toast(cat.CloudflareWarpScanFailed(err.Error()))
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 				return
 			}
 			a.warpScanResults = results
 			if len(results) == 0 {
 				a.toast(cat.CloudflareWarpScanEmpty())
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 				return
 			}
 			best := results[0]
@@ -3312,9 +3285,9 @@ func (a *app) handleGatewayCloudflareAccountUpdate(eng *boxengine.Engine, acc wa
 		snap, rev := a.snapshotPersistedStateLocked()
 		a.gatewayMu.Unlock()
 		a.persistStateFiles(snap, rev)
-		if a.win != nil {
-			a.win.Invalidate()
-		}
+		a.dispatchUI(func() {
+			bumpRev(a.sig.cloudflareRev)
+		})
 		return
 	}
 	prevSig := a.gatewayConfigSignatureForSnapshot(a.gwSnap, allocPorts)
@@ -3327,9 +3300,9 @@ func (a *app) handleGatewayCloudflareAccountUpdate(eng *boxengine.Engine, acc wa
 	a.gatewayMu.Unlock()
 
 	a.persistStateFiles(snap, rev)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
+	a.dispatchUI(func() {
+		bumpRev(a.sig.cloudflareRev)
+	})
 }
 
 func (a *app) ensureGatewaySynced() error {
@@ -3647,6 +3620,12 @@ func (a *app) startGatewayLocked() error {
 		a.runSysproxyOp(func() { _ = sp.MarkDirtyTun(tunName) })
 	}
 	a.releaseUnusedMemory()
+	a.dispatchUI(func() {
+		if a.sig.trafficMode != nil {
+			a.sig.trafficMode.Set(a.getTrafficMode())
+		}
+		bumpRev(a.sig.gatewayStatusRev)
+	})
 	return nil
 }
 
@@ -3978,6 +3957,9 @@ func (a *app) stopGateway() {
 	if a.tailnetMgr != nil && a.state.TailnetMode != string(tailnet.ModeEmbedded) {
 		a.tailnetMgr.BindEmbeddedEndpoint(nil)
 	}
+	a.dispatchUI(func() {
+		bumpRev(a.sig.gatewayStatusRev)
+	})
 }
 
 type tailnetRuntimeInfo struct {
@@ -4300,9 +4282,6 @@ func (a *app) startGatewayWithFallback() error {
 func (a *app) startGatewayWithFallbackLocked() (bool, string, error) {
 	err := a.startGatewayLocked()
 	if err == nil {
-		if a.win != nil {
-			a.win.Invalidate()
-		}
 		return false, "", nil
 	}
 	if a.getTrafficMode() == "tun" {
@@ -4314,16 +4293,10 @@ func (a *app) startGatewayWithFallbackLocked() (bool, string, error) {
 		a.setSnapshotTrafficModeLocked("port")
 		fallbackErr := a.startGatewayLocked()
 		toastMsg := "TUN Mode error: " + err.Error()
-		if a.win != nil {
-			a.win.Invalidate()
-		}
 		if fallbackErr != nil {
 			return true, toastMsg, fmt.Errorf("tun start error: %w (port fallback error: %v)", err, fallbackErr)
 		}
 		return true, toastMsg, err
-	}
-	if a.win != nil {
-		a.win.Invalidate()
 	}
 	return false, "", err
 }
@@ -4383,25 +4356,16 @@ func (a *app) setTrafficMode(mode string) error {
 			_ = a.startGateway()
 		}
 		a.saveState()
-		if a.win != nil {
-			a.win.Invalidate()
-		}
 		return nil
 	case "sysproxy":
 		a.setTrafficModeState("sysproxy")
 		if a.getTunDevice() != nil {
 			a.releaseTunDevice()
 			if err := a.startGateway(); err != nil {
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 				return err
 			}
 		} else if a.getGateway() == nil {
 			if err := a.startGateway(); err != nil {
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 				return err
 			}
 		}
@@ -4412,9 +4376,6 @@ func (a *app) setTrafficMode(mode string) error {
 			}
 		}
 		a.saveState()
-		if a.win != nil {
-			a.win.Invalidate()
-		}
 		return nil
 	case "tun":
 		a.setTrafficModeState("tun")
@@ -4425,9 +4386,6 @@ func (a *app) setTrafficMode(mode string) error {
 			return err
 		}
 		a.saveState()
-		if a.win != nil {
-			a.win.Invalidate()
-		}
 		return nil
 	default:
 		return fmt.Errorf("unsupported traffic mode: %s", mode)
@@ -4684,9 +4642,6 @@ func (a *app) triggerUpdateGeoData() {
 	}
 	a.updatingGeoData = true
 	bumpRev(a.sig.coreVersionsRev)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 	a.toast("正在下载与校验最新规则库 (Loyalsoldier)...")
 	rel := a.latestGeodataRelease
 	targetTag := ""
@@ -4730,9 +4685,6 @@ func (a *app) triggerUpdateGeoData() {
 				} else {
 					a.toast("规则库已更新并重新加载")
 				}
-			}
-			if a.win != nil {
-				a.win.Invalidate()
 			}
 		})
 	}()
@@ -4985,7 +4937,9 @@ func (a *app) syncGatewayAfterConfigChange() {
 		return
 	}
 	_ = a.startGatewayLocked()
-	a.dispatchUI(nil)
+	a.dispatchUI(func() {
+		bumpRev(a.sig.gatewayStatusRev)
+	})
 }
 
 func (a *app) syncRouter() {
@@ -5430,9 +5384,6 @@ func (a *app) setBlockerBlockAds(enabled bool) {
 		}
 	}
 	a.saveState()
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 func (a *app) addBlockerSubscription(rawURL string) {

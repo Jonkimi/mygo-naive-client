@@ -707,4 +707,46 @@ func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
 	assertGraphHealthy(t, tt)
 }
 
+// Live telemetry updates on Dashboard mutate lane, app, and EWMA metrics in place with zero row recreations; regression for ui.For receiving mutable struct slices.
+func TestDashboard_TelemetryTickReusesRowsWithoutRemake(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "Tokyo-01", Protocol: config.ProtoNaive, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+		{ID: "svc-sg", Name: "Singapore-01", Protocol: config.ProtoNaive, Engine: config.EngineSingBox, Server: "198.51.100.2", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.SetStatusForTest("svc-jp", runner.Status{State: runner.StateRunning})
+	a.mgr.SetStatusForTest("svc-sg", runner.Status{State: runner.StateRunning})
+	a.tracker.RecordProbe("svc-jp", 42*time.Millisecond)
+	a.tracker.RecordProbe("svc-sg", 88*time.Millisecond)
+	a.traffic.AddBytesWithTarget("Chrome", "preset-gfw", "example.com", 2*1024*1024, 256*1024)
+	a.traffic.AddBytesWithTarget("Slack", "preset-ai-services", "api.openai.com", 1024*1024, 128*1024)
+	a.syncRuntimeSignals()
+	a.setActiveTab(TabDashboard)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	before := tt.Stats()
+	remakesBefore := len(tt.Remakes())
+
+	// Mutate bytes and latencies under the exact same lane/app/node keys and bump telemetryRev.
+	a.traffic.AddBytesWithTarget("Chrome", "preset-gfw", "example.com", 5*1024*1024, 512*1024)
+	a.tracker.RecordProbe("svc-jp", 65*time.Millisecond)
+	a.bumpTelemetrySignals()
+	tt.Frame()
+
+	after := tt.Stats()
+	if delta := after.Made - before.Made; delta != 0 {
+		t.Fatalf("expected 0 nodes recreated on Dashboard telemetry tick with unchanged keys, got %d", delta)
+	}
+	for _, r := range tt.Remakes()[remakesBefore:] {
+		if r.Remade() {
+			t.Errorf("Dashboard telemetry tick triggered unexpected Dynamic remake at %s (%s)", r.At, r.Cause)
+		}
+	}
+	if !tt.HasText("7.8 MB") {
+		t.Fatalf("expected updated Chrome traffic total (7.8 MB) to render in place, texts: %v", tt.Texts())
+	}
+	assertGraphHealthy(t, tt)
+}
+
 

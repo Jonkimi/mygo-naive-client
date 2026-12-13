@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -674,9 +675,14 @@ func (a *app) renderInsightsQueryLogs() {
 		return queryLogsSnap{filtered: entries, totalCount: total, byID: byID}
 	}, nil)
 
-	entriesMemo := ui.NewMemoFunc(func() []blocker.FoldedEntry {
-		return logsMemo.Get().filtered
-	}, nil)
+	entryIDsMemo := ui.NewMemoFunc(func() []int64 {
+		filtered := logsMemo.Get().filtered
+		ids := make([]int64, len(filtered))
+		for i, e := range filtered {
+			ids[i] = e.ID
+		}
+		return ids
+	}, slices.Equal)
 
 	ui.Column().Key("insights-query-log-card").Style(
 		s.Padding(12, 14, 12, 14), s.Radius(10),
@@ -723,25 +729,25 @@ func (a *app) renderInsightsQueryLogs() {
 			ui.Text(func() string { return a.catalogTracked().InsightsColAction() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(50), s.TextAlign(s.End))
 		})
 
-		ui.Show(func() bool { return len(entriesMemo.Get()) == 0 }, func() {
+		ui.Show(func() bool { return len(entryIDsMemo.Get()) == 0 }, func() {
 			ui.Text(func() string { return a.catalogTracked().InsightsQueryLogEmpty() }).
 				Style(s.FontSize(11), s.TextColor(pal.textDim), s.Padding(10, 6, 10, 6))
 		})
 
-		ui.Show(func() bool { return len(entriesMemo.Get()) > 0 }, func() {
-			ui.For(entriesMemo, func(entry blocker.FoldedEntry) int64 { return entry.ID }, func(entry blocker.FoldedEntry) {
-				entryID := entry.ID
+		ui.Show(func() bool { return len(entryIDsMemo.Get()) > 0 }, func() {
+			ui.For(entryIDsMemo, func(id int64) int64 { return id }, func(entryID int64) {
+				initial := logsMemo.Peek().byID[entryID]
 				idStr := strconv.FormatInt(entryID, 10)
-				dom := entry.Domain
+				dom := initial.Domain
 
 				rowMemo := ui.NewMemoFunc(func() blocker.FoldedEntry {
 					if cur, ok := logsMemo.Get().byID[entryID]; ok {
 						return cur
 					}
-					return entry
+					return initial
 				}, nil)
 
-				e := entry.QueryLogEntry
+				e := initial.QueryLogEntry
 				verdictDot := pal.green
 				verdictFg := pal.greenText
 				if e.Verdict == blocker.VerdictBlocked {
@@ -1175,9 +1181,6 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 		scroll:          ui.NewScrollState(),
 	}
 	a.syncRuleEditorSignals()
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 const maxInsightsFailures = 5
@@ -1208,9 +1211,14 @@ func (a *app) renderInsightsFailures() {
 		return failuresSnap{total: total, display: disp, byKey: byKey}
 	}, nil)
 
-	displayMemo := ui.NewMemoFunc(func() []telemetry.AggregatedFailure {
-		return failMemo.Get().display
-	}, nil)
+	displayKeysMemo := ui.NewMemoFunc(func() []string {
+		disp := failMemo.Get().display
+		keys := make([]string, len(disp))
+		for i, f := range disp {
+			keys[i] = f.Target
+		}
+		return keys
+	}, slices.Equal)
 
 	white := s.RGB(255, 255, 255)
 
@@ -1234,22 +1242,19 @@ func (a *app) renderInsightsFailures() {
 					OnClick(func() {
 						a.failureMonitor.ResolveAll()
 						bumpRev(a.sig.insightsRev)
-						if a.win != nil {
-							a.win.Invalidate()
-						}
 					}).
 					Children(func() {
 						ui.Text("全部忽略").Style(s.FontSize(11), s.TextColor(pal.textMuted))
 					})
 			})
 
-			ui.For(displayMemo, func(f telemetry.AggregatedFailure) string { return f.Target }, func(f telemetry.AggregatedFailure) {
-				target := f.Target
+			ui.For(displayKeysMemo, func(target string) string { return target }, func(target string) {
+				initial := failMemo.Peek().byKey[target]
 				recFn := func() telemetry.AggregatedFailure {
 					if cur, ok := failMemo.Get().byKey[target]; ok {
 						return cur
 					}
-					return f
+					return initial
 				}
 				ui.Row().Key("failure-item-"+target).Style(
 					s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
@@ -1275,7 +1280,7 @@ func (a *app) renderInsightsFailures() {
 							Label("btn-fix-"+target).
 							Style(s.Padding(4, 8, 4, 8), s.Radius(5), s.Background(pal.accent), s.Hover(s.Background(pal.accent.Alpha(0.88)))).
 							OnClick(func() {
-								cur := f
+								cur := initial
 								if m, ok := failMemo.Peek().byKey[target]; ok {
 									cur = m
 								}
@@ -1292,9 +1297,6 @@ func (a *app) renderInsightsFailures() {
 							OnClick(func() {
 								a.failureMonitor.Resolve(target)
 								bumpRev(a.sig.insightsRev)
-								if a.win != nil {
-									a.win.Invalidate()
-								}
 							}).
 							Children(func() {
 								ui.Text("忽略").Style(s.FontSize(11), s.TextColor(pal.textMuted))

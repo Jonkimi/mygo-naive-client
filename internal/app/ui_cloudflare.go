@@ -763,12 +763,8 @@ func (a *app) renderCloudflareWarpView() {
 							rowStyles := []s.Attr{
 								s.Width(s.Fill), s.Padding(8, 12, 8, 12),
 								s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12),
-								s.Dynamic(func() s.Attr {
-									if isSelected() {
-										return s.Background(pal.accentBg.Alpha(0.55))
-									}
-									return s.Of(s.Background(s.Transparent), s.Hover(s.Background(pal.cardHover)))
-								}),
+								s.Background(s.Transparent), s.Hover(s.Background(pal.cardHover)),
+								s.When(isSelected, s.Background(pal.accentBg.Alpha(0.55)), s.Hover(s.Background(pal.accentBg.Alpha(0.55)))),
 							}
 							if item.idx > 0 {
 								rowStyles = append(rowStyles, s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle))
@@ -999,7 +995,6 @@ func (a *app) renderCloudflareWarpView() {
 						func() string { return a.catalogTracked().CloudflareWarpProbeURL() },
 						func() string { return a.catalogTracked().ProbeURLDropdownLabel() },
 						a.sig.warpProbeURL,
-						&a.warpProbeURLInput,
 						func() string { return a.catalogTracked().CloudflareWarpProbeURLPlaceholder() },
 						func() []comboboxOption { return warpProbeURLPresetOptions(a.catalogTracked()) },
 						func(val string) {

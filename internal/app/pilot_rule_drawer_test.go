@@ -36,22 +36,6 @@ func newPilotTestApp(t *testing.T, services []config.Service) (*app, *ui.Tester)
 	return a, tt
 }
 
-func assertPilotGraphHealthy(t *testing.T, tt *ui.Tester) {
-	t.Helper()
-	if u := tt.Untracked(); len(u) > 0 {
-		t.Errorf("untracked signal/window reads: %v", u)
-	}
-	if se := tt.StaticEffects(); len(se) > 0 {
-		t.Errorf("static effects/watches reading no signals: %v", se)
-	}
-	if ow := tt.OwnedWrites(); len(ow) > 0 {
-		t.Errorf("owned writes outside handlers/watch apply: %v", ow)
-	}
-	if dm := tt.DisposedMemos(); len(dm) > 0 {
-		t.Errorf("disposed memos read after teardown: %v", dm)
-	}
-}
-
 func assertPilotIdle(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	if tt.Animating() || tt.FrameRequested() {
@@ -164,7 +148,7 @@ func TestPilot_ThemeWatchSwitchingNoRemake(t *testing.T) {
 		t.Fatalf("theme switching recreated %d nodes; s.LightDark should update at paint time without rebuilding", after.Made-before.Made)
 	}
 	assertPilotIdle(t, tt)
-	assertPilotGraphHealthy(t, tt)
+	assertGraphHealthy(t, tt)
 }
 
 // Verifies rule detail drawer opening, switch toggling (normal and ads-block rules), edit handoff, final rule, and Escape/close dismissal.
@@ -249,7 +233,7 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 		t.Fatalf("expected close button to dismiss rule drawer, got %q", a.activeRuleDrawerID)
 	}
 	assertPilotIdle(t, tt)
-	assertPilotGraphHealthy(t, tt)
+	assertGraphHealthy(t, tt)
 }
 
 // Verifies runtime node status updates, language switching, and deleted-rule auto-dismiss work reactively without owned writes.
@@ -329,5 +313,52 @@ func TestPilot_RuleDrawerReactiveUpdatesAndAutoDismiss(t *testing.T) {
 		t.Fatalf("expected Watch to auto-dismiss deleted rule drawer, got %q", a.activeRuleDrawerID)
 	}
 	assertPilotIdle(t, tt)
-	assertPilotGraphHealthy(t, tt)
+	assertGraphHealthy(t, tt)
+}
+
+// Escape shortcut clears mirrored popover signals and dismissing batch menu popover syncs openBatchMenu back to the plain field.
+func TestMigration_EscapeSyncsPopoverSignalsAndBatchMenuWatch(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-1", Name: "Node-1", Protocol: config.ProtoNaive, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+		{ID: "svc-2", Name: "Node-2", Protocol: config.ProtoNaive, Engine: config.EngineSingBox, Server: "198.51.100.2", ServerPort: 443},
+	}
+	a, tt := newPilotTestApp(t, svcs)
+	a.setActiveTab(TabNodes)
+	tt.Frame()
+
+	// Regression: PopoverBase closes a.sig.openBatchMenu on Escape without invoking a click handler; Watch must mirror to a.openBatchMenu.
+	if err := tt.Click(a.catalog().BatchActionsLabel()); err != nil {
+		t.Fatalf("open batch actions popover: %v", err)
+	}
+	tt.Frame()
+	if !a.openBatchMenu || !a.sig.openBatchMenu.Peek() {
+		t.Fatalf("expected batch menu open=true, plain=%v sig=%v", a.openBatchMenu, a.sig.openBatchMenu.Peek())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.openBatchMenu || a.sig.openBatchMenu.Peek() {
+		t.Fatalf("expected Escape to dismiss batch menu and sync plain field, plain=%v sig=%v", a.openBatchMenu, a.sig.openBatchMenu.Peek())
+	}
+
+	// Regression: Root Escape shortcut previously cleared only plain bool fields without resetting routing/DNS popover signals.
+	a.openRoutingMoreMenu = true
+	a.showRoutingStrategyHelp = true
+	a.dnsStrategyHelpOpen = true
+	a.dnsOptimisticHelpOpen = true
+	a.sig.openRoutingMoreMenu.Set(true)
+	a.sig.showRoutingStrategyHelp.Set(true)
+	a.sig.dnsStrategyHelpOpen.Set(true)
+	a.sig.dnsOptimisticHelpOpen.Set(true)
+	tt.Frame()
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.sig.openRoutingMoreMenu.Peek() || a.sig.showRoutingStrategyHelp.Peek() ||
+		a.sig.dnsStrategyHelpOpen.Peek() || a.sig.dnsOptimisticHelpOpen.Peek() {
+		t.Fatalf("expected Escape to reset routing/DNS popover signals, got routingMore=%v routingHelp=%v dnsStrat=%v dnsOpt=%v",
+			a.sig.openRoutingMoreMenu.Peek(), a.sig.showRoutingStrategyHelp.Peek(),
+			a.sig.dnsStrategyHelpOpen.Peek(), a.sig.dnsOptimisticHelpOpen.Peek())
+	}
+	assertPilotIdle(t, tt)
+	assertGraphHealthy(t, tt)
 }

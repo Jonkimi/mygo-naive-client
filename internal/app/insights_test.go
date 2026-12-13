@@ -793,6 +793,60 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 			t.Fatalf("expected idle Insights Active Connections (%s) not to request extra frames", appearance)
 		}
 	}
+	assertGraphHealthy(t, tt)
+}
+
+// Live telemetry ticks update Insights Traffic and Active Connections rows in place with zero node recreations; regression for ui.For receiving mutable struct slices.
+func TestInsights_TelemetryTickReusesTrafficAndConnRows(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
+	a.traffic.SetNowFuncForTest(func() time.Time { return now })
+	a.traffic.AddBytesWithTarget("Chrome", "preset-gfw", "example.com", 3*1024*1024, 512*1024)
+	id := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network:       "tcp",
+		AppName:       "Chrome",
+		Target:        "example.com",
+		Port:          443,
+		LaneID:        "preset-gfw",
+		OutboundLabel: "Tokyo-01",
+	})
+	a.traffic.AddConnBytes(id, "Chrome", "preset-gfw", "example.com", 1024*1024, 64*1024)
+
+	// 1. Traffic Statistics sub-tab: updating existing row bytes makes 0 new nodes.
+	a.setActiveTab(TabInsights)
+	a.setInsightsSubTab(1)
+	a.bumpTelemetrySignals()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	before := tt.Stats()
+	a.traffic.AddBytesWithTarget("Chrome", "preset-gfw", "example.com", 4*1024*1024, 512*1024)
+	a.bumpTelemetrySignals()
+	tt.Frame()
+	if delta := tt.Stats().Made - before.Made; delta != 0 {
+		t.Fatalf("expected 0 nodes recreated on Insights Traffic tick, got %d", delta)
+	}
+	if !tt.HasText("8.0 MB") {
+		t.Fatalf("expected updated Traffic total (8.0 MB) in place, texts: %v", tt.Texts())
+	}
+
+	// 2. Active Connections sub-tab: advancing time and connection bytes makes 0 new nodes.
+	a.setInsightsSubTab(2)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	before = tt.Stats()
+	now = now.Add(5 * time.Second)
+	a.traffic.AddConnBytes(id, "Chrome", "preset-gfw", "example.com", 2*1024*1024, 128*1024)
+	a.bumpTelemetrySignals()
+	tt.Frame()
+	if delta := tt.Stats().Made - before.Made; delta != 0 {
+		t.Fatalf("expected 0 nodes recreated on Insights Active Connections tick, got %d", delta)
+	}
+	if !tt.HasText("3.2 MB") {
+		t.Fatalf("expected updated Active Connection volume (3.2 MB) in place, texts: %v", tt.Texts())
+	}
+	assertGraphHealthy(t, tt)
 }
 
 

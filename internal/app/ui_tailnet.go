@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -415,18 +416,37 @@ type tailnetPeerRowItem struct {
 }
 
 func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPageViewState]) {
-	peerItemsMemo := ui.NewMemoFunc(func() []tailnetPeerRowItem {
+	type peersSnap struct {
+		keys            []string
+		byKey           map[string]tailnetPeerRowItem
+		currentExitNode string
+	}
+	peersMemo := ui.NewMemoFunc(func() peersSnap {
 		st := stateMemo.Get().st
-		items := make([]tailnetPeerRowItem, len(st.Peers))
+		keys := make([]string, len(st.Peers))
+		byKey := make(map[string]tailnetPeerRowItem, len(st.Peers))
 		for i, p := range st.Peers {
-			items[i] = tailnetPeerRowItem{
+			k := p.ID
+			if k == "" {
+				k = fmt.Sprintf("idx-%d", i)
+			}
+			keys[i] = k
+			byKey[k] = tailnetPeerRowItem{
 				index:           i,
 				peer:            p,
 				currentExitNode: st.CurrentExitNode,
 			}
 		}
-		return items
+		return peersSnap{keys: keys, byKey: byKey, currentExitNode: st.CurrentExitNode}
 	}, nil)
+	peerKeysMemo := ui.NewMemoFunc(func() []string {
+		return peersMemo.Get().keys
+	}, slices.Equal)
+
+	metaStyle := s.Of(
+		s.Font("monospace"), s.FontSize(11), s.FontFeatures("tnum"),
+		s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"),
+	)
 
 	ui.Column().Key("tailnet-peers-card").Style(
 		s.Padding(16), s.Radius(10),
@@ -451,31 +471,37 @@ func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPa
 				})
 		})
 
-		ui.Show(func() bool { return len(stateMemo.Get().st.Peers) == 0 }, func() {
+		ui.Show(func() bool { return len(peerKeysMemo.Get()) == 0 }, func() {
 			ui.Row().Style(s.Justify(s.Center), s.Padding(16, 0, 16, 0)).Children(func() {
 				ui.Text(func() string { return a.catalogTracked().TailnetNoPeers() }).Style(s.FontSize(12), s.TextColor(pal.textDim))
 			})
 		})
 
-		ui.Show(func() bool { return len(stateMemo.Get().st.Peers) > 0 }, func() {
+		ui.Show(func() bool { return len(peerKeysMemo.Get()) > 0 }, func() {
 			ui.Column().Style(s.Gap(0)).Children(func() {
-				ui.For(peerItemsMemo, func(item tailnetPeerRowItem) string {
-					if item.peer.ID != "" {
-						return fmt.Sprintf("%s#%d#%v#%v#%s", item.peer.ID, item.index, item.peer.Online, item.peer.ExitNode, item.currentExitNode)
-					}
-					return fmt.Sprintf("idx-%d#%v#%v#%s", item.index, item.peer.Online, item.peer.ExitNode, item.currentExitNode)
-				}, func(item tailnetPeerRowItem) {
-					peer := item.peer
-					if item.index > 0 {
+				ui.For(peerKeysMemo, func(k string) string { return k }, func(rowKey string) {
+					initial := peersMemo.Peek().byKey[rowKey]
+					itemMemo := ui.NewMemoFunc(func() tailnetPeerRowItem {
+						if cur, ok := peersMemo.Get().byKey[rowKey]; ok {
+							return cur
+						}
+						return initial
+					}, nil)
+
+					ui.Show(func() bool { return itemMemo.Get().index > 0 }, func() {
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
-					}
-					peerKey := peer.ID
+					})
+
+					peerKey := initial.peer.ID
 					if peerKey == "" {
-						peerKey = fmt.Sprintf("peer-row-%d", item.index)
+						peerKey = fmt.Sprintf("peer-row-%d", initial.index)
 					} else {
 						peerKey = "peer-row-" + peerKey
 					}
-					isCurrentExit := peer.ExitNode || (item.currentExitNode != "" && item.currentExitNode == peer.ID)
+					isCurrentExitFn := func() bool {
+						cur := itemMemo.Get()
+						return cur.peer.ExitNode || (cur.currentExitNode != "" && cur.currentExitNode == cur.peer.ID)
+					}
 
 					ui.Row().Key(peerKey).Style(
 						s.Padding(10, 0, 10, 0),
@@ -483,51 +509,43 @@ func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPa
 					).Children(func() {
 						// Left: Status dot + Hostname + monospace metadata line
 						ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
-							if peer.Online {
+							ui.Show(func() bool { return itemMemo.Get().peer.Online }, func() {
 								statusDot(pal.green)
-							} else {
+							}, func() {
 								hollowStatusDot(pal.textDim.Alpha(0.5))
-							}
+							})
 
 							ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
-								ui.Text(peer.Hostname).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+								ui.Text(func() string { return itemMemo.Get().peer.Hostname }).
+									Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 
-								if len(peer.IPs) > 0 || peer.OS != "" || !peer.Online {
-									metaStyle := s.Of(
-										s.Font("monospace"), s.FontSize(11), s.FontFeatures("tnum"),
-										s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"),
-									)
-									if !peer.Online {
-										ui.Text(func() string {
-											var metaParts []string
-											if ipStr := strings.Join(peer.IPs, ", "); ipStr != "" {
-												metaParts = append(metaParts, ipStr)
-											}
-											if peer.OS != "" {
-												metaParts = append(metaParts, peer.OS)
-											}
-											metaParts = append(metaParts, a.catalogTracked().TailnetPeerOffline())
-											return strings.Join(metaParts, " · ")
-										}).Style(metaStyle)
-									} else {
+								ui.Show(func() bool {
+									p := itemMemo.Get().peer
+									return len(p.IPs) > 0 || p.OS != "" || !p.Online
+								}, func() {
+									ui.Text(func() string {
+										p := itemMemo.Get().peer
 										var metaParts []string
-										if ipStr := strings.Join(peer.IPs, ", "); ipStr != "" {
+										if ipStr := strings.Join(p.IPs, ", "); ipStr != "" {
 											metaParts = append(metaParts, ipStr)
 										}
-										if peer.OS != "" {
-											metaParts = append(metaParts, peer.OS)
+										if p.OS != "" {
+											metaParts = append(metaParts, p.OS)
 										}
-										ui.Text(strings.Join(metaParts, " · ")).Style(metaStyle)
-									}
-								}
+										if !p.Online {
+											metaParts = append(metaParts, a.catalogTracked().TailnetPeerOffline())
+										}
+										return strings.Join(metaParts, " · ")
+									}).Style(metaStyle)
+								})
 							})
 						})
 
 						// Right: Exit Node Action
 						ui.Row().Style(s.NoShrink(true)).Children(func() {
-							if isCurrentExit {
+							ui.Show(isCurrentExitFn, func() {
 								ui.ButtonBase().
-									Key("btn-exit-active-" + peer.ID).
+									Key("btn-exit-active-" + initial.peer.ID).
 									Label("btn-exit-active").
 									Style(
 										s.Padding(5, 10, 5, 10), s.Radius(6),
@@ -544,19 +562,22 @@ func (a *app) renderTailnetPeersCard(c *ui.Context, stateMemo *ui.Memo[tailnetPa
 										ui.Text(func() string { return a.catalogTracked().TailnetPeerActiveExitNode() }).
 											Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true))
 									})
-							} else if peer.ExitNodeOption {
-								quietToolbarButton(nil, func() string { return a.catalogTracked().TailnetPeerUseExitNode() }, false).
-									Key("btn-exit-use-" + peer.ID).
-									Label("btn-exit-use").
-									Style(s.Height(28)).
-									Tooltip(func() string { return a.catalogTracked().TailnetPeerUseExitNode() }).
-									OnClick(func() {
-										if a.tailnetMgr != nil {
-											_ = a.tailnetMgr.SetExitNode(context.Background(), peer.ID)
-											c.Toast(a.catalog().TailnetExitNodeSwitched(peer.Hostname))
-										}
-									})
-							}
+							}, func() {
+								ui.Show(func() bool { return itemMemo.Get().peer.ExitNodeOption }, func() {
+									quietToolbarButton(nil, func() string { return a.catalogTracked().TailnetPeerUseExitNode() }, false).
+										Key("btn-exit-use-" + initial.peer.ID).
+										Label("btn-exit-use").
+										Style(s.Height(28)).
+										Tooltip(func() string { return a.catalogTracked().TailnetPeerUseExitNode() }).
+										OnClick(func() {
+											if a.tailnetMgr != nil {
+												cur := itemMemo.Peek().peer
+												_ = a.tailnetMgr.SetExitNode(context.Background(), cur.ID)
+												c.Toast(a.catalog().TailnetExitNodeSwitched(cur.Hostname))
+											}
+										})
+								})
+							})
 						})
 					})
 				})
