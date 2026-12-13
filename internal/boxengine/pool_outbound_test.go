@@ -505,9 +505,10 @@ func TestPoolOutbound_SidecarRemoteFailureAndCircuitBreaker(t *testing.T) {
 }
 
 type funcMockOutbound struct {
-	tag        string
-	dialFn     func() (net.Conn, error)
-	dialDestFn func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error)
+	tag            string
+	dialFn         func() (net.Conn, error)
+	dialDestFn     func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error)
+	listenPacketFn func(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error)
 }
 
 func (m *funcMockOutbound) Type() string           { return "func-mock" }
@@ -521,6 +522,9 @@ func (m *funcMockOutbound) DialContext(ctx context.Context, network string, dest
 	return m.dialFn()
 }
 func (m *funcMockOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	if m.listenPacketFn != nil {
+		return m.listenPacketFn(ctx, destination)
+	}
 	return nil, errors.New("not implemented")
 }
 
@@ -1751,7 +1755,17 @@ func TestPoolOutbound_IPv6SchedulingAndPassiveLearning(t *testing.T) {
 			candidates: map[string][]string{"PROXY_POOL": {"node-unknown", "node-warp"}},
 			nodes: map[string]adapter.Outbound{
 				"node-unknown": &mockOutbound{tag: "node-unknown", dialErr: errors.New("connect: network is unreachable")},
-				"node-warp":    &mockOutbound{tag: "node-warp"},
+				"node-warp": &funcMockOutbound{
+					tag: "node-warp",
+					dialDestFn: func(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
+						c1, c2 := net.Pipe()
+						go func() {
+							_, _ = c2.Write([]byte("ok"))
+							_ = c2.Close()
+						}()
+						return c1, nil
+					},
+				},
 			},
 		},
 		ipv6Modes: map[string]string{},
@@ -1770,6 +1784,14 @@ func TestPoolOutbound_IPv6SchedulingAndPassiveLearning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected failover from unknown IPv4-only node to second node, got %v", err)
 	}
+	// Before reading response bytes from the remote IPv6 peer, lazy non-sidecar DialContext must NOT prematurely mark IPv6Supported.
+	if scBefore := tr2.GetScore("node-warp"); scBefore.IPv6Capability != telemetry.IPv6Unknown {
+		t.Fatalf("expected node-warp to remain unknown before first remote read byte, got %v", scBefore.IPv6Capability)
+	}
+	var buf [8]byte
+	if n, rErr := connPass.Read(buf[:]); rErr != nil || n == 0 {
+		t.Fatalf("expected remote IPv6 response bytes, got n=%d err=%v", n, rErr)
+	}
 	_ = connPass.Close()
 	scUnk := tr2.GetScore("node-unknown")
 	if scUnk.IPv6Capability != telemetry.IPv6Unsupported {
@@ -1780,7 +1802,7 @@ func TestPoolOutbound_IPv6SchedulingAndPassiveLearning(t *testing.T) {
 	}
 	scWin := tr2.GetScore("node-warp")
 	if scWin.IPv6Capability != telemetry.IPv6Supported {
-		t.Fatalf("expected winning node passively marked IPv6Supported, got %v", scWin.IPv6Capability)
+		t.Fatalf("expected winning node passively marked IPv6Supported after remote read, got %v", scWin.IPv6Capability)
 	}
 
 	// 3. All nodes IPv6Unsupported + sniffedDomain present -> rewrites [2606:4700::1]:443 to example.com:443.
@@ -1823,6 +1845,77 @@ func TestPoolOutbound_IPv6SchedulingAndPassiveLearning(t *testing.T) {
 	}
 	if len(gotFallbackDests) != 0 {
 		t.Fatalf("expected node-only-v4 not to be dialed without sniffed domain, got %+v", gotFallbackDests)
+	}
+}
+
+// Regression: UDP ListenPacket and lazy early-data TCP dials that immediately EOF previously
+// falsely marked IPv4-only nodes as IPv6Supported, and a single "no route to host" error
+// flipped confirmed IPv6Supported nodes to IPv4-only.
+func TestPoolOutbound_IPv6PassiveLearningStability(t *testing.T) {
+	tr := telemetry.NewTracker()
+
+	// 1. Lazy early-data TCP dial that immediately returns EOF must NOT mark IPv6Supported.
+	// 2. UDP ListenPacket returning nil must NOT mark IPv6Supported.
+	eofOutbound := &funcMockOutbound{
+		tag: "node-lazy-v4",
+		dialDestFn: func(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
+			c1, c2 := net.Pipe()
+			_ = c2.Close() // Simulate remote proxy closing stream when IPv6 dial fails.
+			return c1, nil
+		},
+		listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+			return net.ListenPacket("udp", "127.0.0.1:0")
+		},
+	}
+	pool := NewPoolOutbound(PoolOutboundOptions{
+		Tag: "PROXY_POOL",
+		NodeProvider: &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-lazy-v4"}},
+			nodes:      map[string]adapter.Outbound{"node-lazy-v4": eofOutbound},
+		},
+		Tracker: tr,
+	})
+
+	conn, err := pool.DialContext(context.Background(), "tcp", M.ParseSocksaddr("[2606:4700::1]:443"))
+	if err != nil {
+		t.Fatalf("lazy dial unexpectedly failed: %v", err)
+	}
+	var b [4]byte
+	_, _ = conn.Read(b[:]) // triggers EOF
+	_ = conn.Close()
+	if cap, _ := tr.GetIPv6Capability("node-lazy-v4"); cap != telemetry.IPv6Unknown {
+		t.Fatalf("lazy early-data EOF must not mark IPv6Supported, got %v", cap)
+	}
+
+	pc, err := pool.ListenPacket(context.Background(), M.ParseSocksaddr("[2606:4700::1]:443"))
+	if err != nil {
+		t.Fatalf("ListenPacket unexpectedly failed: %v", err)
+	}
+	_ = pc.Close()
+	if cap, _ := tr.GetIPv6Capability("node-lazy-v4"); cap != telemetry.IPv6Unknown {
+		t.Fatalf("UDP ListenPacket must not passively mark IPv6Supported, got %v", cap)
+	}
+
+	// 3. Confirmed IPv6Supported node must survive a single "no route to host" failure on one target.
+	tr.SetIPv6Capability("node-confirmed-v6", telemetry.IPv6Supported)
+	pool2 := NewPoolOutbound(PoolOutboundOptions{
+		Tag: "PROXY_POOL",
+		NodeProvider: &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-confirmed-v6"}},
+			nodes: map[string]adapter.Outbound{
+				"node-confirmed-v6": &mockOutbound{tag: "node-confirmed-v6", dialErr: errors.New("connect: no route to host")},
+			},
+		},
+		Tracker: tr,
+	})
+	_, _ = pool2.DialContext(context.Background(), "tcp", M.ParseSocksaddr("[2001:db8::1]:443"))
+	if cap, _ := tr.GetIPv6Capability("node-confirmed-v6"); cap != telemetry.IPv6Supported {
+		t.Fatalf("single destination no-route-to-host must not demote confirmed IPv6Supported node, got %v", cap)
+	}
+	// Failing a 2nd distinct IPv6 destination demotes it cleanly.
+	_, _ = pool2.DialContext(context.Background(), "tcp", M.ParseSocksaddr("[2001:db8::2]:443"))
+	if cap, _ := tr.GetIPv6Capability("node-confirmed-v6"); cap != telemetry.IPv6Unsupported {
+		t.Fatalf("expected 2 distinct failing IPv6 targets to demote node-confirmed-v6, got %v", cap)
 	}
 }
 

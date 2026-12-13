@@ -4903,3 +4903,173 @@ func TestWindowActionShortcuts(t *testing.T) {
 		t.Fatalf("expected Cmd/Ctrl+Q to set quitting=true")
 	}
 }
+
+// Regression: active IPv6 probes previously overwrote IPv6Supported with IPv6Unsupported on
+// inconclusive gateway/transient errors, single timeouts, or bandwidth contention during batch tests.
+func TestApp_IPv6ProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
+	oldRetryDelay := ipv6ProbeRetryDelay
+	ipv6ProbeRetryDelay = 0
+	defer func() { ipv6ProbeRetryDelay = oldRetryDelay }()
+
+	svcs := []config.Service{
+		{
+			ID:         "vless-stable-v6",
+			Name:       "JP-VLESS-Stable",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			Server:     "jp.example.com",
+			ServerPort: 443,
+			UUID:       "12345678-1234-1234-1234-123456789abc",
+			Security:   "tls",
+		},
+	}
+
+	a, tt, _ := newTestApp(t, svcs)
+	a.mgr.PreStartChecker = nil
+	if err := a.mgr.Start(svcs[0]); err != nil {
+		t.Fatalf("start sing-box service: %v", err)
+	}
+	defer a.mgr.Stop(svcs[0].ID)
+
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer okSrv.Close()
+
+	// Configure test IPv6 probe targets so headless app runs maybeProbeServiceIPv6.
+	a.ipv6ProbeMu.Lock()
+	a.ipv6ProbeURLs = []string{okSrv.URL}
+	a.ipv6ProbeMu.Unlock()
+
+	var dialMode atomic.Int32 // 0=ok, 1=inconclusive(gateway down), 2=timeout-once-then-ok, 3=always-timeout, 4=definite-v4only, 5=proxy-eof
+	var ipv6DialCalls atomic.Int32
+	a.mgr.IPv6Dialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		n := ipv6DialCalls.Add(1)
+		switch dialMode.Load() {
+		case 1:
+			return nil, fmt.Errorf("%w: gateway engine is not running", runner.ErrIPv6ProbeInconclusive)
+		case 2:
+			if n == 1 {
+				return nil, context.DeadlineExceeded
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		case 3:
+			return nil, context.DeadlineExceeded
+		case 4:
+			return nil, errors.New("connect: network is unreachable")
+		case 5:
+			return nil, io.ErrUnexpectedEOF
+		default:
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+	}
+
+	waitProbeIdle := func() {
+		t.Helper()
+		waitForUI(t, a, tt, 3*time.Second, func() bool {
+			a.ipv6ProbeMu.Lock()
+			busy := a.ipv6Probing[svcs[0].ID]
+			a.ipv6ProbeMu.Unlock()
+			return !busy
+		})
+	}
+
+	// 1. Initial successful probe marks IPv6Supported.
+	dialMode.Store(0)
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Supported {
+		t.Fatalf("expected initial IPv6Supported, got %v", cap)
+	}
+
+	// 2. Inconclusive gateway error must preserve IPv6Supported.
+	dialMode.Store(1)
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Supported {
+		t.Fatalf("inconclusive error must preserve IPv6Supported, got %v", cap)
+	}
+
+	// 3. Transient timeout that recovers on confirmation retry preserves IPv6Supported.
+	ipv6DialCalls.Store(0)
+	dialMode.Store(2)
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if ipv6DialCalls.Load() < 2 {
+		t.Fatalf("expected confirmation retry after timeout, got %d dial calls", ipv6DialCalls.Load())
+	}
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Supported {
+		t.Fatalf("recovered timeout retry must preserve IPv6Supported, got %v", cap)
+	}
+
+	// 4. First full-timeout session preserves IPv6Supported; second consecutive timeout session demotes it.
+	dialMode.Store(3)
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Supported {
+		t.Fatalf("single full-timeout session must not demote confirmed IPv6Supported, got %v", cap)
+	}
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Unsupported {
+		t.Fatalf("second consecutive timeout session must demote to IPv6Unsupported, got %v", cap)
+	}
+
+	// 5. Definite rejection marks IPv6Unsupported immediately even from IPv6Supported.
+	a.tracker.SetIPv6Capability(svcs[0].ID, telemetry.IPv6Supported)
+	dialMode.Store(4)
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Unsupported {
+		t.Fatalf("definite ENETUNREACH must mark IPv6Unsupported, got %v", cap)
+	}
+
+	// 5b. Untested IPv4-only proxy returning EOF (VLESS/VMess/Trojan/SS/NaiveProxy stream close)
+	// must confirm via retry and resolve to IPv6Unsupported instead of staying IPv6Unknown.
+	a.tracker.SetIPv6Capability(svcs[0].ID, telemetry.IPv6Unknown)
+	ipv6DialCalls.Store(0)
+	dialMode.Store(5)
+	a.maybeProbeServiceIPv6(svcs[0].ID, true)
+	waitProbeIdle()
+	if ipv6DialCalls.Load() < 2 {
+		t.Fatalf("expected confirmation retry on proxy EOF, got %d dial calls", ipv6DialCalls.Load())
+	}
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Unsupported {
+		t.Fatalf("expected IPv4-only proxy EOF to resolve from Unknown to IPv6Unsupported, got %v", cap)
+	}
+
+	// 6. During batch speed test, IPv6 probes are deferred until Phase 2 download tests finish.
+	dlPayload := strings.Repeat("a", 128*1024)
+	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, dlPayload)
+	}))
+	defer dlSrv.Close()
+
+	a.state.ProbeURL = okSrv.URL
+	a.state.DownloadTestURL = dlSrv.URL
+	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	var downloadSawIPv6Probe atomic.Bool
+	var ipv6AfterBatch atomic.Int32
+	a.mgr.IPv6Dialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		if a.batchActiveRunID.Load() != 0 || a.mgr.StatusOf(svc.ID).SpeedTesting {
+			downloadSawIPv6Probe.Store(true)
+		}
+		ipv6AfterBatch.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+
+	a.triggerBatchTest()
+	waitForUI(t, a, tt, 5*time.Second, func() bool {
+		return !a.batchTesting && ipv6AfterBatch.Load() > 0
+	})
+	waitProbeIdle()
+	if downloadSawIPv6Probe.Load() {
+		t.Fatalf("expected IPv6 probe to be deferred until batch download phase completes")
+	}
+	if cap, _ := a.tracker.GetIPv6Capability(svcs[0].ID); cap != telemetry.IPv6Supported {
+		t.Fatalf("expected deferred batch IPv6 probe to restore IPv6Supported, got %v", cap)
+	}
+}

@@ -992,6 +992,87 @@ func TestTracker_IPv6CapabilityAndErrorClassifier(t *testing.T) {
 	if IsIPv6UnsupportedError(errors.New("i/o timeout")) {
 		t.Fatalf("generic timeout must not be classified as IPv6Unsupported")
 	}
+	if !IsNodeWideIPv6UnsupportedError(errors.New("connect: network is unreachable")) {
+		t.Fatalf("expected network is unreachable to be node-wide")
+	}
+	if IsNodeWideIPv6UnsupportedError(errors.New("connect: no route to host")) {
+		t.Fatalf("destination-specific no route to host must not be classified as node-wide IPv6 unsupported")
+	}
+}
+
+// Regression: single-target IPv6 host errors and single active-probe timeouts previously flipped
+// confirmed IPv6 nodes straight to IPv4-only; verify hysteresis across passive and active paths.
+func TestTracker_IPv6PassiveAndActiveHysteresis(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	tr := NewTracker()
+	tr.SetNowFuncForTest(func() time.Time { return now })
+
+	// 1. Unknown node with node-wide ENETUNREACH transitions immediately.
+	if !tr.RecordPassiveIPv6Failure("node-unk-net", "2606:4700::1", errors.New("connect: network is unreachable")) {
+		t.Fatalf("expected unknown node with node-wide error to transition immediately")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-unk-net"); cap != IPv6Unsupported {
+		t.Fatalf("expected IPv6Unsupported, got %v", cap)
+	}
+
+	// 2. Unknown node with single destination-specific EHOSTUNREACH does not transition until 2 distinct hosts fail.
+	if tr.RecordPassiveIPv6Failure("node-unk-host", "2001:db8::1", errors.New("connect: no route to host")) {
+		t.Fatalf("single destination-specific error must not mark unknown node IPv4-only")
+	}
+	if tr.RecordPassiveIPv6Failure("node-unk-host", "2001:db8::1", errors.New("connect: no route to host")) {
+		t.Fatalf("repeated error on the same IPv6 host must not mark node IPv4-only")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-unk-host"); cap != IPv6Unknown {
+		t.Fatalf("expected node-unk-host to remain unknown, got %v", cap)
+	}
+	if !tr.RecordPassiveIPv6Failure("node-unk-host", "2001:db8::2", errors.New("connect: no route to host")) {
+		t.Fatalf("expected failures across 2 distinct IPv6 hosts to transition node-unk-host")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-unk-host"); cap != IPv6Unsupported {
+		t.Fatalf("expected IPv6Unsupported after 2 distinct hosts, got %v", cap)
+	}
+
+	// 3. Confirmed IPv6Supported node resists a single error (even ENETUNREACH) and demotes only on 2 distinct hosts within 5m.
+	tr.SetIPv6Capability("node-v6", IPv6Supported)
+	if tr.RecordPassiveIPv6Failure("node-v6", "2001:db8::1", errors.New("connect: network is unreachable")) {
+		t.Fatalf("single passive error must not demote confirmed IPv6Supported node")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-v6"); cap != IPv6Supported {
+		t.Fatalf("expected node-v6 to stay IPv6Supported, got %v", cap)
+	}
+	// After 6 minutes the old failure expires, so a single new host failure still doesn't demote.
+	now = now.Add(6 * time.Minute)
+	if tr.RecordPassiveIPv6Failure("node-v6", "2001:db8::2", errors.New("connect: network is unreachable")) {
+		t.Fatalf("expired prior failure must not combine to demote node-v6")
+	}
+	// A second distinct host within the 5m window demotes.
+	now = now.Add(30 * time.Second)
+	if !tr.RecordPassiveIPv6Failure("node-v6", "2001:db8::3", errors.New("connect: network is unreachable")) {
+		t.Fatalf("expected 2 distinct failing hosts within 5m to demote node-v6")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-v6"); cap != IPv6Unsupported {
+		t.Fatalf("expected node-v6 demoted to IPv6Unsupported, got %v", cap)
+	}
+
+	// 4. Active probe timeout requires 2 consecutive timeout sessions to demote an IPv6Supported node.
+	tr.SetIPv6Capability("node-timeout", IPv6Supported)
+	if tr.RecordActiveIPv6Timeout("node-timeout") {
+		t.Fatalf("first active timeout must not demote confirmed IPv6Supported node")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-timeout"); cap != IPv6Supported {
+		t.Fatalf("expected node-timeout to remain IPv6Supported after 1 timeout, got %v", cap)
+	}
+	// A successful probe resets the consecutive timeout streak.
+	tr.SetIPv6Capability("node-timeout", IPv6Supported)
+	if tr.RecordActiveIPv6Timeout("node-timeout") {
+		t.Fatalf("first timeout after reset must not demote node-timeout")
+	}
+	if !tr.RecordActiveIPv6Timeout("node-timeout") {
+		t.Fatalf("second consecutive active timeout must demote node-timeout")
+	}
+	if cap, _ := tr.GetIPv6Capability("node-timeout"); cap != IPv6Unsupported {
+		t.Fatalf("expected IPv6Unsupported after 2 consecutive active timeouts, got %v", cap)
+	}
 }
 
 // TestTracker_DirectEWMAIsolatedFromProxyPool verifies direct/tailnet EWMA updates independently without polluting proxy node stats.

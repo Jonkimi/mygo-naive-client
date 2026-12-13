@@ -3,6 +3,10 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +17,7 @@ import (
 	"time"
 
 	"naive-client/internal/config"
+	"naive-client/internal/telemetry"
 )
 
 func writeFakeScript(t *testing.T, path, echoMsg string) {
@@ -391,5 +396,129 @@ func TestProbeIPv6WithTransport(t *testing.T) {
 	cancel()
 	if sup, conc := ProbeIPv6WithTransport(canceledCtx, tr, []string{srv.URL}); sup || conc {
 		t.Fatalf("expected (false, false) when parent context is canceled, got (%v, %v)", sup, conc)
+	}
+}
+
+// Regression: ProbeIPv6DetailedWithTransport must race targets in parallel and classify
+// inconclusive errors (gateway unavailable, EOF, HTTP 5xx), timeouts, and definite IPv6 rejections separately.
+func TestProbeIPv6DetailedWithTransport_Classification(t *testing.T) {
+	oldTimeout := ipv6ProbeAttemptTimeout
+	ipv6ProbeAttemptTimeout = 150 * time.Millisecond
+	defer func() { ipv6ProbeAttemptTimeout = oldTimeout }()
+
+	// 1. Parallel race: one stalled target + one fast target must succeed immediately.
+	fastSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fastSrv.Close()
+
+	stallDone := make(chan struct{})
+	stallSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-stallDone:
+		}
+	}))
+	defer func() {
+		close(stallDone)
+		stallSrv.Close()
+	}()
+
+	start := time.Now()
+	got := ProbeIPv6DetailedWithTransport(context.Background(), &http.Transport{}, []string{stallSrv.URL, fastSrv.URL})
+	if got != IPv6ProbeSupported {
+		t.Fatalf("expected parallel race to return IPv6ProbeSupported, got %v", got)
+	}
+	if time.Since(start) > 120*time.Millisecond {
+		t.Fatalf("expected parallel race not to wait for stalled target, took %v", time.Since(start))
+	}
+
+	// 2. Gateway / infrastructure errors must return IPv6ProbeInconclusive.
+	gwDownTr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return nil, fmt.Errorf("%w: gateway engine is not running", ErrIPv6ProbeInconclusive)
+		},
+	}
+	if got := ProbeIPv6DetailedWithTransport(context.Background(), gwDownTr, []string{"https://[2606:4700:4700::1111]/", "https://[2001:4860:4860::8888]/"}); got != IPv6ProbeInconclusive {
+		t.Fatalf("gateway unavailable must return IPv6ProbeInconclusive, got %v", got)
+	}
+
+	// 3. Proxy-masked stream closure (EOF from VLESS/VMess/Trojan/SS/NaiveProxy) returns IPv6ProbeUnsupportedSoft
+	// (so callers confirm with a retry rather than leaving IPv4-only nodes stuck at Unknown),
+	// whereas an origin HTTP 502 over IPv6 returns IPv6ProbeInconclusive.
+	eofTr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return nil, io.ErrUnexpectedEOF
+		},
+	}
+	if got := ProbeIPv6DetailedWithTransport(context.Background(), eofTr, []string{"https://[2606:4700:4700::1111]/", "https://[2001:4860:4860::8888]/"}); got != IPv6ProbeUnsupportedSoft {
+		t.Fatalf("proxy EOF across all targets must return IPv6ProbeUnsupportedSoft, got %v", got)
+	}
+	err502Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer err502Srv.Close()
+	if got := ProbeIPv6DetailedWithTransport(context.Background(), &http.Transport{}, []string{err502Srv.URL}); got != IPv6ProbeInconclusive {
+		t.Fatalf("origin HTTP 502 must return IPv6ProbeInconclusive, got %v", got)
+	}
+
+	// 4. All targets timing out returns IPv6ProbeUnsupportedSoft (and ProbeIPv6WithTransport returns conclusive=false).
+	timeoutTr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return nil, context.DeadlineExceeded
+		},
+	}
+	if got := ProbeIPv6DetailedWithTransport(context.Background(), timeoutTr, []string{"https://[2606:4700:4700::1111]/", "https://[2001:4860:4860::8888]/"}); got != IPv6ProbeUnsupportedSoft {
+		t.Fatalf("expected IPv6ProbeUnsupportedSoft on all-timeout targets, got %v", got)
+	}
+	if sup, conc := ProbeIPv6WithTransport(context.Background(), timeoutTr, []string{"https://[2606:4700:4700::1111]/"}); sup || conc {
+		t.Fatalf("ProbeIPv6WithTransport must treat soft failure as non-conclusive, got (%v, %v)", sup, conc)
+	}
+
+	// 5. All targets returning definite IPv6 unsupported errors returns IPv6ProbeUnsupportedDefinite.
+	v4OnlyTr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return nil, errors.New("connect: network is unreachable")
+		},
+	}
+	if got := ProbeIPv6DetailedWithTransport(context.Background(), v4OnlyTr, []string{"https://[2606:4700:4700::1111]/", "https://[2001:4860:4860::8888]/"}); got != IPv6ProbeUnsupportedDefinite {
+		t.Fatalf("expected IPv6ProbeUnsupportedDefinite for ENETUNREACH, got %v", got)
+	}
+
+	// 6. dialSOCKS5 decodes RFC 1928 reply codes into telemetry-recognized IPv6 unsupported errors,
+	// and wraps unreachable local proxy ports with ErrIPv6ProbeInconclusive.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mock socks5: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		var greet [3]byte
+		_, _ = io.ReadFull(conn, greet[:])
+		_, _ = conn.Write([]byte{0x05, 0x00})
+		var req [22]byte // VER CMD RSV ATYP(0x04) + 16 IPv6 + 2 port
+		_, _ = io.ReadFull(conn, req[:])
+		// Reply 0x03 = Network unreachable
+		_, _ = conn.Write([]byte{0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+	}()
+	_, socksErr := dialSOCKS5(context.Background(), ln.Addr().String(), "", "", "[2606:4700:4700::1111]:443")
+	if socksErr == nil || !telemetry.IsNodeWideIPv6UnsupportedError(socksErr) {
+		t.Fatalf("expected SOCKS5 reply 0x03 to match IsNodeWideIPv6UnsupportedError, got %v", socksErr)
+	}
+
+	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen dead port: %v", err)
+	}
+	deadAddr := deadLn.Addr().String()
+	_ = deadLn.Close()
+	_, localErr := dialSOCKS5(context.Background(), deadAddr, "", "", "[2606:4700:4700::1111]:443")
+	if localErr == nil || !errors.Is(localErr, ErrIPv6ProbeInconclusive) {
+		t.Fatalf("expected dead local SOCKS5 proxy error to wrap ErrIPv6ProbeInconclusive, got %v", localErr)
 	}
 }

@@ -1001,23 +1001,26 @@ func (m *Manager) ProbeService(svc config.Service, probeURL string) {
 	}()
 }
 
-// ProbeServiceIPv6Ctx checks whether a running service can reach literal IPv6 endpoints
-// without mutating ProbeService UI state (Probing, Latency, ProbeError).
-func (m *Manager) ProbeServiceIPv6Ctx(ctx context.Context, svc config.Service, targets []string) (supported bool, conclusive bool) {
+// ProbeServiceIPv6OutcomeCtx checks whether a running service can reach literal IPv6 endpoints
+// without mutating ProbeService UI state (Probing, Latency, ProbeError), returning a detailed
+// outcome so callers can distinguish definite rejection from timeout or inconclusive errors.
+func (m *Manager) ProbeServiceIPv6OutcomeCtx(ctx context.Context, svc config.Service, targets []string) IPv6ProbeOutcome {
 	if m == nil {
-		return false, false
+		return IPv6ProbeInconclusive
 	}
 	m.mu.RLock()
 	inst, ok := m.instances[svc.ID]
 	var state State
 	var allocPort int
+	var speedTesting bool
 	if ok {
 		state = inst.status.State
 		allocPort = inst.status.AllocatedPort
+		speedTesting = inst.status.SpeedTesting
 	}
 	m.mu.RUnlock()
-	if !ok || state != StateRunning {
-		return false, false
+	if !ok || state != StateRunning || speedTesting {
+		return IPv6ProbeInconclusive
 	}
 
 	var tr *http.Transport
@@ -1027,7 +1030,8 @@ func (m *Manager) ProbeServiceIPv6Ctx(ctx context.Context, svc config.Service, t
 	}
 	if (svc.EffectiveEngine() == config.EngineSingBox || svc.EnableWARP) && dialer != nil {
 		tr = &http.Transport{
-			DisableKeepAlives: true,
+			DisableKeepAlives:   true,
+			TLSHandshakeTimeout: 6 * time.Second,
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
 				return dialer(c, svc, network, addr)
 			},
@@ -1035,29 +1039,42 @@ func (m *Manager) ProbeServiceIPv6Ctx(ctx context.Context, svc config.Service, t
 	} else {
 		ep, err := resolveProbeEndpoint(svc, allocPort)
 		if err != nil {
-			return false, false
+			return IPv6ProbeInconclusive
 		}
 		tr, err = ProxyTransport(ep)
 		if err != nil {
-			return false, false
+			return IPv6ProbeInconclusive
 		}
 		tr.DisableKeepAlives = true
 	}
 	defer tr.CloseIdleConnections()
 
-	supported, conclusive = ProbeIPv6WithTransport(ctx, tr, targets)
-	if !supported {
+	outcome := ProbeIPv6DetailedWithTransport(ctx, tr, targets)
+	if outcome != IPv6ProbeSupported {
 		m.mu.RLock()
-		stillRunning := false
+		stillHealthy := false
 		if inst, exists := m.instances[svc.ID]; exists {
-			stillRunning = inst.status.State == StateRunning
+			stillHealthy = inst.status.State == StateRunning && !inst.status.SpeedTesting
 		}
 		m.mu.RUnlock()
-		if !stillRunning {
-			return false, false
+		if !stillHealthy {
+			return IPv6ProbeInconclusive
 		}
 	}
-	return supported, conclusive
+	return outcome
+}
+
+// ProbeServiceIPv6Ctx checks whether a running service can reach literal IPv6 endpoints
+// without mutating ProbeService UI state (Probing, Latency, ProbeError).
+func (m *Manager) ProbeServiceIPv6Ctx(ctx context.Context, svc config.Service, targets []string) (supported bool, conclusive bool) {
+	switch m.ProbeServiceIPv6OutcomeCtx(ctx, svc, targets) {
+	case IPv6ProbeSupported:
+		return true, true
+	case IPv6ProbeUnsupportedDefinite:
+		return false, true
+	default:
+		return false, false
+	}
 }
 
 // FetchServiceURLCtx fetches a small HTTP(S) payload (bounded to 4 KiB) through a running service's

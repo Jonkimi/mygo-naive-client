@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -202,6 +203,7 @@ type app struct {
 	ipv6ProbeMu               sync.Mutex
 	ipv6Probing               map[string]bool
 	ipv6ProbeURLs             []string
+	batchActiveRunID          atomic.Int64
 	geoProbeMu                sync.Mutex
 	geoProbing                map[string]bool
 	geoProbeURLs              []string
@@ -668,7 +670,10 @@ func (a *app) initSubsystems() {
 	a.mgr.IPv6Dialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
 		gw := a.getGateway()
 		if gw == nil {
-			return nil, errors.New("gateway engine is not running")
+			return nil, fmt.Errorf("%w: gateway engine is not running", runner.ErrIPv6ProbeInconclusive)
+		}
+		if _, ok := gw.GetOutbound(svc.ID); !ok {
+			return nil, fmt.Errorf("%w: outbound not found for node %s", runner.ErrIPv6ProbeInconclusive, svc.ID)
 		}
 		return gw.DialNode(ctx, svc.ID, network, addr)
 	}
@@ -699,14 +704,18 @@ func (a *app) initSubsystems() {
 		if a.tracker != nil {
 			a.tracker.RecordProbe(id, rtt)
 		}
-		a.maybeProbeServiceIPv6(id, true)
+		if a.batchActiveRunID.Load() == 0 {
+			a.maybeProbeServiceIPv6(id, true)
+		}
 		a.maybeProbeServiceGeo(id, true)
 	}
 	a.mgr.OnAutoProbeSuccess = func(id string, rtt time.Duration) {
 		if a.tracker != nil {
 			a.tracker.RecordAutoProbe(id, rtt)
 		}
-		a.maybeProbeServiceIPv6(id, false)
+		if a.batchActiveRunID.Load() == 0 {
+			a.maybeProbeServiceIPv6(id, false)
+		}
 		a.maybeProbeServiceGeo(id, false)
 	}
 	a.mgr.OnProbeFailure = func(id string, err error) {
@@ -1412,11 +1421,14 @@ func (a *app) scheduleCooldownWakeup(nodeID string, delay time.Duration) {
 
 const ipv6ProbeTTL = 30 * time.Minute
 
+var ipv6ProbeRetryDelay = 1 * time.Second
+
 func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 	if a.mgr == nil || svcID == "" {
 		return
 	}
-	if a.mgr.StatusOf(svcID).State != runner.StateRunning {
+	st := a.mgr.StatusOf(svcID)
+	if st.State != runner.StateRunning || st.SpeedTesting {
 		return
 	}
 	var target config.Service
@@ -1470,18 +1482,46 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 			delete(a.ipv6Probing, svcID)
 			a.ipv6ProbeMu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		supported, conclusive := a.mgr.ProbeServiceIPv6Ctx(ctx, target, probeURLs)
-		if !conclusive || a.tracker == nil {
+		outcome := a.mgr.ProbeServiceIPv6OutcomeCtx(ctx, target, probeURLs)
+		if outcome == runner.IPv6ProbeUnsupportedSoft {
+			// Confirm soft failure (proxy EOF/RST/SOCKS5 code 1 or timeout) once after a short
+			// pause so transient jitter never misclassifies a dual-stack node as IPv4-only,
+			// while IPv4-only VLESS/VMess/Trojan/SS/NaiveProxy nodes still resolve cleanly.
+			if ipv6ProbeRetryDelay > 0 {
+				timer := time.NewTimer(ipv6ProbeRetryDelay)
+				select {
+				case <-a.quitCh:
+					timer.Stop()
+					return
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+			curSt := a.mgr.StatusOf(svcID)
+			if curSt.State != runner.StateRunning || curSt.SpeedTesting || a.batchActiveRunID.Load() != 0 {
+				return
+			}
+			outcome = a.mgr.ProbeServiceIPv6OutcomeCtx(ctx, target, probeURLs)
+		}
+		if a.tracker == nil {
 			return
 		}
-		if supported {
+		switch outcome {
+		case runner.IPv6ProbeSupported:
 			a.tracker.SetIPv6Capability(svcID, telemetry.IPv6Supported)
-		} else {
+			a.notifyTelemetryUI()
+		case runner.IPv6ProbeUnsupportedDefinite:
 			a.tracker.SetIPv6Capability(svcID, telemetry.IPv6Unsupported)
+			a.notifyTelemetryUI()
+		case runner.IPv6ProbeUnsupportedSoft:
+			if a.tracker.RecordActiveIPv6Timeout(svcID) {
+				a.notifyTelemetryUI()
+			}
 		}
-		a.notifyTelemetryUI()
 	}()
 }
 
@@ -1999,6 +2039,7 @@ func (a *app) cancelServiceDownloadTest(svc config.Service) {
 func (a *app) triggerBatchTest() {
 	if a.batchTesting {
 		a.batchRunID++
+		a.batchActiveRunID.Store(0)
 		if a.batchCancel != nil {
 			a.batchCancel()
 			a.batchCancel = nil
@@ -2023,6 +2064,7 @@ func (a *app) triggerBatchTest() {
 
 	a.batchRunID++
 	runID := a.batchRunID
+	a.batchActiveRunID.Store(int64(runID))
 	ctx, cancel := context.WithCancel(context.Background())
 	a.batchCancel = cancel
 	a.batchTesting = true
@@ -2037,6 +2079,7 @@ func (a *app) triggerBatchTest() {
 
 	go func() {
 		defer func() {
+			a.batchActiveRunID.CompareAndSwap(int64(runID), 0)
 			a.dispatchUI(func() {
 				if a.batchRunID != runID {
 					return
@@ -2089,6 +2132,15 @@ func (a *app) triggerBatchTest() {
 
 		if ctx.Err() != nil {
 			return
+		}
+
+		// Clear batch-active guard before running deferred IPv6 capability probes so they execute
+		// after download speed tests without bandwidth contention.
+		a.batchActiveRunID.CompareAndSwap(int64(runID), 0)
+		for _, svc := range targets {
+			if st := a.mgr.StatusOf(svc.ID); st.State == runner.StateRunning && st.ProbeError == "" {
+				a.maybeProbeServiceIPv6(svc.ID, true)
+			}
 		}
 
 		var successes, failures int

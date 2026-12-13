@@ -11,9 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"naive-client/internal/config"
+	"naive-client/internal/telemetry"
 )
 
 // DefaultProbeURL is the lightweight HTTP 204 endpoint used to measure end-to-end proxy latency.
@@ -79,35 +82,168 @@ func ProbeWithTransport(ctx context.Context, transport *http.Transport, targetUR
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return 0, originHTTPStatusError{code: resp.StatusCode}
 	}
 	return time.Since(start), nil
 }
 
-// ProbeIPv6WithTransport verifies upstream IPv6 egress by probing literal IPv6 HTTP endpoints.
-// conclusive is false when the parent context is canceled rather than upstream IPv6 failing.
-func ProbeIPv6WithTransport(ctx context.Context, transport *http.Transport, targets []string) (supported bool, conclusive bool) {
+// ErrIPv6ProbeInconclusive wraps dial/infrastructure errors (such as gateway unavailable,
+// missing outbound, or local sidecar connection failure) that must never be interpreted
+// as a conclusive IPv4-only node capability result.
+var ErrIPv6ProbeInconclusive = errors.New("ipv6 probe inconclusive")
+
+// IPv6ProbeOutcome classifies the result of an active literal-IPv6 egress probe.
+type IPv6ProbeOutcome int
+
+const (
+	// IPv6ProbeInconclusive means the probe was canceled, hit local/gateway unavailability,
+	// or reached the IPv6 origin only to receive an HTTP 5xx response. Existing state must be kept.
+	IPv6ProbeInconclusive IPv6ProbeOutcome = iota
+	// IPv6ProbeSupported means at least one literal IPv6 endpoint responded cleanly.
+	IPv6ProbeSupported
+	// IPv6ProbeUnsupportedDefinite means every probed IPv6 endpoint returned a clear
+	// routing/address-family/connection rejection (e.g. ENETUNREACH, EAFNOSUPPORT, SOCKS5 code 3/4/8).
+	IPv6ProbeUnsupportedDefinite
+	// IPv6ProbeUnsupportedSoft means all probed endpoints failed with proxy/transport errors
+	// that cannot distinguish IPv4-only proxies (e.g. VLESS/VMess/Trojan/SS EOF/RST, NaiveProxy
+	// SOCKS5 code 1 / CONNECT 502, or IPv6 blackhole timeouts) from transient jitter without
+	// confirmation retry + hysteresis.
+	IPv6ProbeUnsupportedSoft
+)
+
+var ipv6ProbeAttemptTimeout = 5 * time.Second
+
+type localProxyDialError struct {
+	err error
+}
+
+func (e localProxyDialError) Error() string { return e.err.Error() }
+func (e localProxyDialError) Unwrap() error { return e.err }
+func (e localProxyDialError) Is(target error) bool {
+	return target == ErrIPv6ProbeInconclusive
+}
+
+type originHTTPStatusError struct {
+	code int
+}
+
+func (e originHTTPStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
+func (e originHTTPStatusError) Is(target error) bool {
+	return target == ErrIPv6ProbeInconclusive
+}
+
+func isIPv6ProbeInconclusiveError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrIPv6ProbeInconclusive) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "gateway engine is not running") ||
+		strings.Contains(msg, "outbound not found")
+}
+
+func isIPv6ProbeDefiniteRejection(err error) bool {
+	if err == nil {
+		return false
+	}
+	if telemetry.IsIPv6UnsupportedError(err) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "connection refused")
+}
+
+// ProbeIPv6DetailedWithTransport verifies upstream IPv6 egress by racing literal IPv6 HTTP(S)
+// endpoints in parallel and classifying failure modes so transient jitter or local gateway reloads
+// never falsely stamp a dual-stack node as IPv4-only.
+func ProbeIPv6DetailedWithTransport(ctx context.Context, transport *http.Transport, targets []string) IPv6ProbeOutcome {
 	if len(targets) == 0 {
 		targets = DefaultIPv6ProbeURLs
 	}
 	if transport == nil {
+		return IPv6ProbeInconclusive
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return IPv6ProbeInconclusive
+	}
+
+	raceCtx, cancelRace := context.WithCancel(ctx)
+	defer cancelRace()
+
+	type probeRes struct {
+		err error
+	}
+	results := make(chan probeRes, len(targets))
+	var wg sync.WaitGroup
+	for _, targetURL := range targets {
+		wg.Add(1)
+		go func(u string) {
+			defer wg.Done()
+			attemptCtx, cancelAttempt := context.WithTimeout(raceCtx, ipv6ProbeAttemptTimeout)
+			_, err := ProbeWithTransport(attemptCtx, transport, u)
+			cancelAttempt()
+			if err == nil {
+				cancelRace()
+			}
+			results <- probeRes{err: err}
+		}(targetURL)
+	}
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	var errs []error
+	for res := range results {
+		if res.err == nil {
+			// Wait for other goroutines to wind down cleanly after cancelRace().
+			for range results {
+			}
+			return IPv6ProbeSupported
+		}
+		errs = append(errs, res.err)
+	}
+
+	if ctx.Err() != nil || len(errs) == 0 {
+		return IPv6ProbeInconclusive
+	}
+
+	definiteCount := 0
+	for _, err := range errs {
+		if isIPv6ProbeInconclusiveError(err) {
+			return IPv6ProbeInconclusive
+		}
+		if isIPv6ProbeDefiniteRejection(err) {
+			definiteCount++
+		}
+	}
+
+	if definiteCount == len(errs) {
+		return IPv6ProbeUnsupportedDefinite
+	}
+	// Proxy protocols without wire-level errno (VLESS/VMess/Trojan/SS/Xray/NaiveProxy) close the
+	// stream with EOF/RST or SOCKS5 code 1 when remote IPv6 dial fails, and IPv6 blackholes time out.
+	// Return IPv6ProbeUnsupportedSoft so callers confirm with a retry + hysteresis.
+	return IPv6ProbeUnsupportedSoft
+}
+
+// ProbeIPv6WithTransport verifies upstream IPv6 egress by probing literal IPv6 HTTP endpoints.
+// conclusive is true only on confirmed reachability or definite IPv6 rejection; canceled contexts,
+// local proxy/gateway unavailability, timeouts, and transient resets return conclusive=false.
+func ProbeIPv6WithTransport(ctx context.Context, transport *http.Transport, targets []string) (supported bool, conclusive bool) {
+	switch ProbeIPv6DetailedWithTransport(ctx, transport, targets) {
+	case IPv6ProbeSupported:
+		return true, true
+	case IPv6ProbeUnsupportedDefinite:
+		return false, true
+	default:
 		return false, false
 	}
-	for _, targetURL := range targets {
-		if ctx != nil && ctx.Err() != nil {
-			return false, false
-		}
-		probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		_, err := ProbeWithTransport(probeCtx, transport, targetURL)
-		cancel()
-		if err == nil {
-			return true, true
-		}
-		if ctx != nil && ctx.Err() != nil {
-			return false, false
-		}
-	}
-	return false, true
 }
 
 // FetchCloudflareTrace fetches a lightweight /cdn-cgi/trace payload (bounded to 4 KiB)
@@ -252,11 +388,18 @@ func ProxyTransport(ep config.ListenEndpoint) (*http.Transport, error) {
 		if ep.User != "" {
 			u.User = url.UserPassword(ep.User, ep.Pass)
 		}
+		dialer := &net.Dialer{
+			Timeout: 5 * time.Second,
+		}
 		return &http.Transport{
 			Proxy: http.ProxyURL(u),
-			DialContext: (&net.Dialer{
-				Timeout: 5 * time.Second,
-			}).DialContext,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := dialer.DialContext(ctx, network, addr)
+				if err != nil {
+					return nil, localProxyDialError{err: err}
+				}
+				return conn, nil
+			},
 			TLSHandshakeTimeout: 6 * time.Second,
 		}, nil
 
@@ -287,7 +430,7 @@ func dialSOCKS5(ctx context.Context, proxyAddr, user, pass, targetAddr string) (
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", proxyAddr)
 	if err != nil {
-		return nil, err
+		return nil, localProxyDialError{err: err}
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
@@ -381,7 +524,7 @@ func dialSOCKS5(ctx context.Context, proxyAddr, user, pass, targetAddr string) (
 	}
 	if hdr[1] != 0x00 {
 		_ = conn.Close()
-		return nil, fmt.Errorf("SOCKS5 connect failed with code %d", hdr[1])
+		return nil, fmt.Errorf("SOCKS5 connect failed: %s (code %d)", socks5ReplyString(hdr[1]), hdr[1])
 	}
 
 	// Consume bound address
@@ -410,6 +553,29 @@ func dialSOCKS5(ctx context.Context, proxyAddr, user, pass, targetAddr string) (
 	// Suppress unused import warning if base64 isn't needed elsewhere
 	_ = base64.StdEncoding
 	return conn, nil
+}
+
+func socks5ReplyString(code byte) string {
+	switch code {
+	case 0x01:
+		return "general SOCKS server failure"
+	case 0x02:
+		return "connection not allowed by ruleset"
+	case 0x03:
+		return "network unreachable"
+	case 0x04:
+		return "host unreachable"
+	case 0x05:
+		return "connection refused"
+	case 0x06:
+		return "TTL expired"
+	case 0x07:
+		return "command not supported"
+	case 0x08:
+		return "address type not supported"
+	default:
+		return fmt.Sprintf("code %d", code)
+	}
 }
 
 // DialEndpoint dials targetAddr through the given outbound endpoint (supports socks5 and http).

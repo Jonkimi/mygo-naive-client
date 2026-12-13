@@ -290,24 +290,48 @@ func (fm *FailureMonitor) Clear() {
 	fm.notifyChange()
 }
 
-// IsIPv6UnsupportedError reports whether err indicates an IPv6 routing/family failure
-// from an upstream proxy node without IPv6 egress, rather than node downtime.
-func IsIPv6UnsupportedError(err error) bool {
+// IsNodeWideIPv6UnsupportedError reports whether err unambiguously indicates that
+// the upstream proxy node lacks IPv6 egress or address-family support as a whole,
+// rather than a destination-specific host routing failure (such as EHOSTUNREACH).
+func IsNodeWideIPv6UnsupportedError(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
 	for _, needle := range []string{
 		"network is unreachable",
-		"no route to host",
 		"enetunreach",
-		"ehostunreach",
+		"network unreachable",
 		"address family not supported",
 		"eafnosupport",
 		"cannot assign requested address",
-		"network unreachable",
-		"host unreachable",
+		"eaddrnotavail",
 		"address type not supported",
+		"ipv6 not supported",
+		"ipv6 is not supported",
+		"ipv6 disabled",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsIPv6UnsupportedError reports whether err indicates an IPv6 routing/family failure
+// from an upstream proxy node without IPv6 egress, rather than node downtime.
+func IsIPv6UnsupportedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if IsNodeWideIPv6UnsupportedError(err) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"no route to host",
+		"ehostunreach",
+		"host unreachable",
 	} {
 		if strings.Contains(msg, needle) {
 			return true

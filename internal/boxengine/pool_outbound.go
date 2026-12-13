@@ -541,7 +541,7 @@ func (p *PoolOutbound) dialAttempt(
 		}
 		if attemptDest.IsIPv6() && telemetry.IsIPv6UnsupportedError(err) {
 			if !attempt.forcedCap && p.tracker != nil {
-				p.tracker.SetIPv6Capability(attempt.candID, telemetry.IPv6Unsupported)
+				p.tracker.RecordPassiveIPv6Failure(attempt.candID, attemptDest.Addr.String(), err)
 			}
 			return nil, err, false, true
 		}
@@ -565,12 +565,16 @@ func (p *PoolOutbound) dialAttempt(
 		candID := attempt.candID
 		forcedCap := attempt.forcedCap
 		attemptIsV6 := attemptDest.IsIPv6()
+		attemptV6Host := ""
+		if attemptIsV6 {
+			attemptV6Host = attemptDest.Addr.String()
+		}
 		var stalledPenalized atomic.Bool
 		wrapped := wrapFirstRTTConn(conn, func(realRTT time.Duration, isTLS bool, firstErr error) {
 			skipPenalty := firstErr != nil && attemptIsV6 && telemetry.IsIPv6UnsupportedError(firstErr)
 			if skipPenalty {
 				if !forcedCap && p.tracker != nil {
-					p.tracker.SetIPv6Capability(candID, telemetry.IPv6Unsupported)
+					p.tracker.RecordPassiveIPv6Failure(candID, attemptV6Host, firstErr)
 				}
 			} else if firstErr == nil && attemptIsV6 {
 				p.markPassiveIPv6Supported(candID, forcedCap)
@@ -633,8 +637,23 @@ func (p *PoolOutbound) dialAttempt(
 		return wrapped, nil, false, false
 	}
 
-	if attemptDest.IsIPv6() {
-		p.markPassiveIPv6Supported(attempt.candID, attempt.forcedCap)
+	if attemptDest.IsIPv6() && network == "tcp" && !attempt.forcedCap && p.tracker != nil {
+		// Native sing-box outbounds (VLESS/VMess/Trojan/SS) use lazy early-data dials where
+		// DialContext succeeds before the remote server dials the IPv6 target. Wait for the
+		// first real response byte before passively marking IPv6Supported.
+		candID := attempt.candID
+		forcedCap := attempt.forcedCap
+		attemptV6Host := attemptDest.Addr.String()
+		conn = &ipv6FirstReadConn{
+			Conn: conn,
+			onResult: func(readErr error) {
+				if readErr == nil {
+					p.markPassiveIPv6Supported(candID, forcedCap)
+				} else if telemetry.IsIPv6UnsupportedError(readErr) {
+					p.tracker.RecordPassiveIPv6Failure(candID, attemptV6Host, readErr)
+				}
+			},
+		}
 	}
 	if sourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
 		p.blocker.Logger().AnnotateDurationBySource(sourceKey, rtt)
@@ -797,9 +816,8 @@ func (p *PoolOutbound) listenPacketAttempt(
 		conn, err = ob.ListenPacket(packetCtx, candDest)
 	}
 	if err == nil {
-		if attemptDest.IsIPv6() {
-			p.markPassiveIPv6Supported(attempt.candID, attempt.forcedCap)
-		}
+		// Do not passively mark IPv6Supported on ListenPacket: proxy UDP relay creation
+		// is connectionless and does not verify that the remote egress can reach IPv6.
 		if udpSourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
 			p.blocker.Logger().UnbindSourceConn(udpSourceKey)
 		}
@@ -813,7 +831,7 @@ func (p *PoolOutbound) listenPacketAttempt(
 	}
 	if attemptDest.IsIPv6() && telemetry.IsIPv6UnsupportedError(err) {
 		if !attempt.forcedCap && p.tracker != nil {
-			p.tracker.SetIPv6Capability(attempt.candID, telemetry.IPv6Unsupported)
+			p.tracker.RecordPassiveIPv6Failure(attempt.candID, attemptDest.Addr.String(), err)
 		}
 		return nil, err, false, true
 	}
@@ -1098,6 +1116,35 @@ func (c *firstRTTConn) Close() error {
 }
 
 func (c *firstRTTConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
+// ipv6FirstReadConn defers passive IPv6Supported confirmation for non-sidecar TCP connections
+// until at least one response byte arrives from the remote IPv6 peer.
+type ipv6FirstReadConn struct {
+	net.Conn
+	done     atomic.Bool
+	onResult func(err error)
+}
+
+func (c *ipv6FirstReadConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if !c.done.Load() && (n > 0 || err != nil) {
+		if c.done.CompareAndSwap(false, true) && c.onResult != nil {
+			if n > 0 {
+				c.onResult(nil)
+			} else {
+				c.onResult(err)
+			}
+		}
+	}
+	return n, err
+}
+
+func (c *ipv6FirstReadConn) CloseWrite() error {
 	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return cw.CloseWrite()
 	}

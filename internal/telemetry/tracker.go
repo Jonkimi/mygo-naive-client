@@ -95,6 +95,8 @@ type NodeStats struct {
 	LastPassiveDial      time.Time
 	ipv6Cap              IPv6Capability
 	ipv6ProbedAt         time.Time
+	ipv6FailHosts        map[string]time.Time
+	ipv6SoftTimeoutCount int
 	circuitTrippedAt     time.Time
 	circuitCooldown      time.Duration
 	circuitTripCount     int
@@ -862,6 +864,8 @@ func (t *Tracker) SetIPv6Capability(nodeID string, cap IPv6Capability) {
 		t.nodes[nodeID] = st
 	}
 	st.ipv6Cap = cap
+	st.ipv6FailHosts = nil
+	st.ipv6SoftTimeoutCount = 0
 	if cap == IPv6Unknown {
 		st.ipv6ProbedAt = time.Time{}
 	} else {
@@ -872,6 +876,121 @@ func (t *Tracker) SetIPv6Capability(nodeID string, cap IPv6Capability) {
 	if cb != nil {
 		cb(nodeID)
 	}
+}
+
+const (
+	passiveIPv6FailWindow       = 5 * time.Minute
+	passiveIPv6FailHostTarget   = 2
+	activeIPv6SoftTimeoutTarget = 2
+)
+
+// RecordPassiveIPv6Failure updates runtime IPv6 capability from a real-traffic IPv6 dial error.
+// It guards against single-target IPv6 routing glitches flipping a confirmed IPv6 node to IPv4-only:
+//   - An IPv6Unknown node failing with a node-wide error (ENETUNREACH, EAFNOSUPPORT, etc.)
+//     transitions immediately to IPv6Unsupported.
+//   - Destination-specific errors (EHOSTUNREACH / "no route to host") or failures on an already
+//     confirmed IPv6Supported node require failures across 2 distinct IPv6 destinations within 5m.
+//
+// It returns true when the node's IPv6Capability transitions to IPv6Unsupported.
+func (t *Tracker) RecordPassiveIPv6Failure(nodeID string, targetHost string, err error) bool {
+	if t == nil || nodeID == "" || !IsIPv6UnsupportedError(err) {
+		return false
+	}
+	nodeWide := IsNodeWideIPv6UnsupportedError(err)
+	hostKey := strings.ToLower(strings.TrimSpace(targetHost))
+
+	t.mu.Lock()
+	now := t.nowLocked()
+	st, exists := t.nodes[nodeID]
+	if !exists {
+		st = &NodeStats{}
+		t.nodes[nodeID] = st
+	}
+	if st.ipv6Cap == IPv6Unsupported {
+		t.mu.Unlock()
+		return false
+	}
+	if st.ipv6Cap == IPv6Unknown && nodeWide {
+		st.ipv6Cap = IPv6Unsupported
+		st.ipv6ProbedAt = now
+		st.ipv6FailHosts = nil
+		st.ipv6SoftTimeoutCount = 0
+		cb := t.onCapabilityChange
+		t.mu.Unlock()
+		if cb != nil {
+			cb(nodeID)
+		}
+		return true
+	}
+
+	if st.ipv6FailHosts == nil {
+		st.ipv6FailHosts = make(map[string]time.Time)
+	}
+	for h, ts := range st.ipv6FailHosts {
+		if now.Sub(ts) > passiveIPv6FailWindow {
+			delete(st.ipv6FailHosts, h)
+		}
+	}
+	if hostKey != "" {
+		st.ipv6FailHosts[hostKey] = now
+	}
+	if len(st.ipv6FailHosts) < passiveIPv6FailHostTarget {
+		t.mu.Unlock()
+		return false
+	}
+
+	st.ipv6Cap = IPv6Unsupported
+	st.ipv6ProbedAt = now
+	st.ipv6FailHosts = nil
+	st.ipv6SoftTimeoutCount = 0
+	cb := t.onCapabilityChange
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
+	}
+	return true
+}
+
+// RecordActiveIPv6Timeout records an active IPv6 probe that timed out across all probe endpoints
+// (without returning an explicit IPv6-unsupported error).
+//   - For IPv6Unknown nodes, transitions to IPv6Unsupported (caller should already have confirmed).
+//   - For IPv6Supported nodes, requires 2 consecutive timeout probe sessions before demoting,
+//     preventing single transient congestion spikes from flipping a healthy IPv6 node.
+//
+// It returns true when the node's IPv6Capability transitions to IPv6Unsupported.
+func (t *Tracker) RecordActiveIPv6Timeout(nodeID string) bool {
+	if t == nil || nodeID == "" {
+		return false
+	}
+	t.mu.Lock()
+	now := t.nowLocked()
+	st, exists := t.nodes[nodeID]
+	if !exists {
+		st = &NodeStats{}
+		t.nodes[nodeID] = st
+	}
+	switch st.ipv6Cap {
+	case IPv6Unsupported:
+		st.ipv6ProbedAt = now
+		t.mu.Unlock()
+		return false
+	case IPv6Supported:
+		st.ipv6SoftTimeoutCount++
+		if st.ipv6SoftTimeoutCount < activeIPv6SoftTimeoutTarget {
+			t.mu.Unlock()
+			return false
+		}
+	}
+	st.ipv6Cap = IPv6Unsupported
+	st.ipv6ProbedAt = now
+	st.ipv6FailHosts = nil
+	st.ipv6SoftTimeoutCount = 0
+	cb := t.onCapabilityChange
+	t.mu.Unlock()
+	if cb != nil {
+		cb(nodeID)
+	}
+	return true
 }
 
 // GetIPv6Capability returns the last recorded IPv6 egress capability and its timestamp.
