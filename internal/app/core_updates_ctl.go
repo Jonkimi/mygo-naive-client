@@ -1,0 +1,375 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"naive-client/internal/config"
+	"naive-client/internal/updater"
+)
+
+func (a *app) syncBinaryPathAndVersion() {
+	binPath := a.resolveBinaryPath()
+	if a.mgr != nil {
+		a.mgr.SetBinaryPath(binPath)
+	}
+	var detected string
+	if a.state.InstalledNaiveTag != "" && strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
+		a.localVersion = a.state.InstalledNaiveTag
+	} else {
+		detected = updater.DetectLocalVersion(binPath)
+		a.localVersion = detected
+	}
+	if a.latestRelease != nil {
+		a.hasUpdate = updater.NeedsUpdateWithTag(a.state.InstalledNaiveTag, detected, a.latestRelease.TagName)
+	}
+	bumpRev(a.sig.coreVersionsRev)
+}
+
+func (a *app) syncXrayBinaryPathAndVersion() {
+	binPath := a.resolveXrayBinaryPath()
+	if a.mgr != nil {
+		a.mgr.SetXrayBinaryPath(binPath)
+	}
+	var detected string
+	if a.state.InstalledXrayTag != "" && strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
+		a.localXrayVersion = a.state.InstalledXrayTag
+	} else {
+		detected = updater.DetectLocalXrayVersion(binPath)
+		a.localXrayVersion = detected
+	}
+	if a.latestXrayRelease != nil {
+		a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, a.latestXrayRelease.TagName)
+	}
+	bumpRev(a.sig.coreVersionsRev)
+}
+
+func (a *app) startPeriodicUpdateCheck() {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-a.quitCh:
+			return
+		case <-ticker.C:
+			a.dispatchUI(func() {
+				if a.state.AutoCheckUpdate {
+					a.triggerCheckUpdate(false)
+				}
+				if a.state.AutoCheckXray {
+					a.triggerCheckXrayUpdate(false)
+				}
+				a.triggerCheckGeodataUpdate(false)
+			})
+		}
+	}
+}
+
+// Update Tracking & Seamless Hot-Swap
+func (a *app) buildUpdaterHTTPOptions(timeout time.Duration) updater.HTTPClientOptions {
+	opts := updater.HTTPClientOptions{
+		ProxyURL: strings.TrimSpace(a.state.UpdateProxy),
+		Timeout:  timeout,
+	}
+	if opts.ProxyURL == "" && a.state.UseRunningServiceForUpd {
+		if gw := a.getGateway(); gw != nil && a.state.GatewayEnabled && gw.Port() > 0 {
+			ep := config.ListenEndpoint{
+				Proto: "http",
+				Addr:  "127.0.0.1",
+				Port:  gw.Port(),
+			}
+			opts.LocalEndpoint = &ep
+		} else if a.mgr != nil {
+			if ep, ok := a.mgr.FirstRunningEndpoint(); ok {
+				opts.LocalEndpoint = &ep
+			}
+		}
+	}
+	return opts
+}
+
+func (a *app) triggerCheckUpdate(manual bool) {
+	if a.checkingUpdate || a.updatingCore {
+		return
+	}
+	if manual {
+		a.triggerCheckXrayUpdate(false)
+		a.triggerCheckGeodataUpdate(false)
+	}
+	a.checkingUpdate = true
+	a.updateError = ""
+	a.syncBinaryPathAndVersion()
+	opts := a.buildUpdaterHTTPOptions(20 * time.Second)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rel, err := updater.CheckLatest(ctx, opts)
+		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
+			a.checkingUpdate = false
+			binPath := a.resolveBinaryPath()
+			var detected string
+			if a.state.InstalledNaiveTag != "" && strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
+				a.localVersion = a.state.InstalledNaiveTag
+			} else {
+				detected = updater.DetectLocalVersion(binPath)
+				a.localVersion = detected
+			}
+			if err != nil {
+				a.updateError = err.Error()
+				if manual {
+					a.toast("检查更新失败: " + err.Error())
+				}
+				return
+			}
+			a.latestRelease = rel
+			a.hasUpdate = updater.NeedsUpdateWithTag(a.state.InstalledNaiveTag, detected, rel.TagName)
+			if rel != nil && a.state.LastKnownRemoteTag != rel.TagName {
+				a.state.LastKnownRemoteTag = rel.TagName
+				a.saveState()
+			}
+			a.rebuildTrayMenu()
+
+			if a.hasUpdate && rel != nil {
+				if !manual && a.state.AutoUpdateCore && !a.updatingCore {
+					a.triggerSeamlessUpdate(true)
+					return
+				}
+				if manual {
+					a.toast("发现新版本: " + rel.TagName)
+				}
+			} else if manual {
+				a.toast("当前已是最新版本")
+			}
+		})
+	}()
+}
+
+func (a *app) triggerSeamlessUpdate(auto ...bool) {
+	isAuto := len(auto) > 0 && auto[0]
+	if a.updatingCore {
+		return
+	}
+	a.updatingCore = true
+	a.updateError = ""
+	a.updateStageText = "正在获取版本信息..."
+	a.updatePercent = 2
+	bumpRev(a.sig.coreVersionsRev)
+
+	binPath := a.resolveBinaryPath()
+	mirror := a.state.GitHubMirror
+	opts := a.buildUpdaterHTTPOptions(15 * time.Minute)
+	rel := a.latestRelease
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer cancel()
+
+		if rel == nil {
+			fetched, err := updater.CheckLatest(ctx, opts)
+			if err != nil {
+				a.dispatchUI(func() {
+					a.updatingCore = false
+					a.updateStageText = ""
+					a.updateError = err.Error()
+					bumpRev(a.sig.coreVersionsRev)
+					if isAuto {
+						a.toast("自动更新内核失败: " + err.Error())
+					} else {
+						a.toast("获取最新版本失败: " + err.Error())
+					}
+				})
+				return
+			}
+			rel = fetched
+		}
+
+		err := updater.SeamlessUpdate(
+			ctx,
+			rel,
+			binPath,
+			a.mgr,
+			opts,
+			mirror,
+			func(progress float64, stage string) {
+				a.dispatchUI(func() {
+					a.updateStageText = stage
+					a.updatePercent = progress * 100
+				})
+			},
+		)
+
+		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
+			a.updatingCore = false
+			a.latestRelease = rel
+			if err != nil {
+				a.syncBinaryPathAndVersion()
+				a.rebuildTrayMenu()
+				a.updateStageText = ""
+				a.updateError = err.Error()
+				if isAuto {
+					a.toast("自动无感更新内核失败: " + err.Error())
+				} else {
+					a.toast("无感更新失败: " + err.Error())
+				}
+				return
+			}
+
+			// Persist installed exact tag and SHA256 checksum
+			if strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
+				a.state.InstalledNaiveTag = rel.TagName
+				if sum, sumErr := updater.FileSHA256(binPath); sumErr == nil {
+					a.state.InstalledNaiveSHA256 = sum
+				}
+				a.saveState()
+			}
+
+			a.syncBinaryPathAndVersion()
+			a.rebuildTrayMenu()
+			a.hasUpdate = false
+			a.updateStageText = ""
+			a.updatePercent = 0
+			if isAuto {
+				a.toast(fmt.Sprintf("已自动无感更新 NaiveProxy 内核至 %s", rel.TagName))
+			} else {
+				a.toast(fmt.Sprintf("已无感更新至 %s", rel.TagName))
+			}
+		})
+	}()
+}
+
+func (a *app) triggerCheckXrayUpdate(manual bool) {
+	if a.checkingXrayUpdate {
+		return
+	}
+	a.checkingXrayUpdate = true
+	a.updateXrayError = ""
+	a.syncXrayBinaryPathAndVersion()
+	opts := a.buildUpdaterHTTPOptions(20 * time.Second)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rel, err := updater.CheckLatestXray(ctx, opts)
+		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
+			a.checkingXrayUpdate = false
+			binPath := a.resolveXrayBinaryPath()
+			var detected string
+			if a.state.InstalledXrayTag != "" && strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
+				a.localXrayVersion = a.state.InstalledXrayTag
+			} else {
+				detected = updater.DetectLocalXrayVersion(binPath)
+				a.localXrayVersion = detected
+			}
+			if err != nil {
+				a.updateXrayError = err.Error()
+				if manual {
+					a.toast("检查 Xray 更新失败: " + err.Error())
+				}
+				return
+			}
+			a.latestXrayRelease = rel
+			a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, rel.TagName)
+			if rel != nil && a.state.LastKnownRemoteXrayTag != rel.TagName {
+				a.state.LastKnownRemoteXrayTag = rel.TagName
+				a.saveState()
+			}
+			if a.hasXrayUpdate && rel != nil {
+				if !manual && a.state.AutoUpdateXray && !a.updatingXrayCore {
+					a.triggerSeamlessXrayUpdate(true)
+					return
+				}
+				if manual {
+					a.toast("发现 Xray 新版本: " + rel.TagName)
+				}
+			} else if manual {
+				a.toast("Xray 当前已是最新版本")
+			}
+		})
+	}()
+}
+
+func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
+	isAuto := len(auto) > 0 && auto[0]
+	if a.updatingXrayCore {
+		return
+	}
+	a.updatingXrayCore = true
+	a.updateXrayError = ""
+	bumpRev(a.sig.coreVersionsRev)
+
+	binPath := a.resolveXrayBinaryPath()
+	mirror := a.state.GitHubMirror
+	opts := a.buildUpdaterHTTPOptions(15 * time.Minute)
+	rel := a.latestXrayRelease
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer cancel()
+
+		if rel == nil {
+			fetched, err := updater.CheckLatestXray(ctx, opts)
+			if err != nil {
+				a.dispatchUI(func() {
+					a.updatingXrayCore = false
+					a.updateXrayError = err.Error()
+					bumpRev(a.sig.coreVersionsRev)
+					if isAuto {
+						a.toast("自动更新 Xray 失败: " + err.Error())
+					} else {
+						a.toast("获取 Xray 最新版本失败: " + err.Error())
+					}
+				})
+				return
+			}
+			rel = fetched
+		}
+
+		err := updater.SeamlessUpdateXray(
+			ctx,
+			rel,
+			binPath,
+			a.mgr,
+			opts,
+			mirror,
+			func(progress float64, stage string) {},
+		)
+
+		a.dispatchUI(func() {
+			defer func() { bumpRev(a.sig.coreVersionsRev) }()
+			a.updatingXrayCore = false
+			a.latestXrayRelease = rel
+			if err != nil {
+				a.syncXrayBinaryPathAndVersion()
+				a.updateXrayError = err.Error()
+				if isAuto {
+					a.toast("自动更新 Xray 核心失败: " + err.Error())
+				} else {
+					a.toast("更新 Xray 核心失败: " + err.Error())
+				}
+				return
+			}
+
+			if strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
+				a.state.InstalledXrayTag = rel.TagName
+				if sum, sumErr := updater.FileSHA256(binPath); sumErr == nil {
+					a.state.InstalledXraySHA256 = sum
+				}
+				a.saveState()
+			}
+
+			a.syncXrayBinaryPathAndVersion()
+			a.hasXrayUpdate = false
+			if isAuto {
+				a.toast(fmt.Sprintf("已自动更新 Xray-core 内核至 %s", rel.TagName))
+			} else {
+				a.toast(fmt.Sprintf("已成功安装/更新 Xray-core 至 %s", rel.TagName))
+			}
+		})
+	}()
+}
