@@ -153,7 +153,7 @@ func (a *app) view() {
 			}
 		}
 		if tab != TabInsights {
-			a.insightsShowManageRules = false
+			a.setInsightsShowManageRules(false)
 		}
 		if tab != TabSettings {
 			a.dnsStrategyHelpOpen = false

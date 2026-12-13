@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -121,9 +119,21 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 		t.Fatalf("expected btn-close-rules to dismiss drawer")
 	}
 
-	// Switching away from TabInsights clears open drawer state
-	a.insightsShowManageRules = true
-	tt.Key(ui.Cmd, ui.Key2)
+	// Modal drawer traps background shortcuts until dismissed via Escape,
+	// and programmatic tab switches away from TabInsights also clear open drawer state.
+	a.setInsightsShowManageRules(true)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if a.insightsShowManageRules {
+		t.Fatalf("expected Escape to dismiss modal insightsShowManageRules drawer")
+	}
+
+	a.setInsightsShowManageRules(true)
+	tt.Frame()
+	a.setActiveTab(TabNodes)
 	tt.Frame()
 	if a.insightsShowManageRules {
 		t.Fatalf("expected leaving TabInsights to close insightsShowManageRules")
@@ -216,44 +226,43 @@ func TestP2Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 	a.mgr.LogsOf(svc.ID).AppendLine("[12:00:00] [INFO] sidecar ready")
 
 	for _, lang := range []string{locales.LangZhHans, locales.LangEn} {
-		a.state.Language = lang
-		a.applyLanguagePolicy()
+		a.setLanguage(lang)
 		for _, width := range []int{440, 900} {
-			tt.SetSize(width, 660)
+			tt.Resize(float32(width), 660)
 
 			// Insights page idle check
-			a.activeTab = TabInsights
-			a.insightsShowManageRules = false
+			a.setActiveTab(TabInsights)
+			a.setInsightsShowManageRules(false)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Insights page requested frames (lang=%s width=%d)", lang, width)
 			}
 
 			// Insights Manage Rules drawer idle check
-			a.insightsShowManageRules = true
+			a.setInsightsShowManageRules(true)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Insights rules drawer requested frames (lang=%s width=%d)", lang, width)
 			}
-			a.insightsShowManageRules = false
+			a.setInsightsShowManageRules(false)
 			tt.Frame()
 
 			// Logs Gateway sub-tab idle check
-			a.activeTab = TabLogs
-			a.logsSubTab = 0
+			a.setActiveTab(TabLogs)
+			a.setLogsSubTab(0)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Logs Gateway view requested frames (lang=%s width=%d)", lang, width)
 			}
 
 			// Logs Nodes sub-tab idle check
-			a.logsSubTab = 1
+			a.setLogsSubTab(1)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
+			if (tt.Animating() || tt.FrameRequested()) {
 				t.Fatalf("idle Logs Nodes view requested frames (lang=%s width=%d)", lang, width)
 			}
 		}

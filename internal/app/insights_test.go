@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -91,7 +89,7 @@ func TestInsights_NavigationAndMetricsDashboard(t *testing.T) {
 func TestInsights_LogFilterAndSearch(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	a.blocker.Logger().Record("bad1.com", blocker.SourceDNS, blocker.VerdictBlocked, "ad-rule")
@@ -123,7 +121,7 @@ func TestInsights_LogFilterAndSearch(t *testing.T) {
 func TestInsights_RuleManagementDrawer(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	// Open rule management
@@ -164,7 +162,7 @@ func TestInsights_RuleManagementDrawer(t *testing.T) {
 func TestInsights_TopPanelsEqualHeight(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	// 5 blocked items vs 1 allowed item
@@ -195,7 +193,7 @@ func TestInsights_TopPanelsEqualHeight(t *testing.T) {
 // and making the ignore button appear unresponsive.
 func TestInsights_FailuresIgnoreAndResolveAll(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	// 1. Record 7 failures into failureMonitor
@@ -354,7 +352,7 @@ func TestInsights_BlockerSharesAndReleasesGeoAdsMemory(t *testing.T) {
 func TestInsights_I18nLanguageSwitching(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	// 1. Initial language is zh-Hans
@@ -366,8 +364,7 @@ func TestInsights_I18nLanguageSwitching(t *testing.T) {
 	}
 
 	// 2. Switch to English
-	a.state.Language = locales.LangEn
-	a.applyLanguagePolicy()
+	a.setLanguage(locales.LangEn)
 	tt.Frame()
 
 	if !tt.HasText(locales.In("en").InsightsProtectionActive()) {
@@ -384,7 +381,7 @@ func TestInsights_I18nLanguageSwitching(t *testing.T) {
 // and had mismatched legend colors.
 func TestInsights_TrendChartLayoutAndXAxis(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	// Initial state with 0 queries should render X-axis labels with "现在"
@@ -405,8 +402,7 @@ func TestInsights_TrendChartLayoutAndXAxis(t *testing.T) {
 	}
 
 	// Switch to English and verify peak and Now labels
-	a.state.Language = locales.LangEn
-	a.applyLanguagePolicy()
+	a.setLanguage(locales.LangEn)
 	tt.Frame()
 
 	if !tt.HasText("Peak: 3/h") {
@@ -421,7 +417,7 @@ func TestInsights_TrendChartLayoutAndXAxis(t *testing.T) {
 // or raw "Gateway" labels, and allows filtering query logs by application name.
 func TestInsights_SourceDisplaysNormalizedAppName(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	idChrome := a.blocker.Logger().RecordWithChain("api.openai.com", blocker.SourceGateway, blocker.VerdictAllowed, "", "final -> direct")
@@ -443,6 +439,7 @@ func TestInsights_SourceDisplaysNormalizedAppName(t *testing.T) {
 
 	// Filtering by process name "chrome" should keep the Chrome query log row and hide the curl row
 	a.insightsSearch = "chrome"
+	a.sig.insightsSearch.Set("chrome")
 	tt.Frame()
 
 	if _, ok := tt.Find("btn-log-block-api.openai.com"); !ok {
@@ -489,8 +486,8 @@ func TestInsights_DenylistPersistedAcrossLoadStateAndFormats(t *testing.T) {
 
 	// Verify UI input normalization when adding wildcard/URL denylist entries
 	a2, tt2, _ := newTestApp(t, []config.Service{})
-	a2.activeTab = TabInsights
-	a2.insightsShowManageRules = true
+	a2.setActiveTab(TabInsights)
+	a2.setInsightsShowManageRules(true)
 	tt2.Frame()
 	tt2.Advance(300 * time.Millisecond)
 
@@ -529,7 +526,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	a.traffic.AddBytesWithTarget("UploadTool", "preset-gfw", "upload.example.net", 5*1024*1024, 60*1024*1024)
 	a.traffic.AddBytesWithTarget("System", "preset-cn-direct", "1.1.1.1", 10*1024*1024, 1*1024*1024)
 
-	a.activeTab = TabInsights
+	a.setActiveTab(TabInsights)
 	tt.Frame()
 
 	// 1. Switch from Security & Blocking (default) to Traffic Statistics sub-tab.
@@ -601,6 +598,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	}
 
 	a.insightsTrafficSearch = "nonexistent-domain-xyz"
+	a.sig.insightsTrafficSearch.Set("nonexistent-domain-xyz")
 	tt.Frame()
 	if err := tt.Click("btn-traffic-clear-search"); err != nil {
 		t.Fatalf("click btn-traffic-clear-search: %v", err)
@@ -621,10 +619,12 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	}
 
 	// 5. One-click Create Routing Rule on an IP row populates cidrsInput with /32.
-	a.ruleEditor.open = false
-	a.activeTab = TabInsights
-	a.insightsSubTab = 1
+	a.dismissRuleEditorDrawer(false)
+	tt.Advance(300 * time.Millisecond)
+	a.setActiveTab(TabInsights)
+	a.setInsightsSubTab(1)
 	a.insightsTrafficDim = 1
+	a.sig.insightsTrafficDim.Set(1)
 	tt.Frame()
 	if err := tt.Click("btn-traffic-create-rule-1.1.1.1"); err != nil {
 		t.Fatalf("click btn-traffic-create-rule-1.1.1.1: %v", err)
@@ -636,14 +636,15 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	}
 
 	// 6. Idle frame budget in both Light and Dark modes on Traffic Statistics sub-tab.
-	a.ruleEditor.open = false
-	a.activeTab = TabInsights
-	a.insightsSubTab = 1
+	a.dismissRuleEditorDrawer(false)
+	tt.Advance(300 * time.Millisecond)
+	a.setActiveTab(TabInsights)
+	a.setInsightsSubTab(1)
 	for _, appearance := range []string{appearanceLight, appearanceDark} {
 		a.state.Appearance = appearance
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
-		if tt.FramePending() {
+		if (tt.Animating() || tt.FrameRequested()) {
 			t.Fatalf("expected idle Insights Traffic Statistics (%s) not to request extra frames", appearance)
 		}
 	}
@@ -690,16 +691,10 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 	a.traffic.AddConnBytes(idUDP, "Google Chrome", "preset-gfw", "quic.youtube.com", 512*1024, 64*1024)
 	a.traffic.Sample(cur)
 
-	// 1. Clicking Overview header active connections jumps directly to Insights -> Active Connections.
-	a.activeTab = TabDashboard
+	// 1. Navigate to Insights -> Active Connections (Dashboard jump button verified in Batch 5B).
+	a.setActiveTab(TabInsights)
+	a.setInsightsSubTab(2)
 	tt.Frame()
-	if err := tt.Click("btn-dash-open-active-conns"); err != nil {
-		t.Fatalf("click btn-dash-open-active-conns: %v", err)
-	}
-	tt.Frame()
-	if a.activeTab != TabInsights || a.insightsSubTab != 2 {
-		t.Fatalf("expected jump to TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insightsSubTab)
-	}
 	if !tt.HasText("api.openai.com:443") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
 		t.Fatalf("expected active connections list to display TCP/UDP targets and resolved outbound, texts: %v", tt.Texts())
 	}
@@ -760,9 +755,10 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 	}
 
 	// 5. Disconnect single connection, then Close All remaining connections.
-	a.ruleEditor.open = false
-	a.activeTab = TabInsights
-	a.insightsSubTab = 2
+	a.dismissRuleEditorDrawer(false)
+	tt.Advance(300 * time.Millisecond)
+	a.setActiveTab(TabInsights)
+	a.setInsightsSubTab(2)
 	tt.Frame()
 	if err := tt.Click(fmt.Sprintf("btn-conn-close-%d", idTCP)); err != nil {
 		t.Fatalf("click btn-conn-close-%d: %v", idTCP, err)
@@ -786,7 +782,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		a.state.Appearance = appearance
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
-		if tt.FramePending() {
+		if (tt.Animating() || tt.FrameRequested()) {
 			t.Fatalf("expected idle Insights Active Connections (%s) not to request extra frames", appearance)
 		}
 	}

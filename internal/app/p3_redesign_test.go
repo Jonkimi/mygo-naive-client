@@ -339,6 +339,19 @@ func TestUnifiedSegmentedHierarchyAndInteraction(t *testing.T) {
 		t.Fatalf("expected zero idle frames on Logs after filter click")
 	}
 
-	// Insights compact filter check re-enabled in Batch 5 when ui_insights.go migrates.
+	a.setActiveTab(TabInsights)
+	tt.Frame()
+	if err := tt.Click("btn-filter-blocked"); err != nil {
+		t.Fatalf("click btn-filter-blocked: %v", err)
+	}
+	tt.Frame()
+	if a.insightsFilter != "blocked" {
+		t.Fatalf("expected insightsFilter = 'blocked', got %q", a.insightsFilter)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("expected zero idle frames on Insights after filter click")
+	}
 	assertGraphHealthy(t, tt)
 }

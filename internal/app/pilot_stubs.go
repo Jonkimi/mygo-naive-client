@@ -13,15 +13,8 @@ func (a *app) renderDashboardPage() {
 		"MyGo 1.0 Migration · Pending Batch 5",
 	)
 }
-func (a *app) renderInsightsPage() {
-	a.renderPlaceholderPage(
-		func() string { return a.catalogTracked().NavInsights() },
-		"MyGo 1.0 Migration · Pending Batch 5",
-	)
-}
 
-func (a *app) renderDashboardFailureDrawer()    {}
-func (a *app) renderInsightsManageRulesDrawer() {}
+func (a *app) renderDashboardFailureDrawer() {}
 
 type mapGeoWindow struct {
 	minLon float32

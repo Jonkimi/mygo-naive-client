@@ -671,15 +671,19 @@ func (a *app) initSubsystems() {
 		return gw.DialNode(ctx, svc.ID, network, addr)
 	}
 	if a.blocker != nil && a.blocker.Logger() != nil {
-		// Durations/errors are annotated after the entry is created; redraw Insights so they show up.
+		// Queries, durations, processes, and errors update asynchronously; redraw Insights so they show up.
 		a.blocker.Logger().SetOnUpdate(func() {
-			if a.win != nil {
-				a.win.Update(func() {
-					if a.activeTab == TabInsights && a.insightsSubTab == 0 {
-						a.win.Invalidate()
-					}
-				})
-			}
+			a.dispatchUI(func() {
+				bumpRev(a.sig.insightsRev)
+			})
+		})
+	}
+	if a.failureMonitor != nil {
+		a.failureMonitor.SetOnChange(func() {
+			a.dispatchUI(func() {
+				bumpRev(a.sig.insightsRev)
+				bumpRev(a.sig.telemetryRev)
+			})
 		})
 	}
 	a.mgr.OnLog = func(id string) {

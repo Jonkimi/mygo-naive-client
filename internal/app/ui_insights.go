@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -9,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/blocker"
@@ -17,856 +16,1130 @@ import (
 	"naive-client/locales"
 )
 
-func (a *app) renderInsightsPage(c *ui.Context, p palette) {
-	cat := a.catalog()
-	if a.insightsSubTab < 0 || a.insightsSubTab > 2 {
-		a.insightsSubTab = 0
-	}
-	if a.insightsSubTab != 0 {
-		a.insightsShowManageRules = false
-	}
-	if a.insightsSubTab != 2 && a.insightsConnsPaused {
-		a.insightsConnsPaused = false
-		a.insightsConnsFrozen = nil
-	}
+type insightsActiveConnsState struct {
+	snaps         []telemetry.ActiveConnSnapshot
+	now           time.Time
+	dlBps         float64
+	ulBps         float64
+	closableCount int
+}
 
-	activeRules := 0
-	if a.blocker != nil {
-		activeRules = a.blocker.RuleCount()
-	}
+func (a *app) renderInsightsPage() {
+	activeConnsMemo := ui.NewMemoFunc(func() insightsActiveConnsState {
+		sub := a.sig.insightsSubTab.Get()
+		_ = a.sig.insightsConnsPaused.Get()
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		if sub != 2 {
+			return insightsActiveConnsState{}
+		}
+		snaps, now := a.currentActiveConnsSnapshot()
+		var dlBps, ulBps float64
+		closable := 0
+		for _, snap := range snaps {
+			dlBps += snap.DownloadBps
+			ulBps += snap.UploadBps
+			if snap.CanClose {
+				closable++
+			}
+		}
+		return insightsActiveConnsState{
+			snaps:         snaps,
+			now:           now,
+			dlBps:         dlBps,
+			ulBps:         ulBps,
+			closableCount: closable,
+		}
+	}, nil)
 
-	rangeDays, rangeLabel := a.insightsTrafficRangeSpec()
-	var activeConnsSnap []telemetry.ActiveConnSnapshot
-	var activeConnsNow time.Time
-	if a.insightsSubTab == 2 {
-		activeConnsSnap, activeConnsNow = a.currentActiveConnsSnapshot()
-	}
-
-	ui.Column(c.Key("insights-page")).Grow(1).Fill().MinHeight(0).Children(func() {
+	ui.Column().Key("insights-page").Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).Children(func() {
 		// Header row: Title + Sub-Tab Segmented Switch + quiet contextual status | Sub-tab actions
-		dsPageHeader(c, p, "insights-header", true, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().MinWidth(0).Shrink(1).Children(func() {
-				dsPageTitle(c, p, cat.NavInsights())
+		dsPageHeader("insights-header", true, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				dsPageTitle(func() string { return a.catalogTracked().NavInsights() })
 
 				subTabOpts := []segmentedOption{
-					{Label: cat.InsightsTabSecurity(), A11yLabel: "insights-tab-security"},
-					{Label: cat.InsightsTabTraffic(), A11yLabel: "insights-tab-traffic"},
-					{Label: cat.InsightsTabConnections(), A11yLabel: "insights-tab-connections"},
+					{LabelFn: func() string { return a.catalogTracked().InsightsTabSecurity() }, A11yLabel: "insights-tab-security"},
+					{LabelFn: func() string { return a.catalogTracked().InsightsTabTraffic() }, A11yLabel: "insights-tab-traffic"},
+					{LabelFn: func() string { return a.catalogTracked().InsightsTabConnections() }, A11yLabel: "insights-tab-connections"},
 				}
-				if segmentedOptions(c.Key("insights-subtab-ctrl"), p, &a.insightsSubTab, subTabOpts) {
-					if a.insightsSubTab != 0 {
-						a.insightsShowManageRules = false
+				segmentedOptions(a.sig.insightsSubTab, subTabOpts, func() {
+					sub := a.sig.insightsSubTab.Peek()
+					a.setInsightsSubTab(sub)
+					if sub == 2 && a.insightsConnsScroll != nil {
+						a.insightsConnsScroll.ScrollTo(0, 0)
 					}
-					if a.insightsSubTab != 2 {
-						a.insightsConnsPaused = false
-						a.insightsConnsFrozen = nil
-					} else {
-						a.insightsConnsScroll.Y = 0
-					}
-				}
+				}).Key("insights-subtab-ctrl")
 
-				switch a.insightsSubTab {
+				ui.DynamicOn(a.sig.insightsSubTab.Get, func(sub int) {
+					switch sub {
+					case 0:
+						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
+							ui.Show(a.sig.blockerEnabled.Get, func() {
+								statusDot(pal.green)
+							})
+							ui.Show(func() bool { return !a.sig.blockerEnabled.Get() }, func() {
+								hollowStatusDot(pal.textDim.Alpha(0.5))
+							})
+							ui.Text(func() string {
+								cat := a.catalogTracked()
+								if a.sig.blockerEnabled.Get() {
+									return cat.InsightsProtectionActive()
+								}
+								return cat.InsightsProtectionPaused()
+							}).Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
+							ui.Text("·").Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim), s.NoWrap(true))
+							ui.Text(func() string {
+								_ = a.sig.insightsRev.Get()
+								activeRules := 0
+								if a.blocker != nil {
+									activeRules = a.blocker.RuleCount()
+								}
+								return a.catalogTracked().InsightsRulesCountShort(activeRules)
+							}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+						})
+					case 1:
+						ui.Text(func() string {
+							_ = a.sig.insightsTrafficRange.Get()
+							_ = a.sig.telemetryRev.Get()
+							_ = a.sig.insightsRev.Get()
+							rangeDays, rangeLabel := a.insightsTrafficRangeSpec()
+							var totalBytes uint64
+							if a.traffic != nil {
+								sum := a.traffic.AppHistory(rangeDays)
+								totalBytes = sum.TotalDownload + sum.TotalUpload
+							}
+							return a.catalogTracked().InsightsTrafficHeaderSummary(rangeLabel, formatBytesCompact(totalBytes))
+						}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
+					case 2:
+						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.MinWidth(0), s.Shrink(1)).Children(func() {
+							ui.Show(a.sig.insightsConnsPaused.Get, func() {
+								statusDot(pal.amber)
+								ui.Text(func() string {
+									return a.catalogTracked().InsightsConnsHeaderPaused(len(activeConnsMemo.Get().snaps))
+								}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.amberText), s.NoWrap(true))
+							})
+							ui.Show(func() bool { return !a.sig.insightsConnsPaused.Get() }, func() {
+								ui.Show(func() bool { return len(activeConnsMemo.Get().snaps) > 0 }, func() {
+									statusDot(pal.green)
+								})
+								ui.Show(func() bool { return len(activeConnsMemo.Get().snaps) == 0 }, func() {
+									hollowStatusDot(pal.textDim.Alpha(0.5))
+								})
+								ui.Text(func() string {
+									st := activeConnsMemo.Get()
+									return a.catalogTracked().InsightsConnsHeaderSummary(len(st.snaps), formatRateCompact(st.dlBps), formatRateCompact(st.ulBps))
+								}).Style(s.FontSize(dsFontBody), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+							})
+						})
+					}
+				})
+			})
+		}, func() {
+			ui.DynamicOn(a.sig.insightsSubTab.Get, func(sub int) {
+				switch sub {
 				case 0:
-					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
-						statusLabel := cat.InsightsProtectionPaused()
-						if a.state.BlockerEnabled {
-							statusDot(c, p.green)
-							statusLabel = cat.InsightsProtectionActive()
-						} else {
-							hollowStatusDot(c, p.textDim.Alpha(0.5))
-						}
-						ui.Text(c, statusLabel).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-						ui.Text(c, "·").FontSize(dsFontBody).TextColor(p.textDim).NoWrap()
-						ui.Text(c, cat.InsightsRulesCountShort(activeRules)).
-							FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
+					// Security & Blocking Action Controls
+					ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().InsightsProtectionShort() }).
+								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
+							ui.Switch(a.sig.blockerEnabled, "").
+								Key("btn-toggle-blocker").
+								Label("btn-toggle-blocker").
+								Tooltip(func() string { return a.catalogTracked().InsightsToggleProtectionTooltip() }).
+								OnChange(func() {
+									a.toggleBlockerEnabled()
+								})
+						})
+
+						ui.Box().Style(s.Size(1, 16), s.Background(pal.borderSubtle), s.NoShrink(true))
+
+						ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().InsightsBuiltinAdsShort() }).
+								Style(s.FontSize(dsFontBody), s.TextColor(pal.textMuted), s.NoWrap(true))
+							ui.Switch(a.sig.blockerBlockAds, "").
+								Key("btn-toggle-ads").
+								Label("btn-toggle-ads").
+								Tooltip(func() string { return a.catalogTracked().InsightsToggleAdsTooltip() }).
+								OnChange(func() {
+									a.toggleBlockerBlockAds()
+								})
+						})
+
+						actionChip(iconList, func() string { return a.catalogTracked().InsightsRulesAndSubscriptions() }, false).
+							Key("btn-manage-rules").
+							Label("btn-manage-rules").
+							Tooltip(func() string { return a.catalogTracked().InsightsManageRulesTooltip() }).
+							OnClick(func() {
+								a.setInsightsShowManageRules(!a.sig.insightsShowManageRules.Peek())
+							})
 					})
 				case 1:
-					var totalBytes uint64
-					if a.traffic != nil {
-						s := a.traffic.AppHistory(rangeDays)
-						totalBytes = s.TotalDownload + s.TotalUpload
+					// Traffic Statistics Range Selector
+					rangeOpts := []segmentedOption{
+						{LabelFn: func() string { return a.catalogTracked().DashboardAppsRangeToday() }, A11yLabel: "insights-traffic-range-today"},
+						{LabelFn: func() string { return a.catalogTracked().DashboardAppsRange7d() }, A11yLabel: "insights-traffic-range-7d"},
+						{LabelFn: func() string { return a.catalogTracked().DashboardAppsRange30d() }, A11yLabel: "insights-traffic-range-30d"},
 					}
-					ui.Text(c, cat.InsightsTrafficHeaderSummary(rangeLabel, formatBytesCompact(totalBytes))).
-						FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).NoWrap()
+					ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						segmentedOptions(a.sig.insightsTrafficRange, rangeOpts, func() {
+							a.insightsTrafficRange = a.sig.insightsTrafficRange.Peek()
+						}).Key("insights-traffic-range-ctrl")
+					})
 				case 2:
-					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).MinWidth(0).Shrink(1).Children(func() {
-						if a.insightsConnsPaused {
-							statusDot(c, p.amber)
-							ui.Text(c, cat.InsightsConnsHeaderPaused(len(activeConnsSnap))).
-								FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.amberText).NoWrap()
-						} else {
-							if len(activeConnsSnap) > 0 {
-								statusDot(c, p.green)
-							} else {
-								hollowStatusDot(c, p.textDim.Alpha(0.5))
-							}
-							var dlBps, ulBps float64
-							for _, s := range activeConnsSnap {
-								dlBps += s.DownloadBps
-								ulBps += s.UploadBps
-							}
-							ui.Text(c, cat.InsightsConnsHeaderSummary(len(activeConnsSnap), formatRateCompact(dlBps), formatRateCompact(ulBps))).
-								FontSize(dsFontBody).FontFeatures("tnum").TextColor(p.textMuted).SingleLine().Ellipsis("…")
-						}
+					// Active Connections Actions: Pause/Resume + Close All
+					ui.Row().Style(s.Align(s.Center), s.Gap(dsSpaceSM), s.NoShrink(true)).Children(func() {
+						quietToolbarButtonReactive(
+							func() *ui.SVG {
+								if a.sig.insightsConnsPaused.Get() {
+									return iconPlay
+								}
+								return iconStop
+							},
+							func() string {
+								cat := a.catalogTracked()
+								if a.sig.insightsConnsPaused.Get() {
+									return cat.LogsActionResume()
+								}
+								return cat.LogsActionPause()
+							},
+							nil,
+						).Key("btn-conns-pause").Label("btn-conns-pause").OnClick(func() {
+							a.toggleInsightsConnsPause()
+						})
+
+						closeDisabled := func() bool { return activeConnsMemo.Get().closableCount == 0 }
+						quietToolbarButtonReactive(
+							iconClose,
+							func() string { return a.catalogTracked().InsightsConnsCloseAll() },
+							closeDisabled,
+						).Key("btn-conns-close-all").
+							Label("btn-conns-close-all").
+							Tooltip(func() string { return a.catalogTracked().InsightsConnsCloseAllTooltip() }).
+							Disabled(closeDisabled).
+							DimDisabled(false).
+							OnClick(func() {
+								if activeConnsMemo.Peek().closableCount == 0 {
+									return
+								}
+								a.closeAllActiveConnections()
+							})
 					})
 				}
 			})
-		}, func() {
-			switch a.insightsSubTab {
+		})
+
+		ui.DynamicOn(a.sig.insightsSubTab.Get, func(sub int) {
+			switch sub {
 			case 0:
-				// Security & Blocking Action Controls
-				ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-						ui.Text(c, cat.InsightsProtectionShort()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-						blockerOn := a.state.BlockerEnabled
-						if ui.Switch(c.Key("btn-toggle-blocker"), &blockerOn).
-							Label("btn-toggle-blocker").
-							Tooltip(cat.InsightsToggleProtectionTooltip()).
-							Changed() {
-							a.toggleBlockerEnabled()
-						}
+				// Scrollable Security & Blocking content
+				ui.ScrollView().Key("insights-scroll").Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(s.Padding(16, 18, 22, 18), s.Gap(14)).Children(func() {
+						a.renderInsightsKPICards()
+						a.renderInsightsTrendChart()
+						a.renderInsightsTopDomains()
+						a.renderInsightsFailures()
+						a.renderInsightsQueryLogs()
 					})
-
-					ui.Box(c).Size(1, 16).Background(p.borderSubtle).Shrink(0)
-
-					ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Children(func() {
-						ui.Text(c, cat.InsightsBuiltinAdsShort()).FontSize(dsFontBody).TextColor(p.textMuted).NoWrap()
-						adsOn := a.state.BlockerBlockAds
-						if ui.Switch(c.Key("btn-toggle-ads"), &adsOn).
-							Label("btn-toggle-ads").
-							Tooltip(cat.InsightsToggleAdsTooltip()).
-							Changed() {
-							a.toggleBlockerBlockAds()
-						}
-					})
-
-					btnRules := actionChip(c.Key("btn-manage-rules"), p, iconList, cat.InsightsRulesAndSubscriptions(), false).
-						Label("btn-manage-rules").
-						Tooltip(cat.InsightsManageRulesTooltip())
-					if btnRules.Clicked() {
-						a.insightsShowManageRules = !a.insightsShowManageRules
-					}
 				})
 			case 1:
-				// Traffic Statistics Range Selector
-				rangeOpts := []segmentedOption{
-					{Label: cat.DashboardAppsRangeToday(), A11yLabel: "insights-traffic-range-today"},
-					{Label: cat.DashboardAppsRange7d(), A11yLabel: "insights-traffic-range-7d"},
-					{Label: cat.DashboardAppsRange30d(), A11yLabel: "insights-traffic-range-30d"},
-				}
-				ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
-					segmentedOptions(c.Key("insights-traffic-range-ctrl"), p, &a.insightsTrafficRange, rangeOpts)
-				})
+				a.renderInsightsTrafficView()
 			case 2:
-				// Active Connections Actions: Pause/Resume + Close All
-				ui.Row(c).AlignItems(ui.Center).Gap(dsSpaceSM).Shrink(0).Children(func() {
-					pauseIcon := iconStop
-					pauseLabel := cat.LogsActionPause()
-					if a.insightsConnsPaused {
-						pauseIcon = iconPlay
-						pauseLabel = cat.LogsActionResume()
-					}
-					btnPause := quietToolbarButton(c.Key("btn-conns-pause"), p, pauseIcon, pauseLabel, false).
-						Label("btn-conns-pause")
-					if btnPause.Clicked() {
-						a.toggleInsightsConnsPause()
-					}
-
-					closableCount := 0
-					for _, s := range activeConnsSnap {
-						if s.CanClose {
-							closableCount++
-						}
-					}
-					closeDisabled := closableCount == 0
-					btnCloseAll := quietToolbarButton(c.Key("btn-conns-close-all"), p, iconClose, cat.InsightsConnsCloseAll(), closeDisabled).
-						Label("btn-conns-close-all").
-						Tooltip(cat.InsightsConnsCloseAllTooltip()).
-						Disabled(closeDisabled).DimDisabled(false)
-					if !closeDisabled && btnCloseAll.Clicked() {
-						a.closeAllActiveConnections()
-					}
-				})
+				a.renderInsightsConnectionsView(activeConnsMemo)
 			}
 		})
+	})
+}
 
-		switch a.insightsSubTab {
-		case 0:
-			// Scrollable Security & Blocking content
-			ui.Scroll(c.Key("insights-scroll")).Grow(1).Fill().MinHeight(0).Children(func() {
-				ui.Column(c).Padding(16, 18, 22, 18).Gap(14).Children(func() {
-					// 1. KPI Cards
-					a.renderInsightsKPICards(c, p)
-
-					// 2. 24-Hour Activity Trend Chart
-					a.renderInsightsTrendChart(c, p)
-
-					// 3. Top-10 Blocked & Allowed Rankings
-					a.renderInsightsTopDomains(c, p)
-
-					// 4. Failed Requests (FailureMonitor)
-					a.renderInsightsFailures(c, p)
-
-					// 5. Live Query Log
-					a.renderInsightsQueryLogs(c, p)
-				})
-			})
-		case 1:
-			a.renderInsightsTrafficView(c, p, rangeDays)
-		case 2:
-			a.renderInsightsConnectionsView(c, p, activeConnsSnap, activeConnsNow)
+func (a *app) renderInsightsKPICards() {
+	type kpiSnap struct {
+		totalQueries int64
+		totalBlocked int64
+		blockRate    float64
+		activeRules  int
+	}
+	kpiMemo := ui.NewMemo(func() kpiSnap {
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		var q, b int64
+		rules := 0
+		if a.blocker != nil {
+			q, b = a.blocker.Logger().GetStatsSummary()
+			rules = a.blocker.RuleCount()
 		}
+		rate := 0.0
+		if q > 0 {
+			rate = float64(b) / float64(q) * 100.0
+		}
+		return kpiSnap{totalQueries: q, totalBlocked: b, blockRate: rate, activeRules: rules}
+	})
+
+	ui.Row().Key("insights-kpi-row").Style(s.Gap(10)).Children(func() {
+		a.renderKPICardReactive(
+			func() string { return a.catalogTracked().InsightsKpi24hQueries() },
+			func() string { return fmt.Sprintf("%d", kpiMemo.Get().totalQueries) },
+			nil,
+		)
+		a.renderKPICardReactive(
+			func() string { return a.catalogTracked().InsightsKpiBlocked() },
+			func() string { return fmt.Sprintf("%d", kpiMemo.Get().totalBlocked) },
+			&pal.red,
+		)
+		a.renderKPICardReactive(
+			func() string { return a.catalogTracked().InsightsKpiBlockRate() },
+			func() string { return fmt.Sprintf("%.1f%%", kpiMemo.Get().blockRate) },
+			&pal.amber,
+		)
+		a.renderKPICardReactive(
+			func() string { return a.catalogTracked().InsightsKpiActiveRules() },
+			func() string { return fmt.Sprintf("%d", kpiMemo.Get().activeRules) },
+			&pal.accent,
+		)
 	})
 }
 
-func (a *app) renderInsightsKPICards(c *ui.Context, p palette) {
-	cat := a.catalog()
-	var totalQueries, totalBlocked int64
-	activeRules := 0
-	if a.blocker != nil {
-		totalQueries, totalBlocked = a.blocker.Logger().GetStatsSummary()
-		activeRules = a.blocker.RuleCount()
-	}
-
-	blockRate := 0.0
-	if totalQueries > 0 {
-		blockRate = float64(totalBlocked) / float64(totalQueries) * 100.0
-	}
-
-	ui.Row(c.Key("insights-kpi-row")).Gap(10).Children(func() {
-		a.renderKPICard(c, p, cat.InsightsKpi24hQueries(), fmt.Sprintf("%d", totalQueries), nil)
-		a.renderKPICard(c, p, cat.InsightsKpiBlocked(), fmt.Sprintf("%d", totalBlocked), &p.red)
-		a.renderKPICard(c, p, cat.InsightsKpiBlockRate(), fmt.Sprintf("%.1f%%", blockRate), &p.amber)
-		a.renderKPICard(c, p, cat.InsightsKpiActiveRules(), fmt.Sprintf("%d", activeRules), &p.accent)
-	})
-}
-
-func (a *app) renderKPICard(c *ui.Context, p palette, title, value string, dotCol *ui.Color) {
-	ui.Column(c).Grow(1).MinWidth(0).
-		Padding(12, 14, 12, 14).Radius(10).Gap(4).
-		Background(p.card).Border(1, p.borderSubtle).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				if dotCol != nil {
-					statusDot(c, *dotCol)
-				}
-				ui.Text(c, title).FontSize(11).TextColor(p.textDim).SingleLine().Ellipsis("…")
-			})
-			ui.Text(c, value).FontSize(19).FontWeight(700).FontFeatures("tnum").TextColor(p.text).SingleLine().Ellipsis("…")
+func (a *app) renderKPICardReactive(titleFn, valueFn func() string, dotCol *s.Color) {
+	ui.Column().Style(
+		s.Grow(1), s.MinWidth(0),
+		s.Padding(12, 14, 12, 14), s.Radius(10), s.Gap(4),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			if dotCol != nil {
+				statusDot(*dotCol)
+			}
+			ui.Text(titleFn).Style(s.FontSize(11), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 		})
+		ui.Text(valueFn).Style(s.FontSize(19), s.FontWeight(s.Bold), s.FontFeatures("tnum"), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+	})
 }
 
-func (a *app) renderInsightsTrendChart(c *ui.Context, p palette) {
+func (a *app) renderInsightsTrendChart() {
 	if a.blocker == nil {
 		return
 	}
-	cat := a.catalog()
-	isEn := locales.ResolveLocale(a.state.Language) == locales.LangEn
 
-	now := time.Now()
-	buckets := a.blocker.Logger().Get24HourlyBuckets(now)
-
-	var maxVal int64 = 1
-	var total24h int64 = 0
-	for _, b := range buckets {
-		if b.Total > maxVal {
-			maxVal = b.Total
+	type trendSnap struct {
+		buckets  [24]blocker.HourlyBucket
+		maxVal   int64
+		total24h int64
+	}
+	trendMemo := ui.NewMemoFunc(func() trendSnap {
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		buckets := a.blocker.Logger().Get24HourlyBuckets(time.Now())
+		var maxVal int64 = 1
+		var total24h int64
+		for _, b := range buckets {
+			if b.Total > maxVal {
+				maxVal = b.Total
+			}
+			total24h += b.Total
 		}
-		total24h += b.Total
+		return trendSnap{buckets: buckets, maxVal: maxVal, total24h: total24h}
+	}, nil)
+
+	const chartHeight float32 = 64
+	const maxBarHeight float32 = 56
+
+	barHeights := func(idx int) (totalH, allowedH, blockedH float32, empty bool) {
+		st := trendMemo.Get()
+		if idx >= len(st.buckets) {
+			return 0, 0, 0, true
+		}
+		b := st.buckets[idx]
+		if b.Total == 0 {
+			return 0, 0, 0, true
+		}
+		totalH = float32(b.Total) / float32(st.maxVal) * maxBarHeight
+		if totalH < 3 {
+			totalH = 3
+		}
+		blockedH = float32(b.Blocked) / float32(st.maxVal) * maxBarHeight
+		if b.Blocked > 0 && blockedH < 2 {
+			blockedH = 2
+		}
+		if blockedH > totalH {
+			blockedH = totalH
+		}
+		allowedH = totalH - blockedH
+		if b.Total > b.Blocked && allowedH < 2 {
+			allowedH = 2
+			totalH = allowedH + blockedH
+		}
+		return totalH, allowedH, blockedH, false
 	}
 
-	ui.Column(c.Key("insights-chart-card")).
-		Padding(12, 14, 12, 14).Radius(10).
-		Background(p.card).Border(1, p.borderSubtle).Gap(8).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, cat.InsightsTrendTitle()).FontSize(12).FontWeight(600).TextColor(p.text)
-					if total24h > 0 {
-						peakText := fmt.Sprintf("峰值: %d/时", maxVal)
-						if isEn {
-							peakText = fmt.Sprintf("Peak: %d/h", maxVal)
+	ui.Column().Key("insights-chart-card").Style(
+		s.Padding(12, 14, 12, 14), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(8),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().InsightsTrendTitle() }).
+					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+				ui.Show(func() bool { return trendMemo.Get().total24h > 0 }, func() {
+					ui.Text(func() string {
+						maxVal := trendMemo.Get().maxVal
+						if locales.ResolveLocale(a.sig.language.Get()) == locales.LangEn {
+							return fmt.Sprintf("Peak: %d/h", maxVal)
 						}
-						ui.Text(c, peakText).FontSize(11).FontFeatures("tnum").TextColor(p.textMuted)
-					}
-				})
-				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Size(8, 8).Radius(2).Background(p.accent)
-						ui.Text(c, cat.InsightsTrendTotal()).FontSize(10).TextColor(p.textDim)
-					})
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Size(8, 8).Radius(2).Background(p.red)
-						ui.Text(c, cat.InsightsTrendBlocked()).FontSize(10).TextColor(p.textDim)
-					})
+						return fmt.Sprintf("峰值: %d/时", maxVal)
+					}).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted))
 				})
 			})
+			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Size(8, 8), s.Radius(2), s.Background(pal.accent))
+					ui.Text(func() string { return a.catalogTracked().InsightsTrendTotal() }).Style(s.FontSize(10), s.TextColor(pal.textDim))
+				})
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Size(8, 8), s.Radius(2), s.Background(pal.red))
+					ui.Text(func() string { return a.catalogTracked().InsightsTrendBlocked() }).Style(s.FontSize(10), s.TextColor(pal.textDim))
+				})
+			})
+		})
 
-			// Bar chart container
-			const chartHeight float32 = 64
-			const maxBarHeight float32 = 56
-
-			ui.Row(c.Key("trend-bars-container")).
-				Height(chartHeight).AlignItems(ui.End).Gap(2).
-				Padding(4, 0, 0, 0).
-				Children(func() {
-					for idx, b := range buckets {
-						bucket := b
-						tip := cat.InsightsTrendTooltip(bucket.Hour.Format("15:04"), int(bucket.Total), int(bucket.Blocked))
-
-						barCol := ui.Column(c.Key(fmt.Sprintf("bar-%d", idx))).
-							Grow(1).Height(chartHeight).AlignItems(ui.Center).Justify(ui.End).
-							Radius(3).Padding(2, 1, 2, 1).Clip().
-							Tooltip(tip)
-
-						if barCol.Hovered() {
-							barCol.Background(p.elevated)
+		// Fixed 24 bar columns updated fine-grained via reactive height & tooltip bindings
+		ui.Row().Key("trend-bars-container").Style(
+			s.Height(chartHeight), s.Align(s.End), s.Gap(2), s.Padding(4, 0, 0, 0),
+		).Children(func() {
+			for i := 0; i < 24; i++ {
+				idx := i
+				ui.Column().
+					Key(fmt.Sprintf("bar-%d", idx)).
+					Tooltip(func() string {
+						st := trendMemo.Get()
+						if idx >= len(st.buckets) {
+							return ""
 						}
-
-						barCol.Children(func() {
-							if bucket.Total == 0 {
-								ui.Box(c).Fill().Height(2).Radius(1).Background(p.borderSubtle)
-								return
-							}
-
-							totalHeight := float32(bucket.Total) / float32(maxVal) * maxBarHeight
-							if totalHeight < 3 {
-								totalHeight = 3
-							}
-
-							blockedHeight := float32(bucket.Blocked) / float32(maxVal) * maxBarHeight
-							if bucket.Blocked > 0 && blockedHeight < 2 {
-								blockedHeight = 2
-							}
-							if blockedHeight > totalHeight {
-								blockedHeight = totalHeight
-							}
-
-							allowedHeight := totalHeight - blockedHeight
-							if bucket.Total > bucket.Blocked && allowedHeight < 2 {
-								allowedHeight = 2
-								totalHeight = allowedHeight + blockedHeight
-							}
-
-							ui.Column(c).Fill().Height(totalHeight).Radius(2).Clip().Children(func() {
-								if allowedHeight > 0 {
-									ui.Box(c).Fill().Height(allowedHeight).Background(p.accent)
-								}
-								if blockedHeight > 0 {
-									ui.Box(c).Fill().Height(blockedHeight).Background(p.red)
-								}
+						b := st.buckets[idx]
+						return a.catalogTracked().InsightsTrendTooltip(b.Hour.Format("15:04"), int(b.Total), int(b.Blocked))
+					}).
+					Style(
+						s.Grow(1), s.Height(chartHeight), s.Align(s.Center), s.Justify(s.End),
+						s.Radius(3), s.Padding(2, 1, 2, 1), s.Overflow(s.Clip),
+						s.Hover(s.Background(pal.elevated)),
+					).
+					Children(func() {
+						ui.Show(func() bool {
+							_, _, _, empty := barHeights(idx)
+							return empty
+						}, func() {
+							ui.Box().Style(s.Width(s.Fill), s.Height(2), s.Radius(1), s.Background(pal.borderSubtle))
+						})
+						ui.Show(func() bool {
+							_, _, _, empty := barHeights(idx)
+							return !empty
+						}, func() {
+							ui.Column().Style(
+								s.Width(s.Fill),
+								s.Height(func() s.Length {
+									totalH, _, _, _ := barHeights(idx)
+									return s.Px(totalH)
+								}),
+								s.Radius(2), s.Overflow(s.Clip),
+							).Children(func() {
+								ui.Box().Style(
+									s.Width(s.Fill),
+									s.Height(func() s.Length {
+										_, allowedH, _, _ := barHeights(idx)
+										return s.Px(allowedH)
+									}),
+									s.Background(pal.accent),
+								)
+								ui.Box().Style(
+									s.Width(s.Fill),
+									s.Height(func() s.Length {
+										_, _, blockedH, _ := barHeights(idx)
+										return s.Px(blockedH)
+									}),
+									s.Background(pal.red),
+								)
 							})
 						})
-					}
-				})
-
-			// X-Axis Time Labels
-			nowLabel := "现在"
-			if isEn {
-				nowLabel = "Now"
+					})
 			}
-			ui.Row(c.Key("trend-x-axis")).Justify(ui.SpaceBetween).Padding(2, 2, 0, 2).Children(func() {
-				ui.Text(c, buckets[0].Hour.Format("15:04")).FontSize(10).TextColor(p.textDim)
-				ui.Text(c, buckets[6].Hour.Format("15:04")).FontSize(10).TextColor(p.textDim)
-				ui.Text(c, buckets[12].Hour.Format("15:04")).FontSize(10).TextColor(p.textDim)
-				ui.Text(c, buckets[18].Hour.Format("15:04")).FontSize(10).TextColor(p.textDim)
-				ui.Text(c, nowLabel).FontSize(10).TextColor(p.textDim)
-			})
 		})
+
+		// X-Axis Time Labels
+		bucketLabel := func(idx int) func() string {
+			return func() string {
+				st := trendMemo.Get()
+				if idx < len(st.buckets) {
+					return st.buckets[idx].Hour.Format("15:04")
+				}
+				return ""
+			}
+		}
+		ui.Row().Key("trend-x-axis").Style(s.Justify(s.SpaceBetween), s.Padding(2, 2, 0, 2)).Children(func() {
+			ui.Text(bucketLabel(0)).Style(s.FontSize(10), s.TextColor(pal.textDim))
+			ui.Text(bucketLabel(6)).Style(s.FontSize(10), s.TextColor(pal.textDim))
+			ui.Text(bucketLabel(12)).Style(s.FontSize(10), s.TextColor(pal.textDim))
+			ui.Text(bucketLabel(18)).Style(s.FontSize(10), s.TextColor(pal.textDim))
+			ui.Text(func() string {
+				if locales.ResolveLocale(a.sig.language.Get()) == locales.LangEn {
+					return "Now"
+				}
+				return "现在"
+			}).Style(s.FontSize(10), s.TextColor(pal.textDim))
+		})
+	})
 }
 
-func (a *app) renderInsightsTopDomains(c *ui.Context, p palette) {
+func (a *app) renderInsightsTopDomains() {
 	if a.blocker == nil {
 		return
 	}
-	cat := a.catalog()
 
-	topBlocked := a.blocker.Logger().GetTopBlocked(10)
-	topAllowed := a.blocker.Logger().GetTopAllowed(10)
+	topBlockedMemo := ui.NewMemoFunc(func() []blocker.TopDomainItem {
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		return a.blocker.Logger().GetTopBlocked(10)
+	}, nil)
 
-	ui.Row(c.Key("insights-top-row")).AlignItems(ui.Stretch).Gap(10).Children(func() {
+	topAllowedMemo := ui.NewMemoFunc(func() []blocker.TopDomainItem {
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		return a.blocker.Logger().GetTopAllowed(10)
+	}, nil)
+
+	blockedCountMap := ui.NewMemoFunc(func() map[string]int64 {
+		items := topBlockedMemo.Get()
+		m := make(map[string]int64, len(items))
+		for _, it := range items {
+			m[it.Domain] = it.Count
+		}
+		return m
+	}, nil)
+
+	allowedCountMap := ui.NewMemoFunc(func() map[string]int64 {
+		items := topAllowedMemo.Get()
+		m := make(map[string]int64, len(items))
+		for _, it := range items {
+			m[it.Domain] = it.Count
+		}
+		return m
+	}, nil)
+
+	ui.Row().Key("insights-top-row").Style(s.Align(s.Stretch), s.Gap(10)).Children(func() {
 		// Top Blocked Panel
-		ui.Column(c.Key("top-blocked-panel")).Grow(1).
-			Label("panel-top-blocked").
-			Padding(12, 14, 12, 14).Radius(10).
-			Background(p.card).Border(1, p.borderSubtle).Gap(6).
-			Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Text(c, cat.InsightsTopBlockedTitle()).FontSize(12).FontWeight(600).TextColor(p.text)
-					ui.Text(c, fmt.Sprintf("%d", len(topBlocked))).FontSize(11).FontFeatures("tnum").TextColor(p.textDim)
-				})
-
-				if len(topBlocked) == 0 {
-					ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).PaddingY(16).Children(func() {
-						ui.Text(c, cat.InsightsTopBlockedEmpty()).FontSize(11).TextColor(p.textDim)
-					})
-				} else {
-					for _, item := range topBlocked {
-						dom := item.Domain
-						cnt := item.Count
-						ui.Row(c.Key("top-block-" + dom)).
-							AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-							PaddingY(3).
-							Children(func() {
-								ui.Text(c, dom).Font("monospace").FontSize(11).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…").Tooltip(dom)
-								ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-									ui.Text(c, fmt.Sprintf("%d", cnt)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.redText)
-									btnAllow := ui.ButtonBase(c.Key("btn-quick-whitelist-"+dom)).
-										Label("btn-quick-whitelist-"+dom).
-										Padding(2, 6, 2, 6).Radius(4).
-										Background(ui.Transparent).
-										Tooltip(cat.InsightsActionWhitelistTooltip())
-									if btnAllow.Hovered() {
-										btnAllow.Background(p.elevated)
-									}
-									btnAllow.Children(func() {
-										ui.Text(c, cat.InsightsActionWhitelist()).FontSize(11).FontWeight(500).TextColor(p.accentText)
-									})
-									if btnAllow.Clicked() {
-										a.addBlockerAllowlist(dom)
-									}
-								})
-							})
-					}
-					ui.Box(c).Grow(1)
-				}
+		ui.Column().Key("top-blocked-panel").Label("panel-top-blocked").Style(
+			s.Grow(1), s.Padding(12, 14, 12, 14), s.Radius(10),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(6),
+		).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().InsightsTopBlockedTitle() }).
+					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+				ui.Text(func() string { return fmt.Sprintf("%d", len(topBlockedMemo.Get())) }).
+					Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 			})
+
+			ui.Show(func() bool { return len(topBlockedMemo.Get()) == 0 }, func() {
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.PaddingY(16)).Children(func() {
+					ui.Text(func() string { return a.catalogTracked().InsightsTopBlockedEmpty() }).
+						Style(s.FontSize(11), s.TextColor(pal.textDim))
+				})
+			})
+
+			ui.Show(func() bool { return len(topBlockedMemo.Get()) > 0 }, func() {
+				ui.For(topBlockedMemo, func(item blocker.TopDomainItem) string { return item.Domain }, func(item blocker.TopDomainItem) {
+					dom := item.Domain
+					ui.Row().Key("top-block-"+dom).Style(
+						s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.PaddingY(3),
+					).Children(func() {
+						ui.Text(dom).Tooltip(dom).Style(
+							s.Font("monospace"), s.FontSize(11), s.TextColor(pal.text),
+							s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
+						)
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+							ui.Text(func() string { return fmt.Sprintf("%d", blockedCountMap.Get()[dom]) }).
+								Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.redText))
+							ui.ButtonBase().
+								Key("btn-quick-whitelist-"+dom).
+								Label("btn-quick-whitelist-"+dom).
+								Tooltip(func() string { return a.catalogTracked().InsightsActionWhitelistTooltip() }).
+								Style(
+									s.Padding(2, 6, 2, 6), s.Radius(4),
+									s.Background(s.Transparent), s.Hover(s.Background(pal.elevated)),
+								).
+								OnClick(func() { a.addBlockerAllowlist(dom) }).
+								Children(func() {
+									ui.Text(func() string { return a.catalogTracked().InsightsActionWhitelist() }).
+										Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
+								})
+						})
+					})
+				})
+				ui.Box().Style(s.Grow(1))
+			})
+		})
 
 		// Top Allowed Panel
-		ui.Column(c.Key("top-allowed-panel")).Grow(1).
-			Label("panel-top-allowed").
-			Padding(12, 14, 12, 14).Radius(10).
-			Background(p.card).Border(1, p.borderSubtle).Gap(6).
-			Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Text(c, cat.InsightsTopAllowedTitle()).FontSize(12).FontWeight(600).TextColor(p.text)
-					ui.Text(c, fmt.Sprintf("%d", len(topAllowed))).FontSize(11).FontFeatures("tnum").TextColor(p.textDim)
-				})
-
-				if len(topAllowed) == 0 {
-					ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).PaddingY(16).Children(func() {
-						ui.Text(c, cat.InsightsTopAllowedEmpty()).FontSize(11).TextColor(p.textDim)
-					})
-				} else {
-					for _, item := range topAllowed {
-						dom := item.Domain
-						cnt := item.Count
-						ui.Row(c.Key("top-allow-" + dom)).
-							AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-							PaddingY(3).
-							Children(func() {
-								ui.Text(c, dom).Font("monospace").FontSize(11).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…").Tooltip(dom)
-								ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-									ui.Text(c, fmt.Sprintf("%d", cnt)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.greenText)
-									btnDeny := ui.ButtonBase(c.Key("btn-quick-denylist-"+dom)).
-										Label("btn-quick-denylist-"+dom).
-										Padding(2, 6, 2, 6).Radius(4).
-										Background(ui.Transparent).
-										Tooltip(cat.InsightsActionDenylistTooltip())
-									if btnDeny.Hovered() {
-										btnDeny.Background(p.redBg)
-									}
-									btnDeny.Children(func() {
-										ui.Text(c, cat.InsightsActionDenylist()).FontSize(11).FontWeight(500).TextColor(p.redText)
-									})
-									if btnDeny.Clicked() {
-										a.addBlockerDenylist(dom)
-									}
-								})
-							})
-					}
-					ui.Box(c).Grow(1)
-				}
+		ui.Column().Key("top-allowed-panel").Label("panel-top-allowed").Style(
+			s.Grow(1), s.Padding(12, 14, 12, 14), s.Radius(10),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(6),
+		).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().InsightsTopAllowedTitle() }).
+					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+				ui.Text(func() string { return fmt.Sprintf("%d", len(topAllowedMemo.Get())) }).
+					Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 			})
+
+			ui.Show(func() bool { return len(topAllowedMemo.Get()) == 0 }, func() {
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.PaddingY(16)).Children(func() {
+					ui.Text(func() string { return a.catalogTracked().InsightsTopAllowedEmpty() }).
+						Style(s.FontSize(11), s.TextColor(pal.textDim))
+				})
+			})
+
+			ui.Show(func() bool { return len(topAllowedMemo.Get()) > 0 }, func() {
+				ui.For(topAllowedMemo, func(item blocker.TopDomainItem) string { return item.Domain }, func(item blocker.TopDomainItem) {
+					dom := item.Domain
+					ui.Row().Key("top-allow-"+dom).Style(
+						s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.PaddingY(3),
+					).Children(func() {
+						ui.Text(dom).Tooltip(dom).Style(
+							s.Font("monospace"), s.FontSize(11), s.TextColor(pal.text),
+							s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
+						)
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+							ui.Text(func() string { return fmt.Sprintf("%d", allowedCountMap.Get()[dom]) }).
+								Style(s.FontSize(11), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.greenText))
+							ui.ButtonBase().
+								Key("btn-quick-denylist-"+dom).
+								Label("btn-quick-denylist-"+dom).
+								Tooltip(func() string { return a.catalogTracked().InsightsActionDenylistTooltip() }).
+								Style(
+									s.Padding(2, 6, 2, 6), s.Radius(4),
+									s.Background(s.Transparent), s.Hover(s.Background(pal.redBg)),
+								).
+								OnClick(func() { a.addBlockerDenylist(dom) }).
+								Children(func() {
+									ui.Text(func() string { return a.catalogTracked().InsightsActionDenylist() }).
+										Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.redText))
+								})
+						})
+					})
+				})
+				ui.Box().Style(s.Grow(1))
+			})
+		})
 	})
 }
 
-func (a *app) renderInsightsQueryLogs(c *ui.Context, p palette) {
+func (a *app) renderInsightsQueryLogs() {
 	if a.blocker == nil {
 		return
 	}
-	cat := a.catalog()
 
-	filtered, totalCount := a.blocker.Logger().GetFoldedEntries(a.insightsFilter, a.insightsSearch, 30)
+	ui.Watch(a.sig.insightsSearch.Get, func(q, _ string) {
+		a.insightsSearch = q
+	})
 
-	ui.Column(c.Key("insights-query-log-card")).
-		Padding(12, 14, 12, 14).Radius(10).
-		Background(p.card).Border(1, p.borderSubtle).Gap(8).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Shrink(1).Children(func() {
-					ui.Text(c, cat.InsightsQueryLogTitle()).FontSize(12).FontWeight(600).TextColor(p.text).NoWrap()
-					ui.Text(c, cat.InsightsLogCount(totalCount)).FontSize(11).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
-				})
+	filterKeys := []string{"", "blocked", "allowed"}
+	filterToIdx := func(f string) int {
+		for i, k := range filterKeys {
+			if k == f {
+				return i
+			}
+		}
+		return 0
+	}
+	filterIdxSig := ui.NewSignal(filterToIdx(a.sig.insightsFilter.Peek()))
+	ui.Watch(a.sig.insightsFilter.Get, func(f, _ string) {
+		idx := filterToIdx(f)
+		if filterIdxSig.Peek() != idx {
+			filterIdxSig.Set(idx)
+		}
+	})
 
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-					ui.SearchField(c.Key("input-search-query-logs"), &a.insightsSearch).
-						Placeholder(cat.InsightsSearchPlaceholder()).
-						Label(cat.InsightsSearchPlaceholder()).
-						Width(176).Height(28).Radius(6).FontSize(11).
-						Background(p.surface)
+	type queryLogsSnap struct {
+		filtered   []blocker.FoldedEntry
+		totalCount int
+		byID       map[int64]blocker.FoldedEntry
+	}
+	logsMemo := ui.NewMemoFunc(func() queryLogsSnap {
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		filt := a.sig.insightsFilter.Get()
+		search := a.sig.insightsSearch.Get()
+		entries, total := a.blocker.Logger().GetFoldedEntries(filt, search, 30)
+		byID := make(map[int64]blocker.FoldedEntry, len(entries))
+		for _, e := range entries {
+			byID[e.ID] = e
+		}
+		return queryLogsSnap{filtered: entries, totalCount: total, byID: byID}
+	}, nil)
 
-					// Segmented-track Filter Tabs (L2)
-					filterKeys := []string{"", "blocked", "allowed"}
-					filterIdx := 0
-					for i, k := range filterKeys {
-						if a.insightsFilter == k {
-							filterIdx = i
-							break
+	entriesMemo := ui.NewMemoFunc(func() []blocker.FoldedEntry {
+		return logsMemo.Get().filtered
+	}, nil)
+
+	ui.Column().Key("insights-query-log-card").Style(
+		s.Padding(12, 14, 12, 14), s.Radius(10),
+		s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(8),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				ui.Text(func() string { return a.catalogTracked().InsightsQueryLogTitle() }).
+					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+				ui.Text(func() string { return a.catalogTracked().InsightsLogCount(logsMemo.Get().totalCount) }).
+					Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
+			})
+
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				ui.SearchField(a.sig.insightsSearch).
+					Placeholder(func() string { return a.catalogTracked().InsightsSearchPlaceholder() }).
+					Key("input-search-query-logs").
+					Label(func() string { return a.catalogTracked().InsightsSearchPlaceholder() }).
+					Style(s.Width(176), s.Height(28), s.Radius(6), s.FontSize(11), s.Background(pal.surface))
+
+				filterOpts := []segmentedOption{
+					{LabelFn: func() string { return a.catalogTracked().InsightsFilterAll() }, A11yLabel: "btn-filter-all", ActiveColor: pal.text},
+					{LabelFn: func() string { return a.catalogTracked().InsightsFilterBlocked() }, A11yLabel: "btn-filter-blocked", ActiveColor: pal.redText},
+					{LabelFn: func() string { return a.catalogTracked().InsightsFilterAllowed() }, A11yLabel: "btn-filter-allowed", ActiveColor: pal.greenText},
+				}
+				compactSegmentedOptions(filterIdxSig, filterOpts, func() {
+					idx := filterIdxSig.Peek()
+					if idx >= 0 && idx < len(filterKeys) {
+						a.insightsFilter = filterKeys[idx]
+						a.sig.insightsFilter.Set(filterKeys[idx])
+					}
+				}).Key("insights-log-filter-ctrl")
+			})
+		})
+
+		// Table header
+		ui.Row().Style(s.Padding(4, 6, 4, 6), s.Background(pal.surface), s.Radius(6), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(func() string { return a.catalogTracked().InsightsColTime() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(55))
+			ui.Text(func() string { return a.catalogTracked().InsightsColSource() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(84))
+			ui.Text(func() string { return a.catalogTracked().InsightsColVerdict() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(84))
+			ui.Text(func() string { return a.catalogTracked().InsightsColDuration() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(55))
+			ui.Text(func() string { return a.catalogTracked().InsightsColDomain() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(175))
+			ui.Text(func() string { return a.catalogTracked().InsightsColRule() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+			ui.Text(func() string { return a.catalogTracked().InsightsColAction() }).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(50), s.TextAlign(s.End))
+		})
+
+		ui.Show(func() bool { return len(entriesMemo.Get()) == 0 }, func() {
+			ui.Text(func() string { return a.catalogTracked().InsightsQueryLogEmpty() }).
+				Style(s.FontSize(11), s.TextColor(pal.textDim), s.Padding(10, 6, 10, 6))
+		})
+
+		ui.Show(func() bool { return len(entriesMemo.Get()) > 0 }, func() {
+			ui.For(entriesMemo, func(entry blocker.FoldedEntry) int64 { return entry.ID }, func(entry blocker.FoldedEntry) {
+				entryID := entry.ID
+				idStr := strconv.FormatInt(entryID, 10)
+				dom := entry.Domain
+
+				rowMemo := ui.NewMemoFunc(func() blocker.FoldedEntry {
+					if cur, ok := logsMemo.Get().byID[entryID]; ok {
+						return cur
+					}
+					return entry
+				}, nil)
+
+				e := entry.QueryLogEntry
+				verdictDot := pal.green
+				verdictFg := pal.greenText
+				if e.Verdict == blocker.VerdictBlocked {
+					verdictDot = pal.red
+					verdictFg = pal.redText
+				} else if e.Verdict == blocker.VerdictWhitelisted {
+					verdictDot = pal.accent
+					verdictFg = pal.accentText
+				}
+
+				ui.Row().Key("log-row-"+idStr).Style(
+					s.Align(s.Center), s.Padding(5, 6, 5, 6),
+					s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle.Alpha(0.5)),
+					s.Gap(8),
+				).Children(func() {
+					// Col 1: Time
+					ui.Text(func() string { return rowMemo.Get().Timestamp.Format("15:04:05") }).
+						Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.Width(55))
+
+					// Col 2: Source / Application (process may be attached asynchronously after initial record)
+					ui.Row().Tooltip(func() string { return rowMemo.Get().SourceTooltip() }).Style(s.Width(84), s.Align(s.Center)).Children(func() {
+						ui.Text(func() string { return rowMemo.Get().SourceDisplay() }).Style(
+							s.FontSize(10), s.FontWeight(s.Medium),
+							s.TextColor(func() s.Color {
+								cur := rowMemo.Get()
+								if cur.Process != "" && cur.SourceDisplay() == cur.Process {
+									return pal.text
+								}
+								return pal.textMuted
+							}),
+							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+						)
+					})
+
+					// Col 3: Verdict
+					ui.Row().Style(s.Width(84), s.Align(s.Center), s.Gap(6)).Children(func() {
+						statusDot(verdictDot)
+						ui.Text(string(e.Verdict)).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(verdictFg), s.SingleLine(true), s.Ellipsis("…"))
+					})
+
+					// Col 4: Duration (annotated asynchronously after entry creation)
+					ui.Text(func() string {
+						cur := rowMemo.Get()
+						if cur.Duration <= 0 && cur.Network == "udp" {
+							return "UDP"
 						}
-					}
-					filterOpts := []segmentedOption{
-						{Label: cat.InsightsFilterAll(), A11yLabel: "btn-filter-all", ActiveColor: p.text},
-						{Label: cat.InsightsFilterBlocked(), A11yLabel: "btn-filter-blocked", ActiveColor: p.redText},
-						{Label: cat.InsightsFilterAllowed(), A11yLabel: "btn-filter-allowed", ActiveColor: p.greenText},
-					}
-					if compactSegmentedOptions(c.Key("insights-log-filter-ctrl"), p, &filterIdx, filterOpts) {
-						a.insightsFilter = filterKeys[filterIdx]
-					}
-				})
-			})
+						return formatQueryDuration(cur.Duration)
+					}).Style(
+						s.FontSize(10), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+						s.TextColor(func() s.Color { return queryDurationColor(rowMemo.Get().Duration) }),
+						s.Width(55), s.NoWrap(true),
+					)
 
-			// Table header
-			ui.Row(c).Padding(4, 6, 4, 6).Background(p.surface).Radius(6).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, cat.InsightsColTime()).FontSize(10).FontWeight(600).TextColor(p.textDim).Width(55)
-				ui.Text(c, cat.InsightsColSource()).FontSize(10).FontWeight(600).TextColor(p.textDim).Width(84)
-				ui.Text(c, cat.InsightsColVerdict()).FontSize(10).FontWeight(600).TextColor(p.textDim).Width(84)
-				ui.Text(c, cat.InsightsColDuration()).FontSize(10).FontWeight(600).TextColor(p.textDim).Width(55)
-				ui.Text(c, cat.InsightsColDomain()).FontSize(10).FontWeight(600).TextColor(p.textDim).Width(175)
-				ui.Text(c, cat.InsightsColRule()).FontSize(10).FontWeight(600).TextColor(p.textDim).Grow(1).Shrink(1).MinWidth(0)
-				ui.Text(c, cat.InsightsColAction()).FontSize(10).FontWeight(600).TextColor(p.textDim).Width(50).TextAlign(ui.End)
-			})
+					// Col 5: Domain + optional fold badge
+					ui.Row().Tooltip(func() string {
+						cur := rowMemo.Get()
+						if cur.Count > 1 {
+							return fmt.Sprintf("%s ×%d (%s – %s)", cur.Domain, cur.Count, cur.First.Format("15:04:05"), cur.Timestamp.Format("15:04:05"))
+						}
+						return cur.Domain
+					}).Style(s.Width(175), s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(dom).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+						ui.Show(func() bool { return rowMemo.Get().Count > 1 }, func() {
+							ui.Text(func() string { return fmt.Sprintf("×%d", rowMemo.Get().Count) }).
+								Style(s.FontSize(10), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(pal.redText), s.NoShrink(true))
+						})
+					})
 
-			if len(filtered) == 0 {
-				ui.Text(c, cat.InsightsQueryLogEmpty()).FontSize(11).TextColor(p.textDim).Padding(10, 6, 10, 6)
-			} else {
-				for _, entry := range filtered {
-					e := entry.QueryLogEntry
-					foldCount := entry.Count
-					foldFirst := entry.First
-					dom := e.Domain
-					idStr := strconv.FormatInt(e.ID, 10)
-					timeStr := e.Timestamp.Format("15:04:05")
-
-					verdictDot := p.green
-					verdictFg := p.greenText
-					if e.Verdict == blocker.VerdictBlocked {
-						verdictDot = p.red
-						verdictFg = p.redText
-					} else if e.Verdict == blocker.VerdictWhitelisted {
-						verdictDot = p.accent
-						verdictFg = p.accentText
+					// Col 6: Chain
+					type chainParts struct {
+						prefix     string
+						target     string
+						hasArrow   bool
+						isWarp     bool
+						errText    string
+						fullChain  string
 					}
+					chainMemo := ui.NewMemo(func() chainParts {
+						cur := rowMemo.Get()
+						ct := cur.Chain
+						if ct == "" {
+							ct = cur.Rule
+						}
+						if ct == "" {
+							ct = "-"
+						}
+						et := cur.Error
+						if et == "" && !strings.Contains(ct, "WARP") {
+							if idx := strings.LastIndex(ct, " ("); idx > 0 && strings.HasSuffix(ct, ")") {
+								et = strings.TrimSuffix(ct[idx+2:], ")")
+								ct = ct[:idx]
+							}
+						}
+						fc := ct
+						if et != "" {
+							fc = ct + " (" + et + ")"
+						}
+						if idx := strings.LastIndex(ct, " -> "); idx >= 0 {
+							tgt := ct[idx+4:]
+							return chainParts{
+								prefix:    ct[:idx+4],
+								target:    tgt,
+								hasArrow:  true,
+								isWarp:    strings.Contains(tgt, "WARP") || strings.Contains(tgt, "Cloudflare"),
+								errText:   et,
+								fullChain: fc,
+							}
+						}
+						return chainParts{
+							prefix:    ct,
+							isWarp:    strings.Contains(ct, "WARP") || strings.Contains(ct, "Cloudflare"),
+							errText:   et,
+							fullChain: fc,
+						}
+					})
 
-					ui.Row(c.Key("log-row-" + idStr)).
-						AlignItems(ui.Center).Padding(5, 6, 5, 6).
-						BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle.Alpha(0.5)).
-						Gap(8).
+					ui.Row().Tooltip(func() string { return chainMemo.Get().fullChain }).
+						Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(4)).
 						Children(func() {
-							// Col 1: Time
-							ui.Text(c, timeStr).FontSize(10).FontFeatures("tnum").TextColor(p.textDim).Width(55)
-
-							// Col 2: Source / Application
-							srcLabel := e.SourceDisplay()
-							srcTip := e.SourceTooltip()
-							srcColor := p.textMuted
-							if e.Process != "" && srcLabel == e.Process {
-								srcColor = p.text
-							}
-							ui.Row(c).Width(84).AlignItems(ui.Center).Tooltip(srcTip).Children(func() {
-								ui.Text(c, srcLabel).FontSize(10).FontWeight(500).TextColor(srcColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+							ui.Text(func() string { return chainMemo.Get().prefix }).Style(
+								s.FontSize(10), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+								s.Dynamic(func() s.Attr {
+									cp := chainMemo.Get()
+									if !cp.hasArrow && cp.isWarp {
+										return s.Of(s.FontWeight(s.Semibold), s.TextColor(pal.amberText))
+									}
+									return s.Of(s.FontWeight(s.Regular), s.TextColor(pal.textDim))
+								}),
+							)
+							ui.Show(func() bool { return chainMemo.Get().hasArrow }, func() {
+								ui.Text(func() string { return chainMemo.Get().target }).Style(
+									s.FontSize(10), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true),
+									s.Dynamic(func() s.Attr {
+										if chainMemo.Get().isWarp {
+											return s.Of(s.FontWeight(s.Semibold), s.TextColor(pal.amberText))
+										}
+										return s.Of(s.FontWeight(s.Regular), s.TextColor(pal.textDim))
+									}),
+								)
 							})
-
-							// Col 3: Verdict (7px dot + label, no pill)
-							ui.Row(c).Width(84).AlignItems(ui.Center).Gap(6).Children(func() {
-								statusDot(c, verdictDot)
-								ui.Text(c, string(e.Verdict)).FontSize(10).FontWeight(600).TextColor(verdictFg).SingleLine().Ellipsis("…")
-							})
-
-							// Col 4: Duration
-							durStr := formatQueryDuration(e.Duration)
-							if e.Duration <= 0 && e.Network == "udp" {
-								durStr = "UDP"
-							}
-							durColor := queryDurationColor(e.Duration, p)
-							ui.Text(c, durStr).FontSize(10).FontWeight(600).FontFeatures("tnum").TextColor(durColor).Width(55).NoWrap()
-
-							// Col 5: Domain
-							domTip := dom
-							if foldCount > 1 {
-								domTip = fmt.Sprintf("%s ×%d (%s – %s)", dom, foldCount, foldFirst.Format("15:04:05"), timeStr)
-							}
-							ui.Row(c).Width(175).AlignItems(ui.Center).Gap(4).Tooltip(domTip).Children(func() {
-								ui.Text(c, dom).Font("monospace").FontSize(11).TextColor(p.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-								if foldCount > 1 {
-									ui.Text(c, fmt.Sprintf("×%d", foldCount)).FontSize(10).FontWeight(600).FontFeatures("tnum").TextColor(p.redText).Shrink(0)
-								}
-							})
-
-							// Col 6: Chain
-							chainText := e.Chain
-							if chainText == "" {
-								chainText = e.Rule
-							}
-							if chainText == "" {
-								chainText = "-"
-							}
-							errText := e.Error
-							if errText == "" && !strings.Contains(chainText, "WARP") {
-								if idx := strings.LastIndex(chainText, " ("); idx > 0 && strings.HasSuffix(chainText, ")") {
-									errText = strings.TrimSuffix(chainText[idx+2:], ")")
-									chainText = chainText[:idx]
-								}
-							}
-							fullChain := chainText
-							if errText != "" {
-								fullChain = chainText + " (" + errText + ")"
-							}
-							ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(4).Tooltip(fullChain).Children(func() {
-								if idx := strings.LastIndex(chainText, " -> "); idx >= 0 {
-									prefix := chainText[:idx+4]
-									target := chainText[idx+4:]
-									ui.Text(c, prefix).FontSize(10).TextColor(p.textDim).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-									isWarp := strings.Contains(target, "WARP") || strings.Contains(target, "Cloudflare")
-									targetColor := p.textDim
-									targetWeight := 400
-									if isWarp {
-										targetColor = p.amberText
-										targetWeight = 600
-									}
-									ui.Text(c, target).FontSize(10).FontWeight(targetWeight).TextColor(targetColor).SingleLine().Ellipsis("…").Shrink(0)
-								} else if strings.Contains(chainText, "WARP") || strings.Contains(chainText, "Cloudflare") {
-									ui.Text(c, chainText).FontSize(10).FontWeight(600).TextColor(p.amberText).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-								} else {
-									ui.Text(c, chainText).FontSize(10).TextColor(p.textDim).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-								}
-								if errText != "" {
-									ui.Text(c, "("+errText+")").FontSize(10).TextColor(p.redText).SingleLine().Shrink(0)
-								}
-							})
-
-							// Col 7: Quiet row action
-							ui.Row(c).Width(50).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-								if e.Verdict == blocker.VerdictBlocked {
-									btnW := ui.ButtonBase(c.Key("btn-log-whitelist-" + idStr)).
-										Label("btn-log-whitelist-" + dom).
-										Padding(2, 6, 2, 6).Radius(4).
-										Background(ui.Transparent)
-									if btnW.Hovered() {
-										btnW.Background(p.elevated)
-									}
-									btnW.Children(func() {
-										ui.Text(c, cat.InsightsActionWhitelist()).FontSize(11).FontWeight(500).TextColor(p.accentText)
-									})
-									if btnW.Clicked() {
-										a.addBlockerAllowlist(dom)
-									}
-								} else {
-									btnB := ui.ButtonBase(c.Key("btn-log-block-" + idStr)).
-										Label("btn-log-block-" + dom).
-										Padding(2, 6, 2, 6).Radius(4).
-										Background(ui.Transparent)
-									if btnB.Hovered() {
-										btnB.Background(p.redBg)
-									}
-									btnB.Children(func() {
-										ui.Text(c, cat.InsightsActionDenylist()).FontSize(11).FontWeight(500).TextColor(p.redText)
-									})
-									if btnB.Clicked() {
-										a.addBlockerDenylist(dom)
-									}
-								}
+							ui.Show(func() bool { return chainMemo.Get().errText != "" }, func() {
+								ui.Text(func() string { return "(" + chainMemo.Get().errText + ")" }).
+									Style(s.FontSize(10), s.TextColor(pal.redText), s.SingleLine(true), s.NoShrink(true))
 							})
 						})
-				}
-			}
+
+					// Col 7: Quiet row action
+					ui.Row().Style(s.Width(50), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+						if e.Verdict == blocker.VerdictBlocked {
+							ui.ButtonBase().
+								Key("btn-log-whitelist-"+idStr).
+								Label("btn-log-whitelist-"+dom).
+								Style(s.Padding(2, 6, 2, 6), s.Radius(4), s.Background(s.Transparent), s.Hover(s.Background(pal.elevated))).
+								OnClick(func() { a.addBlockerAllowlist(dom) }).
+								Children(func() {
+									ui.Text(func() string { return a.catalogTracked().InsightsActionWhitelist() }).
+										Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.accentText))
+								})
+						} else {
+							ui.ButtonBase().
+								Key("btn-log-block-"+idStr).
+								Label("btn-log-block-"+dom).
+								Style(s.Padding(2, 6, 2, 6), s.Radius(4), s.Background(s.Transparent), s.Hover(s.Background(pal.redBg))).
+								OnClick(func() { a.addBlockerDenylist(dom) }).
+								Children(func() {
+									ui.Text(func() string { return a.catalogTracked().InsightsActionDenylist() }).
+										Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.redText))
+								})
+						}
+					})
+				})
+			})
 		})
+	})
 }
 
-func (a *app) renderInsightsManageRulesDrawer(c *ui.Context, p palette) {
-	cat := a.catalog()
-	ui.Overlay(c, func() {
-		if !a.insightsShowManageRules {
-			return
-		}
+func (a *app) renderInsightsManageRulesDrawer() {
+	ui.Show(a.sig.insightsShowManageRules.Get, func() {
+		ui.Overlay(func() {
+			if a.insightsRulesScroll == nil {
+				a.insightsRulesScroll = ui.NewScrollState()
+			}
 
-		dsDrawerShell(c, p, dsDrawerSpec{
-			BackdropKey: "insights-rules-backdrop",
-			PanelKey:    "insights-rules-panel",
-			Modal:       true,
-			OnDismiss:   func() { a.insightsShowManageRules = false },
-		}, func() {
-			dsDrawerHeader(c, p, func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, cat.InsightsDrawerEyebrow()).FontSize(dsFontCaption).FontWeight(600).TextColor(p.textDim).NoWrap()
-					ui.Text(c, cat.InsightsModalTitle()).FontSize(dsFontDrawerTitle).FontWeight(700).TextColor(p.text).
-						SingleLine().Ellipsis("…")
-				})
-			}, func() {
-				closeBtn := quietRowIconButton(c.Key("btn-close-rules"), p, iconClose, "btn-close-rules", false, false).
-					Tooltip(cat.InsightsModalClose())
-				if closeBtn.Clicked() {
-					a.insightsShowManageRules = false
+			allowMemo := ui.NewMemoFunc(func() []string {
+				_ = a.sig.insightsRev.Get()
+				return append([]string(nil), a.state.BlockerAllowlist...)
+			}, nil)
+			denyMemo := ui.NewMemoFunc(func() []string {
+				_ = a.sig.insightsRev.Get()
+				return append([]string(nil), a.state.BlockerDenylist...)
+			}, nil)
+			subsMemo := ui.NewMemoFunc(func() []string {
+				_ = a.sig.insightsRev.Get()
+				return append([]string(nil), a.state.BlockerSubscriptions...)
+			}, nil)
+
+			submitAllow := func() {
+				d := strings.TrimSpace(a.sig.blockerAllowlistInput.Peek())
+				if d == "" {
+					d = strings.TrimSpace(a.blockerAllowlistInput)
 				}
-			})
+				if d != "" {
+					a.addBlockerAllowlist(d)
+					a.blockerAllowlistInput = ""
+					a.sig.blockerAllowlistInput.Set("")
+				}
+			}
+			submitDeny := func() {
+				d := strings.TrimSpace(a.sig.blockerDenylistInput.Peek())
+				if d == "" {
+					d = strings.TrimSpace(a.blockerDenylistInput)
+				}
+				if d != "" {
+					a.addBlockerDenylist(d)
+					a.blockerDenylistInput = ""
+					a.sig.blockerDenylistInput.Set("")
+				}
+			}
+			submitSub := func() {
+				raw := strings.TrimSpace(a.sig.blockerSubscriptionInput.Peek())
+				if raw == "" {
+					raw = strings.TrimSpace(a.blockerSubscriptionInput)
+				}
+				if raw != "" {
+					a.addBlockerSubscription(raw)
+					a.blockerSubscriptionInput = ""
+					a.sig.blockerSubscriptionInput.Set("")
+				}
+			}
 
-			// Scrollable drawer body
-			dsDrawerBody(c, p, "insights-rules-scroll", &a.insightsRulesScroll, func() {
+			dsDrawerShell(dsDrawerSpec{
+				BackdropKey: "insights-rules-backdrop",
+				PanelKey:    "insights-rules-panel",
+				Modal:       true,
+				OnDismiss:   func() { a.setInsightsShowManageRules(false) },
+			}, func() {
+				dsDrawerHeader(func() {
+					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Text(func() string { return a.catalogTracked().InsightsDrawerEyebrow() }).
+							Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.NoWrap(true))
+						ui.Text(func() string { return a.catalogTracked().InsightsModalTitle() }).
+							Style(s.FontSize(dsFontDrawerTitle), s.FontWeight(s.Bold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+					})
+				}, func() {
+					quietRowIconButton(iconClose, "btn-close-rules", false, false).
+						Key("btn-close-rules").
+						Tooltip(func() string { return a.catalogTracked().InsightsModalClose() }).
+						OnClick(func() { a.setInsightsShowManageRules(false) })
+				})
+
+				// Scrollable drawer body
+				dsDrawerBody("insights-rules-scroll", a.insightsRulesScroll, func() {
 					// 1. User Allowlist
-					editorSectionCard(c, p, func() {
-						ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							ui.Text(c, cat.InsightsAllowlistTitle()).FontSize(12).FontWeight(600).TextColor(p.text)
-							ui.Text(c, fmt.Sprintf("%d", len(a.state.BlockerAllowlist))).FontSize(11).FontFeatures("tnum").TextColor(p.textDim)
+					editorSectionCard(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().InsightsAllowlistTitle() }).
+								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+							ui.Text(func() string { return fmt.Sprintf("%d", len(allowMemo.Get())) }).
+								Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						})
-						ui.Text(c, cat.InsightsAllowlistDesc()).FontSize(11).TextColor(p.textMuted)
+						ui.Text(func() string { return a.catalogTracked().InsightsAllowlistDesc() }).
+							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							allowInp := ui.TextInput(c.Key("input-add-allowlist"), &a.blockerAllowlistInput).
-								Placeholder(cat.InsightsAllowlistPlaceholder()).
-								FontSize(12).Grow(1)
+						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+							allowInp := ui.TextInput(a.sig.blockerAllowlistInput).
+								Placeholder(func() string { return a.catalogTracked().InsightsAllowlistPlaceholder() }).
+								OnSubmit(submitAllow)
+							allowInp.Key("input-add-allowlist").
+								Style(s.FontSize(12), s.Grow(1)).
+								OnChange(func() { a.blockerAllowlistInput = a.sig.blockerAllowlistInput.Peek() })
 
-							allowClicked := primaryPillButton(c.Key("btn-add-allowlist"), p, nil, cat.InsightsActionAdd(), p.accent, false).
-								Label("btn-add-allowlist").Height(30).Clicked()
-							if allowClicked || allowInp.Submitted() {
-								if d := strings.TrimSpace(a.blockerAllowlistInput); d != "" {
-									a.addBlockerAllowlist(d)
-									a.blockerAllowlistInput = ""
-								}
-							}
+							primaryPillButton(nil, func() string { return a.catalogTracked().InsightsActionAdd() }, pal.accent, false).
+								Key("btn-add-allowlist").
+								Label("btn-add-allowlist").
+								Style(s.Height(30)).
+								OnClick(submitAllow)
 						})
 
-						if len(a.state.BlockerAllowlist) > 0 {
-							ui.Row(c).Wrap().Gap(6).Children(func() {
-								for _, dom := range a.state.BlockerAllowlist {
-									d := dom
-									ui.Row(c.Key("chip-allow-"+d)).
-										AlignItems(ui.Center).Gap(4).
-										Padding(3, 8, 3, 8).Radius(6).
-										Background(p.elevated).
-										Children(func() {
-											ui.Text(c, d).Font("monospace").FontSize(11).TextColor(p.text)
-											btnDel := ui.ButtonBase(c.Key("btn-del-allowlist-" + d)).
-												Label("btn-del-allowlist-" + d).
-												Radius(999).PaddingX(2).
-												Background(ui.Transparent).
-												Children(func() {
-													ui.Text(c, "×").FontSize(11).FontWeight(700).TextColor(p.textDim)
-												})
-											if btnDel.Clicked() {
-												a.removeBlockerAllowlist(d)
-											}
-										})
-								}
+						ui.Show(func() bool { return len(allowMemo.Get()) > 0 }, func() {
+							ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+								ui.For(allowMemo, func(d string) string { return d }, func(d string) {
+									ui.Row().Key("chip-allow-"+d).Style(
+										s.Align(s.Center), s.Gap(4), s.Padding(3, 8, 3, 8), s.Radius(6), s.Background(pal.elevated),
+									).Children(func() {
+										ui.Text(d).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.text))
+										ui.ButtonBase().
+											Key("btn-del-allowlist-"+d).
+											Label("btn-del-allowlist-"+d).
+											Style(s.Radius(999), s.PaddingX(2), s.Background(s.Transparent)).
+											OnClick(func() { a.removeBlockerAllowlist(d) }).
+											Children(func() {
+												ui.Text("×").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+											})
+									})
+								})
 							})
-						}
+						})
 					})
 
 					// 2. User Denylist
-					editorSectionCard(c, p, func() {
-						ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							ui.Text(c, cat.InsightsDenylistTitle()).FontSize(12).FontWeight(600).TextColor(p.text)
-							ui.Text(c, fmt.Sprintf("%d", len(a.state.BlockerDenylist))).FontSize(11).FontFeatures("tnum").TextColor(p.redText)
+					editorSectionCard(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().InsightsDenylistTitle() }).
+								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+							ui.Text(func() string { return fmt.Sprintf("%d", len(denyMemo.Get())) }).
+								Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.redText))
 						})
-						ui.Text(c, cat.InsightsDenylistDesc()).FontSize(11).TextColor(p.textMuted)
+						ui.Text(func() string { return a.catalogTracked().InsightsDenylistDesc() }).
+							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							denyInp := ui.TextInput(c.Key("input-add-denylist"), &a.blockerDenylistInput).
-								Placeholder(cat.InsightsDenylistPlaceholder()).
-								FontSize(12).Grow(1)
+						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+							denyInp := ui.TextInput(a.sig.blockerDenylistInput).
+								Placeholder(func() string { return a.catalogTracked().InsightsDenylistPlaceholder() }).
+								OnSubmit(submitDeny)
+							denyInp.Key("input-add-denylist").
+								Style(s.FontSize(12), s.Grow(1)).
+								OnChange(func() { a.blockerDenylistInput = a.sig.blockerDenylistInput.Peek() })
 
-							denyClicked := primaryPillButton(c.Key("btn-add-denylist"), p, nil, cat.InsightsActionDenylist(), p.redFill, false).
-								Label("btn-add-denylist").Height(30).Clicked()
-							if denyClicked || denyInp.Submitted() {
-								if d := strings.TrimSpace(a.blockerDenylistInput); d != "" {
-									a.addBlockerDenylist(d)
-									a.blockerDenylistInput = ""
-								}
-							}
+							primaryPillButton(nil, func() string { return a.catalogTracked().InsightsActionDenylist() }, pal.redFill, false).
+								Key("btn-add-denylist").
+								Label("btn-add-denylist").
+								Style(s.Height(30)).
+								OnClick(submitDeny)
 						})
 
-						if len(a.state.BlockerDenylist) > 0 {
-							ui.Row(c).Wrap().Gap(6).Children(func() {
-								for _, dom := range a.state.BlockerDenylist {
-									d := dom
-									ui.Row(c.Key("chip-deny-"+d)).
-										AlignItems(ui.Center).Gap(4).
-										Padding(3, 8, 3, 8).Radius(6).
-										Background(p.elevated).
-										Children(func() {
-											ui.Text(c, d).Font("monospace").FontSize(11).TextColor(p.text)
-											btnDel := ui.ButtonBase(c.Key("btn-del-denylist-" + d)).
-												Label("btn-del-denylist-" + d).
-												Radius(999).PaddingX(2).
-												Background(ui.Transparent).
-												Children(func() {
-													ui.Text(c, "×").FontSize(11).FontWeight(700).TextColor(p.textDim)
-												})
-											if btnDel.Clicked() {
-												a.removeBlockerDenylist(d)
-											}
-										})
-								}
+						ui.Show(func() bool { return len(denyMemo.Get()) > 0 }, func() {
+							ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+								ui.For(denyMemo, func(d string) string { return d }, func(d string) {
+									ui.Row().Key("chip-deny-"+d).Style(
+										s.Align(s.Center), s.Gap(4), s.Padding(3, 8, 3, 8), s.Radius(6), s.Background(pal.elevated),
+									).Children(func() {
+										ui.Text(d).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.text))
+										ui.ButtonBase().
+											Key("btn-del-denylist-"+d).
+											Label("btn-del-denylist-"+d).
+											Style(s.Radius(999), s.PaddingX(2), s.Background(s.Transparent)).
+											OnClick(func() { a.removeBlockerDenylist(d) }).
+											Children(func() {
+												ui.Text("×").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(pal.textDim))
+											})
+									})
+								})
 							})
-						}
+						})
 					})
 
 					// 3. External Rule Subscriptions
-					editorSectionCard(c, p, func() {
-						ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							ui.Text(c, cat.InsightsSubscriptionsTitle()).FontSize(12).FontWeight(600).TextColor(p.text)
-							ui.Text(c, fmt.Sprintf("%d", len(a.state.BlockerSubscriptions))).FontSize(11).FontFeatures("tnum").TextColor(p.textDim)
+					editorSectionCard(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Text(func() string { return a.catalogTracked().InsightsSubscriptionsTitle() }).
+								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+							ui.Text(func() string { return fmt.Sprintf("%d", len(subsMemo.Get())) }).
+								Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						})
-						ui.Text(c, cat.InsightsSubscriptionsDesc()).FontSize(11).TextColor(p.textMuted)
+						ui.Text(func() string { return a.catalogTracked().InsightsSubscriptionsDesc() }).
+							Style(s.FontSize(11), s.TextColor(pal.textMuted))
 
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.TextInput(c.Key("input-add-sub"), &a.blockerSubscriptionInput).
-								Placeholder(cat.InsightsSubscriptionsPlaceholder()).
-								FontSize(12).Grow(1)
+						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+							subInp := ui.TextInput(a.sig.blockerSubscriptionInput).
+								Placeholder(func() string { return a.catalogTracked().InsightsSubscriptionsPlaceholder() }).
+								OnSubmit(submitSub)
+							subInp.Key("input-add-sub").
+								Style(s.FontSize(12), s.Grow(1)).
+								OnChange(func() { a.blockerSubscriptionInput = a.sig.blockerSubscriptionInput.Peek() })
 
-							if primaryPillButton(c.Key("btn-add-sub"), p, nil, cat.InsightsActionSubscribe(), p.accent, false).
-								Label("btn-add-sub").Height(30).Clicked() {
-								if s := strings.TrimSpace(a.blockerSubscriptionInput); s != "" {
-									a.addBlockerSubscription(s)
-									a.blockerSubscriptionInput = ""
-								}
-							}
+							primaryPillButton(nil, func() string { return a.catalogTracked().InsightsActionSubscribe() }, pal.accent, false).
+								Key("btn-add-sub").
+								Label("btn-add-sub").
+								Style(s.Height(30)).
+								OnClick(submitSub)
 						})
 
-						// Subscriptions list
-						for _, subURL := range a.state.BlockerSubscriptions {
-							s := subURL
-							ui.Row(c.Key("sub-item-"+s)).
-								AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-								Padding(6, 10, 6, 10).Radius(8).
-								Background(p.surface).Border(1, p.borderSubtle).
-								Children(func() {
-									ui.Text(c, s).Font("monospace").FontSize(11).TextColor(p.text).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-									btnDel := ui.ButtonBase(c.Key("btn-del-sub-"+s)).
-										Label("btn-del-sub-"+s).
-										Padding(2, 6, 2, 6).Radius(4).
-										Background(ui.Transparent)
-									if btnDel.Hovered() {
-										btnDel.Background(p.redBg)
-									}
-									btnDel.Children(func() {
-										ui.Text(c, cat.InsightsActionDelete()).FontSize(11).TextColor(p.redText)
+						ui.For(subsMemo, func(subURL string) string { return subURL }, func(subURL string) {
+							ui.Row().Key("sub-item-"+subURL).Style(
+								s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
+								s.Padding(6, 10, 6, 10), s.Radius(8),
+								s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+							).Children(func() {
+								ui.Text(subURL).Style(
+									s.Font("monospace"), s.FontSize(11), s.TextColor(pal.text),
+									s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0),
+								)
+								ui.ButtonBase().
+									Key("btn-del-sub-"+subURL).
+									Label("btn-del-sub-"+subURL).
+									Style(s.Padding(2, 6, 2, 6), s.Radius(4), s.Background(s.Transparent), s.Hover(s.Background(pal.redBg))).
+									OnClick(func() { a.removeBlockerSubscription(subURL) }).
+									Children(func() {
+										ui.Text(func() string { return a.catalogTracked().InsightsActionDelete() }).
+											Style(s.FontSize(11), s.TextColor(pal.redText))
 									})
-									if btnDel.Clicked() {
-										a.removeBlockerSubscription(s)
-									}
-								})
-						}
+							})
+						})
 					})
 				})
+			})
 		})
 	})
-}
-
-func ternaryColor(cond bool, a, b ui.Color) ui.Color {
-	if cond {
-		return a
-	}
-	return b
 }
 
 func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction string) {
@@ -887,7 +1160,7 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 			cidrsInput = ip.String() + "/128"
 		}
 	}
-	a.activeTab = TabRouting
+	a.setActiveTab(TabRouting)
 	a.ruleEditor = ruleEditorForm{
 		open:            true,
 		isNew:           true,
@@ -899,7 +1172,9 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 		domainsInput:    domainsInput,
 		cidrsInput:      cidrsInput,
 		tab:             1, // Custom domains/CIDRs tab
+		scroll:          ui.NewScrollState(),
 	}
+	a.syncRuleEditorSignals()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -907,112 +1182,140 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 
 const maxInsightsFailures = 5
 
-func (a *app) renderInsightsFailures(c *ui.Context, p palette) {
+func (a *app) renderInsightsFailures() {
 	if a.failureMonitor == nil {
 		return
 	}
-	failures := a.failureMonitor.ListUnresolved()
-	totalCount := len(failures)
-	if totalCount == 0 {
-		return
-	}
-	white := ui.RGB(255, 255, 255)
 
-	displayList := failures
-	if len(displayList) > maxInsightsFailures {
-		displayList = displayList[:maxInsightsFailures]
+	type failuresSnap struct {
+		total   int
+		display []telemetry.AggregatedFailure
+		byKey   map[string]telemetry.AggregatedFailure
 	}
+	failMemo := ui.NewMemoFunc(func() failuresSnap {
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.telemetryRev.Get()
+		list := a.failureMonitor.ListUnresolved()
+		total := len(list)
+		disp := list
+		if len(disp) > maxInsightsFailures {
+			disp = disp[:maxInsightsFailures]
+		}
+		byKey := make(map[string]telemetry.AggregatedFailure, len(disp))
+		for _, it := range disp {
+			byKey[it.Target] = it
+		}
+		return failuresSnap{total: total, display: disp, byKey: byKey}
+	}, nil)
 
-	ui.Column(c.Key("insights-failures-card")).
-		Padding(12, 14, 12, 14).Radius(10).
-		Background(p.card).Border(1, p.borderSubtle).Gap(8).
-		Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					statusDot(c, p.red)
-					ui.Text(c, "异常连接与分流诊断").FontSize(12).FontWeight(600).TextColor(p.text)
-					ui.Text(c, fmt.Sprintf("共 %d 项异常", totalCount)).FontSize(11).FontFeatures("tnum").TextColor(p.redText)
+	displayMemo := ui.NewMemoFunc(func() []telemetry.AggregatedFailure {
+		return failMemo.Get().display
+	}, nil)
+
+	white := s.RGB(255, 255, 255)
+
+	ui.Show(func() bool { return failMemo.Get().total > 0 }, func() {
+		ui.Column().Key("insights-failures-card").Style(
+			s.Padding(12, 14, 12, 14), s.Radius(10),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle), s.Gap(8),
+		).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					statusDot(pal.red)
+					ui.Text("异常连接与分流诊断").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+					ui.Text(func() string { return fmt.Sprintf("共 %d 项异常", failMemo.Get().total) }).
+						Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.redText))
 				})
 
-				btnResolveAll := ui.ButtonBase(c.Key("btn-resolve-all-failures")).
+				ui.ButtonBase().
+					Key("btn-resolve-all-failures").
 					Label("btn-resolve-all-failures").
-					Padding(3, 8, 3, 8).Radius(5).
-					Background(ui.Transparent)
-				if btnResolveAll.Hovered() {
-					btnResolveAll.Background(p.elevated)
-				}
-				btnResolveAll.Children(func() {
-					ui.Text(c, "全部忽略").FontSize(11).TextColor(p.textMuted)
-				})
-				if btnResolveAll.Clicked() {
-					a.failureMonitor.ResolveAll()
-					if a.win != nil {
-						a.win.Invalidate()
-					}
-				}
+					Style(s.Padding(3, 8, 3, 8), s.Radius(5), s.Background(s.Transparent), s.Hover(s.Background(pal.elevated))).
+					OnClick(func() {
+						a.failureMonitor.ResolveAll()
+						bumpRev(a.sig.insightsRev)
+						if a.win != nil {
+							a.win.Invalidate()
+						}
+					}).
+					Children(func() {
+						ui.Text("全部忽略").Style(s.FontSize(11), s.TextColor(pal.textMuted))
+					})
 			})
 
-			for idx, f := range displayList {
-				item := f
-				itemKey := fmt.Sprintf("%s-%d", item.Target, idx)
-				ui.Row(c.Key("failure-item-" + itemKey)).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-					Padding(8, 10, 8, 10).Radius(8).
-					Background(p.surface).Border(1, p.borderSubtle).
-					Children(func() {
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-								ui.Text(c, item.Target).Font("monospace").FontSize(11).FontWeight(600).TextColor(p.text)
-								drawerInlineNeutralChip(c, p, string(item.Category))
-								ui.Text(c, fmt.Sprintf("失败 %d 次", item.FailCount)).FontSize(10).FontFeatures("tnum").TextColor(p.textDim)
-							})
-							if item.LastError != "" {
-								ui.Text(c, item.LastError).FontSize(10).TextColor(p.textDim).SingleLine().Ellipsis("…")
-							}
+			ui.For(displayMemo, func(f telemetry.AggregatedFailure) string { return f.Target }, func(f telemetry.AggregatedFailure) {
+				target := f.Target
+				recFn := func() telemetry.AggregatedFailure {
+					if cur, ok := failMemo.Get().byKey[target]; ok {
+						return cur
+					}
+					return f
+				}
+				ui.Row().Key("failure-item-"+target).Style(
+					s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
+					s.Padding(8, 10, 8, 10), s.Radius(8),
+					s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+				).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Text(target).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.text))
+							drawerInlineNeutralChip(func() string { return string(recFn().Category) })
+							ui.Text(func() string { return fmt.Sprintf("失败 %d 次", recFn().FailCount) }).
+								Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						})
+						ui.Show(func() bool { return recFn().LastError != "" }, func() {
+							ui.Text(func() string { return recFn().LastError }).
+								Style(s.FontSize(10), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
+						})
+					})
 
-						ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-							btnFix := ui.ButtonBase(c.Key("btn-fix-" + itemKey)).
-								Label("btn-fix-" + item.Target).
-								Padding(4, 8, 4, 8).Radius(5).
-								Background(p.accent)
-							if btnFix.Hovered() {
-								btnFix.Background(p.accent.Alpha(0.88))
-							}
-							btnFix.Children(func() {
-								ui.Text(c, "快速分流").FontSize(11).FontWeight(600).TextColor(white)
+					ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+						ui.ButtonBase().
+							Key("btn-fix-"+target).
+							Label("btn-fix-"+target).
+							Style(s.Padding(4, 8, 4, 8), s.Radius(5), s.Background(pal.accent), s.Hover(s.Background(pal.accent.Alpha(0.88)))).
+							OnClick(func() {
+								cur := f
+								if m, ok := failMemo.Peek().byKey[target]; ok {
+									cur = m
+								}
+								a.openCreateRuleDialogWithTarget(cur.Target, cur.RecommendedAction)
+							}).
+							Children(func() {
+								ui.Text("快速分流").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(white))
 							})
-							if btnFix.Clicked() {
-								a.openCreateRuleDialogWithTarget(item.Target, item.RecommendedAction)
-							}
 
-							btnResolve := ui.ButtonBase(c.Key("btn-resolve-" + itemKey)).
-								Label("btn-resolve-" + item.Target).
-								Padding(4, 8, 4, 8).Radius(5).
-								Background(ui.Transparent)
-							if btnResolve.Hovered() {
-								btnResolve.Background(p.elevated)
-							}
-							btnResolve.Children(func() {
-								ui.Text(c, "忽略").FontSize(11).TextColor(p.textMuted)
-							})
-							if btnResolve.Clicked() {
-								a.failureMonitor.Resolve(item.Target)
+						ui.ButtonBase().
+							Key("btn-resolve-"+target).
+							Label("btn-resolve-"+target).
+							Style(s.Padding(4, 8, 4, 8), s.Radius(5), s.Background(s.Transparent), s.Hover(s.Background(pal.elevated))).
+							OnClick(func() {
+								a.failureMonitor.Resolve(target)
+								bumpRev(a.sig.insightsRev)
 								if a.win != nil {
 									a.win.Invalidate()
 								}
-							}
-						})
+							}).
+							Children(func() {
+								ui.Text("忽略").Style(s.FontSize(11), s.TextColor(pal.textMuted))
+							})
 					})
-			}
-
-			if totalCount > len(displayList) {
-				ui.Row(c).Justify(ui.Center).PaddingY(2).Children(func() {
-					ui.Text(c, fmt.Sprintf("已显示前 %d 项，还有 %d 项异常", len(displayList), totalCount-len(displayList))).
-						FontSize(10).FontFeatures("tnum").TextColor(p.textDim)
 				})
-			}
+			})
+
+			ui.Show(func() bool {
+				st := failMemo.Get()
+				return st.total > len(st.display)
+			}, func() {
+				ui.Row().Style(s.Justify(s.Center), s.PaddingY(2)).Children(func() {
+					ui.Text(func() string {
+						st := failMemo.Get()
+						return fmt.Sprintf("已显示前 %d 项，还有 %d 项异常", len(st.display), st.total-len(st.display))
+					}).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
+				})
+			})
 		})
+	})
 }
 
 func formatQueryDuration(d time.Duration) string {
@@ -1032,15 +1335,15 @@ func formatQueryDuration(d time.Duration) string {
 	return fmt.Sprintf("%.2fs", d.Seconds())
 }
 
-func queryDurationColor(d time.Duration, p palette) ui.Color {
+func queryDurationColor(d time.Duration) s.Color {
 	if d <= 0 {
-		return p.textDim
+		return pal.textDim
 	}
 	if d < 200*time.Millisecond {
-		return p.greenText
+		return pal.greenText
 	}
 	if d < 800*time.Millisecond {
-		return p.amberText
+		return pal.amberText
 	}
-	return p.redText
+	return pal.redText
 }

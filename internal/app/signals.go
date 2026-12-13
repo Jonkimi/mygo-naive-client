@@ -218,6 +218,28 @@ type uiSignals struct {
 	importDlgErr      *ui.Signal[string]
 	deleteDlgOpen     *ui.Signal[bool]
 	deleteDlgRev      *ui.Signal[uint64]
+
+	// Insights page UI state
+	insightsRev              *ui.Signal[uint64]
+	insightsSubTab           *ui.Signal[int]
+	insightsFilter           *ui.Signal[string]
+	insightsSearch           *ui.Signal[string]
+	insightsShowManageRules  *ui.Signal[bool]
+	blockerEnabled           *ui.Signal[bool]
+	blockerBlockAds          *ui.Signal[bool]
+	blockerAllowlistInput    *ui.Signal[string]
+	blockerDenylistInput     *ui.Signal[string]
+	blockerSubscriptionInput *ui.Signal[string]
+	insightsTrafficRange     *ui.Signal[int]
+	insightsTrafficDim       *ui.Signal[int]
+	insightsTrafficSearch    *ui.Signal[string]
+	insightsTrafficSortCol   *ui.Signal[int]
+	insightsTrafficSortAsc   *ui.Signal[bool]
+	insightsConnsPaused      *ui.Signal[bool]
+	insightsConnsNetFilter   *ui.Signal[int]
+	insightsConnsSearch      *ui.Signal[string]
+	insightsConnsSortCol     *ui.Signal[int]
+	insightsConnsSortAsc     *ui.Signal[bool]
 }
 
 func (a *app) initSignals() {
@@ -226,6 +248,18 @@ func (a *app) initSignals() {
 	}
 	if a.logDrawerScroll == nil {
 		a.logDrawerScroll = ui.NewScrollState()
+	}
+	if a.insightsRulesScroll == nil {
+		a.insightsRulesScroll = ui.NewScrollState()
+	}
+	if a.insightsTrafficScroll == nil {
+		a.insightsTrafficScroll = ui.NewScrollState()
+	}
+	if a.insightsConnsScroll == nil {
+		a.insightsConnsScroll = ui.NewScrollState()
+	}
+	if a.logsEngineLevel == "" {
+		a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
 	}
 	a.sig = uiSignals{
 		appearance:       ui.NewSignal(a.state.Appearance),
@@ -418,6 +452,27 @@ func (a *app) initSignals() {
 		importDlgErr:      ui.NewSignal(a.importDlg.errText),
 		deleteDlgOpen:     ui.NewSignal(a.deleteDlg.open),
 		deleteDlgRev:      ui.NewSignal[uint64](0),
+
+		insightsRev:              ui.NewSignal[uint64](0),
+		insightsSubTab:           ui.NewSignal(a.insightsSubTab),
+		insightsFilter:           ui.NewSignal(a.insightsFilter),
+		insightsSearch:           ui.NewSignal(a.insightsSearch),
+		insightsShowManageRules:  ui.NewSignal(a.insightsShowManageRules),
+		blockerEnabled:           ui.NewSignal(a.state.BlockerEnabled),
+		blockerBlockAds:          ui.NewSignal(a.state.BlockerBlockAds),
+		blockerAllowlistInput:    ui.NewSignal(a.blockerAllowlistInput),
+		blockerDenylistInput:     ui.NewSignal(a.blockerDenylistInput),
+		blockerSubscriptionInput: ui.NewSignal(a.blockerSubscriptionInput),
+		insightsTrafficRange:     ui.NewSignal(a.insightsTrafficRange),
+		insightsTrafficDim:       ui.NewSignal(a.insightsTrafficDim),
+		insightsTrafficSearch:    ui.NewSignal(a.insightsTrafficSearch),
+		insightsTrafficSortCol:   ui.NewSignal(a.insightsTrafficSortCol),
+		insightsTrafficSortAsc:   ui.NewSignal(a.insightsTrafficSortAsc),
+		insightsConnsPaused:      ui.NewSignal(a.insightsConnsPaused),
+		insightsConnsNetFilter:   ui.NewSignal(a.insightsConnsNetFilter),
+		insightsConnsSearch:      ui.NewSignal(a.insightsConnsSearch),
+		insightsConnsSortCol:     ui.NewSignal(a.insightsConnsSortCol),
+		insightsConnsSortAsc:     ui.NewSignal(a.insightsConnsSortAsc),
 	}
 }
 
@@ -507,6 +562,36 @@ func (a *app) setCloudflareSubTab(sub int) {
 	a.cloudflareSubTab = sub
 	if a.sig.cloudflareSubTab != nil {
 		a.sig.cloudflareSubTab.Set(sub)
+	}
+}
+
+func (a *app) setInsightsSubTab(sub int) {
+	if sub < 0 || sub > 2 {
+		sub = 0
+	}
+	a.insightsSubTab = sub
+	if sub != 0 {
+		a.insightsShowManageRules = false
+		if a.sig.insightsShowManageRules != nil {
+			a.sig.insightsShowManageRules.Set(false)
+		}
+	}
+	if sub != 2 && a.insightsConnsPaused {
+		a.insightsConnsPaused = false
+		a.insightsConnsFrozen = nil
+		if a.sig.insightsConnsPaused != nil {
+			a.sig.insightsConnsPaused.Set(false)
+		}
+	}
+	if a.sig.insightsSubTab != nil {
+		a.sig.insightsSubTab.Set(sub)
+	}
+}
+
+func (a *app) setInsightsShowManageRules(open bool) {
+	a.insightsShowManageRules = open
+	if a.sig.insightsShowManageRules != nil {
+		a.sig.insightsShowManageRules.Set(open)
 	}
 }
 
@@ -639,10 +724,17 @@ func (a *app) syncRoutingSignals() {
 	a.syncSettingsStateSignals()
 	a.syncTailnetStateSignals()
 	a.syncCloudflareStateSignals()
+	if a.sig.blockerEnabled != nil {
+		a.sig.blockerEnabled.Set(a.state.BlockerEnabled)
+	}
+	if a.sig.blockerBlockAds != nil {
+		a.sig.blockerBlockAds.Set(a.state.BlockerBlockAds)
+	}
 	bumpRev(a.sig.gatewayStatusRev)
 	bumpRev(a.sig.tailnetRev)
 	bumpRev(a.sig.settingsRev)
 	bumpRev(a.sig.cloudflareRev)
+	bumpRev(a.sig.insightsRev)
 }
 
 func (a *app) syncTailnetStateSignals() {
@@ -662,7 +754,8 @@ func (a *app) syncSettingsStateSignals() {
 	if a.sig.settingsRev == nil {
 		return
 	}
-	a.sig.logsEngineLevel.Set(normalizeLogLevel(a.state.LogLevel))
+	a.logsEngineLevel = normalizeLogLevel(a.state.LogLevel)
+	a.sig.logsEngineLevel.Set(a.logsEngineLevel)
 	a.sig.openAtLogin.Set(a.openAtLogin)
 	a.sig.gatewayEnabled.Set(a.state.GatewayEnabled)
 	if a.gatewayPortInput != "" {

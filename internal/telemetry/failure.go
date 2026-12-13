@@ -4,6 +4,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,11 +45,34 @@ type AggregatedFailure struct {
 
 // FailureMonitor manages a bounded memory ring buffer of aggregated failures with one-click conversion support.
 type FailureMonitor struct {
-	mu          sync.RWMutex
-	capacity    int
-	order       []string // keys in insertion order (FIFO ring buffer)
-	items       map[string]*AggregatedFailure
-	unresolved  int
+	mu         sync.RWMutex
+	capacity   int
+	order      []string // keys in insertion order (FIFO ring buffer)
+	items      map[string]*AggregatedFailure
+	unresolved int
+	onChange   atomic.Pointer[func()]
+}
+
+// SetOnChange registers a callback invoked whenever failure records are added, resolved, or cleared.
+// It may run on any goroutine.
+func (fm *FailureMonitor) SetOnChange(fn func()) {
+	if fm == nil {
+		return
+	}
+	if fn == nil {
+		fm.onChange.Store(nil)
+		return
+	}
+	fm.onChange.Store(&fn)
+}
+
+func (fm *FailureMonitor) notifyChange() {
+	if fm == nil {
+		return
+	}
+	if fn := fm.onChange.Load(); fn != nil && *fn != nil {
+		(*fn)()
+	}
 }
 
 // NewFailureMonitor creates a monitor with the specified maximum capacity.
@@ -77,12 +101,19 @@ func (fm *FailureMonitor) Record(event FailureEvent) {
 	if fm == nil {
 		return
 	}
+	if !fm.recordLocked(event) {
+		return
+	}
+	fm.notifyChange()
+}
+
+func (fm *FailureMonitor) recordLocked(event FailureEvent) bool {
 	fm.mu.Lock()
 	defer fm.mu.Unlock()
 
 	target := cleanTarget(event.Target)
 	if target == "" {
-		return
+		return false
 	}
 
 	action := strings.TrimSpace(event.OriginalAction)
@@ -105,7 +136,7 @@ func (fm *FailureMonitor) Record(event FailureEvent) {
 			existing.Resolved = false
 			fm.unresolved++
 		}
-		return
+		return true
 	}
 
 	// Evict oldest item if capacity is reached
@@ -144,6 +175,7 @@ func (fm *FailureMonitor) Record(event FailureEvent) {
 	fm.items[key] = item
 	fm.order = append(fm.order, key)
 	fm.unresolved++
+	return true
 }
 
 // List returns a snapshot of all failures, sorted from newest to oldest.
@@ -187,25 +219,35 @@ func (fm *FailureMonitor) Resolve(target string) {
 	if fm == nil {
 		return
 	}
+	if !fm.resolveLocked(target) {
+		return
+	}
+	fm.notifyChange()
+}
+
+func (fm *FailureMonitor) resolveLocked(target string) bool {
 	fm.mu.Lock()
 	defer fm.mu.Unlock()
 
 	clean := cleanTarget(target)
 	if clean == "" {
-		return
+		return false
 	}
 
+	changed := false
 	for _, item := range fm.items {
 		if !item.Resolved {
 			if item.Target == clean || clean == item.RootDomain {
 				item.Resolved = true
 				fm.unresolved--
+				changed = true
 			}
 		}
 	}
 	if fm.unresolved < 0 {
 		fm.unresolved = 0
 	}
+	return changed
 }
 
 // ResolveAll marks all failure entries as resolved.
@@ -214,12 +256,12 @@ func (fm *FailureMonitor) ResolveAll() {
 		return
 	}
 	fm.mu.Lock()
-	defer fm.mu.Unlock()
-
 	for _, item := range fm.items {
 		item.Resolved = true
 	}
 	fm.unresolved = 0
+	fm.mu.Unlock()
+	fm.notifyChange()
 }
 
 // UnresolvedCount returns the count of unresolved unique failures.
@@ -241,10 +283,11 @@ func (fm *FailureMonitor) Clear() {
 		return
 	}
 	fm.mu.Lock()
-	defer fm.mu.Unlock()
 	fm.order = fm.order[:0]
 	fm.items = make(map[string]*AggregatedFailure, fm.capacity)
 	fm.unresolved = 0
+	fm.mu.Unlock()
+	fm.notifyChange()
 }
 
 // IsIPv6UnsupportedError reports whether err indicates an IPv6 routing/family failure

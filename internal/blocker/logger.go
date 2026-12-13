@@ -123,6 +123,14 @@ func (l *QueryLogger) RecordAtWithChain(domain string, source QuerySource, verdi
 // RecordAtWithChainAndDuration records a query event with routing chain and duration at a specific timestamp.
 // It returns the assigned entry ID, or 0 if suppressed by deduplication.
 func (l *QueryLogger) RecordAtWithChainAndDuration(domain string, source QuerySource, verdict Verdict, rule string, chain string, d time.Duration, ts time.Time) int64 {
+	id := l.recordAtWithChainAndDurationLocked(domain, source, verdict, rule, chain, d, ts)
+	if id > 0 {
+		l.notifyUpdated()
+	}
+	return id
+}
+
+func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source QuerySource, verdict Verdict, rule string, chain string, d time.Duration, ts time.Time) int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -550,6 +558,14 @@ func (l *QueryLogger) findEntryByIDLocked(id int64) *QueryLogEntry {
 
 // SetNetworkByLogID records the transport ("tcp"/"udp") of the entry with the given ID.
 func (l *QueryLogger) SetNetworkByLogID(id int64, network string) bool {
+	ok := l.setNetworkByLogIDLocked(id, network)
+	if ok {
+		l.notifyUpdated()
+	}
+	return ok
+}
+
+func (l *QueryLogger) setNetworkByLogIDLocked(id int64, network string) bool {
 	if l == nil || id <= 0 || network == "" {
 		return false
 	}
@@ -564,6 +580,14 @@ func (l *QueryLogger) SetNetworkByLogID(id int64, network string) bool {
 
 // SetProcessByLogID records the normalized process name and executable path of the entry with the given ID.
 func (l *QueryLogger) SetProcessByLogID(id int64, process, processPath string) bool {
+	ok := l.setProcessByLogIDLocked(id, process, processPath)
+	if ok {
+		l.notifyUpdated()
+	}
+	return ok
+}
+
+func (l *QueryLogger) setProcessByLogIDLocked(id int64, process, processPath string) bool {
 	if l == nil || id <= 0 || (process == "" && processPath == "") {
 		return false
 	}

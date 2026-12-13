@@ -1,5 +1,3 @@
-//go:build mygo_v0_legacy
-
 package app
 
 import (
@@ -7,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,8 +29,12 @@ type trafficTableRow struct {
 }
 
 func (a *app) insightsTrafficRangeSpec() (days int, label string) {
-	cat := a.catalog()
-	switch a.insightsTrafficRange {
+	cat := a.catalogTracked()
+	r := a.insightsTrafficRange
+	if a.sig.insightsTrafficRange != nil {
+		r = a.sig.insightsTrafficRange.Get()
+	}
+	switch r {
 	case 1:
 		return 7, cat.DashboardAppsRange7dLong()
 	case 2:
@@ -172,318 +175,463 @@ func (a *app) toggleTrafficSort(col int) {
 		a.insightsTrafficSortCol = col
 		a.insightsTrafficSortAsc = col == trafficSortName
 	}
-	a.insightsTrafficScroll.Y = 0
+	if a.sig.insightsTrafficSortCol != nil {
+		a.sig.insightsTrafficSortCol.Set(a.insightsTrafficSortCol)
+	}
+	if a.sig.insightsTrafficSortAsc != nil {
+		a.sig.insightsTrafficSortAsc.Set(a.insightsTrafficSortAsc)
+	}
+	if a.insightsTrafficScroll != nil {
+		a.insightsTrafficScroll.ScrollTo(0, 0)
+	}
 }
 
-func (a *app) renderInsightsTrafficView(c *ui.Context, p palette, rangeDays int) {
-	cat := a.catalog()
-	if a.insightsTrafficDim < 0 || a.insightsTrafficDim > 1 {
-		a.insightsTrafficDim = 0
+type indexedTrafficRow struct {
+	idx int
+	row trafficTableRow
+}
+
+type trafficViewSnap struct {
+	dim         int
+	allCount    int
+	rows        []trafficTableRow
+	byKey       map[string]indexedTrafficRow
+	totalDL     uint64
+	totalUL     uint64
+	grandTotal  uint64
+	maxRowTotal uint64
+}
+
+func (a *app) renderInsightsTrafficView() {
+	if a.insightsTrafficScroll == nil {
+		a.insightsTrafficScroll = ui.NewScrollState()
 	}
 
-	allRows, totalDL, totalUL := a.buildInsightsTrafficRows(rangeDays, a.insightsTrafficDim)
-	rows := filterAndSortTrafficRows(allRows, a.insightsTrafficSearch, a.insightsTrafficSortCol, a.insightsTrafficSortAsc)
-	grandTotal := totalDL + totalUL
+	ui.Watch(a.sig.insightsTrafficSearch.Get, func(q, _ string) {
+		a.insightsTrafficSearch = q
+	})
 
-	var maxRowTotal uint64 = 1
-	for _, r := range rows {
-		if r.Total > maxRowTotal {
-			maxRowTotal = r.Total
+	viewMemo := ui.NewMemoFunc(func() trafficViewSnap {
+		_ = a.sig.telemetryRev.Get()
+		_ = a.sig.insightsRev.Get()
+		_ = a.sig.routingRules.Get()
+		rangeDays, _ := a.insightsTrafficRangeSpec()
+		dim := a.sig.insightsTrafficDim.Get()
+		if dim < 0 || dim > 1 {
+			dim = 0
 		}
-	}
+		search := a.sig.insightsTrafficSearch.Get()
+		sortCol := a.sig.insightsTrafficSortCol.Get()
+		sortAsc := a.sig.insightsTrafficSortAsc.Get()
 
-	ui.Column(c.Key("insights-traffic-body")).
-		Grow(1).Fill().MinHeight(0).
-		Padding(14, 18, 18, 18).Gap(12).
-		Children(func() {
-			// 1. KPI Summary Strip
-			countTitle := cat.InsightsTrafficKpiApps()
-			if a.insightsTrafficDim == 1 {
-				countTitle = cat.InsightsTrafficKpiDomains()
+		allRows, totalDL, totalUL := a.buildInsightsTrafficRows(rangeDays, dim)
+		rows := filterAndSortTrafficRows(allRows, search, sortCol, sortAsc)
+		var maxRow uint64 = 1
+		byKey := make(map[string]indexedTrafficRow, len(rows))
+		for i, r := range rows {
+			if r.Total > maxRow {
+				maxRow = r.Total
 			}
-			ui.Row(c.Key("insights-traffic-kpi-row")).Gap(10).Shrink(0).Children(func() {
-				a.renderKPICard(c, p, cat.InsightsTrafficKpiTotal(), formatBytesCompact(grandTotal), nil)
-				a.renderKPICard(c, p, cat.InsightsTrafficKpiDownload(), formatBytesCompact(totalDL), &p.accent)
-				a.renderKPICard(c, p, cat.InsightsTrafficKpiUpload(), formatBytesCompact(totalUL), &p.green)
-				a.renderKPICard(c, p, countTitle, fmt.Sprintf("%d", len(allRows)), nil)
+			byKey[r.Key] = indexedTrafficRow{idx: i, row: r}
+		}
+		return trafficViewSnap{
+			dim:         dim,
+			allCount:    len(allRows),
+			rows:        rows,
+			byKey:       byKey,
+			totalDL:     totalDL,
+			totalUL:     totalUL,
+			grandTotal:  totalDL + totalUL,
+			maxRowTotal: maxRow,
+		}
+	}, nil)
+
+	rowsMemo := ui.NewMemoFunc(func() []trafficTableRow {
+		return viewMemo.Get().rows
+	}, nil)
+
+	isDomainFn := func() bool { return viewMemo.Get().dim == 1 }
+
+	ui.Column().Key("insights-traffic-body").Style(
+		s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0),
+		s.Padding(14, 18, 18, 18), s.Gap(12),
+	).Children(func() {
+		// 1. KPI Summary Strip
+		ui.Row().Key("insights-traffic-kpi-row").Style(s.Gap(10), s.NoShrink(true)).Children(func() {
+			a.renderKPICardReactive(
+				func() string { return a.catalogTracked().InsightsTrafficKpiTotal() },
+				func() string { return formatBytesCompact(viewMemo.Get().grandTotal) },
+				nil,
+			)
+			a.renderKPICardReactive(
+				func() string { return a.catalogTracked().InsightsTrafficKpiDownload() },
+				func() string { return formatBytesCompact(viewMemo.Get().totalDL) },
+				&pal.accent,
+			)
+			a.renderKPICardReactive(
+				func() string { return a.catalogTracked().InsightsTrafficKpiUpload() },
+				func() string { return formatBytesCompact(viewMemo.Get().totalUL) },
+				&pal.green,
+			)
+			a.renderKPICardReactive(
+				func() string {
+					cat := a.catalogTracked()
+					if isDomainFn() {
+						return cat.InsightsTrafficKpiDomains()
+					}
+					return cat.InsightsTrafficKpiApps()
+				},
+				func() string { return fmt.Sprintf("%d", viewMemo.Get().allCount) },
+				nil,
+			)
+		})
+
+		// 2. Main Ranked Traffic Table Card
+		ui.Column().Key("insights-traffic-table-card").Style(
+			s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+			s.Padding(14, 16, 14, 16), s.Radius(dsRadiusLG),
+			s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.cardBorder), s.Shadow(pal.cardShadow()),
+			s.Gap(10),
+		).Children(func() {
+			// Toolbar: Dimension Switcher + Count | Search Field
+			ui.Row().Key("insights-traffic-toolbar").Style(
+				s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true), s.NoShrink(true),
+			).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+					dimOpts := []segmentedOption{
+						{LabelFn: func() string { return a.catalogTracked().InsightsTrafficDimApps() }, A11yLabel: "insights-traffic-dim-apps"},
+						{LabelFn: func() string { return a.catalogTracked().InsightsTrafficDimDomains() }, A11yLabel: "insights-traffic-dim-domains"},
+					}
+					compactSegmentedOptions(a.sig.insightsTrafficDim, dimOpts, func() {
+						a.insightsTrafficDim = a.sig.insightsTrafficDim.Peek()
+						if a.insightsTrafficScroll != nil {
+							a.insightsTrafficScroll.ScrollTo(0, 0)
+						}
+					}).Key("insights-traffic-dim-ctrl")
+
+					ui.Text(func() string {
+						st := viewMemo.Get()
+						cat := a.catalogTracked()
+						if strings.TrimSpace(a.sig.insightsTrafficSearch.Get()) != "" {
+							return cat.InsightsTrafficFilteredCount(len(st.rows), st.allCount)
+						}
+						return cat.InsightsTrafficCount(st.allCount)
+					}).Style(s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
+				})
+
+				ui.SearchField(a.sig.insightsTrafficSearch).
+					Placeholder(func() string {
+						cat := a.catalogTracked()
+						if isDomainFn() {
+							return cat.InsightsTrafficSearchDomainsPlaceholder()
+						}
+						return cat.InsightsTrafficSearchAppsPlaceholder()
+					}).
+					Key("input-search-insights-traffic").
+					Label("input-search-insights-traffic").
+					Style(s.Width(228), s.Height(28), s.Radius(dsRadiusSM), s.FontSize(dsFontCaption), s.Background(pal.surface))
 			})
 
-			// 2. Main Ranked Traffic Table Card
-			ui.Column(c.Key("insights-traffic-table-card")).
-				Grow(1).FillWidth().MinHeight(0).
-				Padding(14, 16, 14, 16).Radius(dsRadiusLG).
-				Background(p.card).Border(1, p.cardBorder()).Shadow(p.cardShadow()).
-				Gap(10).
-				Children(func() {
-					// Toolbar: Dimension Switcher + Count | Search Field
-					ui.Row(c.Key("insights-traffic-toolbar")).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Shrink(0).
-						Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(10).Shrink(0).Children(func() {
-								dimOpts := []segmentedOption{
-									{Label: cat.InsightsTrafficDimApps(), A11yLabel: "insights-traffic-dim-apps"},
-									{Label: cat.InsightsTrafficDimDomains(), A11yLabel: "insights-traffic-dim-domains"},
-								}
-								if compactSegmentedOptions(c.Key("insights-traffic-dim-ctrl"), p, &a.insightsTrafficDim, dimOpts) {
-									a.insightsTrafficScroll.Y = 0
-								}
+			// Table Column Header (pinned above scroll viewport)
+			ui.Row().Key("insights-traffic-thead").Style(
+				s.Width(s.Fill), s.Padding(5, 8, 5, 8), s.Radius(dsRadiusSM),
+				s.Background(pal.surface), s.Align(s.Center), s.Gap(8), s.NoShrink(true),
+			).Children(func() {
+				ui.Text("#").Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(22), s.TextAlign(s.End), s.NoWrap(true))
 
-								countText := cat.InsightsTrafficCount(len(allRows))
-								if strings.TrimSpace(a.insightsTrafficSearch) != "" {
-									countText = cat.InsightsTrafficFilteredCount(len(rows), len(allRows))
-								}
-								ui.Text(c, countText).FontSize(dsFontCaption).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
-							})
-
-							searchPlaceholder := cat.InsightsTrafficSearchAppsPlaceholder()
-							if a.insightsTrafficDim == 1 {
-								searchPlaceholder = cat.InsightsTrafficSearchDomainsPlaceholder()
-							}
-							ui.SearchField(c.Key("input-search-insights-traffic"), &a.insightsTrafficSearch).
-								Placeholder(searchPlaceholder).
-								Label("input-search-insights-traffic").
-								Width(228).Height(28).Radius(dsRadiusSM).FontSize(dsFontCaption).
-								Background(p.surface)
-						})
-
-					// Table Column Header (pinned above scroll viewport)
-					isDomain := a.insightsTrafficDim == 1
-					nameTitle := cat.InsightsTrafficColApp()
-					if isDomain {
-						nameTitle = cat.InsightsTrafficColDomain()
-					}
-					ui.Row(c.Key("insights-traffic-thead")).
-						FillWidth().Padding(5, 8, 5, 8).Radius(dsRadiusSM).
-						Background(p.surface).AlignItems(ui.Center).Gap(8).Shrink(0).
-						Children(func() {
-							ui.Text(c, "#").FontSize(dsFontMicro).FontWeight(600).TextColor(p.textDim).Width(22).TextAlign(ui.End).NoWrap()
-
-							ui.Row(c).Grow(1).Shrink(1).MinWidth(100).AlignItems(ui.Center).Children(func() {
-								a.renderTrafficSortHeader(c, p, "btn-traffic-sort-name", nameTitle, trafficSortName, false)
-							})
-
-							ui.Text(c, cat.InsightsTrafficColLane()).FontSize(dsFontMicro).FontWeight(600).TextColor(p.textDim).Width(88).NoWrap()
-							ui.Text(c, cat.InsightsTrafficColShare()).FontSize(dsFontMicro).FontWeight(600).TextColor(p.textDim).Width(84).NoWrap()
-
-							ui.Row(c).Width(66).Shrink(0).Justify(ui.End).Children(func() {
-								a.renderTrafficSortHeader(c, p, "btn-traffic-sort-dl", cat.InsightsTrafficColDownload(), trafficSortDownload, true)
-							})
-							ui.Row(c).Width(66).Shrink(0).Justify(ui.End).Children(func() {
-								a.renderTrafficSortHeader(c, p, "btn-traffic-sort-ul", cat.InsightsTrafficColUpload(), trafficSortUpload, true)
-							})
-							ui.Row(c).Width(72).Shrink(0).Justify(ui.End).Children(func() {
-								a.renderTrafficSortHeader(c, p, "btn-traffic-sort-total", cat.InsightsTrafficColTotal(), trafficSortTotal, true)
-							})
-
-							if isDomain {
-								ui.Text(c, cat.InsightsTrafficColAction()).FontSize(dsFontMicro).FontWeight(600).TextColor(p.textDim).Width(66).TextAlign(ui.End).NoWrap()
-							}
-						})
-
-					// Empty / Search-Empty States
-					if len(allRows) == 0 {
-						emptyText := cat.InsightsTrafficEmptyApps()
-						if isDomain {
-							emptyText = cat.InsightsTrafficEmptyDomains()
+				ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(100), s.Align(s.Center)).Children(func() {
+					a.renderTrafficSortHeader("btn-traffic-sort-name", func() string {
+						cat := a.catalogTracked()
+						if isDomainFn() {
+							return cat.InsightsTrafficColDomain()
 						}
-						ui.Column(c).Grow(1).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(36, 16, 36, 16).Children(func() {
-							ui.Text(c, emptyText).FontSize(dsFontBody).TextColor(p.textDim)
-						})
-						return
-					}
-					if len(rows) == 0 {
-						ui.Column(c).Grow(1).Fill().AlignItems(ui.Center).Justify(ui.Center).Gap(8).Padding(36, 16, 36, 16).Children(func() {
-							ui.Text(c, cat.InsightsTrafficSearchEmpty()).FontSize(dsFontBody).TextColor(p.textDim)
-							btnClear := dashboardLinkButton(c.Key("btn-traffic-clear-search"), p, "btn-traffic-clear-search", cat.InsightsTrafficClearSearch())
-							if btnClear.Clicked() {
-								a.insightsTrafficSearch = ""
-							}
-						})
-						return
-					}
+						return cat.InsightsTrafficColApp()
+					}, trafficSortName, false)
+				})
 
-					// Scrollable Rows
-					ui.Scroll(c.Key("insights-traffic-scroll")).
-						TrackScroll(&a.insightsTrafficScroll).
-						Grow(1).Fill().MinHeight(0).
-						Children(func() {
-							ui.Column(c).FillWidth().Children(func() {
-								for idx, row := range rows {
-									a.renderInsightsTrafficRow(c, p, idx, len(rows), row, maxRowTotal, grandTotal)
-								}
-							})
+				ui.Text(func() string { return a.catalogTracked().InsightsTrafficColLane() }).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(88), s.NoWrap(true))
+				ui.Text(func() string { return a.catalogTracked().InsightsTrafficColShare() }).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(84), s.NoWrap(true))
+
+				ui.Row().Style(s.Width(66), s.NoShrink(true), s.Justify(s.End)).Children(func() {
+					a.renderTrafficSortHeader("btn-traffic-sort-dl", func() string { return a.catalogTracked().InsightsTrafficColDownload() }, trafficSortDownload, true)
+				})
+				ui.Row().Style(s.Width(66), s.NoShrink(true), s.Justify(s.End)).Children(func() {
+					a.renderTrafficSortHeader("btn-traffic-sort-ul", func() string { return a.catalogTracked().InsightsTrafficColUpload() }, trafficSortUpload, true)
+				})
+				ui.Row().Style(s.Width(72), s.NoShrink(true), s.Justify(s.End)).Children(func() {
+					a.renderTrafficSortHeader("btn-traffic-sort-total", func() string { return a.catalogTracked().InsightsTrafficColTotal() }, trafficSortTotal, true)
+				})
+
+				ui.Show(isDomainFn, func() {
+					ui.Text(func() string { return a.catalogTracked().InsightsTrafficColAction() }).Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.textDim), s.Width(66), s.TextAlign(s.End), s.NoWrap(true))
+				})
+			})
+
+			// Empty / Search-Empty States
+			ui.Show(func() bool { return viewMemo.Get().allCount == 0 }, func() {
+				ui.Column().Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(36, 16, 36, 16)).Children(func() {
+					ui.Text(func() string {
+						cat := a.catalogTracked()
+						if isDomainFn() {
+							return cat.InsightsTrafficEmptyDomains()
+						}
+						return cat.InsightsTrafficEmptyApps()
+					}).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
+				})
+			})
+
+			ui.Show(func() bool {
+				st := viewMemo.Get()
+				return st.allCount > 0 && len(st.rows) == 0
+			}, func() {
+				ui.Column().Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(36, 16, 36, 16)).Children(func() {
+					ui.Text(func() string { return a.catalogTracked().InsightsTrafficSearchEmpty() }).Style(s.FontSize(dsFontBody), s.TextColor(pal.textDim))
+					dashboardLinkButton("btn-traffic-clear-search", func() string { return a.catalogTracked().InsightsTrafficClearSearch() }).
+						Key("btn-traffic-clear-search").
+						OnClick(func() {
+							a.insightsTrafficSearch = ""
+							a.sig.insightsTrafficSearch.Set("")
 						})
 				})
+			})
+
+			// Scrollable Rows
+			ui.Show(func() bool { return len(viewMemo.Get().rows) > 0 }, func() {
+				ui.ScrollView().Key("insights-traffic-scroll").
+					TrackScroll(a.insightsTrafficScroll).
+					Style(s.Grow(1), s.Size(s.Fill, s.Fill), s.MinHeight(0)).
+					Children(func() {
+						ui.Column().Style(s.Width(s.Fill)).Children(func() {
+							ui.For(rowsMemo, func(row trafficTableRow) string {
+								if row.IsDomain {
+									return "dom:" + row.Key
+								}
+								return "app:" + row.Key
+							}, func(row trafficTableRow) {
+								a.renderInsightsTrafficRow(viewMemo, row)
+							})
+						})
+					})
+			})
+		})
+	})
+}
+
+func (a *app) renderTrafficSortHeader(key string, labelFn func() string, col int, alignEnd bool) {
+	txtStyle := s.Of(
+		s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.NoWrap(true),
+		s.TextColor(func() s.Color {
+			if a.sig.insightsTrafficSortCol.Get() == col {
+				return pal.text
+			}
+			return pal.textDim
+		}),
+	)
+	if alignEnd {
+		txtStyle = s.Of(txtStyle, s.TextAlign(s.End))
+	}
+
+	ui.ButtonBase().
+		Key(key).
+		Label(key).
+		Style(s.Padding(1, 4, 1, 4), s.Radius(dsRadiusXS), s.Background(s.Transparent), s.Hover(s.Background(pal.elevated))).
+		OnClick(func() { a.toggleTrafficSort(col) }).
+		Children(func() {
+			ui.Text(func() string {
+				lbl := labelFn()
+				if a.sig.insightsTrafficSortCol.Get() == col {
+					if a.sig.insightsTrafficSortAsc.Get() {
+						return lbl + " ▴"
+					}
+					return lbl + " ▾"
+				}
+				return lbl
+			}).Style(txtStyle)
 		})
 }
 
-func (a *app) renderTrafficSortHeader(c *ui.Context, p palette, key, label string, col int, alignEnd bool) {
-	active := a.insightsTrafficSortCol == col
-	text := label
-	fg := p.textDim
-	if active {
-		fg = p.text
-		if a.insightsTrafficSortAsc {
-			text = label + " ▴"
+func (a *app) renderInsightsTrafficRow(viewMemo *ui.Memo[trafficViewSnap], initialRow trafficTableRow) {
+	rowKey := "traffic-row-app-" + initialRow.Key
+	if initialRow.IsDomain {
+		rowKey = "traffic-row-dom-" + initialRow.Key
+	}
+	mapKey := initialRow.Key
+	isDomain := initialRow.IsDomain
+
+	rowMemo := ui.NewMemoFunc(func() (out struct {
+		idx         int
+		totalRows   int
+		row         trafficTableRow
+		maxRowTotal uint64
+		grandTotal  uint64
+	}) {
+		st := viewMemo.Get()
+		out.totalRows = len(st.rows)
+		out.maxRowTotal = st.maxRowTotal
+		out.grandTotal = st.grandTotal
+		if found, ok := st.byKey[mapKey]; ok {
+			out.idx = found.idx
+			out.row = found.row
 		} else {
-			text = label + " ▾"
+			out.row = initialRow
 		}
-	}
+		return out
+	}, nil)
 
-	btn := ui.ButtonBase(c.Key(key)).
-		Label(key).
-		Padding(1, 4, 1, 4).Radius(dsRadiusXS).
-		Background(ui.Transparent)
-	if btn.Hovered() {
-		btn.Background(p.elevated)
-	}
-	btn.Children(func() {
-		t := ui.Text(c, text).FontSize(dsFontMicro).FontWeight(600).TextColor(fg).NoWrap()
-		if alignEnd {
-			t.TextAlign(ui.End)
-		}
-	})
-	if btn.Clicked() {
-		a.toggleTrafficSort(col)
-	}
-}
-
-func (a *app) renderInsightsTrafficRow(
-	c *ui.Context,
-	p palette,
-	idx int,
-	totalRows int,
-	row trafficTableRow,
-	maxRowTotal uint64,
-	grandTotal uint64,
-) {
-	cat := a.catalog()
-	rowKey := "traffic-row-app-" + row.Key
-	if row.IsDomain {
-		rowKey = "traffic-row-dom-" + row.Key
-	}
-
-	dlRatio := float32(row.Download) / float32(maxRowTotal)
-	ulRatio := float32(row.Upload) / float32(maxRowTotal)
-	pctLabel := formatTrafficSharePct(row.Total, grandTotal)
-
-	el := ui.Row(c.Key(rowKey)).
-		FillWidth().Padding(8, 8, 8, 8).Gap(8).AlignItems(ui.Center).
-		Radius(dsRadiusXS)
-	if idx < totalRows-1 {
-		el.BorderWidth(0, 0, 1, 0).BorderColor(p.borderSubtle.Alpha(0.55))
-	}
-
-	el.Children(func() {
+	ui.Row().Key(rowKey).Style(
+		s.Width(s.Fill), s.Padding(8, 8, 8, 8), s.Gap(8), s.Align(s.Center), s.Radius(dsRadiusXS),
+		s.Dynamic(func() s.Attr {
+			st := rowMemo.Get()
+			if st.idx < st.totalRows-1 {
+				return s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.borderSubtle.Alpha(0.55)))
+			}
+			return s.BorderWidth(0)
+		}),
+	).Children(func() {
 		// Col 1: Rank
-		ui.Text(c, fmt.Sprintf("%d", idx+1)).
-			Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-			TextColor(p.textDim).Width(22).TextAlign(ui.End).NoWrap()
+		ui.Text(func() string { return fmt.Sprintf("%d", rowMemo.Get().idx+1) }).Style(
+			s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+			s.TextColor(pal.textDim), s.Width(22), s.TextAlign(s.End), s.NoWrap(true),
+		)
 
 		// Col 2: App or Domain identity
-		if row.IsDomain {
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(100).AlignItems(ui.Center).Tooltip(row.DisplayName).Children(func() {
-				ui.Text(c, row.DisplayName).Font("monospace").FontSize(dsFontBody).FontWeight(500).
-					TextColor(p.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		if isDomain {
+			ui.Row().Tooltip(initialRow.DisplayName).Style(s.Grow(1), s.Shrink(1), s.MinWidth(100), s.Align(s.Center)).Children(func() {
+				ui.Text(initialRow.DisplayName).Style(
+					s.Font("monospace"), s.FontSize(dsFontBody), s.FontWeight(s.Medium),
+					s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				)
 			})
 		} else {
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(100).AlignItems(ui.Center).Gap(8).Children(func() {
-				renderDashboardAppBadge(c, p, row.Key, row.DisplayName, 1.0)
-				ui.Text(c, row.DisplayName).FontSize(dsFontBody).FontWeight(600).
-					TextColor(p.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				if row.ActiveConns > 0 {
-					ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-						statusDot(c, p.green)
-						ui.Text(c, cat.InsightsTrafficActiveConns(int(row.ActiveConns))).
-							FontSize(dsFontMicro).FontFeatures("tnum").TextColor(p.textDim).NoWrap()
+			ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(100), s.Align(s.Center), s.Gap(8)).Children(func() {
+				renderDashboardAppBadge(initialRow.Key, initialRow.DisplayName, 1.0)
+				ui.Text(func() string { return rowMemo.Get().row.DisplayName }).Style(
+					s.FontSize(dsFontBody), s.FontWeight(s.Semibold),
+					s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				)
+				ui.Show(func() bool { return rowMemo.Get().row.ActiveConns > 0 }, func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+						statusDot(pal.green)
+						ui.Text(func() string {
+							return a.catalogTracked().InsightsTrafficActiveConns(int(rowMemo.Get().row.ActiveConns))
+						}).Style(s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 					})
-				}
+				})
 			})
 		}
 
 		// Col 3: Primary Lane badge
-		ui.Row(c).Width(88).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Padding(2, 6, 2, 6).Radius(dsRadiusXS).Background(p.elevated).
-				Tooltip(row.LaneLabel).
-				Children(func() {
-					ui.Text(c, row.LaneLabel).FontSize(dsFontMicro).TextColor(p.textMuted).
-						SingleLine().Ellipsis("…")
-				})
+		ui.Row().Style(s.Width(88), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			ui.Row().Tooltip(func() string { return rowMemo.Get().row.LaneLabel }).Style(
+				s.Padding(2, 6, 2, 6), s.Radius(dsRadiusXS), s.Background(pal.elevated),
+			).Children(func() {
+				ui.Text(func() string { return rowMemo.Get().row.LaneLabel }).
+					Style(s.FontSize(dsFontMicro), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+			})
 		})
 
 		// Col 4: Dual DL/UL Share bar + percentage
-		ui.Row(c).Width(84).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
-			trackCol := p.elevated
-			accentCol := p.accent
-			greenCol := p.green
-			ui.Box(c).Width(44).Height(5).Shrink(0).Draw(func(pt *ui.Painter, bounds ui.Rect) {
-				pt.Fill(bounds, trackCol, 2.5)
-				dlW := bounds.W * dlRatio
-				ulW := bounds.W * ulRatio
-				if dlW > 0 {
-					if dlW < 2 {
-						dlW = 2
-					}
-					pt.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, W: dlW, H: bounds.H}, accentCol, 2.5)
-				}
-				if ulW > 0 {
-					startX := bounds.X + dlW
-					rem := bounds.W - dlW
-					if ulW > rem {
-						ulW = rem
-					}
-					if ulW > 0 {
-						pt.Fill(ui.Rect{X: startX, Y: bounds.Y, W: ulW, H: bounds.H}, greenCol, 2.5)
-					}
-				}
+		ui.Row().Style(s.Width(84), s.NoShrink(true), s.Align(s.Center), s.Gap(4)).Children(func() {
+			const barW float32 = 44
+			ui.Row().Style(s.Width(barW), s.Height(5), s.Radius(2.5), s.Background(pal.elevated), s.Overflow(s.Clip), s.NoShrink(true)).Children(func() {
+				ui.Box().Style(
+					s.Height(5),
+					s.Width(func() s.Length {
+						st := rowMemo.Get()
+						if st.maxRowTotal == 0 || st.row.Download == 0 {
+							return s.Px(0)
+						}
+						w := barW * float32(st.row.Download) / float32(st.maxRowTotal)
+						if w < 2 {
+							w = 2
+						}
+						if w > barW {
+							w = barW
+						}
+						return s.Px(w)
+					}),
+					s.Background(pal.accent),
+				)
+				ui.Box().Style(
+					s.Height(5),
+					s.Width(func() s.Length {
+						st := rowMemo.Get()
+						if st.maxRowTotal == 0 || st.row.Upload == 0 {
+							return s.Px(0)
+						}
+						dlW := float32(0)
+						if st.row.Download > 0 {
+							dlW = barW * float32(st.row.Download) / float32(st.maxRowTotal)
+							if dlW < 2 {
+								dlW = 2
+							}
+						}
+						ulW := barW * float32(st.row.Upload) / float32(st.maxRowTotal)
+						rem := barW - dlW
+						if rem < 0 {
+							rem = 0
+						}
+						if ulW > rem {
+							ulW = rem
+						}
+						return s.Px(ulW)
+					}),
+					s.Background(pal.green),
+				)
 			})
-			ui.Text(c, pctLabel).Font("monospace").FontSize(dsFontMicro).FontFeatures("tnum").
-				TextColor(p.textDim).Width(36).TextAlign(ui.End).NoWrap()
+			ui.Text(func() string {
+				st := rowMemo.Get()
+				return formatTrafficSharePct(st.row.Total, st.grandTotal)
+			}).Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.Width(36), s.TextAlign(s.End), s.NoWrap(true))
 		})
 
 		// Col 5: Download
-		dlCol := p.textDim
-		if row.Download > 0 {
-			dlCol = p.accentText
-		}
-		ui.Text(c, formatBytesCompact(row.Download)).
-			Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-			TextColor(dlCol).Width(66).TextAlign(ui.End).NoWrap()
+		ui.Text(func() string { return formatBytesCompact(rowMemo.Get().row.Download) }).Style(
+			s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+			s.TextColor(func() s.Color {
+				if rowMemo.Get().row.Download > 0 {
+					return pal.accentText
+				}
+				return pal.textDim
+			}),
+			s.Width(66), s.TextAlign(s.End), s.NoWrap(true),
+		)
 
 		// Col 6: Upload
-		ulCol := p.textDim
-		if row.Upload > 0 {
-			ulCol = p.greenText
-		}
-		ui.Text(c, formatBytesCompact(row.Upload)).
-			Font("monospace").FontSize(dsFontCaption).FontFeatures("tnum").
-			TextColor(ulCol).Width(66).TextAlign(ui.End).NoWrap()
+		ui.Text(func() string { return formatBytesCompact(rowMemo.Get().row.Upload) }).Style(
+			s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+			s.TextColor(func() s.Color {
+				if rowMemo.Get().row.Upload > 0 {
+					return pal.greenText
+				}
+				return pal.textDim
+			}),
+			s.Width(66), s.TextAlign(s.End), s.NoWrap(true),
+		)
 
 		// Col 7: Total
-		ui.Text(c, formatBytesCompact(row.Total)).
-			Font("monospace").FontSize(dsFontBody).FontWeight(700).FontFeatures("tnum").
-			TextColor(p.text).Width(72).TextAlign(ui.End).NoWrap()
+		ui.Text(func() string { return formatBytesCompact(rowMemo.Get().row.Total) }).Style(
+			s.Font("monospace"), s.FontSize(dsFontBody), s.FontWeight(s.Bold), s.FontFeatures("tnum"),
+			s.TextColor(pal.text), s.Width(72), s.TextAlign(s.End), s.NoWrap(true),
+		)
 
 		// Col 8: Domain-only one-click Create Routing Rule button
-		if row.IsDomain {
-			dom := row.Key
-			ui.Row(c).Width(66).Shrink(0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-				btnRule := ui.ButtonBase(c.Key("btn-traffic-create-rule-" + dom)).
-					Label("btn-traffic-create-rule-" + dom).
-					Padding(3, 6, 3, 6).Radius(dsRadiusXS).
-					Background(ui.Transparent).
-					Tooltip(cat.InsightsTrafficCreateRuleTooltip(dom))
-				if btnRule.Pressed() {
-					btnRule.Background(p.accentBg)
-				} else if btnRule.Hovered() {
-					btnRule.Background(p.accentBg)
-				}
-				btnRule.Children(func() {
-					ui.Text(c, cat.InsightsTrafficCreateRule()).FontSize(dsFontMicro).FontWeight(600).TextColor(p.accentText).NoWrap()
-				})
-				if btnRule.Clicked() {
-					a.openCreateRuleDialogWithTarget(dom, "")
-				}
+		if isDomain {
+			dom := mapKey
+			ui.Row().Style(s.Width(66), s.NoShrink(true), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+				ui.ButtonBase().
+					Key("btn-traffic-create-rule-"+dom).
+					Label("btn-traffic-create-rule-"+dom).
+					Tooltip(func() string { return a.catalogTracked().InsightsTrafficCreateRuleTooltip(dom) }).
+					Style(
+						s.Padding(3, 6, 3, 6), s.Radius(dsRadiusXS), s.Background(s.Transparent),
+						s.Hover(s.Background(pal.accentBg)), s.Pressed(s.Background(pal.accentBg)),
+					).
+					OnClick(func() { a.openCreateRuleDialogWithTarget(dom, "") }).
+					Children(func() {
+						ui.Text(func() string { return a.catalogTracked().InsightsTrafficCreateRule() }).
+							Style(s.FontSize(dsFontMicro), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true))
+					})
 			})
 		}
 	})
