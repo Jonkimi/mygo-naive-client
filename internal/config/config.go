@@ -38,6 +38,9 @@ const (
 // BuiltinWarpServiceID is the reserved service ID for the automatically managed Cloudflare WARP direct node.
 const BuiltinWarpServiceID = "builtin-warp"
 
+// WarpCompanionSuffix is appended to a parent proxy node's ID to form its managed companion WARP node ID.
+const WarpCompanionSuffix = "::warp"
+
 // WarpTransport defines the underlying protocol for Cloudflare WARP.
 type WarpTransport string
 
@@ -57,7 +60,7 @@ type WarpNodeConfig struct {
 	AddressIPv6    string        `json:"addressIpv6,omitempty"`    // e.g. "2606:4700:110:.../128"
 	Reserved       []uint8       `json:"reserved,omitempty"`       // WireGuard 3-byte client_id
 	PeerPubKey     string        `json:"peerPubKey,omitempty"`
-	MTU            int           `json:"mtu,omitempty"`            // default 1280
+	MTU            int           `json:"mtu,omitempty"` // default 1280
 }
 
 // ExecutionEngine specifies which underlying engine handles the outbound node.
@@ -137,8 +140,9 @@ type Service struct {
 	ExtraJSON string `json:"extraJson,omitempty"`
 
 	// Cloudflare WARP egress chaining or standalone node settings
-	EnableWARP bool            `json:"enableWarp,omitempty"`
-	WARPConfig *WarpNodeConfig `json:"warpConfig,omitempty"`
+	EnableWARP      bool            `json:"enableWarp,omitempty"`
+	DetourServiceID string          `json:"detourServiceId,omitempty"`
+	WARPConfig      *WarpNodeConfig `json:"warpConfig,omitempty"`
 
 	// IPv6Mode controls per-node IPv6 egress scheduling ("", "supported", "unsupported").
 	IPv6Mode string `json:"ipv6Mode,omitempty"`
@@ -195,6 +199,131 @@ func (s Service) IsBuiltinWarp() bool {
 	return s.ID == BuiltinWarpServiceID
 }
 
+// WarpCompanionID returns the deterministic managed companion WARP node ID for parentID.
+func WarpCompanionID(parentID string) string {
+	parentID = strings.TrimSpace(parentID)
+	if parentID == "" {
+		return ""
+	}
+	return parentID + WarpCompanionSuffix
+}
+
+// IsCompanionWarp returns true if this service is a managed WARP companion node chained over DetourServiceID.
+func (s Service) IsCompanionWarp() bool {
+	return strings.TrimSpace(s.DetourServiceID) != "" && s.EffectiveProtocol() == ProtoWARP
+}
+
+// IsManagedWarp returns true for automatically managed WARP nodes (builtin direct or parent-chained companion).
+func (s Service) IsManagedWarp() bool {
+	return s.IsBuiltinWarp() || s.IsCompanionWarp()
+}
+
+// CloneWarpNodeConfig returns a deep copy of wc (including Reserved and MasquePreferH2 pointers).
+func CloneWarpNodeConfig(wc *WarpNodeConfig) *WarpNodeConfig {
+	if wc == nil {
+		return nil
+	}
+	cp := *wc
+	if len(wc.Reserved) > 0 {
+		cp.Reserved = append([]uint8(nil), wc.Reserved...)
+	}
+	if wc.MasquePreferH2 != nil {
+		b := *wc.MasquePreferH2
+		cp.MasquePreferH2 = &b
+	}
+	return &cp
+}
+
+func normalizeTCPOnlyWarpConfig(wc *WarpNodeConfig) *WarpNodeConfig {
+	if wc == nil {
+		wc = &WarpNodeConfig{}
+	}
+	wc.Transport = WarpTransportMasque
+	preferH2 := true
+	wc.MasquePreferH2 = &preferH2
+	return wc
+}
+
+// BuildCompanionWarpService constructs the managed chained WARP companion Service for a parent proxy node.
+func BuildCompanionWarpService(parent Service, displayName string) Service {
+	wc := CloneWarpNodeConfig(parent.WARPConfig)
+	if parent.IsTCPOnlyProxy() {
+		wc = normalizeTCPOnlyWarpConfig(wc)
+	}
+	if strings.TrimSpace(displayName) == "" {
+		displayName = strings.TrimSpace(parent.Name) + " · WARP"
+	}
+	return Service{
+		ID:              WarpCompanionID(parent.ID),
+		Name:            displayName,
+		Protocol:        ProtoWARP,
+		Engine:          EngineSingBox,
+		DetourServiceID: parent.ID,
+		AutoStart:       parent.AutoStart,
+		WARPConfig:      wc,
+	}
+}
+
+// ExpandCompanionWarpServices normalizes services so every non-WARP service with EnableWARP
+// has a managed companion WARP node. Newly materialized companions are placed immediately after
+// their parent, while already-positioned companions preserve their custom Name, Tags, AutoStart,
+// Pinned, IPv6Mode, UDPMode, WARPConfig, and relative order, and orphaned companions are pruned.
+func ExpandCompanionWarpServices(services []Service) []Service {
+	parentByCompID := make(map[string]Service)
+	for _, s := range services {
+		if s.IsCompanionWarp() || s.IsBuiltinWarp() || !s.EnableWARP || s.EffectiveProtocol() == ProtoWARP {
+			continue
+		}
+		if compID := WarpCompanionID(s.ID); compID != "" {
+			parentByCompID[compID] = s
+		}
+	}
+	existingByID := make(map[string]bool, len(services))
+	for _, s := range services {
+		if s.IsCompanionWarp() {
+			if _, want := parentByCompID[s.ID]; want {
+				existingByID[s.ID] = true
+			}
+		}
+	}
+
+	out := make([]Service, 0, len(services)+len(parentByCompID))
+	emitted := make(map[string]bool, len(parentByCompID))
+	for _, s := range services {
+		if s.IsCompanionWarp() {
+			if parent, ok := parentByCompID[s.ID]; ok && !emitted[s.ID] {
+				comp := s
+				comp.Protocol = ProtoWARP
+				comp.Engine = EngineSingBox
+				comp.DetourServiceID = parent.ID
+				comp.Listens = nil
+				if strings.TrimSpace(comp.Name) == "" {
+					comp.Name = strings.TrimSpace(parent.Name) + " · WARP"
+				}
+				if comp.WARPConfig == nil {
+					comp.WARPConfig = CloneWarpNodeConfig(parent.WARPConfig)
+				} else {
+					comp.WARPConfig = CloneWarpNodeConfig(comp.WARPConfig)
+				}
+				if parent.IsTCPOnlyProxy() {
+					comp.WARPConfig = normalizeTCPOnlyWarpConfig(comp.WARPConfig)
+				}
+				out = append(out, comp)
+				emitted[s.ID] = true
+			}
+			continue
+		}
+		out = append(out, s)
+		if compID := WarpCompanionID(s.ID); compID != "" && !existingByID[compID] && !emitted[compID] {
+			if parent, ok := parentByCompID[compID]; ok {
+				out = append(out, BuildCompanionWarpService(parent, ""))
+				emitted[compID] = true
+			}
+		}
+	}
+	return out
+}
+
 // EffectiveKind returns KindExternalProxy if Kind == KindExternalProxy, else KindManagedNaive.
 func (s Service) EffectiveKind() NodeKind {
 	if s.Kind == KindExternalProxy {
@@ -244,9 +373,10 @@ func (s Service) IsTCPOnlyProxy() bool {
 }
 
 // IsStaticTCPOnly reports whether the node cannot forward UDP traffic by protocol design
-// (TCP-only protocols without WARP MASQUE chaining).
+// (NaiveProxy or HTTP proxy). When EnableWARP is set, UDP/IPv6 is provided by its managed
+// companion WARP node (<id>::warp) while the parent node itself remains TCP-only.
 func (s Service) IsStaticTCPOnly() bool {
-	return s.IsTCPOnlyProxy() && !s.EnableWARP
+	return s.IsTCPOnlyProxy()
 }
 
 // IsNaiveHTTP2Sidecar reports whether the node is a NaiveProxy sidecar using HTTPS (HTTP/2)
@@ -481,9 +611,6 @@ func (s Service) RedactedProxy() string {
 			res = strings.Join(out, " -> ")
 		}
 	}
-	if s.EnableWARP && s.EffectiveProtocol() != ProtoWARP {
-		return res + " → WARP"
-	}
 	return res
 }
 
@@ -529,9 +656,6 @@ func (s Service) CompactRemoteEndpoint() string {
 			}
 			res = strings.Join(out, " → ")
 		}
-	}
-	if s.EnableWARP && s.EffectiveProtocol() != ProtoWARP && res != "" {
-		return res + " → WARP"
 	}
 	return res
 }

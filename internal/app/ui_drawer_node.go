@@ -182,12 +182,11 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 					ui.Show(func() bool { return stateMemo.Get().svc.IsBuiltinWarp() }, func() {
 						drawerInlineNeutralChip(locales.BuiltinTag)
 					})
-					drawerInlineNeutralChip(func() string { return a.warpTransportPillLabel(stateMemo.Get().svc) })
-				}, func() {
-					ui.Show(func() bool { return stateMemo.Get().svc.EnableWARP }, func() {
-						drawerInlineAccentChip(func() string { return "➔ " + a.warpTransportPillLabel(stateMemo.Get().svc) })
+					ui.Show(func() bool { return stateMemo.Get().svc.IsCompanionWarp() }, func() {
+						drawerInlineNeutralChip(locales.ChainedTag)
 					})
-				})
+					drawerInlineNeutralChip(func() string { return a.warpTransportPillLabel(stateMemo.Get().svc) })
+				}, nil)
 
 				ui.For(tagsMemo, func(tag string) string { return tag }, func(tag string) {
 					drawerInlineNeutralChip("#" + tag)
@@ -608,7 +607,7 @@ func (a *app) nodeIPv6StatusDisplayWith(cat locales.Messages, svc config.Service
 	case config.IPv6ModeSupported:
 		return cat.NodeIPv6StatusSupported(), pal.greenText
 	}
-	if svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP {
+	if svc.EffectiveProtocol() == config.ProtoWARP {
 		return cat.NodeIPv6StatusSupportedWarp(), pal.greenText
 	}
 	if a.tracker != nil {
@@ -648,12 +647,12 @@ func (a *app) nodeUDPStatusDisplayWith(cat locales.Messages, svc config.Service)
 	case config.UDPModeUnsupported:
 		return cat.NodeUDPStatusUnsupported(), pal.amberText, cat.NodeUDPEditorHint()
 	case config.UDPModeSupported:
-		if svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP {
+		if svc.EffectiveProtocol() == config.ProtoWARP {
 			return cat.NodeUDPStatusSupportedWarp(), pal.greenText, ""
 		}
 		return cat.NodeUDPStatusSupported(), pal.greenText, ""
 	}
-	if svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP {
+	if svc.EffectiveProtocol() == config.ProtoWARP {
 		if a.tracker != nil {
 			if cap, _ := a.tracker.GetUDPCapability(svc.ID); cap == telemetry.UDPUnsupported {
 				return cat.NodeUDPStatusUnavailable(), pal.amberText, cat.NodeUDPEditorHint()
@@ -783,12 +782,18 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 			})
 
 			ui.Show(func() bool {
-				svc := stateMemo.Get().displaySvc
-				return svc.EnableWARP && svc.EffectiveProtocol() != config.ProtoWARP
+				return stateMemo.Get().displaySvc.IsCompanionWarp()
 			}, func() {
 				dsDetailKvRow(
 					locales.NodeDrawerWarpChain,
-					func() string { return a.warpTransportPillLabel(stateMemo.Get().displaySvc) },
+					func() string {
+						svc := stateMemo.Get().displaySvc
+						parentName := svc.DetourServiceID
+						if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
+							parentName = parent.Name
+						}
+						return parentName + " ➔ " + a.warpTransportPillLabel(svc)
+					},
 					false, false, pal.text,
 				)
 			})

@@ -35,9 +35,10 @@ var editorProtocolNames = []string{
 }
 
 type editorMeta struct {
-	IsNew          bool
-	ReturnToDrawer bool
-	SvcID          string
+	IsNew           bool
+	ReturnToDrawer  bool
+	SvcID           string
+	DetourServiceID string
 }
 
 type editorSeed struct {

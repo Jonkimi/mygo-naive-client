@@ -75,24 +75,24 @@ func (cam *dashboardMapCamera) reset() {
 
 // dashboardMapExitNode represents a single unfolded exit node for tooltips and the panoramic Active Exits panel.
 type dashboardMapExitNode struct {
-	NodeID      string
-	Name        string
-	ClusterKey  string
-	CountryCode string
-	City        string
-	Colo        string
-	Lat         float32
-	Lon         float32
-	EntryGeo    telemetry.GeoPoint
-	HasRelay    bool // Distinct entry -> exit relay (for Tooltip & Active Exits text)
-	PlotRelay   bool // Visually separate enough to plot an intermediate diamond hop on the map
-	DownloadBps float64
-	UploadBps   float64
-	ActiveConns int64
-	EWMAMs      int64
-	HasEWMA     bool
-	Running     bool
-	IsBroken    bool
+	NodeID       string
+	Name         string
+	ClusterKey   string
+	CountryCode  string
+	City         string
+	Colo         string
+	Lat          float32
+	Lon          float32
+	EntryGeo     telemetry.GeoPoint
+	HasRelay     bool // Distinct entry -> exit relay (for Tooltip & Active Exits text)
+	PlotRelay    bool // Visually separate enough to plot an intermediate diamond hop on the map
+	DownloadBps  float64
+	UploadBps    float64
+	ActiveConns  int64
+	EWMAMs       int64
+	HasEWMA      bool
+	Running      bool
+	IsBroken     bool
 	ChainedWarp  bool
 	IsWarp       bool
 	ConfigOrder  int  // Stable service index from config (builtin WARP sorts after regular services)
@@ -445,8 +445,50 @@ func (a *app) buildDashboardMapScene(
 		serviceOrder[svc.ID] = i
 	}
 
-	seenNodes := make(map[string]bool)
+	mapNodes := make([]dashboardPoolNodeItem, 0, len(poolNodes))
+	mapNodes = append(mapNodes, poolNodes...)
+	inPoolNodes := make(map[string]bool, len(poolNodes))
 	for _, n := range poolNodes {
+		inPoolNodes[n.Service.ID] = true
+	}
+	for _, svc := range a.state.Services {
+		if !svc.IsCompanionWarp() || inPoolNodes[svc.ID] {
+			continue
+		}
+		isRun := a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning
+		st, hasStats := outboundStats[svc.ID]
+		if !isRun && (!hasStats || (st.DownloadBps+st.UploadBps <= 0 && st.ActiveConns == 0)) {
+			continue
+		}
+		var sc telemetry.QualityScore
+		if a.tracker != nil {
+			sc = a.tracker.GetScore(svc.ID)
+		}
+		var ewmaMs int64
+		hasEWMA := false
+		if sc.EWMA > 0 {
+			ewmaMs = max(1, sc.EWMA.Milliseconds())
+			hasEWMA = true
+		} else if a.mgr != nil {
+			if rt := a.mgr.StatusOf(svc.ID); rt.Latency > 0 {
+				ewmaMs = max(1, rt.Latency.Milliseconds())
+				hasEWMA = true
+			}
+		}
+		mapNodes = append(mapNodes, dashboardPoolNodeItem{
+			Service:      svc,
+			Running:      isRun,
+			ProtocolText: formatNodeProtocolLabel(svc),
+			EngineText:   formatNodeEngineLabel(svc),
+			WarpChained:  true,
+			EWMAMs:       ewmaMs,
+			HasEWMA:      hasEWMA,
+			IsBroken:     sc.IsBroken,
+		})
+	}
+
+	seenNodes := make(map[string]bool)
+	for _, n := range mapNodes {
 		svc := n.Service
 		seenNodes[svc.ID] = true
 		st, hasStats := outboundStats[svc.ID]
@@ -1418,14 +1460,14 @@ func layoutMapLabels(
 		// followed by compact diagonal fallbacks if cardinal slots are occupied.
 		baseY := lbl.ay + capH*0.5
 		cands := []labelCand{
-			{lbl.ax + padX, baseY, 0.0},                                  // Right
-			{lbl.ax - estW - padX, baseY, 0.4},                           // Left
-			{lbl.ax - estW*0.5, lbl.ay - padY, 0.9},                      // Above
-			{lbl.ax - estW*0.5, lbl.ay + padY + capH, 1.1},               // Below
-			{lbl.ax + padX - 1, lbl.ay - padY + 1, 1.8},                  // Above-Right
-			{lbl.ax - estW - padX + 1, lbl.ay - padY + 1, 2.0},           // Above-Left
-			{lbl.ax + padX - 1, lbl.ay + padY + capH - 1, 2.2},           // Below-Right
-			{lbl.ax - estW - padX + 1, lbl.ay + padY + capH - 1, 2.4},    // Below-Left
+			{lbl.ax + padX, baseY, 0.0},                               // Right
+			{lbl.ax - estW - padX, baseY, 0.4},                        // Left
+			{lbl.ax - estW*0.5, lbl.ay - padY, 0.9},                   // Above
+			{lbl.ax - estW*0.5, lbl.ay + padY + capH, 1.1},            // Below
+			{lbl.ax + padX - 1, lbl.ay - padY + 1, 1.8},               // Above-Right
+			{lbl.ax - estW - padX + 1, lbl.ay - padY + 1, 2.0},        // Above-Left
+			{lbl.ax + padX - 1, lbl.ay + padY + capH - 1, 2.2},        // Below-Right
+			{lbl.ax - estW - padX + 1, lbl.ay + padY + capH - 1, 2.4}, // Below-Left
 		}
 
 		foundLabelFree := false

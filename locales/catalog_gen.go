@@ -8242,6 +8242,18 @@ func (msgs Messages) BuiltinTag() string {
 	return Catalog.Format(msgs.locale, "builtinTag", nil)
 }
 
+// ChainedTag says "Chained"
+// in the language the app shows.
+func ChainedTag() string {
+	return i18n.Say(func(l string) string { return In(l).ChainedTag() })
+}
+
+// ChainedTag says "Chained"
+// in the language of msgs.
+func (msgs Messages) ChainedTag() string {
+	return Catalog.Format(msgs.locale, "chainedTag", nil)
+}
+
 // BuiltinWarpNodeName says "Cloudflare WARP"
 // in the language the app shows.
 func BuiltinWarpNodeName() string {
@@ -8264,6 +8276,54 @@ func BuiltinWarpDeleteTooltip() string {
 // in the language of msgs.
 func (msgs Messages) BuiltinWarpDeleteTooltip() string {
 	return Catalog.Format(msgs.locale, "builtinWarpDeleteTooltip", nil)
+}
+
+// CompanionWarpDeleteTooltip says "Companion WARP node is managed automatically by its parent node; disable WARP on the parent node to remove it"
+// in the language the app shows.
+func CompanionWarpDeleteTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).CompanionWarpDeleteTooltip() })
+}
+
+// CompanionWarpDeleteTooltip says "Companion WARP node is managed automatically by its parent node; disable WARP on the parent node to remove it"
+// in the language of msgs.
+func (msgs Messages) CompanionWarpDeleteTooltip() string {
+	return Catalog.Format(msgs.locale, "companionWarpDeleteTooltip", nil)
+}
+
+// CompanionWarpUpstreamLabel says "Upstream Node"
+// in the language the app shows.
+func CompanionWarpUpstreamLabel() string {
+	return i18n.Say(func(l string) string { return In(l).CompanionWarpUpstreamLabel() })
+}
+
+// CompanionWarpUpstreamLabel says "Upstream Node"
+// in the language of msgs.
+func (msgs Messages) CompanionWarpUpstreamLabel() string {
+	return Catalog.Format(msgs.locale, "companionWarpUpstreamLabel", nil)
+}
+
+// CompanionWarpEditUpstream says "Edit Upstream"
+// in the language the app shows.
+func CompanionWarpEditUpstream() string {
+	return i18n.Say(func(l string) string { return In(l).CompanionWarpEditUpstream() })
+}
+
+// CompanionWarpEditUpstream says "Edit Upstream"
+// in the language of msgs.
+func (msgs Messages) CompanionWarpEditUpstream() string {
+	return Catalog.Format(msgs.locale, "companionWarpEditUpstream", nil)
+}
+
+// CompanionWarpEditorDesc says "Managed WARP companion node chained via its upstream node. Customize name, tags, WARP transport, or endpoint here; di…"
+// in the language the app shows.
+func CompanionWarpEditorDesc() string {
+	return i18n.Say(func(l string) string { return In(l).CompanionWarpEditorDesc() })
+}
+
+// CompanionWarpEditorDesc says "Managed WARP companion node chained via its upstream node. Customize name, tags, WARP transport, or endpoint here; di…"
+// in the language of msgs.
+func (msgs Messages) CompanionWarpEditorDesc() string {
+	return Catalog.Format(msgs.locale, "companionWarpEditorDesc", nil)
 }
 
 // CloudflareDirectWarpTakeover says "Route Direct Traffic to WARP (Direct ➔ WARP)"

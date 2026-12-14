@@ -77,7 +77,7 @@ func (a *app) triggerWarpRegister() {
 			a.saveState()
 			a.toast(cat.CloudflareWarpToastRegSuccess(merged.IPv4))
 			for _, svc := range a.snapshotServices() {
-				if (svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP) && a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
+				if svc.EffectiveProtocol() == config.ProtoWARP && a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 					a.mgr.ProbeService(svc, a.probeURLForService(svc))
 				}
 			}
@@ -135,7 +135,7 @@ func (a *app) triggerWarpBindLicense() {
 
 func (a *app) resetWarpNodesHealth(reprobe bool) {
 	for _, svc := range a.snapshotServices() {
-		if svc.EffectiveProtocol() != config.ProtoWARP && !svc.EnableWARP {
+		if svc.EffectiveProtocol() != config.ProtoWARP {
 			continue
 		}
 		a.cancelCooldownWakeup(svc.ID)
@@ -342,6 +342,52 @@ func (a *app) syncBuiltinWarpService() {
 			}
 			a.state.Services = append(a.state.Services[:foundIdx], a.state.Services[foundIdx+1:]...)
 			a.refreshServicesSnapshot()
+		}
+	}
+}
+
+func (a *app) syncCompanionWarpServices() {
+	a.gatewayMu.Lock()
+	prev := a.state.Services
+	next := config.ExpandCompanionWarpServices(prev)
+	nextIDs := make(map[string]bool, len(next))
+	for _, s := range next {
+		nextIDs[s.ID] = true
+	}
+	var removedIDs []string
+	for _, s := range prev {
+		if s.IsCompanionWarp() && !nextIDs[s.ID] {
+			removedIDs = append(removedIDs, s.ID)
+		}
+	}
+	a.state.Services = next
+	a.gatewayMu.Unlock()
+
+	for _, id := range removedIDs {
+		if a.mgr != nil {
+			a.mgr.Remove(id)
+		}
+		if a.expandedLogs != nil {
+			delete(a.expandedLogs, id)
+		}
+		if a.nodesUI != nil && a.nodesUI.openNodeMenuID.Peek() == id {
+			a.setOpenNodeMenuID("")
+		}
+		if a.drawers != nil && a.drawers.nodeID.Peek() == id {
+			a.setActiveNodeDrawerID("")
+		}
+		if a.logs != nil && a.logs.drawerID.Peek() == id {
+			a.setActiveLogDrawerID("")
+		}
+	}
+
+	a.refreshServicesSnapshot()
+	if !a.getCloudflareAccount().IsRegistered() && !a.warpRegistering {
+		for _, svc := range a.snapshotServices() {
+			if svc.IsCompanionWarp() {
+				a.triggerWarpRegister()
+				break
+			}
 		}
 	}
 }

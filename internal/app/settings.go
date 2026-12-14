@@ -592,11 +592,23 @@ func (a *app) loadState() {
 	if st.AutoProbeInterval <= 0 {
 		st.AutoProbeInterval = 5
 	}
+	loadedCompanionIDs := make(map[string]bool)
+	for _, s := range st.Services {
+		if s.IsCompanionWarp() {
+			loadedCompanionIDs[s.ID] = true
+		}
+	}
+	legacyChainedWarpParents := make(map[string]bool)
 	for i := range st.Services {
 		if st.Services[i].EffectiveEngine() == config.EngineSingBox {
 			st.Services[i].Listens = nil
 		} else if len(st.Services[i].Listens) == 0 {
 			st.Services[i].Listens = []string{"socks://127.0.0.1:1080"}
+		}
+		if st.Services[i].EnableWARP && st.Services[i].EffectiveProtocol() != config.ProtoWARP && !st.Services[i].IsBuiltinWarp() {
+			if !loadedCompanionIDs[config.WarpCompanionID(st.Services[i].ID)] {
+				legacyChainedWarpParents[st.Services[i].ID] = true
+			}
 		}
 		if st.Services[i].EnableWARP && st.Services[i].IsTCPOnlyProxy() && st.Services[i].WARPConfig != nil {
 			if st.Services[i].WARPConfig.Transport != config.WarpTransportMasque {
@@ -609,6 +621,27 @@ func (a *app) loadState() {
 				needsResave = true
 			}
 		}
+	}
+	if len(legacyChainedWarpParents) > 0 {
+		migrateAction := func(act *routing.RouteAction) {
+			if act == nil {
+				return
+			}
+			if act.Type == routing.ActionProxyService && legacyChainedWarpParents[act.ServiceID] {
+				act.ServiceID = config.WarpCompanionID(act.ServiceID)
+				needsResave = true
+			}
+			for j := range act.Targets {
+				if act.Targets[j].Kind == routing.TargetNode && legacyChainedWarpParents[act.Targets[j].Value] {
+					act.Targets[j].Value = config.WarpCompanionID(act.Targets[j].Value)
+					needsResave = true
+				}
+			}
+		}
+		for i := range st.RoutingRules {
+			migrateAction(&st.RoutingRules[i].Action)
+		}
+		migrateAction(&st.RoutingFinal)
 	}
 	normAllow, allowChanged := normalizeUserDomainList(st.BlockerAllowlist)
 	if allowChanged {
@@ -629,6 +662,7 @@ func (a *app) loadState() {
 	}
 	a.refreshGatewaySnapshot()
 	a.syncBuiltinWarpService()
+	a.syncCompanionWarpServices()
 	a.syncRouter()
 	a.syncBlocker()
 	a.syncRoutingSignals()

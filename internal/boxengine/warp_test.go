@@ -153,14 +153,14 @@ func TestBuildOutboundsConfig_MASQUEPreferH2(t *testing.T) {
 	if _, has := byTag["node-warp-override-off"]["prefer_h2"]; has {
 		t.Fatalf("expected explicit false override to omit prefer_h2, got %+v", byTag["node-warp-override-off"])
 	}
-	if _, has := byTag["node-naive-warp"]["prefer_h2"]; has || byTag["node-naive-warp"]["tcp_only_detour"] != true {
-		t.Fatalf("expected tcp_only_detour without prefer_h2 on naive node, got %+v", byTag["node-naive-warp"])
+	if _, has := byTag["node-naive-warp::warp"]["prefer_h2"]; has || byTag["node-naive-warp::warp"]["tcp_only_detour"] != true {
+		t.Fatalf("expected tcp_only_detour without prefer_h2 on naive companion WARP node, got %+v", byTag["node-naive-warp::warp"])
 	}
-	if _, has := byTag["node-naive-warp"]["tls_fragment"]; has {
-		t.Fatalf("expected chained MASQUE outbound to omit tls_fragment, got %+v", byTag["node-naive-warp"])
+	if _, has := byTag["node-naive-warp::warp"]["tls_fragment"]; has {
+		t.Fatalf("expected chained MASQUE outbound to omit tls_fragment, got %+v", byTag["node-naive-warp::warp"])
 	}
-	if _, has := byTag["node-naive-warp"]["utls"]; has {
-		t.Fatalf("expected chained MASQUE outbound to omit utls, got %+v", byTag["node-naive-warp"])
+	if _, has := byTag["node-naive-warp::warp"]["utls"]; has {
+		t.Fatalf("expected chained MASQUE outbound to omit utls, got %+v", byTag["node-naive-warp::warp"])
 	}
 }
 
@@ -247,29 +247,29 @@ func TestBuildOutboundsConfig_ChainedProxy_EnableWARP(t *testing.T) {
 		}
 	}
 
-	// Verify VLESS chaining: raw-node-vless-node -> node-vless-node (defaults to WireGuard via warp-wg-auto)
-	rawVless, ok := outboundByTag["raw-node-vless-node"]
+	// Verify VLESS chaining: node-vless-node -> node-vless-node::warp (defaults to WireGuard via warp-wg-auto)
+	rawVless, ok := outboundByTag["node-vless-node"]
 	if !ok || rawVless["type"] != "vless" {
-		t.Errorf("expected raw-node-vless-node of type vless, got %+v", rawVless)
+		t.Errorf("expected node-vless-node of type vless, got %+v", rawVless)
 	}
 
-	warpVless, ok := outboundByTag["node-vless-node"]
-	if !ok || warpVless["type"] != "warp-wg-auto" || warpVless["detour"] != "raw-node-vless-node" {
-		t.Errorf("expected node-vless-node to default to warp-wg-auto detouring to raw-node-vless-node, got %+v", warpVless)
+	warpVless, ok := outboundByTag["node-vless-node::warp"]
+	if !ok || warpVless["type"] != "warp-wg-auto" || warpVless["detour"] != "node-vless-node" {
+		t.Errorf("expected node-vless-node::warp to default to warp-wg-auto detouring to node-vless-node, got %+v", warpVless)
 	}
 
-	// Verify Naive Sidecar chaining: raw-node-naive-node -> node-naive-node with MASQUE tcp_only_detour: true
-	rawNaive, ok := outboundByTag["raw-node-naive-node"]
+	// Verify Naive Sidecar chaining: node-naive-node -> node-naive-node::warp with MASQUE tcp_only_detour: true
+	rawNaive, ok := outboundByTag["node-naive-node"]
 	if !ok || rawNaive["type"] != "socks" {
-		t.Errorf("expected raw-node-naive-node of type socks, got %+v", rawNaive)
+		t.Errorf("expected node-naive-node of type socks, got %+v", rawNaive)
 	}
 
-	warpNaive, ok := outboundByTag["node-naive-node"]
-	if !ok || warpNaive["type"] != "masque" || warpNaive["detour"] != "raw-node-naive-node" {
-		t.Errorf("expected node-naive-node detouring to raw-node-naive-node via masque, got %+v", warpNaive)
+	warpNaive, ok := outboundByTag["node-naive-node::warp"]
+	if !ok || warpNaive["type"] != "masque" || warpNaive["detour"] != "node-naive-node" {
+		t.Errorf("expected node-naive-node::warp detouring to node-naive-node via masque, got %+v", warpNaive)
 	}
 	if warpNaive["tcp_only_detour"] != true {
-		t.Errorf("expected tcp_only_detour: true for Naive TCP sidecar node, got %+v", warpNaive["tcp_only_detour"])
+		t.Errorf("expected tcp_only_detour: true for Naive TCP sidecar companion WARP node, got %+v", warpNaive["tcp_only_detour"])
 	}
 }
 
@@ -478,12 +478,12 @@ func TestBuildOutboundsConfig_StoppedAutoZeroSidecar_EnableWARP(t *testing.T) {
 		t.Fatalf("expected stopped :0 sidecar not to fail buildOutboundsConfig, got: %v", err)
 	}
 	for _, ob := range outboundsStopped {
-		if ob["tag"] == "node-naive-auto" || ob["tag"] == "raw-node-naive-auto" {
+		if ob["tag"] == "node-naive-auto" || ob["tag"] == "node-naive-auto::warp" {
 			t.Fatalf("expected unstarted :0 sidecar outbound to be skipped, found %+v", ob)
 		}
 	}
 
-	// 2. After starting with an allocated port: raw-node-naive-auto + node-naive-auto (masque H2)
+	// 2. After starting with an allocated port: node-naive-auto + node-naive-auto::warp (masque H2)
 	optsRunning := EngineOptions{
 		Services:       []config.Service{naiveSvc},
 		AllocatedPorts: map[string]int{"naive-auto": 15432},
@@ -498,11 +498,11 @@ func TestBuildOutboundsConfig_StoppedAutoZeroSidecar_EnableWARP(t *testing.T) {
 			byTag[tag] = ob
 		}
 	}
-	if raw, ok := byTag["raw-node-naive-auto"]; !ok || raw["server_port"] != 15432 {
-		t.Fatalf("expected raw-node-naive-auto on port 15432, got %+v", raw)
+	if raw, ok := byTag["node-naive-auto"]; !ok || raw["server_port"] != 15432 {
+		t.Fatalf("expected node-naive-auto on port 15432, got %+v", raw)
 	}
-	if mq, ok := byTag["node-naive-auto"]; !ok || mq["type"] != "masque" || mq["detour"] != "raw-node-naive-auto" || mq["tcp_only_detour"] != true {
-		t.Fatalf("expected masque outbound with tcp_only_detour=true, got %+v", mq)
+	if mq, ok := byTag["node-naive-auto::warp"]; !ok || mq["type"] != "masque" || mq["detour"] != "node-naive-auto" || mq["tcp_only_detour"] != true {
+		t.Fatalf("expected companion masque outbound with tcp_only_detour=true, got %+v", mq)
 	}
 }
 
@@ -536,8 +536,8 @@ func TestInsightsChain_ChainedProxyWarpSuffix(t *testing.T) {
 	}
 
 	eng := &Engine{
-		services:  services,
-		activeIDs: map[string]bool{"svc-warp-proxy": true},
+		services:  config.ExpandCompanionWarpServices(services),
+		activeIDs: map[string]bool{"svc-warp-proxy": true, config.WarpCompanionID("svc-warp-proxy"): true},
 	}
 	bl := blocker.NewEngine(blocker.Options{})
 	bl.Logger().SetDedupWindow(0)
@@ -548,15 +548,15 @@ func TestInsightsChain_ChainedProxyWarpSuffix(t *testing.T) {
 		chainedWarpChecker: eng.IsChainedWarp,
 	}
 
-	// 1. Pool outbound selecting chained WARP proxy node
+	// 1. Pool outbound excludes companion WARP nodes, keeping PROXY_POOL direct on HK-Proxy.
 	poolOb := NewPoolOutbound(PoolOutboundOptions{
 		Tag:          "PROXY_POOL",
 		NodeProvider: eng,
 	})
 	tracker.recordConnection("api.ipify.org", nil, poolOb)
 
-	// 2. Direct-node outbound targeting chained WARP proxy node
-	tracker.recordConnection("example.com", nil, &mockOutbound{tag: "node-svc-warp-proxy"})
+	// 2. Explicit companion WARP outbound targeting chained WARP proxy node
+	tracker.recordConnection("example.com", nil, &mockOutbound{tag: "node-" + config.WarpCompanionID("svc-warp-proxy")})
 
 	// 3. Plain proxy node without EnableWARP
 	tracker.recordConnection("example.org", nil, &mockOutbound{tag: "node-svc-plain-proxy"})
@@ -572,8 +572,8 @@ func TestInsightsChain_ChainedProxyWarpSuffix(t *testing.T) {
 	for _, e := range entries {
 		byDomain[e.Domain] = e.Chain
 	}
-	if got := byDomain["api.ipify.org"]; got != "final -> PROXY_POOL -> HK-Proxy -> WARP" {
-		t.Errorf("unexpected pool chained WARP chain: %q", got)
+	if got := byDomain["api.ipify.org"]; got != "final -> PROXY_POOL -> HK-Proxy" {
+		t.Errorf("unexpected pool direct proxy chain (companion WARP excluded from pool): %q", got)
 	}
 	if got := byDomain["example.com"]; got != "final -> HK-Proxy -> WARP" {
 		t.Errorf("unexpected single-node chained WARP chain: %q", got)
@@ -591,7 +591,7 @@ func TestInsightsChain_ChainedProxyWarpSuffix(t *testing.T) {
 // distinguishes chained proxy+WARP nodes from builtin WARP.
 func TestDialNode_WarpErrorClassification(t *testing.T) {
 	eng := &Engine{
-		services: []config.Service{
+		services: config.ExpandCompanionWarpServices([]config.Service{
 			{
 				ID:       config.BuiltinWarpServiceID,
 				Name:     "Cloudflare WARP",
@@ -603,13 +603,16 @@ func TestDialNode_WarpErrorClassification(t *testing.T) {
 				Protocol:   config.ProtoVLESS,
 				EnableWARP: true,
 			},
-		},
+		}),
 	}
 	if eng.IsChainedWarp(config.BuiltinWarpServiceID) {
 		t.Errorf("builtin-warp should not be classified as chained WARP")
 	}
-	if !eng.IsChainedWarp("svc-chained") {
-		t.Errorf("svc-chained should be classified as chained WARP")
+	if eng.IsChainedWarp("svc-chained") {
+		t.Errorf("parent svc-chained should stay direct and not be classified as chained WARP")
+	}
+	if !eng.IsChainedWarp(config.WarpCompanionID("svc-chained")) {
+		t.Errorf("companion %s should be classified as chained WARP", config.WarpCompanionID("svc-chained"))
 	}
 
 	// Simulate warpMasqueOutbound with an active Netstack tunnel where dialing an unreachable
@@ -718,16 +721,16 @@ func TestBuildOutboundsConfig_CleanIPScopeIsolation(t *testing.T) {
 	}
 
 	// 2. Chained proxy+WARP without explicit endpoint must NOT inherit global CleanIP (stays empty for runtime per-egress auto-selection)
-	if ep := byTag["node-us-node"]["endpoint"]; ep != "" {
-		t.Errorf("expected chained node-us-node endpoint to be empty (auto-select), got %v", ep)
+	if ep := byTag["node-us-node::warp"]["endpoint"]; ep != "" {
+		t.Errorf("expected chained node-us-node::warp endpoint to be empty (auto-select), got %v", ep)
 	}
-	if wgAuto := byTag["node-us-wg-node"]; wgAuto == nil || wgAuto["type"] != "warp-wg-auto" {
-		t.Errorf("expected node-us-wg-node to use warp-wg-auto outbound, got %+v", wgAuto)
+	if wgAuto := byTag["node-us-wg-node::warp"]; wgAuto == nil || wgAuto["type"] != "warp-wg-auto" {
+		t.Errorf("expected node-us-wg-node::warp to use warp-wg-auto outbound, got %+v", wgAuto)
 	}
 
 	// 3. Chained proxy+WARP with explicit node-level endpoint keeps its explicit endpoint
-	if ep := byTag["node-jp-node"]["endpoint"]; ep != "162.159.198.12:443" {
-		t.Errorf("expected explicit chained node-jp-node endpoint 162.159.198.12:443, got %v", ep)
+	if ep := byTag["node-jp-node::warp"]["endpoint"]; ep != "162.159.198.12:443" {
+		t.Errorf("expected explicit chained node-jp-node::warp endpoint 162.159.198.12:443, got %v", ep)
 	}
 
 	// 4. Verify endpoints slice only contains static WireGuard endpoints for nodes with explicit endpoints
@@ -741,8 +744,8 @@ func TestBuildOutboundsConfig_CleanIPScopeIsolation(t *testing.T) {
 	if !epTags["node-"+config.BuiltinWarpServiceID] {
 		t.Errorf("expected static WG endpoint node-%s for direct WARP WG with CleanIP, got %v", config.BuiltinWarpServiceID, epTags)
 	}
-	if epTags["node-us-wg-node"] || epTags["wg-node-us-wg-node"] {
-		t.Errorf("expected NO static WG endpoint for auto-select chained us-wg-node")
+	if epTags["node-us-wg-node::warp"] || epTags["wg-node-us-wg-node::warp"] {
+		t.Errorf("expected NO static WG endpoint for auto-select chained us-wg-node::warp")
 	}
 }
 
@@ -861,10 +864,10 @@ func TestWarpAutoWireGuardOutbound_CloseStopsClientBindLoop(t *testing.T) {
 		t.Fatalf("Start engine failed: %v", err)
 	}
 
-	ob, ok := eng.GetOutbound("svc-wg-test")
+	ob, ok := eng.GetOutbound(config.WarpCompanionID("svc-wg-test"))
 	if !ok {
 		_ = eng.Close()
-		t.Fatalf("expected node-svc-wg-test outbound to exist")
+		t.Fatalf("expected node-svc-wg-test::warp outbound to exist")
 	}
 	wgOb, ok := common.Cast[*warpAutoWireGuardOutbound](ob)
 	if !ok {
@@ -874,7 +877,7 @@ func TestWarpAutoWireGuardOutbound_CloseStopsClientBindLoop(t *testing.T) {
 
 	// Trigger lazy WireGuard endpoint creation and ClientBind receive loop.
 	triggerWireGuardEndpointInit(t, wgOb, 20*time.Millisecond, func(dialCtx context.Context) {
-		_, _ = eng.DialNode(dialCtx, "svc-wg-test", "tcp", "127.0.0.1:80")
+		_, _ = eng.DialNode(dialCtx, config.WarpCompanionID("svc-wg-test"), "tcp", "127.0.0.1:80")
 	})
 
 	wgOb.mu.Lock()
@@ -1049,7 +1052,7 @@ func TestBlockerOutbound_ForwardsLifecycleAndInterfaceHooks(t *testing.T) {
 	gotUnref := append([]string(nil), unrefLogs...)
 	logMu.Unlock()
 	for _, msg := range gotUnref {
-		if strings.Contains(msg, "raw-node-svc-trojan") || strings.Contains(msg, "node-svc-trojan") {
+		if strings.Contains(msg, "node-svc-trojan") {
 			t.Fatalf("expected ReferenceManager to keep pooled/chained trojan outbound referenced, got log: %v", gotUnref)
 		}
 	}
@@ -1073,8 +1076,8 @@ func TestBlockerOutbound_ForwardsLifecycleAndInterfaceHooks(t *testing.T) {
 	} else if _, isBlocker := socksOb.(*blockerOutbound); isBlocker {
 		t.Fatalf("expected proxy outbound NOT to be wrapped by *blockerOutbound")
 	}
-	if trojanOb, ok := eng.GetOutbound("raw-node-svc-trojan"); !ok {
-		t.Fatalf("expected raw-node-svc-trojan outbound")
+	if trojanOb, ok := eng.GetOutbound("svc-trojan"); !ok {
+		t.Fatalf("expected node-svc-trojan outbound")
 	} else if _, isKeeper := trojanOb.(adapter.IdleConnectionKeeper); !isKeeper {
 		t.Fatalf("expected unwrapped trojan outbound to preserve adapter.IdleConnectionKeeper directly, got %T", trojanOb)
 	}
@@ -1461,9 +1464,9 @@ func TestWarpAutoWireGuardOutbound_CanceledDialsDoNotRotateOrMarkFailed(t *testi
 	}
 	defer eng.Close()
 
-	ob, ok := eng.GetOutbound("svc-wg-cancel")
+	ob, ok := eng.GetOutbound(config.WarpCompanionID("svc-wg-cancel"))
 	if !ok {
-		t.Fatalf("expected node-svc-wg-cancel outbound")
+		t.Fatalf("expected node-svc-wg-cancel::warp outbound")
 	}
 	wgOb, ok := common.Cast[*warpAutoWireGuardOutbound](ob)
 	if !ok {
@@ -1472,7 +1475,7 @@ func TestWarpAutoWireGuardOutbound_CanceledDialsDoNotRotateOrMarkFailed(t *testi
 
 	// Establish the initial WireGuard endpoint cleanly.
 	triggerWireGuardEndpointInit(t, wgOb, 0, func(initCtx context.Context) {
-		_, _ = eng.DialNode(initCtx, "svc-wg-cancel", "tcp", "127.0.0.1:80")
+		_, _ = eng.DialNode(initCtx, config.WarpCompanionID("svc-wg-cancel"), "tcp", "127.0.0.1:80")
 	})
 
 	wgOb.mu.Lock()
@@ -1641,9 +1644,9 @@ func TestWarpAutoWireGuardOutbound_TunnelDNSFailureRotatesAndDefaultsCloudflareC
 	}
 	defer eng2.Close()
 
-	ob, ok := eng2.GetOutbound("svc-wg-dns")
+	ob, ok := eng2.GetOutbound(config.WarpCompanionID("svc-wg-dns"))
 	if !ok {
-		t.Fatalf("expected node-svc-wg-dns outbound")
+		t.Fatalf("expected node-svc-wg-dns::warp outbound")
 	}
 	wgOb, ok := common.Cast[*warpAutoWireGuardOutbound](ob)
 	if !ok {
@@ -1943,13 +1946,13 @@ func TestWarpDoHDomainResolution_DirectVsChainedAndCache(t *testing.T) {
 		serverDetour[tag] = detour
 	}
 	directRemoteTag := remoteDoHTagForOutbound("node-" + config.BuiltinWarpServiceID)
-	chainedRemoteTag := remoteDoHTagForOutbound("node-" + chainedWarpSvc.ID)
-	stoppedRemoteTag := remoteDoHTagForOutbound("node-" + stoppedSidecarWarpSvc.ID)
+	chainedRemoteTag := remoteDoHTagForOutbound("node-" + config.WarpCompanionID(chainedWarpSvc.ID))
+	stoppedRemoteTag := remoteDoHTagForOutbound("node-" + config.WarpCompanionID(stoppedSidecarWarpSvc.ID))
 	if _, exists := serverDetour[directRemoteTag]; exists {
 		t.Fatalf("expected standalone direct WARP %s not to register a dedicated remote-doh server", directRemoteTag)
 	}
-	if serverDetour[chainedRemoteTag] != "node-"+chainedWarpSvc.ID {
-		t.Fatalf("expected %s detour=node-%s, got %q", chainedRemoteTag, chainedWarpSvc.ID, serverDetour[chainedRemoteTag])
+	if serverDetour[chainedRemoteTag] != "node-"+config.WarpCompanionID(chainedWarpSvc.ID) {
+		t.Fatalf("expected %s detour=node-%s, got %q", chainedRemoteTag, config.WarpCompanionID(chainedWarpSvc.ID), serverDetour[chainedRemoteTag])
 	}
 	if _, exists := serverDetour[stoppedRemoteTag]; exists {
 		t.Fatalf("expected stopped :0 sidecar WARP %s not to register a remote-doh server", stoppedRemoteTag)
@@ -1960,7 +1963,7 @@ func TestWarpDoHDomainResolution_DirectVsChainedAndCache(t *testing.T) {
 		ListenAddr:   "127.0.0.1:0",
 		TrafficMode:  "port",
 		Services:     []config.Service{directWarpSvc, chainedWarpSvc},
-		ActiveIDs:    map[string]bool{config.BuiltinWarpServiceID: true, chainedWarpSvc.ID: true},
+		ActiveIDs:    map[string]bool{config.BuiltinWarpServiceID: true, chainedWarpSvc.ID: true, config.WarpCompanionID(chainedWarpSvc.ID): true},
 		Rules:        rules,
 		FinalAction:  "direct",
 		FinalRoute:   routing.RouteAction{Type: routing.ActionDirect},
@@ -2009,7 +2012,7 @@ func TestWarpDoHDomainResolution_DirectVsChainedAndCache(t *testing.T) {
 	}
 
 	// 2b. Chained WARP -> always remote-doh-<chained> (55.66.77.88) via tunnel even for domestic domain, cached on repeat.
-	ip2, err := resolveWarpDomainViaDoH(ctx, eng, boxCtx, "node-"+chainedWarpSvc.ID, true, chainedTunnel, "api.cn.example.com", true, true)
+	ip2, err := resolveWarpDomainViaDoH(ctx, eng, boxCtx, "node-"+config.WarpCompanionID(chainedWarpSvc.ID), true, chainedTunnel, "api.cn.example.com", true, true)
 	if err != nil {
 		t.Fatalf("chained WARP resolve failed: %v", err)
 	}
@@ -2024,7 +2027,7 @@ func TestWarpDoHDomainResolution_DirectVsChainedAndCache(t *testing.T) {
 	if chainedDialsAfterFirst == 0 || remoteAfterChained == 0 {
 		t.Fatalf("expected chained WARP to dial remote DNS via chained tunnel, dials=%d remote=%d", chainedDialsAfterFirst, remoteAfterChained)
 	}
-	ip2Cached, err := resolveWarpDomainViaDoH(ctx, eng, boxCtx, "node-"+chainedWarpSvc.ID, true, chainedTunnel, "api.cn.example.com", true, true)
+	ip2Cached, err := resolveWarpDomainViaDoH(ctx, eng, boxCtx, "node-"+config.WarpCompanionID(chainedWarpSvc.ID), true, chainedTunnel, "api.cn.example.com", true, true)
 	if err != nil || ip2Cached != ip2 {
 		t.Fatalf("expected cached chained resolve to return %v, got %v (err=%v)", ip2, ip2Cached, err)
 	}

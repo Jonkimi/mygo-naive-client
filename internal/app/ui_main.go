@@ -1259,14 +1259,16 @@ func (a *app) formatNodeListMetaAndRemote(displaySvc, svc config.Service) (strin
 	remote := stripEndpointSchemes(svc.CompactRemoteEndpoint())
 	if svc.EffectiveProtocol() == config.ProtoWARP {
 		meta = strings.Replace(meta, "WARP", a.warpTransportPillLabel(svc), 1)
-	} else if svc.EnableWARP {
-		warpLabel := a.warpTransportPillLabel(svc)
-		if strings.HasSuffix(remote, " → WARP") {
-			remote = strings.TrimSuffix(remote, " → WARP") + " → " + warpLabel
-		} else if remote == "" {
-			remote = "→ " + warpLabel
-		} else {
-			remote = remote + " → " + warpLabel
+		if svc.IsCompanionWarp() {
+			parentName := svc.DetourServiceID
+			if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
+				parentName = parent.Name
+			}
+			if remote == "" || remote == "auto" {
+				remote = parentName + " → WARP"
+			} else {
+				remote = parentName + " → " + remote
+			}
 		}
 	}
 	return meta, remote
@@ -1279,6 +1281,8 @@ func (a *app) renderServiceNeutralPills(rowMemo *ui.Memo[serviceCardState]) {
 		var pills []string
 		if svc.IsBuiltinWarp() {
 			pills = append(pills, cat.BuiltinTag())
+		} else if svc.IsCompanionWarp() {
+			pills = append(pills, cat.ChainedTag())
 		}
 		var tags []string
 		for _, t := range svc.Tags {
@@ -1554,12 +1558,14 @@ func (a *app) renderNodeOverflowMenu(panel ui.Element, svc config.Service, rt ru
 				})
 		}
 
-		popoverMenuItem(cat.ActionClone(), pal.text, false, false).
-			Key("menu-clone").
-			OnClick(func() {
-				a.setOpenNodeMenuID("")
-				a.cloneServiceNode(svc)
-			})
+		if !svc.IsManagedWarp() {
+			popoverMenuItem(cat.ActionClone(), pal.text, false, false).
+				Key("menu-clone").
+				OnClick(func() {
+					a.setOpenNodeMenuID("")
+					a.cloneServiceNode(svc)
+				})
+		}
 
 		ui.Box().Style(s.Height(1), s.Margin(4, 6, 4, 6), s.Background(pal.borderSubtle))
 
@@ -1567,6 +1573,10 @@ func (a *app) renderNodeOverflowMenu(panel ui.Element, svc config.Service, rt ru
 			popoverMenuItem(cat.ActionDeleteNode(), pal.redText, true, true).
 				Key("menu-delete").
 				Tooltip(cat.BuiltinWarpDeleteTooltip())
+		} else if svc.IsCompanionWarp() {
+			popoverMenuItem(cat.ActionDeleteNode(), pal.redText, true, true).
+				Key("menu-delete").
+				Tooltip(cat.CompanionWarpDeleteTooltip())
 		} else {
 			popoverMenuItem(cat.ActionDeleteNode(), pal.redText, false, true).
 				Key("menu-delete").
@@ -1639,14 +1649,16 @@ func (a *app) buildNodeContextMenu(m *ui.Menu, svc config.Service, rt runner.Sta
 			a.copyV2rayNLink(displaySvc)
 		})
 	}
-	m.Item(cat.ActionClone()).OnClick(func() {
-		a.setOpenNodeMenuID("")
-		a.cloneServiceNode(svc)
-	})
+	if !svc.IsManagedWarp() {
+		m.Item(cat.ActionClone()).OnClick(func() {
+			a.setOpenNodeMenuID("")
+			a.cloneServiceNode(svc)
+		})
+	}
 
 	m.Separator()
 
-	m.Item(cat.ActionDeleteNode()).Disabled(svc.IsBuiltinWarp()).OnClick(func() {
+	m.Item(cat.ActionDeleteNode()).Disabled(svc.IsManagedWarp()).OnClick(func() {
 		a.setOpenNodeMenuID("")
 		a.openDeleteServiceDialog(svc)
 	})
@@ -1889,7 +1901,11 @@ func (a *app) warpTransportPillLabel(svc config.Service) string {
 	if svc.EffectiveProtocol() == config.ProtoWARP && svc.WARPConfig != nil && svc.WARPConfig.Transport == config.WarpTransportAuto {
 		return "WARP · AUTO"
 	}
-	if svc.EffectiveProtocol() != config.ProtoWARP && svc.IsTCPOnlyProxy() {
+	if svc.IsCompanionWarp() {
+		if parent, ok := a.findService(svc.DetourServiceID); ok && parent.IsTCPOnlyProxy() {
+			return "WARP · MASQUE H2"
+		}
+	} else if svc.EffectiveProtocol() != config.ProtoWARP && svc.IsTCPOnlyProxy() {
 		return "WARP · MASQUE H2"
 	}
 	if boxengine.ResolveServiceWarpMode(svc, &a.state.Cloudflare) == warp.ModeWireGuard {

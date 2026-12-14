@@ -1929,8 +1929,8 @@ func TestEngine_WarpRoleDefaultsAndExplicitTransport(t *testing.T) {
 	if ob := byTag["node-"+config.BuiltinWarpServiceID]; ob == nil || ob["type"] != "masque" {
 		t.Errorf("expected direct WARP to default to masque, got %+v", ob)
 	}
-	if ob := byTag["node-vless-chained"]; ob == nil || ob["type"] != "warp-wg-auto" || ob["detour"] != "raw-node-vless-chained" {
-		t.Errorf("expected chained VLESS+WARP to default to warp-wg-auto, got %+v", ob)
+	if ob := byTag["node-vless-chained::warp"]; ob == nil || ob["type"] != "warp-wg-auto" || ob["detour"] != "node-vless-chained" {
+		t.Errorf("expected chained VLESS+WARP companion to default to warp-wg-auto, got %+v", ob)
 	}
 
 	// 2. When an explicit endpoint is set on WireGuard direct WARP, static WireGuard endpoint is built in endpoints
@@ -2800,7 +2800,7 @@ func TestEngine_DNSChainFormattingResolvesOutboundTargets(t *testing.T) {
 
 	singleNodeTag := remoteDoHTagForOutbound("POOL:node:svc-us")
 	tagPoolTag := remoteDoHTagForOutbound("PROXY_TAG:US")
-	chainedWarpTag := remoteDoHTagForOutbound("node-svc-warp")
+	chainedWarpTag := remoteDoHTagForOutbound("node-" + config.WarpCompanionID("svc-warp"))
 
 	cases := []struct {
 		name      string

@@ -172,22 +172,33 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		serviceName = svc.EffectiveGRPCServiceName()
 	}
 
+	tcpOnlyWarp := svc.IsTCPOnlyProxy()
 	warpModeIdx := 1 // Chained proxy+WARP defaults to WireGuard
-	if proto == config.ProtoWARP {
+	if svc.IsCompanionWarp() {
+		if parent, ok := a.findService(svc.DetourServiceID); ok && parent.IsTCPOnlyProxy() {
+			tcpOnlyWarp = true
+			warpModeIdx = 0
+		} else if a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
+			warpModeIdx = 0
+		}
+	} else if proto == config.ProtoWARP {
 		warpModeIdx = 0 // Direct/local WARP defaults to MASQUE
 		if a.state.Cloudflare.EffectiveDirectMode() == warp.ModeWireGuard {
 			warpModeIdx = 1
 		}
-	} else if svc.IsTCPOnlyProxy() || a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
+	} else if tcpOnlyWarp || a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
 		warpModeIdx = 0
 	}
 	warpMasquePreferH2 := a.state.Cloudflare.MasquePreferH2
+	if tcpOnlyWarp {
+		warpMasquePreferH2 = true
+	}
 	warpEndpoint := ""
 	warpPrivKey := ""
 	warpIPv4 := ""
 	warpIPv6 := ""
 	if svc.WARPConfig != nil {
-		if !svc.IsTCPOnlyProxy() {
+		if !tcpOnlyWarp {
 			switch svc.WARPConfig.Transport {
 			case config.WarpTransportMasque:
 				warpModeIdx = 0
@@ -227,9 +238,10 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 
 	a.editor.load(editorSeed{
 		Meta: editorMeta{
-			IsNew:          isNew,
-			ReturnToDrawer: returnToDrawer,
-			SvcID:          svc.ID,
+			IsNew:           isNew,
+			ReturnToDrawer:  returnToDrawer,
+			SvcID:           svc.ID,
+			DetourServiceID: svc.DetourServiceID,
 		},
 		Tab:                0,
 		Name:               svc.Name,
@@ -357,15 +369,22 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 			transport = config.WarpTransportWireGuard
 		}
 		preferH2 := readEditorSignal(ed.warpMasquePreferH2, tracked)
+		if meta.DetourServiceID != "" {
+			if parent, ok := a.findService(meta.DetourServiceID); ok && parent.IsTCPOnlyProxy() {
+				transport = config.WarpTransportMasque
+				preferH2 = true
+			}
+		}
 		svc := config.Service{
-			ID:        meta.SvcID,
-			Name:      name,
-			AutoStart: autoStart,
-			Protocol:  config.ProtoWARP,
-			Engine:    config.EngineSingBox,
-			Tags:      tags,
-			IPv6Mode:  ipv6Mode,
-			UDPMode:   udpMode,
+			ID:              meta.SvcID,
+			Name:            name,
+			AutoStart:       autoStart,
+			Protocol:        config.ProtoWARP,
+			Engine:          config.EngineSingBox,
+			DetourServiceID: meta.DetourServiceID,
+			Tags:            tags,
+			IPv6Mode:        ipv6Mode,
+			UDPMode:         udpMode,
 			WARPConfig: &config.WarpNodeConfig{
 				Transport:      transport,
 				MasquePreferH2: &preferH2,
@@ -850,27 +869,58 @@ func (a *app) renderEditorIdentityCard() {
 
 func (a *app) renderEditorProtocolEngineCard(protoFn func() config.Protocol) {
 	editorSectionCard(func() {
-		// Protocol Type
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-			ui.Text(locales.ProtocolLabel).
-				Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
-			ui.Select(a.editor.protoName, editorProtocolNames).
-				Key("inp-proto-select").
-				Label(locales.ProtocolLabel).
-				Style(s.Width(220)).
-				OnChange(func() {
-					chosen := a.editor.protoName.Peek()
-					for i, name := range editorProtocolNames {
-						if name == chosen {
-							oldProto := a.editor.protocol()
-							a.editor.protoIndex.Set(i)
-							if oldProto != editorProtocols[i] {
-								a.syncEditorFieldsForProtocolSwitch(oldProto, editorProtocols[i])
-							}
-							break
-						}
-					}
+		ui.DynamicOn(a.editor.meta.Get, func(meta editorMeta) {
+			isCompanion := !meta.IsNew && meta.DetourServiceID != ""
+			if isCompanion {
+				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+					ui.Text(locales.ProtocolLabel).
+						Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						tagPill("Cloudflare WARP", pal.accentText, pal.accentBg)
+						tagPill(locales.ChainedTag, pal.textMuted, pal.elevated)
+					})
 				})
+				if parent, ok := a.findService(meta.DetourServiceID); ok {
+					ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+							ui.Text(locales.CompanionWarpUpstreamLabel).
+								Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+							ui.Text(parent.Name).
+								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+						})
+						subtleActionChip(iconEdit, locales.CompanionWarpEditUpstream, false).
+							Key("editor-edit-upstream").
+							OnClick(func() {
+								a.openEditServiceDialog(parent)
+							})
+					})
+				}
+				ui.Text(locales.CompanionWarpEditorDesc).
+					Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
+			} else {
+				// Protocol Type
+				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+					ui.Text(locales.ProtocolLabel).
+						Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
+					ui.Select(a.editor.protoName, editorProtocolNames).
+						Key("inp-proto-select").
+						Label(locales.ProtocolLabel).
+						Style(s.Width(220)).
+						OnChange(func() {
+							chosen := a.editor.protoName.Peek()
+							for i, name := range editorProtocolNames {
+								if name == chosen {
+									oldProto := a.editor.protocol()
+									a.editor.protoIndex.Set(i)
+									if oldProto != editorProtocols[i] {
+										a.syncEditorFieldsForProtocolSwitch(oldProto, editorProtocols[i])
+									}
+									break
+								}
+							}
+						})
+				})
+			}
 		})
 
 		// Execution Engine
@@ -1087,18 +1137,33 @@ func (a *app) renderEditorConnectionCard(proto config.Protocol) {
 			labeledInput("inp-external-uri", locales.ExternalURILabel, a.editor.externalURI, locales.ExternalURIHint)
 
 		case config.ProtoWARP:
-			ui.Column().Style(s.Gap(6)).Children(func() {
-				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Text(locales.CloudflareWarpTransport).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
-					compactSegmentedControl(a.editor.warpModeIndex, []string{"MASQUE", "WireGuard"}).Key("inp-warp-direct-transport")
-				})
-				a.renderWarpTransportGuide("editor-warp-direct", a.editor.warpModeIndex.Get, true)
-			})
-			ui.Show(func() bool { return a.editor.warpModeIndex.Get() == 0 }, func() {
-				ui.Column().Style(s.Gap(4), s.Padding(10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
-					switchRow("inp-warp-direct-prefer-h2", locales.CloudflareWarpPreferH2, a.editor.warpMasquePreferH2, nil)
-					ui.Text(locales.CloudflareWarpPreferH2Desc).Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
-				})
+			ui.DynamicOn(a.editor.meta.Get, func(meta editorMeta) {
+				tcpOnlyCompanion := false
+				if meta.DetourServiceID != "" {
+					if parent, ok := a.findService(meta.DetourServiceID); ok && parent.IsTCPOnlyProxy() {
+						tcpOnlyCompanion = true
+					}
+				}
+				if tcpOnlyCompanion {
+					ui.Row().Style(s.Gap(6), s.Padding(8, 10, 8, 10), s.Radius(6), s.Background(pal.accentBg)).Children(func() {
+						ui.Text(locales.NodeEditorWarpNaiveNotice).
+							Style(s.FontSize(11), s.TextColor(pal.accentText), s.LineHeight(1.35))
+					})
+				} else {
+					ui.Column().Style(s.Gap(6)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+							ui.Text(locales.CloudflareWarpTransport).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(pal.text))
+							compactSegmentedControl(a.editor.warpModeIndex, []string{"MASQUE", "WireGuard"}).Key("inp-warp-direct-transport")
+						})
+						a.renderWarpTransportGuide("editor-warp-direct", a.editor.warpModeIndex.Get, true)
+					})
+					ui.Show(func() bool { return a.editor.warpModeIndex.Get() == 0 }, func() {
+						ui.Column().Style(s.Gap(4), s.Padding(10), s.Radius(8), s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).Children(func() {
+							switchRow("inp-warp-direct-prefer-h2", locales.CloudflareWarpPreferH2, a.editor.warpMasquePreferH2, nil)
+							ui.Text(locales.CloudflareWarpPreferH2Desc).Style(s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35))
+						})
+					})
+				}
 			})
 			labeledInput("inp-warp-direct-endpoint", locales.CloudflareWarpCleanEndpoint, a.editor.warpEndpoint, locales.CloudflareWarpCleanEndpointPlaceholder)
 		}
@@ -1190,7 +1255,7 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				isStaticTCPOnly := func() bool {
 					p := protoFn()
-					return (p == config.ProtoNaive || p == config.ProtoHTTP) && !a.editor.enableWARP.Get()
+					return p == config.ProtoNaive || p == config.ProtoHTTP
 				}
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.NodeUDPCapabilityLabel).
@@ -1370,14 +1435,41 @@ func (a *app) saveEditorService() {
 		a.insertNewServices(svc)
 		a.toast(a.catalog().ToastServiceCreated(svc.Name))
 	} else {
-		var prevIPv6Mode, prevUDPMode string
+		var prevIPv6Mode, prevUDPMode, prevName string
 		for i := range a.state.Services {
 			if a.state.Services[i].ID == svc.ID {
 				prevIPv6Mode = a.state.Services[i].EffectiveIPv6Mode()
 				prevUDPMode = a.state.Services[i].EffectiveUDPMode()
+				prevName = a.state.Services[i].Name
 				svc.Pinned = a.state.Services[i].Pinned
 				a.state.Services[i] = svc
 				break
+			}
+		}
+		if svc.IsCompanionWarp() {
+			for i := range a.state.Services {
+				if a.state.Services[i].ID == svc.DetourServiceID {
+					a.state.Services[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
+					if svc.AutoStart {
+						a.state.Services[i].AutoStart = true
+					}
+					break
+				}
+			}
+		} else if svc.EnableWARP {
+			if compID := config.WarpCompanionID(svc.ID); compID != "" {
+				for i := range a.state.Services {
+					if a.state.Services[i].ID == compID {
+						if a.state.Services[i].Name == strings.TrimSpace(prevName)+" · WARP" {
+							a.state.Services[i].Name = strings.TrimSpace(svc.Name) + " · WARP"
+						}
+						a.state.Services[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
+						if !svc.AutoStart {
+							a.state.Services[i].AutoStart = false
+						}
+						break
+					}
+				}
 			}
 		}
 		if prevIPv6Mode != svc.EffectiveIPv6Mode() && a.tracker != nil {
@@ -1386,6 +1478,7 @@ func (a *app) saveEditorService() {
 		if prevUDPMode != svc.EffectiveUDPMode() && a.tracker != nil {
 			a.tracker.SetUDPCapability(svc.ID, telemetry.UDPUnknown)
 		}
+		a.syncCompanionWarpServices()
 		a.refreshServicesSnapshot()
 		st := a.mgr.StatusOf(svc.ID).State
 		if st == runner.StateRunning || st == runner.StateStarting {
@@ -1398,8 +1491,18 @@ func (a *app) saveEditorService() {
 	a.saveState()
 	if shouldRestart {
 		go func(sv config.Service) {
-			_ = a.mgr.Start(sv)
+			if err := a.mgr.Start(sv); err == nil && sv.EnableWARP && a.isGatewayEnabled() {
+				if comp, ok := a.findService(config.WarpCompanionID(sv.ID)); ok {
+					_ = a.mgr.Start(comp)
+				}
+			}
 		}(svc)
+	} else if !svc.IsCompanionWarp() && svc.EnableWARP && a.isGatewayEnabled() && a.isServiceActive(svc.ID) {
+		if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok {
+			go func(c config.Service) {
+				_ = a.mgr.Start(c)
+			}(comp)
+		}
 	}
 	a.rebuildTrayMenu()
 	returnID := ""
@@ -1573,6 +1676,7 @@ func (a *app) confirmDeleteService() {
 		}
 	}
 	a.state.Services = filtered
+	a.syncCompanionWarpServices()
 	delete(a.expandedLogs, id)
 	if a.nodesUI.openNodeMenuID.Peek() == id {
 		a.setOpenNodeMenuID("")

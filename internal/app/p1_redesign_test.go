@@ -320,12 +320,12 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 	a.warpRegistering = true
 	a.setCnDirectWarpEnabled(true)
 
-	// Mark built-in WARP running with timeout error, and chained node healthy at 48ms.
+	// Mark built-in WARP running with timeout error, and chained companion node healthy at 48ms.
 	a.mgr.SetStatus(config.BuiltinWarpServiceID, runner.Status{
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	})
-	a.mgr.SetStatus(chainedSvc.ID, runner.Status{
+	a.mgr.SetStatus(config.WarpCompanionID(chainedSvc.ID), runner.Status{
 		State:   runner.StateRunning,
 		Latency: 48 * time.Millisecond,
 	})
@@ -350,7 +350,7 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 
 	// 2. Verify attached nodes data content & clean metadata (no duplicate "→ WARP" or "warp://auto")
 	cat := a.catalog()
-	for _, want := range []string{"48 ms", "sg.example.com:443", "Built-in", cat.StatusUnhealthy(), cat.WarpServerUnreachablePill()} {
+	for _, want := range []string{"48 ms", "SG-Xray-WARP · WARP · WG", "Built-in", cat.StatusUnhealthy(), cat.WarpServerUnreachablePill()} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected attached WARP nodes to display %q, got texts: %v", want, tt.Texts())
 		}
@@ -398,7 +398,7 @@ func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing
 	}
 
 	// 4. Verify attached WARP node rows stretch edge-to-edge on 900x660
-	nameRect, okName := tt.Find("SG-Xray-WARP")
+	nameRect, okName := tt.Find("SG-Xray-WARP · WARP")
 	if !okName || nameRect.X >= 300 {
 		t.Fatalf("expected attached node name flush-left (X < 300), got ok=%v rect=%+v", okName, nameRect)
 	}

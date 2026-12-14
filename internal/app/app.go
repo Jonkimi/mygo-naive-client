@@ -57,49 +57,49 @@ type app struct {
 	mgr        *runner.Manager
 	mgrSpawner runner.ProcessSpawner
 
-	tracker            *telemetry.Tracker
-	failureMonitor     *telemetry.FailureMonitor
-	traffic            *telemetry.TrafficStats
-	regions            *telemetry.RegionResolver
-	gateway            *boxengine.Engine
-	startingGateway    *boxengine.Engine
-	gatewayStarting    bool
-	lastGatewayErr     error
-	lastGatewaySig     string
-	gwSnap             gatewayConfigSnapshot
-	stateRev           uint64
-	persistedRev       uint64
-	sysproxyMu         sync.Mutex    // serializes access to sysproxyOps and worker lifecycle
-	sysproxyOps        []func()      // FIFO queue so slow networksetup calls stay ordered off the UI thread
-	sysproxySignal     chan struct{} // buffered(1) wakeup signal for the sysproxy worker
-	sysproxyClosed     bool
-	sysproxy           *sysproxy.Sysproxy
-	router             *routing.Router
-	blocker            *blocker.Engine
-	tailnetMgr         *tailnet.Manager
-	tailnetUnsub       func()
-	tailnetSyncMu      sync.Mutex
-	tailnetSyncTimer   *time.Timer
-	tun                tunBackend
-	lanIPsCache        []string
-	lanIPsUpdatedAt    time.Time
-	listLANIPsFn       func() []string
+	tracker              *telemetry.Tracker
+	failureMonitor       *telemetry.FailureMonitor
+	traffic              *telemetry.TrafficStats
+	regions              *telemetry.RegionResolver
+	gateway              *boxengine.Engine
+	startingGateway      *boxengine.Engine
+	gatewayStarting      bool
+	lastGatewayErr       error
+	lastGatewaySig       string
+	gwSnap               gatewayConfigSnapshot
+	stateRev             uint64
+	persistedRev         uint64
+	sysproxyMu           sync.Mutex    // serializes access to sysproxyOps and worker lifecycle
+	sysproxyOps          []func()      // FIFO queue so slow networksetup calls stay ordered off the UI thread
+	sysproxySignal       chan struct{} // buffered(1) wakeup signal for the sysproxy worker
+	sysproxyClosed       bool
+	sysproxy             *sysproxy.Sysproxy
+	router               *routing.Router
+	blocker              *blocker.Engine
+	tailnetMgr           *tailnet.Manager
+	tailnetUnsub         func()
+	tailnetSyncMu        sync.Mutex
+	tailnetSyncTimer     *time.Timer
+	tun                  tunBackend
+	lanIPsCache          []string
+	lanIPsUpdatedAt      time.Time
+	listLANIPsFn         func() []string
 	lookupHostIPs        func(host string) []net.IP
 	lookupTailnetHostIPs func(host string) []net.IP
-	resolvedNodeIPs    map[string][]net.IP
-	resolvedNodeMu     sync.RWMutex
-	gatewayLifecycleMu sync.Mutex
-	gatewayMu          sync.Mutex
-	gatewaySyncMu      sync.Mutex
-	gatewaySyncPending bool
-	gatewaySyncRunning bool
-	persistMu          sync.Mutex
-	toastMu            sync.Mutex
-	uiQueueMu          sync.Mutex
-	uiQueue            []func()
-	uiQueueEnabled     bool
-	uiCtx              *ui.Context
-	sig                uiSignals
+	resolvedNodeIPs      map[string][]net.IP
+	resolvedNodeMu       sync.RWMutex
+	gatewayLifecycleMu   sync.Mutex
+	gatewayMu            sync.Mutex
+	gatewaySyncMu        sync.Mutex
+	gatewaySyncPending   bool
+	gatewaySyncRunning   bool
+	persistMu            sync.Mutex
+	toastMu              sync.Mutex
+	uiQueueMu            sync.Mutex
+	uiQueue              []func()
+	uiQueueEnabled       bool
+	uiCtx                *ui.Context
+	sig                  uiSignals
 
 	naiveReleaseAPI   string
 	xrayReleaseAPI    string
@@ -154,28 +154,28 @@ type app struct {
 	clientLastUpdateCheck  time.Time
 	clientAvailableVersion string
 	expandedLogs           map[string]bool
-	telemetryUIMu             sync.Mutex
-	lastTelemetryUI           time.Time
-	telemetryPending          bool
-	recoveryProbeMu           sync.Mutex
-	lastRecoveryProbeAt       map[string]time.Time
-	halfOpenProbing           map[string]bool
-	cooldownTimers            map[string]*time.Timer
-	halfOpenProbeGap          time.Duration
-	ipv6ProbeMu               sync.Mutex
-	ipv6Probing               map[string]bool
-	ipv6ProbeURLs             []string
-	ipv6ProbeRetryDelay       time.Duration
-	udpProbeMu                sync.Mutex
-	udpProbing                map[string]bool
-	udpProbeAddrs             []string
-	udpProbeRetryDelay        time.Duration
-	batchActiveRunID          atomic.Int64
-	geoProbeMu                sync.Mutex
-	geoProbing                map[string]bool
-	geoProbeURLs              []string
-	entryGeoByIP              map[string]telemetry.GeoPoint
-	entryGeoProbeURLFn        func(ip string) []string
+	telemetryUIMu          sync.Mutex
+	lastTelemetryUI        time.Time
+	telemetryPending       bool
+	recoveryProbeMu        sync.Mutex
+	lastRecoveryProbeAt    map[string]time.Time
+	halfOpenProbing        map[string]bool
+	cooldownTimers         map[string]*time.Timer
+	halfOpenProbeGap       time.Duration
+	ipv6ProbeMu            sync.Mutex
+	ipv6Probing            map[string]bool
+	ipv6ProbeURLs          []string
+	ipv6ProbeRetryDelay    time.Duration
+	udpProbeMu             sync.Mutex
+	udpProbing             map[string]bool
+	udpProbeAddrs          []string
+	udpProbeRetryDelay     time.Duration
+	batchActiveRunID       atomic.Int64
+	geoProbeMu             sync.Mutex
+	geoProbing             map[string]bool
+	geoProbeURLs           []string
+	entryGeoByIP           map[string]telemetry.GeoPoint
+	entryGeoProbeURLFn     func(ip string) []string
 
 	activeTab                  TabID
 	dashboardMapCanvas         dashboardMapCanvasCache
@@ -445,41 +445,41 @@ func newApp(dataDir string) *app {
 	tnCfg := st.tailnetConfig()
 	tnMgr := tailnet.NewManager(tnCfg, nil)
 	a := &app{
-		shell:          nativeDesktopShell{},
-		dataDir:        dataDir,
-		state:          st,
-		stateLoaded:    dataDir != "",
-		expandedLogs:   make(map[string]bool),
-		tracker:        telemetry.NewTracker(),
-		failureMonitor: telemetry.NewFailureMonitor(500),
-		traffic:        telemetry.NewTrafficStats(),
-		regions:        telemetry.NewRegionResolver(),
-		sysproxy:       sysproxy.New(recPath),
-		router:         routing.NewRouter(st.RoutingRules, st.RoutingFinal),
-		blocker:        blk,
-		tailnetMgr:          tnMgr,
+		shell:                nativeDesktopShell{},
+		dataDir:              dataDir,
+		state:                st,
+		stateLoaded:          dataDir != "",
+		expandedLogs:         make(map[string]bool),
+		tracker:              telemetry.NewTracker(),
+		failureMonitor:       telemetry.NewFailureMonitor(500),
+		traffic:              telemetry.NewTrafficStats(),
+		regions:              telemetry.NewRegionResolver(),
+		sysproxy:             sysproxy.New(recPath),
+		router:               routing.NewRouter(st.RoutingRules, st.RoutingFinal),
+		blocker:              blk,
+		tailnetMgr:           tnMgr,
 		lookupHostIPs:        defaultLookupHostIPs,
 		lookupTailnetHostIPs: defaultLookupTailnetHostIPs,
-		naiveReleaseAPI:     updater.LatestReleaseAPI,
-		xrayReleaseAPI:      updater.LatestXrayReleaseAPI,
-		geodataReleaseAPI:   updater.LatestGeodataReleaseAPI,
-		halfOpenProbeGap:    defaultHalfOpenProbeGap,
-		ipv6ProbeRetryDelay: defaultIPv6ProbeRetryDelay,
-		udpProbeRetryDelay:  defaultUDPProbeRetryDelay,
-		editor:              newEditorState(),
-		importDlg:      newImportDialogState(),
-		deleteDlg:      newDeleteDialogState(),
-		ruleEditor:     newRuleEditorState(),
-		logs:           newLogsState(st.LogLevel),
-		routingUI:      newRoutingUIState(),
-		drawers:        newDetailDrawersState(),
-		nodesUI:        newNodesUIState(),
-		dashboard:      newDashboardUIState(st.DashboardTopologyView, st.DashboardMapProjection),
-		insights:       newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
-		cloudflareUI:   newCloudflareUIState(st.Cloudflare),
-		tailnetUI:      newTailnetUIState(st),
-		settingsUI:     newSettingsUIState(st),
-		quitCh:         make(chan struct{}),
+		naiveReleaseAPI:      updater.LatestReleaseAPI,
+		xrayReleaseAPI:       updater.LatestXrayReleaseAPI,
+		geodataReleaseAPI:    updater.LatestGeodataReleaseAPI,
+		halfOpenProbeGap:     defaultHalfOpenProbeGap,
+		ipv6ProbeRetryDelay:  defaultIPv6ProbeRetryDelay,
+		udpProbeRetryDelay:   defaultUDPProbeRetryDelay,
+		editor:               newEditorState(),
+		importDlg:            newImportDialogState(),
+		deleteDlg:            newDeleteDialogState(),
+		ruleEditor:           newRuleEditorState(),
+		logs:                 newLogsState(st.LogLevel),
+		routingUI:            newRoutingUIState(),
+		drawers:              newDetailDrawersState(),
+		nodesUI:              newNodesUIState(),
+		dashboard:            newDashboardUIState(st.DashboardTopologyView, st.DashboardMapProjection),
+		insights:             newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
+		cloudflareUI:         newCloudflareUIState(st.Cloudflare),
+		tailnetUI:            newTailnetUIState(st),
+		settingsUI:           newSettingsUIState(st),
+		quitCh:               make(chan struct{}),
 	}
 	a.tun = newOSTunBackend(a.collectNodeServerIPs)
 	a.refreshUpdateNetConfig()
@@ -517,7 +517,7 @@ func (a *app) initSubsystems() {
 				if a.mgr != nil {
 					var clearSpeedIf func(string) bool
 					for _, svc := range a.snapshotServices() {
-						if svc.ID == nodeID && (svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP) {
+						if svc.ID == nodeID && svc.EffectiveProtocol() == config.ProtoWARP {
 							clearSpeedIf = isWarpTunnelError
 							break
 						}
@@ -536,6 +536,20 @@ func (a *app) initSubsystems() {
 	binPath := a.resolveBinaryPath()
 	cfgDir := filepath.Join(a.userDataDir(), "configs")
 	a.mgr = runner.NewManagerWithOptions(binPath, cfgDir, func() {
+		if a.mgr != nil {
+			for _, svc := range a.snapshotServices() {
+				if !svc.IsCompanionWarp() {
+					continue
+				}
+				compSt := a.mgr.StatusOf(svc.ID).State
+				if compSt != runner.StateRunning && compSt != runner.StateStarting {
+					continue
+				}
+				if a.mgr.StatusOf(svc.DetourServiceID).State == runner.StateError {
+					go func(id string) { _ = a.mgr.Stop(id) }(svc.ID)
+				}
+			}
+		}
 		if gw := a.getGateway(); gw != nil {
 			gw.UpdateNodes(a.snapshotServices(), a.mgr.AllocatedPorts(), a.mgr.RunningServiceIDs())
 		}
@@ -560,8 +574,13 @@ func (a *app) initSubsystems() {
 					return errors.New("网关功能未开启，请先在设置中启用网关")
 				}
 			}
-		} else if svc.EnableWARP && !a.isGatewayEnabled() {
-			return errors.New("网关功能未开启，开启 WARP 链式代理需先在设置中启用网关")
+			if svc.IsCompanionWarp() && !a.isServiceActive(svc.DetourServiceID) {
+				parentName := svc.DetourServiceID
+				if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
+					parentName = parent.Name
+				}
+				return fmt.Errorf("请先启动前置节点 %s", parentName)
+			}
 		}
 		return nil
 	}
@@ -695,7 +714,7 @@ func (a *app) initSubsystems() {
 				time.Sleep(200 * time.Millisecond)
 			}
 			if a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
-				if svc.EnableWARP && a.isGatewayEnabled() {
+				if (svc.IsCompanionWarp() || svc.EnableWARP) && a.isGatewayEnabled() {
 					_ = a.ensureGatewaySynced()
 				}
 				probeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -704,6 +723,7 @@ func (a *app) initSubsystems() {
 			}
 		}()
 	}
+	a.syncCompanionWarpServices()
 	a.syncBinaryPathAndVersion()
 	a.syncXrayBinaryPathAndVersion()
 	if a.tailnetMgr != nil {
@@ -768,9 +788,10 @@ func (a *app) boot() {
 	if sp := a.sysproxy; sp != nil {
 		a.runSysproxyOpSync(func() { _ = sp.RecoverIfDirty() })
 	}
+	neededParents := a.autoStartParentIDs()
 	if a.localVersion != "" {
 		for _, svc := range a.state.Services {
-			if svc.AutoStart && svc.EffectiveEngine() != config.EngineSingBox {
+			if (svc.AutoStart || neededParents[svc.ID]) && svc.EffectiveEngine() != config.EngineSingBox {
 				_ = a.mgr.Start(svc)
 			}
 		}
@@ -780,13 +801,7 @@ func (a *app) boot() {
 			a.tailnetMgr.SetError(err.Error())
 		}
 	}
-	for _, svc := range a.state.Services {
-		if svc.AutoStart && !a.isServiceActive(svc.ID) {
-			if svc.EffectiveEngine() == config.EngineSingBox || a.localVersion != "" {
-				_ = a.mgr.Start(svc)
-			}
-		}
-	}
+	a.startAutoStartServices()
 
 	a.dispatchUI(a.syncRuntimeSignals)
 
@@ -803,6 +818,34 @@ func (a *app) boot() {
 	go a.startTrafficSampler()
 	go a.refreshNodeGeoIPRegions()
 	go a.refreshOriginTraceRegion()
+}
+
+func (a *app) autoStartParentIDs() map[string]bool {
+	needed := make(map[string]bool)
+	for _, svc := range a.state.Services {
+		if svc.IsCompanionWarp() && svc.AutoStart && svc.DetourServiceID != "" {
+			needed[svc.DetourServiceID] = true
+		}
+	}
+	return needed
+}
+
+func (a *app) startAutoStartServices() {
+	neededParents := a.autoStartParentIDs()
+	// Start standalone/parent nodes before companion WARP nodes even if companions were reordered/pinned ahead.
+	for _, passCompanion := range []bool{false, true} {
+		for _, svc := range a.state.Services {
+			if svc.IsCompanionWarp() != passCompanion {
+				continue
+			}
+			shouldStart := svc.AutoStart || (!svc.IsCompanionWarp() && neededParents[svc.ID])
+			if shouldStart && !a.isServiceActive(svc.ID) {
+				if svc.EffectiveEngine() == config.EngineSingBox || a.localVersion != "" {
+					_ = a.mgr.Start(svc)
+				}
+			}
+		}
+	}
 }
 
 func (a *app) refreshOriginTraceRegion() {
@@ -1032,6 +1075,11 @@ func (a *app) isServiceActive(id string) bool {
 func (a *app) toggleService(svc config.Service) {
 	if a.isServiceActive(svc.ID) {
 		_ = a.mgr.Stop(svc.ID)
+		if !svc.IsCompanionWarp() {
+			if compID := config.WarpCompanionID(svc.ID); compID != "" && a.isServiceActive(compID) {
+				_ = a.mgr.Stop(compID)
+			}
+		}
 		if svc.IsBuiltinWarp() {
 			// Rules other than the Direct ➔ WARP preset may still depend on the node.
 			// Then only stop it and leave the user's rules alone; otherwise turn the
@@ -1049,9 +1097,23 @@ func (a *app) toggleService(svc config.Service) {
 		a.rebuildTrayMenu()
 		return
 	}
+	if svc.IsCompanionWarp() {
+		if parent, ok := a.findService(svc.DetourServiceID); ok && !a.isServiceActive(parent.ID) {
+			if err := a.mgr.Start(parent); err != nil {
+				a.toast("启动失败: " + err.Error())
+				a.rebuildTrayMenu()
+				return
+			}
+		}
+	}
 	if err := a.mgr.Start(svc); err != nil {
 		a.toast("启动失败: " + err.Error())
 	} else {
+		if !svc.IsCompanionWarp() && svc.EnableWARP && a.isGatewayEnabled() {
+			if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok && !a.isServiceActive(comp.ID) {
+				_ = a.mgr.Start(comp)
+			}
+		}
 		a.toast("已启动服务: " + svc.Name)
 	}
 	a.rebuildTrayMenu()
@@ -1059,9 +1121,23 @@ func (a *app) toggleService(svc config.Service) {
 
 func (a *app) restartService(svc config.Service) {
 	cat := a.catalog()
+	var comp config.Service
+	var restartComp bool
+	if !svc.IsCompanionWarp() && svc.EnableWARP && a.isGatewayEnabled() {
+		if c, ok := a.findService(config.WarpCompanionID(svc.ID)); ok && a.isServiceActive(c.ID) {
+			comp = c
+			restartComp = true
+		}
+	}
 	if err := a.mgr.Start(svc); err != nil {
+		if restartComp {
+			_ = a.mgr.Stop(comp.ID)
+		}
 		a.toast(cat.ToastServiceRestartFailed(svc.Name, err.Error()))
 		return
+	}
+	if restartComp {
+		_ = a.mgr.Start(comp)
 	}
 	a.toast(cat.ToastServiceRestarted(svc.Name))
 	a.rebuildTrayMenu()
@@ -1070,12 +1146,18 @@ func (a *app) restartService(svc config.Service) {
 func (a *app) startServicesList(svcs []config.Service) (int, error) {
 	started := 0
 	var lastErr error
-	for _, svc := range svcs {
-		if !a.isServiceActive(svc.ID) {
-			if err := a.mgr.Start(svc); err != nil {
-				lastErr = err
-			} else {
-				started++
+	// Start parent/standalone services before companion WARP nodes so detour parents are active first.
+	for _, passCompanion := range []bool{false, true} {
+		for _, svc := range svcs {
+			if svc.IsCompanionWarp() != passCompanion {
+				continue
+			}
+			if !a.isServiceActive(svc.ID) {
+				if err := a.mgr.Start(svc); err != nil {
+					lastErr = err
+				} else {
+					started++
+				}
 			}
 		}
 	}
@@ -1222,6 +1304,7 @@ func (a *app) cloneServiceNode(svc config.Service) {
 
 	cp.Pinned = false
 	a.state.Services = append(a.state.Services, cp)
+	a.syncCompanionWarpServices()
 	a.saveState()
 	a.rebuildTrayMenu()
 	a.toast(cat.ToastNodeCloned(cp.Name))

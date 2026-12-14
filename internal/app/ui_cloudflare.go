@@ -185,7 +185,8 @@ func (a *app) attachedWarpNodeMeta(svc config.Service) string {
 		epLabel := ""
 		if svc.WARPConfig != nil && strings.TrimSpace(svc.WARPConfig.Endpoint) != "" {
 			epLabel = strings.TrimSpace(svc.WARPConfig.Endpoint)
-		} else if ip := strings.TrimSpace(a.state.Cloudflare.CleanIP); ip != "" {
+		} else if !svc.IsCompanionWarp() && strings.TrimSpace(a.state.Cloudflare.CleanIP) != "" {
+			ip := strings.TrimSpace(a.state.Cloudflare.CleanIP)
 			if a.state.Cloudflare.CleanPort > 0 {
 				epLabel = net.JoinHostPort(ip, strconv.Itoa(a.state.Cloudflare.CleanPort))
 			} else {
@@ -196,7 +197,14 @@ func (a *app) attachedWarpNodeMeta(svc config.Service) string {
 		} else {
 			epLabel = cat.CloudflareWarpEndpointModeAuto()
 		}
-		return strings.Join([]string{cat.CloudflareWarpDirectBadge(), a.warpTransportPillLabel(svc), epLabel}, " · ")
+		prefix := cat.CloudflareWarpDirectBadge()
+		if svc.IsCompanionWarp() {
+			prefix = cat.ChainedTag()
+			if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
+				prefix = parent.Name
+			}
+		}
+		return strings.Join([]string{prefix, a.warpTransportPillLabel(svc), epLabel}, " · ")
 	}
 
 	parts := []string{nodeProtocolEngineLabel(svc) + " ➔ " + a.warpTransportPillLabel(svc)}
@@ -293,7 +301,7 @@ func (a *app) renderCloudflareWarpView() {
 		acc := a.getCloudflareAccount()
 		var attached []config.Service
 		for _, svc := range services {
-			if svc.EnableWARP || svc.EffectiveProtocol() == config.ProtoWARP {
+			if svc.EffectiveProtocol() == config.ProtoWARP {
 				attached = append(attached, svc)
 			}
 		}

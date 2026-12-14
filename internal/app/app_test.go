@@ -4765,12 +4765,18 @@ func TestApp_NodeIPv6Capability_EditorAndDrawerUI(t *testing.T) {
 	a, tt, _ := newTestApp(t, svcs)
 	cat := a.catalog()
 
-	// 1. Open WARP-chained node drawer -> displays IPv6 Ready (WARP).
-	a.setActiveNodeDrawerID("vless-warp-1")
+	// 1. Open WARP-chained companion node drawer -> displays IPv6 Ready (WARP); parent stays Not Tested.
+	a.setActiveNodeDrawerID(config.WarpCompanionID("vless-warp-1"))
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText(cat.NodeIPv6StatusSupportedWarp()) {
-		t.Fatalf("expected WARP-chained node drawer to display %q, got texts: %v", cat.NodeIPv6StatusSupportedWarp(), tt.Texts())
+		t.Fatalf("expected WARP-chained companion node drawer to display %q, got texts: %v", cat.NodeIPv6StatusSupportedWarp(), tt.Texts())
+	}
+	a.setActiveNodeDrawerID("vless-warp-1")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.NodeIPv6StatusUnknown()) {
+		t.Fatalf("expected parent node drawer to display its own %q, got texts: %v", cat.NodeIPv6StatusUnknown(), tt.Texts())
 	}
 
 	// 2. Switch to plain VLESS node drawer -> initially Not Tested, then reacts to Tracker runtime IPv6 capability.
@@ -5110,12 +5116,18 @@ func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 
-	// 2. WARP-chained NaiveProxy node drawer shows UDP Ready (WARP).
-	a.setActiveNodeDrawerID("naive-warp-1")
+	// 2. WARP-chained companion NaiveProxy node drawer shows UDP Ready (WARP), while parent stays TCP Only.
+	a.setActiveNodeDrawerID(config.WarpCompanionID("naive-warp-1"))
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText(cat.NodeUDPStatusSupportedWarp()) {
-		t.Fatalf("expected WARP-chained NaiveProxy drawer to show %q, got texts: %v", cat.NodeUDPStatusSupportedWarp(), tt.Texts())
+		t.Fatalf("expected WARP-chained companion NaiveProxy drawer to show %q, got texts: %v", cat.NodeUDPStatusSupportedWarp(), tt.Texts())
+	}
+	a.setActiveNodeDrawerID("naive-warp-1")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(cat.NodeUDPStatusUnsupported()) {
+		t.Fatalf("expected parent NaiveProxy drawer to show %q, got texts: %v", cat.NodeUDPStatusUnsupported(), tt.Texts())
 	}
 
 	// 3. VLESS node reacts to runtime UDP telemetry and supports manual override via Editor -> Advanced.

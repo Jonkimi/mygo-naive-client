@@ -299,8 +299,10 @@ func (a *app) renderProxyTargetPicker() {
 							)
 						}
 						ui.Text(labelText).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(chipText))
-						if isNode && foundSvc && svc.EnableWARP {
-							tagPill("+WARP", pal.greenText, pal.greenBg)
+						if isNode && foundSvc && svc.IsBuiltinWarp() {
+							tagPill(locales.TagBuiltin, pal.greenText, pal.greenBg)
+						} else if isNode && foundSvc && svc.IsCompanionWarp() {
+							tagPill(locales.ChainedTag, pal.greenText, pal.greenBg)
 						}
 						if isNode && missing {
 							tagPill(locales.RuleTargetMissingNode, pal.amberText, pal.amberBg)
@@ -381,7 +383,7 @@ func (a *app) renderProxyTargetPicker() {
 						nameMemo := svcStore.Select(func(s *config.Service) string { return s.Name })
 						protoMemo := svcStore.Select(func(s *config.Service) string { return strings.ToUpper(string(s.EffectiveProtocol())) })
 						isBuiltinMemo := svcStore.Select(func(s *config.Service) bool { return s.IsBuiltinWarp() })
-						hasWarpMemo := svcStore.Select(func(s *config.Service) bool { return !s.IsBuiltinWarp() && s.EnableWARP })
+						isCompanionMemo := svcStore.Select(func(s *config.Service) bool { return s.IsCompanionWarp() })
 						selectedFn := func() bool {
 							return a.ruleEditor.hasTargetRefTracked(routing.TargetNode, svcID)
 						}
@@ -413,8 +415,8 @@ func (a *app) renderProxyTargetPicker() {
 									ui.Show(isBuiltinMemo, func() {
 										tagPill(locales.TagBuiltin, pal.greenText, pal.greenBg)
 									})
-									ui.Show(hasWarpMemo, func() {
-										tagPill("+WARP", pal.greenText, pal.greenBg)
+									ui.Show(isCompanionMemo, func() {
+										tagPill(locales.ChainedTag, pal.greenText, pal.greenBg)
 									})
 								})
 							})
@@ -767,9 +769,6 @@ func (a *app) computeRuleRouteSummary(rule routing.Rule, isFinal, hasGeo bool, r
 					if t.Kind == routing.TargetNode {
 						if svc, ok := a.serviceOrBuiltinWarp(t.Value); ok {
 							part := svc.Name
-							if svc.EnableWARP {
-								part += " +WARP"
-							}
 							parts = append(parts, part)
 						} else {
 							parts = append(parts, t.Value+" ("+cat.RuleTargetMissingNode()+")")

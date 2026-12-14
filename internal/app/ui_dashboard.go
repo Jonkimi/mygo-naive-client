@@ -417,6 +417,9 @@ func (a *app) buildLaneFromRule(
 }
 
 func (a *app) dashboardLaneWarpBadge(svc config.Service) string {
+	if svc.IsCompanionWarp() {
+		return "+WARP"
+	}
 	if svc.EffectiveProtocol() == config.ProtoWARP {
 		if svc.IsBuiltinWarp() {
 			if tr := strings.TrimPrefix(a.warpTransportPillLabel(svc), "WARP · "); tr != "" && tr != a.warpTransportPillLabel(svc) {
@@ -425,16 +428,13 @@ func (a *app) dashboardLaneWarpBadge(svc config.Service) string {
 		}
 		return "WARP"
 	}
-	if svc.EnableWARP {
-		return "+WARP"
-	}
 	return ""
 }
 
 func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNodeItem {
 	items := make([]dashboardPoolNodeItem, 0, len(running))
 	for _, svc := range a.state.Services {
-		if svc.IsBuiltinWarp() || !running[svc.ID] {
+		if svc.IsBuiltinWarp() || svc.IsCompanionWarp() || !running[svc.ID] {
 			continue
 		}
 		var rt runner.Status
@@ -458,7 +458,7 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 		if len(svc.Tags) > 0 {
 			tag = "#" + strings.TrimPrefix(strings.TrimSpace(svc.Tags[0]), "#")
 		}
-		warpChained := svc.EnableWARP && svc.EffectiveProtocol() != config.ProtoWARP
+		warpChained := svc.IsCompanionWarp()
 		items = append(items, dashboardPoolNodeItem{
 			Service:      svc,
 			Running:      true,
@@ -520,7 +520,7 @@ func (a *app) renderDashboardPage() {
 		}
 		poolOnline, poolTotal := 0, 0
 		for _, svc := range a.state.Services {
-			if svc.IsBuiltinWarp() {
+			if svc.IsBuiltinWarp() || svc.IsCompanionWarp() {
 				continue
 			}
 			poolTotal++
@@ -1903,8 +1903,8 @@ func (a *app) renderDashboardFailureDrawer() {
 										})
 
 									ui.ButtonBase().
-										Key("btn-dash-fm-dismiss-" + rowKey).
-										Label("btn-dash-fm-dismiss-" + target).
+										Key("btn-dash-fm-dismiss-"+rowKey).
+										Label("btn-dash-fm-dismiss-"+target).
 										Style(
 											s.Padding(4, 8, 4, 8), s.Radius(dsRadiusSM),
 											s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center),

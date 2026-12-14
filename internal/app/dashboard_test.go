@@ -526,8 +526,12 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	for _, s := range svcs {
 		a.mgr.SetStatus(s.ID, runner.Status{State: runner.StateRunning, Latency: 42 * time.Millisecond})
 	}
+	a.mgr.SetStatus(config.WarpCompanionID("svc-naive-warp"), runner.Status{State: runner.StateRunning, Latency: 38 * time.Millisecond})
+	a.mgr.SetStatus(config.WarpCompanionID("svc-vless-warp"), runner.Status{State: runner.StateRunning, Latency: 55 * time.Millisecond})
 	a.tracker.RecordProbe("svc-naive-warp", 38*time.Millisecond)
 	a.tracker.RecordProbe("svc-vless-warp", 55*time.Millisecond)
+	a.tracker.RecordProbe(config.WarpCompanionID("svc-naive-warp"), 38*time.Millisecond)
+	a.tracker.RecordProbe(config.WarpCompanionID("svc-vless-warp"), 55*time.Millisecond)
 	a.tracker.RecordProbe("svc-standalone-warp", 48*time.Millisecond)
 	a.tracker.RecordProbe("svc-plain", 60*time.Millisecond)
 
@@ -539,7 +543,7 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 			DomainSuffix: []string{"openai.com"},
 			Action: routing.RouteAction{
 				Type:    routing.ActionProxyPool,
-				Targets: []routing.TargetRef{{Kind: routing.TargetNode, Value: "svc-naive-warp"}},
+				Targets: []routing.TargetRef{{Kind: routing.TargetNode, Value: config.WarpCompanionID("svc-naive-warp")}},
 			},
 		},
 		{
@@ -562,10 +566,12 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	}
 
 	running := map[string]bool{
-		"svc-naive-warp":      true,
-		"svc-vless-warp":      true,
-		"svc-standalone-warp": true,
-		"svc-plain":           true,
+		"svc-naive-warp":                         true,
+		config.WarpCompanionID("svc-naive-warp"): true,
+		"svc-vless-warp":                         true,
+		config.WarpCompanionID("svc-vless-warp"): true,
+		"svc-standalone-warp":                    true,
+		"svc-plain":                              true,
 	}
 
 	lanes := a.buildDashboardLanes(nil, running, 0, 0)
@@ -588,14 +594,14 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	for _, n := range poolNodes {
 		byNode[n.Service.ID] = n
 	}
-	if !byNode["svc-naive-warp"].WarpChained || !byNode["svc-vless-warp"].WarpChained {
-		t.Fatalf("expected chained WARP nodes to have WarpChained = true")
+	if _, hasComp := byNode[config.WarpCompanionID("svc-naive-warp")]; hasComp {
+		t.Fatalf("expected companion WARP node to stay excluded from PROXY_POOL poolNodes")
 	}
-	if byNode["svc-standalone-warp"].WarpChained || byNode["svc-plain"].WarpChained {
-		t.Fatalf("expected standalone WARP and plain nodes to have WarpChained = false")
+	if byNode["svc-naive-warp"].WarpChained || byNode["svc-vless-warp"].WarpChained || byNode["svc-standalone-warp"].WarpChained || byNode["svc-plain"].WarpChained {
+		t.Fatalf("expected pool nodes (direct proxies + standalone) to have WarpChained = false")
 	}
 
-	// Dashboard proxy pool appends inline " ➔ WARP" on protocol subline without verbose transport details.
+	// Dashboard lanes keep "+WARP" badge while Nodes list shows both original nodes and companion WARP cards with transport protocols.
 	a.syncRoutingSignals()
 	a.syncRuntimeSignals()
 	bumpRev(a.sig.telemetryRev)
@@ -603,8 +609,8 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if !tt.HasText(" ➔ WARP") {
-		t.Fatalf("expected rendered dashboard proxy pool to show inline ' ➔ WARP', texts: %v", tt.Texts())
+	if !tt.HasText("+WARP") {
+		t.Fatalf("expected rendered dashboard lane to show '+WARP', texts: %v", tt.Texts())
 	}
 	if tt.HasText("WARP · MASQUE H2") || tt.HasText("WARP · WG") {
 		t.Fatalf("expected dashboard proxy pool not to display verbose WARP transport protocols, texts: %v", tt.Texts())
@@ -613,14 +619,17 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 		t.Fatalf("expected idle dashboard with WARP indicators not to request extra frames")
 	}
 
-	// Nodes list appends the specific WARP transport protocol inline next to existing WARP text (no pill badge).
+	// Nodes list displays both original nodes and companion WARP nodes with inline WARP transport protocols.
 	a.setActiveTab(TabNodes)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
 	for _, want := range []string{
-		"jp.example.com → WARP · MASQUE H2",
-		"sg.example.com:443 → WARP · WG",
+		"JP-Tokyo-01",
+		"JP-Tokyo-01 · WARP",
+		"WARP · MASQUE H2 · Sing-Box",
+		"SG-Edge-02 · WARP",
+		"WARP · WG · Sing-Box",
 		"WARP · MASQUE · Sing-Box",
 	} {
 		if !tt.HasText(want) {

@@ -44,28 +44,28 @@ import (
 
 // EngineOptions configures the embedded sing-box engine.
 type EngineOptions struct {
-	ListenAddr     string
-	TrafficMode    string // "port", "sysproxy", "tun"
-	TunFD          int    // file descriptor passed from tun-helper
-	TunInterface   string // e.g. "utun8"
-	TunAddresses   []string
-	TunMTU         int
-	TunCreator     func(options tun.Options) (tun.Tun, error)
-	Services       []config.Service
-	AllocatedPorts map[string]int
-	Rules          []routing.Rule
-	FinalAction    string
-	FinalRoute     routing.RouteAction
-	GeoSiteDB      *geodata.GeoSiteDB
-	GeoIPDB        *geodata.GeoIPDB
-	Tracker        *telemetry.Tracker
-	FailureMonitor *telemetry.FailureMonitor
-	TrafficStats   *telemetry.TrafficStats
-	Blocker               *blocker.Engine
-	BootstrapDomains      []string
-	BootstrapDNS          []string
-	DomesticDoH    []string
-	RemoteDoH      []string
+	ListenAddr         string
+	TrafficMode        string // "port", "sysproxy", "tun"
+	TunFD              int    // file descriptor passed from tun-helper
+	TunInterface       string // e.g. "utun8"
+	TunAddresses       []string
+	TunMTU             int
+	TunCreator         func(options tun.Options) (tun.Tun, error)
+	Services           []config.Service
+	AllocatedPorts     map[string]int
+	Rules              []routing.Rule
+	FinalAction        string
+	FinalRoute         routing.RouteAction
+	GeoSiteDB          *geodata.GeoSiteDB
+	GeoIPDB            *geodata.GeoIPDB
+	Tracker            *telemetry.Tracker
+	FailureMonitor     *telemetry.FailureMonitor
+	TrafficStats       *telemetry.TrafficStats
+	Blocker            *blocker.Engine
+	BootstrapDomains   []string
+	BootstrapDNS       []string
+	DomesticDoH        []string
+	RemoteDoH          []string
 	NodeIPResolver     func(host string) []net.IP
 	PreferIPv4         bool
 	DNSStrategy        string
@@ -165,43 +165,43 @@ func (w *boxPlatformWriter) WriteMessage(level log.Level, message string) {
 
 // Engine manages the embedded sing-box instance (*box.Box) with dynamic node pools and telemetry.
 type Engine struct {
-	lifecycleMu       sync.Mutex
-	mu                sync.RWMutex
-	box               *box.Box
-	port              int
-	addr              string
-	dualStackLoopback bool
-	services          []config.Service
-	allocatedPorts    map[string]int
-	activeIDs         map[string]bool
-	tracker           *telemetry.Tracker
-	failureMonitor    *telemetry.FailureMonitor
-	trafficStats      *telemetry.TrafficStats
-	blocker           *blocker.Engine
-	connTracker       *BlockerConnectionTracker
-	trafficTracker    *TrafficConnectionTracker
-	ruleMetas         []RouteRuleMeta
-	ruleIndex         map[adapter.Rule]RouteRuleMeta
-	ruleNameByStr     map[string]string
-	dnsServerMeta     map[string]dnsServerMeta
-	staticInfraDomains map[string]bool
-	nodeInfraDomains   map[string]bool
+	lifecycleMu               sync.Mutex
+	mu                        sync.RWMutex
+	box                       *box.Box
+	port                      int
+	addr                      string
+	dualStackLoopback         bool
+	services                  []config.Service
+	allocatedPorts            map[string]int
+	activeIDs                 map[string]bool
+	tracker                   *telemetry.Tracker
+	failureMonitor            *telemetry.FailureMonitor
+	trafficStats              *telemetry.TrafficStats
+	blocker                   *blocker.Engine
+	connTracker               *BlockerConnectionTracker
+	trafficTracker            *TrafficConnectionTracker
+	ruleMetas                 []RouteRuleMeta
+	ruleIndex                 map[adapter.Rule]RouteRuleMeta
+	ruleNameByStr             map[string]string
+	dnsServerMeta             map[string]dnsServerMeta
+	staticInfraDomains        map[string]bool
+	nodeInfraDomains          map[string]bool
 	onTelemetryUpdate         func()
 	onCloudflareAccountUpdate func(warp.Account)
 	cloudflareConfig          *warp.Config
-	endpointSelector      *warp.EndpointSelector
-	tailnetMode           tailnet.Mode
-	tailnetMagicDNSSuffix string
-	tailnetHostRecords    map[string][]string
-	logLevel              string
-	logWriter             *boxPlatformWriter
-	preferIPv4            bool
-	dnsStrategy           string
-	proxyDNSStrategy      string
-	boxCtx                context.Context
-	cancel            context.CancelFunc
-	closersMu         sync.Mutex
-	closers           []func() error
+	endpointSelector          *warp.EndpointSelector
+	tailnetMode               tailnet.Mode
+	tailnetMagicDNSSuffix     string
+	tailnetHostRecords        map[string][]string
+	logLevel                  string
+	logWriter                 *boxPlatformWriter
+	preferIPv4                bool
+	dnsStrategy               string
+	proxyDNSStrategy          string
+	boxCtx                    context.Context
+	cancel                    context.CancelFunc
+	closersMu                 sync.Mutex
+	closers                   []func() error
 }
 
 func (e *Engine) registerCloser(fn func() error) {
@@ -261,6 +261,9 @@ func New(opts EngineOptions) (*Engine, error) {
 		cfCfg.Account = cloneWarpAccount(cfCfg.Account)
 	}
 
+	services := config.ExpandCompanionWarpServices(opts.Services)
+	opts.Services = services
+
 	hasIPv6Loopback := listenHost == "::" || listenHost == "::1" ||
 		(listenHost == "127.0.0.1" && (opts.DualStackLoopback || (opts.TailnetConfig != nil && opts.TailnetConfig.ExposeMixedPort)))
 
@@ -270,7 +273,7 @@ func New(opts EngineOptions) (*Engine, error) {
 		port:                      listenPort,
 		addr:                      net.JoinHostPort(listenHost, strconv.Itoa(listenPort)),
 		dualStackLoopback:         hasIPv6Loopback,
-		services:                  opts.Services,
+		services:                  services,
 		allocatedPorts:            allocated,
 		activeIDs:                 opts.ActiveIDs,
 		tracker:                   opts.Tracker,
@@ -278,7 +281,7 @@ func New(opts EngineOptions) (*Engine, error) {
 		trafficStats:              opts.TrafficStats,
 		blocker:                   opts.Blocker,
 		staticInfraDomains:        collectStaticInfraDomains(opts),
-		nodeInfraDomains:          collectNodeInfraDomains(opts.Services),
+		nodeInfraDomains:          collectNodeInfraDomains(services),
 		onTelemetryUpdate:         opts.OnTelemetryUpdate,
 		onCloudflareAccountUpdate: opts.OnCloudflareAccountUpdate,
 		cloudflareConfig:          cfCfg,
@@ -644,6 +647,7 @@ func isSidecarService(svc config.Service) bool {
 
 // UpdateNodes updates active services, allocated loopback ports, and active IDs without restarting the engine.
 func (e *Engine) UpdateNodes(services []config.Service, allocatedPorts map[string]int, activeIDs map[string]bool) {
+	services = config.ExpandCompanionWarpServices(services)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.services = services
@@ -750,23 +754,39 @@ func (e *Engine) AllCandidates(poolTag string) []string {
 }
 
 func (e *Engine) findCandidates(cleanTag string, activeOnly bool) []string {
+	byID := make(map[string]config.Service, len(e.services))
+	for _, s := range e.services {
+		byID[s.ID] = s
+	}
+	isCandidateActive := func(svc config.Service) bool {
+		if !activeOnly {
+			return true
+		}
+		if e.activeIDs != nil && !e.activeIDs[svc.ID] {
+			return false
+		}
+		if isSidecarService(svc) && e.allocatedPorts[svc.ID] <= 0 {
+			return false
+		}
+		if svc.IsCompanionWarp() {
+			if parent, ok := byID[svc.DetourServiceID]; ok {
+				if e.activeIDs != nil && !e.activeIDs[parent.ID] {
+					return false
+				}
+				if isSidecarService(parent) && e.allocatedPorts[parent.ID] <= 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+
 	if strings.HasPrefix(cleanTag, "node:") {
 		targetID := strings.TrimSpace(strings.TrimPrefix(cleanTag, "node:"))
 		if targetID == "" {
 			return nil
 		}
-		for _, svc := range e.services {
-			if svc.ID != targetID {
-				continue
-			}
-			if activeOnly {
-				if e.activeIDs != nil && !e.activeIDs[svc.ID] {
-					return nil
-				}
-				if isSidecarService(svc) && e.allocatedPorts[svc.ID] <= 0 {
-					return nil
-				}
-			}
+		if svc, ok := byID[targetID]; ok && isCandidateActive(svc) {
 			return []string{svc.ID}
 		}
 		return nil
@@ -781,17 +801,12 @@ func (e *Engine) findCandidates(cleanTag string, activeOnly bool) []string {
 
 	var candidates []string
 	for _, svc := range e.services {
-		if activeOnly {
-			if e.activeIDs != nil && !e.activeIDs[svc.ID] {
-				continue
-			}
-			if isSidecarService(svc) && e.allocatedPorts[svc.ID] <= 0 {
-				continue
-			}
+		if !isCandidateActive(svc) {
+			continue
 		}
 
 		if cleanTag == "" || cleanTag == "PROXY_POOL" || len(wantTags) == 0 {
-			if svc.IsBuiltinWarp() {
+			if svc.IsBuiltinWarp() || svc.IsCompanionWarp() {
 				continue
 			}
 			candidates = append(candidates, svc.ID)
@@ -1129,7 +1144,7 @@ func (e *Engine) IsStaticTCPOnly(nodeID string) bool {
 	return false
 }
 
-// IsChainedWarp reports whether nodeID is a non-WARP proxy node with EnableWARP enabled.
+// IsChainedWarp reports whether nodeID is a chained WARP companion node detouring through a proxy node.
 func (e *Engine) IsChainedWarp(nodeID string) bool {
 	return e.isChainedWarpNode(nodeID)
 }
@@ -1143,7 +1158,7 @@ func (e *Engine) isWarpNode(nodeID string) bool {
 	defer e.mu.RUnlock()
 	for _, svc := range e.services {
 		if svc.ID == cleanID {
-			return svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP
+			return svc.EffectiveProtocol() == config.ProtoWARP
 		}
 	}
 	return false
@@ -1158,7 +1173,7 @@ func (e *Engine) isChainedWarpNode(nodeID string) bool {
 	defer e.mu.RUnlock()
 	for _, svc := range e.services {
 		if svc.ID == cleanID {
-			return svc.EffectiveProtocol() != config.ProtoWARP && svc.EnableWARP
+			return svc.IsCompanionWarp()
 		}
 	}
 	return false
@@ -1219,12 +1234,22 @@ func (e *Engine) IsSidecar(nodeID string) bool {
 }
 
 // GetNodeName returns the friendly name of a node by ID or tag, implementing NodeProvider.
+// For companion WARP nodes, it returns the parent node's base name so chain formatters
+// can append " -> WARP" cleanly without duplicating the suffix.
 func (e *Engine) GetNodeName(nodeID string) string {
 	cleanID := strings.TrimPrefix(nodeID, "node-")
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	for _, svc := range e.services {
 		if svc.ID == cleanID {
+			if svc.IsCompanionWarp() {
+				for _, parent := range e.services {
+					if parent.ID == svc.DetourServiceID && parent.Name != "" {
+						return parent.Name
+					}
+				}
+				return strings.TrimSuffix(svc.Name, " · WARP")
+			}
 			if svc.Name != "" {
 				return svc.Name
 			}
@@ -1461,7 +1486,6 @@ func buildTailnetRouteRules(opts EngineOptions) []map[string]any {
 	}
 	return rules
 }
-
 
 func resolveFinalPoolSpec(opts EngineOptions) poolSpec {
 	if opts.FinalRoute.Type != "" || len(opts.FinalRoute.Targets) > 0 {
@@ -1806,25 +1830,42 @@ func buildOutboundsConfig(opts EngineOptions, finalOutbound string, allocatedPor
 	}
 
 	// Node outbounds
-	for _, svc := range opts.Services {
+	services := config.ExpandCompanionWarpServices(opts.Services)
+	byID := make(map[string]config.Service, len(services))
+	for _, s := range services {
+		byID[s.ID] = s
+	}
+	for _, svc := range services {
 		if svc.EffectiveProtocol() == config.ProtoWARP {
-			if isWarpWireGuard(svc, opts.CloudflareConfig) {
+			detourTag := ""
+			tcpOnlyDetour := false
+			if svc.IsCompanionWarp() {
+				parent, ok := byID[svc.DetourServiceID]
+				if !ok {
+					continue
+				}
+				if isSidecarService(parent) {
+					allocPort, _ := resolveSidecarPort(parent, allocatedPorts)
+					if allocPort <= 0 {
+						continue
+					}
+				}
+				detourTag = "node-" + parent.ID
+				tcpOnlyDetour = parent.IsTCPOnlyProxy()
+			}
+			if !tcpOnlyDetour && isWarpWireGuard(svc, opts.CloudflareConfig) {
 				if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) == "" {
-					outbounds = append(outbounds, buildAutoWireGuardOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, ""))
+					outbounds = append(outbounds, buildAutoWireGuardOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, detourTag))
 				}
 				// Explicit endpoints are handled in buildEndpointsConfig as WireGuard endpoint.
 				continue
 			}
-			masqueOb := buildMasqueOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, "", false)
+			masqueOb := buildMasqueOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, detourTag, tcpOnlyDetour)
 			outbounds = append(outbounds, masqueOb)
 			continue
 		}
 
 		baseTag := "node-" + svc.ID
-		if svc.EnableWARP {
-			baseTag = "raw-node-" + svc.ID
-		}
-
 		if isSidecarService(svc) {
 			allocPort, hasAutoZero := resolveSidecarPort(svc, allocatedPorts)
 			if allocPort <= 0 {
@@ -1854,19 +1895,6 @@ func buildOutboundsConfig(opts EngineOptions, finalOutbound string, allocatedPor
 			ConfigureNativeOutboundTailnet(nativeOb, opts, tailnetHostIf)
 			outbounds = append(outbounds, nativeOb)
 		}
-
-		if svc.EnableWARP {
-			isTCPOnly := svc.IsTCPOnlyProxy()
-			if isWarpWireGuard(svc, opts.CloudflareConfig) {
-				if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) == "" {
-					outbounds = append(outbounds, buildAutoWireGuardOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, baseTag))
-				}
-				// Explicit endpoints are handled in buildEndpointsConfig as WireGuard endpoint.
-				continue
-			}
-			masqueOb := buildMasqueOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, baseTag, isTCPOnly)
-			outbounds = append(outbounds, masqueOb)
-		}
 	}
 	return outbounds, nil
 }
@@ -1891,6 +1919,7 @@ func ResolveServiceWarpMode(svc config.Service, globalCfg *warp.Config) warp.Mod
 	if svc.IsTCPOnlyProxy() {
 		return warp.ModeMASQUE
 	}
+	isDirectWarp := svc.EffectiveProtocol() == config.ProtoWARP && !svc.IsCompanionWarp()
 	if svc.WARPConfig != nil && svc.WARPConfig.Transport != "" {
 		switch svc.WARPConfig.Transport {
 		case config.WarpTransportWireGuard:
@@ -1899,7 +1928,7 @@ func ResolveServiceWarpMode(svc config.Service, globalCfg *warp.Config) warp.Mod
 			return warp.ModeMASQUE
 		case config.WarpTransportAuto:
 			// Legacy persisted "auto": preserve smart default per node role
-			if svc.EffectiveProtocol() == config.ProtoWARP {
+			if isDirectWarp {
 				if globalCfg != nil {
 					return globalCfg.EffectiveDirectMode()
 				}
@@ -1911,7 +1940,7 @@ func ResolveServiceWarpMode(svc config.Service, globalCfg *warp.Config) warp.Mod
 			return warp.ModeWireGuard
 		}
 	}
-	if svc.EffectiveProtocol() == config.ProtoWARP {
+	if isDirectWarp {
 		if globalCfg != nil {
 			return globalCfg.EffectiveDirectMode()
 		}
@@ -1933,10 +1962,6 @@ func resolveServiceMasquePreferH2(svc config.Service, globalCfg *warp.Config) bo
 	return false
 }
 
-func isWarpActive(svc config.Service) bool {
-	return svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP
-}
-
 func isWarpWireGuard(svc config.Service, globalCfg *warp.Config) bool {
 	if svc.IsTCPOnlyProxy() {
 		return false
@@ -1945,14 +1970,14 @@ func isWarpWireGuard(svc config.Service, globalCfg *warp.Config) bool {
 }
 
 // resolveExplicitWarpEndpoint returns the explicitly configured WARP endpoint for svc.
-// Global CleanIP/CleanPort applies ONLY to direct WARP nodes (ProtoWARP, including builtin-warp).
-// Chained proxy+WARP nodes (svc.EnableWARP) default to "" (runtime per-egress auto-selection)
-// unless the node itself has an explicit WARPConfig.Endpoint configured.
+// Global CleanIP/CleanPort applies ONLY to direct WARP nodes (ProtoWARP without DetourServiceID).
+// Chained proxy+WARP companion nodes default to "" (runtime per-egress auto-selection)
+// unless an explicit WARPConfig.Endpoint is configured.
 func resolveExplicitWarpEndpoint(svc config.Service, globalCfg *warp.Config, mode warp.Mode) string {
 	if svc.WARPConfig != nil && strings.TrimSpace(svc.WARPConfig.Endpoint) != "" {
 		return strings.TrimSpace(svc.WARPConfig.Endpoint)
 	}
-	if svc.EffectiveProtocol() == config.ProtoWARP && globalCfg != nil && strings.TrimSpace(globalCfg.CleanIP) != "" {
+	if svc.EffectiveProtocol() == config.ProtoWARP && !svc.IsCompanionWarp() && globalCfg != nil && strings.TrimSpace(globalCfg.CleanIP) != "" {
 		host, port := globalCfg.ResolveEndpoint(mode)
 		return net.JoinHostPort(host, strconv.Itoa(port))
 	}
@@ -2211,27 +2236,34 @@ func buildEndpointsConfig(opts EngineOptions) []map[string]any {
 		endpoints = append(endpoints, tsEp)
 	}
 
-	for _, svc := range opts.Services {
-		if isWarpActive(svc) {
-			if svc.IsTCPOnlyProxy() {
+	services := config.ExpandCompanionWarpServices(opts.Services)
+	byID := make(map[string]config.Service, len(services))
+	for _, s := range services {
+		byID[s.ID] = s
+	}
+	for _, svc := range services {
+		if svc.EffectiveProtocol() != config.ProtoWARP {
+			continue
+		}
+		detour := ""
+		if svc.IsCompanionWarp() {
+			parent, ok := byID[svc.DetourServiceID]
+			if !ok || parent.IsTCPOnlyProxy() {
 				continue
 			}
-			detour := ""
-			if svc.EffectiveProtocol() != config.ProtoWARP && svc.EnableWARP {
-				if isSidecarService(svc) {
-					allocPort, _ := resolveSidecarPort(svc, opts.AllocatedPorts)
-					if allocPort <= 0 {
-						continue
-					}
+			if isSidecarService(parent) {
+				allocPort, _ := resolveSidecarPort(parent, opts.AllocatedPorts)
+				if allocPort <= 0 {
+					continue
 				}
-				detour = "raw-node-" + svc.ID
 			}
-			mode := ResolveServiceWarpMode(svc, opts.CloudflareConfig)
-			if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) != "" {
-				if mode == warp.ModeWireGuard {
-					wgEp := buildWireGuardEndpointConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, detour)
-					endpoints = append(endpoints, wgEp)
-				}
+			detour = "node-" + parent.ID
+		}
+		mode := ResolveServiceWarpMode(svc, opts.CloudflareConfig)
+		if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) != "" {
+			if mode == warp.ModeWireGuard {
+				wgEp := buildWireGuardEndpointConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, detour)
+				endpoints = append(endpoints, wgEp)
 			}
 		}
 	}
@@ -2307,9 +2339,14 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 	if isProxyOutboundTag(finalOutbound) {
 		remoteDoHDetour = finalOutbound
 	}
+	services := config.ExpandCompanionWarpServices(opts.Services)
+	byID := make(map[string]config.Service, len(services))
+	for _, s := range services {
+		byID[s.ID] = s
+	}
 	hasPoolProxy := false
-	for _, s := range opts.Services {
-		if !s.IsBuiltinWarp() {
+	for _, s := range services {
+		if !s.IsBuiltinWarp() && !s.IsCompanionWarp() {
 			hasPoolProxy = true
 			break
 		}
@@ -2348,12 +2385,12 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 		dnsServers = append(dnsServers, buildDNSServerMap(tag, remoteDoH[0], outboundTag, "bootstrap-dns"))
 		return tag
 	}
-	for _, svc := range opts.Services {
-		if svc.EffectiveProtocol() == config.ProtoWARP || !svc.EnableWARP {
+	for _, svc := range services {
+		if !svc.IsCompanionWarp() {
 			continue
 		}
-		if isSidecarService(svc) {
-			allocPort, hasAutoZero := resolveSidecarPort(svc, opts.AllocatedPorts)
+		if parent, ok := byID[svc.DetourServiceID]; ok && isSidecarService(parent) {
+			allocPort, hasAutoZero := resolveSidecarPort(parent, opts.AllocatedPorts)
 			if allocPort <= 0 && hasAutoZero {
 				continue
 			}
@@ -2410,8 +2447,8 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 		})
 		// Match short names (single-label domain without dots, e.g. "nas", "debian") to MagicDNS
 		dnsRules = append(dnsRules, map[string]any{
-			"domain_regex":  []string{`^[^.]+$`},
-			"server":        "tailscale-host-dns",
+			"domain_regex": []string{`^[^.]+$`},
+			"server":       "tailscale-host-dns",
 		})
 		// Reverse DNS for Tailscale CGNAT and ULA addresses
 		dnsRules = append(dnsRules, map[string]any{
@@ -2429,8 +2466,8 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 			"server":        "tailscale-dns",
 		})
 		dnsRules = append(dnsRules, map[string]any{
-			"domain_regex":  []string{`^[^.]+$`},
-			"server":        "tailscale-dns",
+			"domain_regex": []string{`^[^.]+$`},
+			"server":       "tailscale-dns",
 		})
 	}
 
@@ -3049,4 +3086,3 @@ func isCategoryAdsRule(r routing.Rule) bool {
 	}
 	return false
 }
-

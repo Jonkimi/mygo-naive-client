@@ -71,20 +71,20 @@ func (st Status) Uptime(now time.Time) time.Duration {
 const maxCrashRestarts = 3
 
 type instance struct {
-	opMu       sync.Mutex
-	svc        config.Service
-	status     Status
-	logs       *LogBuffer
+	opMu            sync.Mutex
+	svc             config.Service
+	status          Status
+	logs            *LogBuffer
 	cancel          context.CancelFunc
 	probeAutoCancel context.CancelFunc
 	probeCancel     context.CancelFunc
 	probeDone       chan struct{}
 	speedCancel     context.CancelFunc
 	speedDone       chan struct{}
-	proc       Process
-	stopping   bool
-	configPath string
-	done       chan struct{}
+	proc            Process
+	stopping        bool
+	configPath      string
+	done            chan struct{}
 }
 
 // ServiceDialerFunc dials network connection for embedded engine services (e.g. EngineSingBox).
@@ -96,25 +96,25 @@ type PreStartCheckerFunc func(svc config.Service) error
 
 // Manager supervises multiple independent local NaiveProxy service processes.
 type Manager struct {
-	mu             sync.RWMutex
-	binPath        string
-	xrayBinPath    string
-	logLevel       string
-	dnsStrategy    string
-	workDir        string
-	instances      map[string]*instance
-	onChange       func()
+	mu                 sync.RWMutex
+	binPath            string
+	xrayBinPath        string
+	logLevel           string
+	dnsStrategy        string
+	workDir            string
+	instances          map[string]*instance
+	onChange           func()
 	OnLog              func(id string)
 	OnProbeSuccess     func(id string, rtt time.Duration)
 	OnAutoProbeSuccess func(id string, rtt time.Duration)
 	OnProbeFailure     func(id string, err error)
-	OnServiceStarted func(svc config.Service)
-	ServiceDialer    ServiceDialerFunc
-	IPv6Dialer       ServiceDialerFunc
-	UDPDialer        ServicePacketDialerFunc
-	PreStartChecker  PreStartCheckerFunc
-	BackoffMin       time.Duration
-	spawner          ProcessSpawner
+	OnServiceStarted   func(svc config.Service)
+	ServiceDialer      ServiceDialerFunc
+	IPv6Dialer         ServiceDialerFunc
+	UDPDialer          ServicePacketDialerFunc
+	PreStartChecker    PreStartCheckerFunc
+	BackoffMin         time.Duration
+	spawner            ProcessSpawner
 }
 
 // NewManager creates a process manager storing generated configs in workDir.
@@ -942,7 +942,7 @@ func (m *Manager) probeServiceCtx(ctx context.Context, svc config.Service, probe
 
 	var rtt time.Duration
 	var err error
-	if (svc.EffectiveEngine() == config.EngineSingBox || svc.EnableWARP) && m.ServiceDialer != nil {
+	if svc.EffectiveEngine() == config.EngineSingBox && m.ServiceDialer != nil {
 		probeCtx, cancel := context.WithTimeout(runCtx, 10*time.Second)
 		tr := &http.Transport{
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
@@ -996,7 +996,7 @@ func (m *Manager) probeServiceCtx(ctx context.Context, svc config.Service, probe
 	} else {
 		inst.status.Latency = rtt
 		inst.status.ProbeError = ""
-		if svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP {
+		if svc.EffectiveProtocol() == config.ProtoWARP {
 			// Clear stale WARP tunnel errors from a previous download test once connectivity recovers.
 			inst.status.SpeedError = ""
 		}
@@ -1050,7 +1050,7 @@ func (m *Manager) ProbeServiceIPv6OutcomeCtx(ctx context.Context, svc config.Ser
 	if dialer == nil {
 		dialer = m.ServiceDialer
 	}
-	if (svc.EffectiveEngine() == config.EngineSingBox || svc.EnableWARP) && dialer != nil {
+	if svc.EffectiveEngine() == config.EngineSingBox && dialer != nil {
 		tr = &http.Transport{
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: 6 * time.Second,
@@ -1162,7 +1162,7 @@ func (m *Manager) FetchServiceURLCtx(ctx context.Context, svc config.Service, ta
 	}
 
 	var tr *http.Transport
-	if (svc.EffectiveEngine() == config.EngineSingBox || svc.EnableWARP) && m.ServiceDialer != nil {
+	if svc.EffectiveEngine() == config.EngineSingBox && m.ServiceDialer != nil {
 		tr = &http.Transport{
 			DisableKeepAlives: true,
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
@@ -1218,7 +1218,7 @@ func (m *Manager) DownloadTestServiceCtx(ctx context.Context, svc config.Service
 
 	var bps float64
 	var err error
-	if (svc.EffectiveEngine() == config.EngineSingBox || svc.EnableWARP) && m.ServiceDialer != nil {
+	if svc.EffectiveEngine() == config.EngineSingBox && m.ServiceDialer != nil {
 		speedCtx, cancel := context.WithTimeout(runCtx, 12*time.Second)
 		tr := &http.Transport{
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {

@@ -220,6 +220,7 @@ func (a *app) insertNewServices(svcs ...config.Service) {
 		insertAt++
 	}
 	a.state.Services = slices.Insert(normalized, insertAt, svcs...)
+	a.syncCompanionWarpServices()
 	if a.latencySortReady && a.nodeSortMode() == nodeSortLatency {
 		a.refreshLatencySortSnapshot()
 	}

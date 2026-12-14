@@ -594,9 +594,9 @@ func TestCloudflarePage_AttachedNodesHealth(t *testing.T) {
 }
 
 // Regression: a Naive sidecar with auto loopback (:0) and EnableWARP must:
-// 1. Not prevent the gateway from building while stopped.
-// 2. Be rejected by PreStartChecker if GatewayEnabled is false.
-// 3. Dynamically sync its allocated port into sing-box outbounds (node-<id> + raw-node-<id>) when started.
+// 1. Keep the parent sidecar startable independently, while rejecting its companion WARP node if GatewayEnabled is false.
+// 2. Not prevent the gateway from building while stopped.
+// 3. Dynamically sync its allocated port into sing-box outbounds (node-<id> + node-<id>::warp) when started.
 func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 	naiveSvc := config.Service{
 		ID:         "naive-warp-01",
@@ -609,14 +609,18 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{naiveSvc})
+	compSvc, ok := a.findService(config.WarpCompanionID(naiveSvc.ID))
+	if !ok {
+		t.Fatalf("expected companion WARP service %s to be materialized", config.WarpCompanionID(naiveSvc.ID))
+	}
 	a.state.GatewayPort = freeLocalPort(t)
 	a.state.GatewayEnabled = false
 	a.saveState()
 	tt.Frame()
 
-	// 1. With GatewayEnabled == false, starting an EnableWARP sidecar must fail PreStartChecker
-	if err := a.mgr.Start(naiveSvc); err == nil {
-		t.Fatalf("expected Start to fail when GatewayEnabled is false for EnableWARP sidecar")
+	// 1. With GatewayEnabled == false, starting the companion WARP node must fail PreStartChecker.
+	if err := a.mgr.Start(compSvc); err == nil {
+		t.Fatalf("expected companion WARP Start to fail when GatewayEnabled is false")
 	}
 
 	// 2. Enable gateway and start gateway BEFORE starting the :0 sidecar — must succeed
@@ -629,7 +633,7 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 		t.Fatalf("expected gateway to be running")
 	}
 
-	// 3. Start the Naive sidecar -> allocates dynamic port -> sync gateway -> node outbound ready
+	// 3. Start the Naive sidecar -> allocates dynamic port -> sync gateway -> direct & companion outbounds ready
 	if err := a.mgr.Start(naiveSvc); err != nil {
 		t.Fatalf("mgr.Start failed: %v", err)
 	}
@@ -652,11 +656,11 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 	if gw == nil {
 		t.Fatalf("expected gateway after ensureGatewaySynced")
 	}
-	if _, ok := gw.GetOutbound("raw-node-" + naiveSvc.ID); !ok {
-		t.Errorf("expected raw-node-%s outbound in gateway after sidecar start", naiveSvc.ID)
-	}
 	if _, ok := gw.GetOutbound("node-" + naiveSvc.ID); !ok {
-		t.Errorf("expected node-%s masque outbound in gateway after sidecar start", naiveSvc.ID)
+		t.Errorf("expected node-%s outbound in gateway after sidecar start", naiveSvc.ID)
+	}
+	if _, ok := gw.GetOutbound("node-" + compSvc.ID); !ok {
+		t.Errorf("expected node-%s companion masque outbound in gateway after sidecar start", compSvc.ID)
 	}
 }
 
@@ -678,6 +682,10 @@ func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{chainedSvc, directWarp})
+	compSvc, ok := a.findService(config.WarpCompanionID(chainedSvc.ID))
+	if !ok {
+		t.Fatalf("expected companion WARP service %s", config.WarpCompanionID(chainedSvc.ID))
+	}
 	a.warpRegistering = true
 	a.setCnDirectWarpEnabled(true)
 	tt.Frame()
@@ -687,8 +695,8 @@ func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "Get \"https://www.gstatic.com/generate_204\": context deadline exceeded",
 	}
-	a.mgr.SetStatus(chainedSvc.ID, stTransientProbe)
-	if a.isNodeUnhealthy(chainedSvc, stTransientProbe) {
+	a.mgr.SetStatus(compSvc.ID, stTransientProbe)
+	if a.isNodeUnhealthy(compSvc, stTransientProbe) {
 		t.Errorf("expected chained WARP node to remain healthy on transient probe timeout")
 	}
 	a.mgr.SetStatus(directWarp.ID, stTransientProbe)
@@ -701,7 +709,7 @@ func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 		State:      runner.StateRunning,
 		SpeedError: "download test failed: unexpected EOF",
 	}
-	if a.isNodeUnhealthy(chainedSvc, stTransientSpeed) {
+	if a.isNodeUnhealthy(compSvc, stTransientSpeed) {
 		t.Errorf("expected chained WARP node to remain healthy on transient speed test failure")
 	}
 
@@ -710,7 +718,7 @@ func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 		State:      runner.StateRunning,
 		ProbeError: "warp server (162.159.198.2:443) connection failed: i/o timeout",
 	}
-	if !a.isNodeUnhealthy(chainedSvc, stWarpErr) {
+	if !a.isNodeUnhealthy(compSvc, stWarpErr) {
 		t.Errorf("expected chained WARP node to be unhealthy on WARP server tunnel error")
 	}
 	if !a.isNodeUnhealthy(directWarp, stWarpErr) {
@@ -718,10 +726,10 @@ func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 	}
 
 	// 4. Circuit breaker tripped on node itself -> must be marked unhealthy
-	a.tracker.RecordProbeFailure(chainedSvc.ID)
-	a.tracker.RecordProbeFailure(chainedSvc.ID)
-	a.tracker.RecordProbeFailure(chainedSvc.ID)
-	if !a.isNodeUnhealthy(chainedSvc, stTransientProbe) {
+	a.tracker.RecordProbeFailure(compSvc.ID)
+	a.tracker.RecordProbeFailure(compSvc.ID)
+	a.tracker.RecordProbeFailure(compSvc.ID)
+	if !a.isNodeUnhealthy(compSvc, stTransientProbe) {
 		t.Errorf("expected chained WARP node to be unhealthy when circuit breaker is tripped")
 	}
 }
@@ -887,13 +895,15 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 	a.cloudflareUI.scroll.ScrollTo(0, 450)
 	tt.Frame()
 
-	// Click attached node row -> opens NodeDrawer for that service
-	if err := tt.Click("JP-VLESS-WARP"); err != nil {
+	// Click attached companion WARP node row -> opens NodeDrawer for companion service
+	compID := config.WarpCompanionID(chainedSvc.ID)
+	compSvc, _ := a.findService(compID)
+	if err := tt.Click(compSvc.Name); err != nil {
 		t.Fatalf("click attached node row: %v", err)
 	}
 	tt.Frame()
-	if a.drawers.nodeID.Peek() != chainedSvc.ID {
-		t.Fatalf("expected activeNodeDrawerID = %q, got %q", chainedSvc.ID, a.drawers.nodeID.Peek())
+	if a.drawers.nodeID.Peek() != compID {
+		t.Fatalf("expected activeNodeDrawerID = %q, got %q", compID, a.drawers.nodeID.Peek())
 	}
 	a.setActiveNodeDrawerID("")
 	tt.Frame()
@@ -1199,11 +1209,11 @@ func TestCloudflarePage_AttachedNodesShowsActualWarpTransportBadges(t *testing.T
 	a.cloudflareUI.scroll.ScrollTo(0, 450)
 	tt.Frame()
 
-	if !tt.HasText("NAIVE · SIDECAR") || !tt.HasText("➔ WARP · MASQUE H2") {
-		t.Fatalf("expected Naive+WARP row to show 'NAIVE · SIDECAR' and '➔ WARP · MASQUE H2'")
+	if !tt.HasText("CF-Naive-WARP · WARP") || !tt.HasText("WARP · MASQUE H2") {
+		t.Fatalf("expected Naive+WARP companion row to show 'CF-Naive-WARP · WARP' and 'WARP · MASQUE H2', texts: %v", tt.Texts())
 	}
-	if !tt.HasText("VLESS · SING-BOX") || !tt.HasText("➔ WARP · WG") {
-		t.Fatalf("expected VLESS+WARP row to show 'VLESS · SING-BOX' and '➔ WARP · WG'")
+	if !tt.HasText("CF-VLESS-WARP · WARP") || !tt.HasText("WARP · WG") {
+		t.Fatalf("expected VLESS+WARP companion row to show 'CF-VLESS-WARP · WARP' and 'WARP · WG', texts: %v", tt.Texts())
 	}
 	if !tt.HasText(a.catalog().CloudflareWarpDirectBadge()) || !tt.HasText("WARP · MASQUE") {
 		t.Fatalf("expected direct WARP row to show direct badge and 'WARP · MASQUE'")
@@ -1467,19 +1477,26 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 	if reloaded.WARPConfig.MasquePreferH2 == nil || !*reloaded.WARPConfig.MasquePreferH2 {
 		t.Fatalf("expected loadState to normalize Naive+WARP MasquePreferH2=true, got %+v", reloaded.WARPConfig)
 	}
-	if !tt.HasText("→ WARP") {
-		t.Fatalf("expected compact endpoint on node card to show '→ WARP'")
+	comp, ok := a.findService(config.WarpCompanionID(reloaded.ID))
+	if !ok {
+		t.Fatalf("expected companion WARP service %s after loadState", config.WarpCompanionID(reloaded.ID))
 	}
-	if err := tt.Click(reloaded.Name); err != nil {
-		t.Fatalf("open node drawer: %v", err)
+	if comp.WARPConfig == nil || comp.WARPConfig.Transport != config.WarpTransportMasque {
+		t.Fatalf("expected companion WARP transport normalized to masque, got %+v", comp.WARPConfig)
+	}
+	if !tt.HasText("WARP · MASQUE H2 · Sing-Box") {
+		t.Fatalf("expected companion card on node list to show 'WARP · MASQUE H2 · Sing-Box', got texts: %v", tt.Texts())
+	}
+	if err := tt.Click(comp.Name); err != nil {
+		t.Fatalf("open companion node drawer: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !tt.HasText("➔ WARP · MASQUE H2") {
-		t.Fatalf("expected node drawer to show '➔ WARP · MASQUE H2'")
+	if !tt.HasText(reloaded.Name + " ➔ WARP · MASQUE H2") {
+		t.Fatalf("expected companion node drawer to show '%s ➔ WARP · MASQUE H2', got texts: %v", reloaded.Name, tt.Texts())
 	}
 	if tt.HasText("WARP · WG") {
-		t.Fatalf("node drawer must not show 'WARP · WG' for Naive sidecar node")
+		t.Fatalf("companion node drawer must not show 'WARP · WG' for Naive sidecar node")
 	}
 }
 
@@ -1514,11 +1531,12 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	}
 	defer a.mgr.StopAll()
 
+	compID := config.WarpCompanionID(naiveSvc.ID)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if a.mgr.StatusOf(naiveSvc.ID).State == runner.StateRunning {
 			if gw := a.getGateway(); gw != nil {
-				if _, ok := gw.GetOutbound("raw-node-" + naiveSvc.ID); ok {
+				if _, ok := gw.GetOutbound(compID); ok {
 					break
 				}
 			}
@@ -1530,15 +1548,15 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	if gwBefore == nil {
 		t.Fatalf("expected running gateway")
 	}
-	obBefore, ok := gwBefore.GetOutbound(naiveSvc.ID)
+	obBefore, ok := gwBefore.GetOutbound(compID)
 	if !ok || obBefore.Type() != "masque" {
-		t.Fatalf("expected node-%s outbound type=masque before disabling WARP, got ok=%v ob=%v", naiveSvc.ID, ok, obBefore)
+		t.Fatalf("expected node-%s outbound type=masque before disabling WARP, got ok=%v ob=%v", compID, ok, obBefore)
 	}
-	if _, ok := gwBefore.GetOutbound("raw-node-" + naiveSvc.ID); !ok {
-		t.Fatalf("expected raw-node-%s before disabling WARP", naiveSvc.ID)
+	if _, ok := gwBefore.GetOutbound(naiveSvc.ID); !ok {
+		t.Fatalf("expected node-%s before disabling WARP", naiveSvc.ID)
 	}
-	if !gwBefore.IsChainedWarp(naiveSvc.ID) {
-		t.Fatalf("expected IsChainedWarp(%s)=true before disabling WARP", naiveSvc.ID)
+	if !gwBefore.IsChainedWarp(compID) {
+		t.Fatalf("expected IsChainedWarp(%s)=true before disabling WARP", compID)
 	}
 
 	// Open editor, toggle WARP off, and save while the sidecar is running.
@@ -1560,14 +1578,19 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	if a.state.Services[0].EnableWARP {
 		t.Fatalf("expected saved service EnableWARP=false")
 	}
+	if _, stillHasComp := a.findService(compID); stillHasComp {
+		t.Fatalf("expected companion %s to be removed when WARP disabled", compID)
+	}
 
 	// Wait for restarted sidecar and async ensureGatewaySynced() to converge.
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if a.mgr.StatusOf(naiveSvc.ID).State == runner.StateRunning {
 			if gw := a.getGateway(); gw != nil {
-				if ob, ok := gw.GetOutbound(naiveSvc.ID); ok && ob.Type() == "socks" {
-					break
+				if _, hasComp := gw.GetOutbound(compID); !hasComp {
+					if ob, ok := gw.GetOutbound(naiveSvc.ID); ok && ob.Type() == "socks" {
+						break
+					}
 				}
 			}
 		}
@@ -1585,11 +1608,11 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	if obAfter.Type() != "socks" {
 		t.Fatalf("expected node-%s outbound type=socks after disabling WARP, got %q", naiveSvc.ID, obAfter.Type())
 	}
-	if _, ok := gwAfter.GetOutbound("raw-node-" + naiveSvc.ID); ok {
-		t.Fatalf("expected raw-node-%s to be removed after disabling WARP", naiveSvc.ID)
+	if _, ok := gwAfter.GetOutbound(compID); ok {
+		t.Fatalf("expected companion %s to be removed after disabling WARP", compID)
 	}
-	if gwAfter.IsChainedWarp(naiveSvc.ID) {
-		t.Fatalf("expected IsChainedWarp(%s)=false after disabling WARP", naiveSvc.ID)
+	if gwAfter.IsChainedWarp(compID) {
+		t.Fatalf("expected IsChainedWarp(%s)=false after disabling WARP", compID)
 	}
 }
 
@@ -1670,19 +1693,20 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 		t.Fatal("saveEditorService blocked the UI thread instead of scheduling gateway/sidecar work asynchronously")
 	}
 
-	// Gateway and restarted sidecar must converge asynchronously to a chained WARP outbound.
+	// Gateway and restarted sidecar must converge asynchronously with both direct and companion WARP outbounds.
+	compID := config.WarpCompanionID(naiveSvc.ID)
 	convergeDeadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(convergeDeadline) {
 		if a.mgr.StatusOf(naiveSvc.ID).State == runner.StateRunning {
 			if gw := a.getGateway(); gw != nil {
-				if ob, ok := gw.GetOutbound(naiveSvc.ID); ok && ob.Type() == "masque" && gw.IsChainedWarp(naiveSvc.ID) {
+				if ob, ok := gw.GetOutbound(compID); ok && ob.Type() == "masque" && gw.IsChainedWarp(compID) {
 					return
 				}
 			}
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	t.Fatalf("expected gateway to converge asynchronously to chained WARP outbound")
+	t.Fatalf("expected gateway to converge asynchronously to companion WARP outbound")
 }
 
 // Tests that built-in WARP auto-start is edge-triggered: manual stop is preserved across unrelated saves
@@ -1782,4 +1806,254 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
 		t.Fatalf("expected re-enabling WARP rule to start builtin-warp")
 	}
+}
+
+// Verifies that an EnableWARP node shows both the original node and its companion WARP node
+// in TabNodes, couples parent/companion start-stop lifecycles, keeps the companion out of
+// PROXY_POOL, and allows explicit split routing across both nodes.
+func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
+	parentSvc := config.Service{
+		ID:         "naive-split-01",
+		Name:       "Tokyo Naive",
+		Protocol:   config.ProtoNaive,
+		Engine:     config.EngineSidecar,
+		Listens:    []string{"socks://127.0.0.1:0"},
+		Proxies:    []string{"https://user:pass@example.com:443"},
+		Tags:       []string{"hk"},
+		EnableWARP: true,
+	}
+	a, tt, _ := newTestApp(t, []config.Service{parentSvc})
+	a.warpRegistering = true
+	a.state.GatewayPort = freeLocalPort(t)
+	a.state.GatewayEnabled = true
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("startGateway failed: %v", err)
+	}
+	defer a.stopGateway()
+
+	compID := config.WarpCompanionID(parentSvc.ID)
+	compSvc, ok := a.findService(compID)
+	if !ok {
+		t.Fatalf("expected companion WARP service %s to exist", compID)
+	}
+	if len(compSvc.Tags) != 0 {
+		t.Fatalf("expected companion WARP node not to inherit parent Tags, got %v", compSvc.Tags)
+	}
+
+	// 1. Both original and companion nodes render in TabNodes.
+	tt.Resize(1000, 800)
+	a.setActiveTab(TabNodes)
+	tt.Frame()
+	if !tt.HasText(parentSvc.Name) {
+		t.Fatalf("expected parent node %q in Nodes list, got texts: %v", parentSvc.Name, tt.Texts())
+	}
+	if !tt.HasText(compSvc.Name) {
+		t.Fatalf("expected companion WARP node %q in Nodes list, got texts: %v", compSvc.Name, tt.Texts())
+	}
+	wantRemote := parentSvc.Name + " → WARP"
+	if !tt.HasText(wantRemote) {
+		t.Fatalf("expected companion remote text %q in Nodes list, got texts: %v", wantRemote, tt.Texts())
+	}
+	if tt.HasText(parentSvc.Name + " → auto") {
+		t.Fatalf("did not expect '→ auto' in companion remote text, got texts: %v", tt.Texts())
+	}
+
+	// 2. Starting the companion node auto-starts its parent sidecar; stopping the parent auto-stops the companion.
+	a.toggleService(compSvc)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.mgr.StatusOf(parentSvc.ID).State == runner.StateRunning && a.mgr.StatusOf(compID).State == runner.StateRunning {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if a.mgr.StatusOf(parentSvc.ID).State != runner.StateRunning || a.mgr.StatusOf(compID).State != runner.StateRunning {
+		t.Fatalf("expected parent (%v) and companion (%v) both running after starting companion",
+			a.mgr.StatusOf(parentSvc.ID).State, a.mgr.StatusOf(compID).State)
+	}
+
+	// 3. PROXY_POOL and #tag pools exclude companion, while explicit target list includes both parent and companion.
+	poolRes := a.resolveActionTargets(routing.NewProxyAction(nil, routing.DispatchSmart, false))
+	if len(poolRes.CandidateIDs) != 1 || poolRes.CandidateIDs[0] != parentSvc.ID {
+		t.Fatalf("expected PROXY_POOL candidates = [%s], got %v", parentSvc.ID, poolRes.CandidateIDs)
+	}
+	tagRes := a.resolveActionTargets(routing.NewProxyAction([]routing.TargetRef{{Kind: routing.TargetTag, Value: "hk"}}, routing.DispatchSmart, false))
+	if len(tagRes.CandidateIDs) != 1 || tagRes.CandidateIDs[0] != parentSvc.ID {
+		t.Fatalf("expected #hk tag candidates = [%s], got %v", parentSvc.ID, tagRes.CandidateIDs)
+	}
+	if gw := a.getGateway(); gw != nil {
+		if cands := gw.AllCandidates("hk"); len(cands) != 1 || cands[0] != parentSvc.ID {
+			t.Fatalf("expected boxengine #hk candidates = [%s], got %v", parentSvc.ID, cands)
+		}
+	}
+
+	splitRefs := []routing.TargetRef{
+		{Kind: routing.TargetNode, Value: parentSvc.ID},
+		{Kind: routing.TargetNode, Value: compID},
+	}
+	splitRes := a.resolveActionTargets(routing.NewProxyAction(splitRefs, routing.DispatchOrder, false))
+	if len(splitRes.CandidateIDs) != 2 || splitRes.CandidateIDs[0] != parentSvc.ID || splitRes.CandidateIDs[1] != compID {
+		t.Fatalf("expected explicit split candidates = [%s %s], got %v", parentSvc.ID, compID, splitRes.CandidateIDs)
+	}
+
+	// Stopping parent must also stop companion.
+	a.toggleService(parentSvc)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !a.isServiceActive(parentSvc.ID) && !a.isServiceActive(compID) {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if a.isServiceActive(parentSvc.ID) || a.isServiceActive(compID) {
+		t.Fatalf("expected stopping parent to stop companion too, got parent=%v companion=%v",
+			a.isServiceActive(parentSvc.ID), a.isServiceActive(compID))
+	}
+
+	// 4. Parent transitioning to StateError automatically stops its active companion.
+	a.toggleService(compSvc)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.mgr.StatusOf(parentSvc.ID).State == runner.StateRunning && a.mgr.StatusOf(compID).State == runner.StateRunning {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	a.mgr.SetError(parentSvc.ID, "simulated parent crash")
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !a.isServiceActive(compID) {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if a.isServiceActive(compID) {
+		t.Fatalf("expected companion %s to stop automatically when parent transitions to StateError", compID)
+	}
+
+	// 5. Pinning companion ahead of parent is preserved across subsequent syncCompanionWarpServices calls.
+	if !a.togglePinService(compID) {
+		t.Fatalf("expected togglePinService(%s) to succeed", compID)
+	}
+	a.syncCompanionWarpServices()
+	if len(a.state.Services) < 2 || a.state.Services[0].ID != compID || !a.state.Services[0].Pinned || a.state.Services[1].ID != parentSvc.ID {
+		t.Fatalf("expected pinned companion order [%s (pinned), %s] preserved across sync, got %+v",
+			compID, parentSvc.ID, []string{a.state.Services[0].ID, a.state.Services[1].ID})
+	}
+
+	// 6. Editing the companion directly allows customizing its name, tags, and WARP endpoint,
+	// persists across syncCompanionWarpServices, and enables #tag routing for custom companion tags.
+	a.openEditServiceDialog(a.state.Services[0])
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if meta := a.editor.meta.Peek(); meta.SvcID != compID || meta.DetourServiceID != parentSvc.ID {
+		t.Fatalf("expected direct companion editor meta SvcID=%s DetourServiceID=%s, got %+v", compID, parentSvc.ID, meta)
+	}
+	if !tt.HasText(a.catalog().CompanionWarpEditUpstream()) {
+		t.Fatalf("expected upstream jump action %q in companion editor", a.catalog().CompanionWarpEditUpstream())
+	}
+	a.editor.name.Set("Tokyo WARP Custom")
+	a.editor.tags.Set([]string{"warp-udp"})
+	a.editor.warpEndpoint.Set("162.159.193.5:443")
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	a.syncCompanionWarpServices()
+	editedComp, ok := a.findService(compID)
+	if !ok {
+		t.Fatalf("expected companion %s after edit & sync", compID)
+	}
+	if editedComp.Name != "Tokyo WARP Custom" || len(editedComp.Tags) != 1 || editedComp.Tags[0] != "warp-udp" {
+		t.Fatalf("expected edited companion Name='Tokyo WARP Custom' Tags=[warp-udp], got %+v", editedComp)
+	}
+	if editedComp.WARPConfig == nil || editedComp.WARPConfig.Endpoint != "162.159.193.5:443" {
+		t.Fatalf("expected edited companion endpoint preserved, got %+v", editedComp.WARPConfig)
+	}
+
+	// Restart parent + companion and verify custom #warp-udp tag routes exclusively to companion.
+	a.toggleService(editedComp)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.mgr.StatusOf(parentSvc.ID).State == runner.StateRunning && a.mgr.StatusOf(compID).State == runner.StateRunning {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	warpTagRes := a.resolveActionTargets(routing.NewProxyAction([]routing.TargetRef{{Kind: routing.TargetTag, Value: "warp-udp"}}, routing.DispatchSmart, false))
+	if len(warpTagRes.CandidateIDs) != 1 || warpTagRes.CandidateIDs[0] != compID {
+		t.Fatalf("expected #warp-udp tag candidates = [%s], got %v", compID, warpTagRes.CandidateIDs)
+	}
+	if gw := a.getGateway(); gw != nil {
+		if cands := gw.AllCandidates("warp-udp"); len(cands) != 1 || cands[0] != compID {
+			t.Fatalf("expected boxengine #warp-udp candidates = [%s], got %v", compID, cands)
+		}
+	}
+
+	// Clicking "Edit Upstream" while editing the companion switches editor directly to the parent node.
+	a.openEditServiceDialog(editedComp)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if err := tt.Click(a.catalog().CompanionWarpEditUpstream()); err != nil {
+		t.Fatalf("click CompanionWarpEditUpstream: %v", err)
+	}
+	tt.Frame()
+	if meta := a.editor.meta.Peek(); meta.SvcID != parentSvc.ID || meta.DetourServiceID != "" {
+		t.Fatalf("expected upstream jump to load parentSvc (%s) without DetourServiceID, got %+v", parentSvc.ID, meta)
+	}
+	if tt.HasText(a.catalog().CompanionWarpEditUpstream()) || !tt.HasText("NaiveProxy") {
+		t.Fatalf("expected protocol UI switched to upstream parent NaiveProxy editor, got texts: %v", tt.Texts())
+	}
+	a.dismissEditorDrawer(false)
+	tt.Advance(300 * time.Millisecond)
+
+	// 7. Enabling AutoStart on companion couples parent.AutoStart=true; disabling parent.AutoStart clears companion.AutoStart.
+	editedComp, _ = a.findService(compID)
+	a.openEditServiceDialog(editedComp)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	a.editor.autoStart.Set(true)
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if pAfter, _ := a.findService(parentSvc.ID); !pAfter.AutoStart {
+		t.Fatalf("expected enabling AutoStart on companion to also enable parent AutoStart")
+	}
+
+	// Simulate hand-edited/legacy state where only companion has AutoStart=true; boot auto-start must
+	// still start parent first so companion passes PreStartChecker.
+	a.mgr.StopAll()
+	for i := range a.state.Services {
+		if a.state.Services[i].ID == parentSvc.ID {
+			a.state.Services[i].AutoStart = false
+		}
+	}
+	prevLocalVer := a.localVersion
+	a.localVersion = "test"
+	a.startAutoStartServices()
+	a.localVersion = prevLocalVer
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.mgr.StatusOf(parentSvc.ID).State == runner.StateRunning && a.mgr.StatusOf(compID).State == runner.StateRunning {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if a.mgr.StatusOf(parentSvc.ID).State != runner.StateRunning || a.mgr.StatusOf(compID).State != runner.StateRunning {
+		t.Fatalf("expected startAutoStartServices to launch parent (%v) and companion (%v) when only companion has AutoStart=true",
+			a.mgr.StatusOf(parentSvc.ID).State, a.mgr.StatusOf(compID).State)
+	}
+
+	pAfter, _ := a.findService(parentSvc.ID)
+	a.openEditServiceDialog(pAfter)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	a.editor.autoStart.Set(false)
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if cAfter, _ := a.findService(compID); cAfter.AutoStart {
+		t.Fatalf("expected disabling parent AutoStart to also disable companion AutoStart")
+	}
+	assertGraphHealthy(t, tt)
 }

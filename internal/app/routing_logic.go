@@ -163,7 +163,7 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 
 	if len(targets) == 0 {
 		for _, s := range a.state.Services {
-			if s.IsBuiltinWarp() {
+			if s.IsBuiltinWarp() || s.IsCompanionWarp() {
 				continue
 			}
 			addCandidateSvc(s, true)
@@ -207,7 +207,7 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 
 	if act.FallbackToPool {
 		for _, s := range a.state.Services {
-			if s.IsBuiltinWarp() || seenCand[s.ID] {
+			if s.IsBuiltinWarp() || s.IsCompanionWarp() || seenCand[s.ID] {
 				continue
 			}
 			if running[s.ID] {

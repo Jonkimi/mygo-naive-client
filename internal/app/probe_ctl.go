@@ -277,7 +277,7 @@ func (a *app) probeDegradedServicesSilent() {
 		if lastAt, ok := a.lastRecoveryProbeAt[svc.ID]; ok && now.Sub(lastAt) < 20*time.Second {
 			continue
 		}
-		isWarpNode := svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP
+		isWarpNode := svc.EffectiveProtocol() == config.ProtoWARP
 		shouldProbe := false
 		switch {
 		case sc.CircuitState == telemetry.CircuitClosed && sc.ConsecutiveFailures > 0 && !sc.LastFailure.IsZero() && now.Sub(sc.LastFailure) >= 25*time.Second:
@@ -450,7 +450,7 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 	if target.EffectiveIPv6Mode() != config.IPv6ModeAuto {
 		return
 	}
-	if target.EffectiveProtocol() == config.ProtoWARP || target.EnableWARP {
+	if target.EffectiveProtocol() == config.ProtoWARP {
 		if a.tracker != nil {
 			a.tracker.SetIPv6Capability(svcID, telemetry.IPv6Supported)
 		}
@@ -786,7 +786,7 @@ func (a *app) isNodeUnhealthy(svc config.Service, rt runner.Status) bool {
 	if rt.LastError != "" {
 		return true
 	}
-	isWarpNode := svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP
+	isWarpNode := svc.EffectiveProtocol() == config.ProtoWARP
 	if isWarpNode && (isWarpTunnelError(rt.ProbeError) || isWarpTunnelError(rt.SpeedError)) {
 		return true
 	}
@@ -801,7 +801,7 @@ func (a *app) isNodeUnhealthy(svc config.Service, rt runner.Status) bool {
 
 func (a *app) diagnoseNodeUnhealthy(svc config.Service, rt runner.Status) (hint string, isWarp bool, isUnregistered bool) {
 	cat := a.catalog()
-	isWarpNode := svc.EffectiveProtocol() == config.ProtoWARP || svc.EnableWARP
+	isWarpNode := svc.EffectiveProtocol() == config.ProtoWARP
 
 	if isWarpNode {
 		combinedErr := strings.ToLower(rt.ProbeError + rt.SpeedError)
