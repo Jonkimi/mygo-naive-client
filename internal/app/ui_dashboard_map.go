@@ -30,7 +30,7 @@ const (
 
 var (
 	styleDashMapExitRow = s.Of(
-		s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Radius(dsRadiusSM),
+		s.Width(s.Fill), s.Padding(0), s.Radius(dsRadiusSM), s.Overflow(s.Clip),
 		s.BorderWidth(1),
 		s.Background(pal.card), s.BorderColor(pal.borderSubtle),
 		s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.border)),
@@ -92,9 +92,11 @@ type dashboardMapExitNode struct {
 	HasEWMA     bool
 	Running     bool
 	IsBroken    bool
-	ChainedWarp bool
-	IsWarp      bool
-	LaneIDs     []string
+	ChainedWarp  bool
+	IsWarp       bool
+	ConfigOrder  int  // Stable service index from config (builtin WARP sorts after regular services)
+	IsActiveTier bool // True when exit has live traffic/conns or is within cooldown hysteresis window
+	LaneIDs      []string
 }
 
 func (n dashboardMapExitNode) totalRate() float64 {
@@ -199,7 +201,7 @@ type dashboardMapCluster struct {
 type dashboardMapScene struct {
 	Origin             telemetry.GeoPoint
 	Clusters           []dashboardMapCluster
-	Exits              []dashboardMapExitNode // Unfolded per-node list sorted by live throughput desc
+	Exits              []dashboardMapExitNode // Unfolded per-node list partitioned into Active/Standby with stable within-tier order
 	DirectDownloadBps  float64
 	DirectUploadBps    float64
 	DirectRateBps      float64
@@ -211,6 +213,7 @@ type dashboardMapScene struct {
 	TailnetConns       int64
 	TailnetLaneIDs     []string
 	MaxClusterRate     float64
+	MaxExitRate        float64
 	TotalActiveBps     float64
 	ActiveClusters     int
 }
@@ -389,6 +392,13 @@ func (a *app) buildDashboardMapScene(
 		}
 	}
 
+	// Map each service ID to its configured list index so the Active Exits panel stays
+	// anchored to stable config order rather than fluctuating with EWMA score or live speed.
+	serviceOrder := make(map[string]int, len(a.state.Services))
+	for i, svc := range a.state.Services {
+		serviceOrder[svc.ID] = i
+	}
+
 	seenNodes := make(map[string]bool)
 	for _, n := range poolNodes {
 		svc := n.Service
@@ -443,6 +453,10 @@ func (a *app) buildDashboardMapScene(
 		}
 		addClusterLanes(key, lanesByNode[svc.ID])
 		nodeLanes = append(nodeLanes, lanesByNode[svc.ID]...)
+		cfgOrd, ok := serviceOrder[svc.ID]
+		if !ok {
+			cfgOrd = len(a.state.Services)
+		}
 		exitNode := dashboardMapExitNode{
 			NodeID:      svc.ID,
 			Name:        svc.Name,
@@ -463,6 +477,7 @@ func (a *app) buildDashboardMapScene(
 			Running:     n.Running,
 			IsBroken:    n.IsBroken,
 			ChainedWarp: n.WarpChained || st.ChainedWarp,
+			ConfigOrder: cfgOrd,
 			LaneIDs:     dedupeSortedStrings(nodeLanes),
 		}
 		cl.Nodes = append(cl.Nodes, exitNode)
@@ -583,6 +598,7 @@ func (a *app) buildDashboardMapScene(
 			Running:     true,
 			IsBroken:    warpBroken,
 			IsWarp:      true,
+			ConfigOrder: len(a.state.Services) + 1,
 			LaneIDs:     dedupeSortedStrings(warpLanes),
 		}
 		// Only plot standalone WARP on the geographic map once its real egress coordinates are known;
@@ -619,7 +635,8 @@ func (a *app) buildDashboardMapScene(
 	scene.TailnetLaneIDs = dedupeSortedStrings(tailnetLanes)
 	scene.TotalActiveBps += scene.DirectRateBps + scene.TailnetRateBps
 
-	sortExitNodes := func(list []dashboardMapExitNode) {
+	// Cluster tooltips and relay selection prioritize live throughput nodes within each geographic hub.
+	sortClusterExitNodes := func(list []dashboardMapExitNode) {
 		sort.Slice(list, func(i, j int) bool {
 			ri, rj := list[i].totalRate(), list[j].totalRate()
 			if ri != rj {
@@ -640,7 +657,7 @@ func (a *app) buildDashboardMapScene(
 
 	clusters := make([]dashboardMapCluster, 0, len(clusterMap))
 	for key, cl := range clusterMap {
-		sortExitNodes(cl.Nodes)
+		sortClusterExitNodes(cl.Nodes)
 		// Preserve both direct 1-hop paths and 2-hop relay paths independently so a relay node
 		// in the same city never erases single-hop direct trajectories.
 		for _, nd := range cl.Nodes {
@@ -713,7 +730,20 @@ func (a *app) buildDashboardMapScene(
 		return clusters[i].Key < clusters[j].Key
 	})
 
-	sortExitNodes(scene.Exits)
+	scene.MaxExitRate = max(scene.DirectRateBps, scene.TailnetRateBps)
+	for _, nd := range scene.Exits {
+		if r := nd.totalRate(); r > scene.MaxExitRate {
+			scene.MaxExitRate = r
+		}
+	}
+
+	// Decouple Active Exits panel ordering from map cluster throughput priority: partition into
+	// Active (live or within cooldown) vs Standby tiers, stably sorted by config order within each tier.
+	var exitOrderer *dashboardMapExitOrderer
+	if a.dashboard != nil {
+		exitOrderer = a.dashboard.exitOrder
+	}
+	exitOrderer.orderSceneExits(scene.Exits, exitOrderer.now())
 	scene.Clusters = clusters
 	return scene
 }
@@ -3028,33 +3058,88 @@ func (a *app) renderDashboardExpandedMapOverlay(
 	})
 }
 
+func mapExitBandwidthPct(rate, maxRate float64) float32 {
+	if rate <= 0 || maxRate <= 0 {
+		return 0
+	}
+	pct := float32(rate / maxRate * 100.0)
+	if pct < 6 {
+		return 6
+	}
+	if pct > 100 {
+		return 100
+	}
+	return pct
+}
+
 func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]) {
 	exitsMemo := ui.NewMemoFunc(func() []dashboardMapExitNode {
-		return sceneMemo.Get().Exits
+		sc := sceneMemo.Get()
+		hovered := a.dashboard != nil && a.dashboard.mapExitsHovered.Get()
+		if a.dashboard == nil || a.dashboard.exitOrder == nil {
+			return sc.Exits
+		}
+		return a.dashboard.exitOrder.applyHoverFreeze(sc.Exits, hovered)
 	}, nil)
+
+	activeExitsMemo := ui.NewMemoFunc(func() []dashboardMapExitNode {
+		all := exitsMemo.Get()
+		out := make([]dashboardMapExitNode, 0, len(all))
+		for _, nd := range all {
+			if nd.IsActiveTier {
+				out = append(out, nd)
+			}
+		}
+		return out
+	}, nil)
+
+	standbyExitsMemo := ui.NewMemoFunc(func() []dashboardMapExitNode {
+		all := exitsMemo.Get()
+		out := make([]dashboardMapExitNode, 0, len(all))
+		for _, nd := range all {
+			if !nd.IsActiveTier {
+				out = append(out, nd)
+			}
+		}
+		return out
+	}, nil)
+
+	activeCountFn := func() int {
+		sc := sceneMemo.Get()
+		n := len(activeExitsMemo.Get())
+		if sc.DirectRateBps > 0 || sc.DirectConns > 0 {
+			n++
+		}
+		if sc.TailnetRateBps > 0 || sc.TailnetConns > 0 {
+			n++
+		}
+		return n
+	}
+
+	showBothTiersFn := func() bool {
+		return activeCountFn() > 0 && len(standbyExitsMemo.Get()) > 0
+	}
 
 	ui.Column().
 		Key("dash-map-exits-panel").
+		Label("dash-map-exits-panel").
 		Style(
 			s.Width(236), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0),
 			s.Padding(10, 12, 10, 12), s.Radius(dsRadiusMD),
 			s.Background(pal.surface), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
 			s.Gap(8),
 		).
+		OnHover(func(in bool) {
+			if a.dashboard != nil {
+				a.dashboard.mapExitsHovered.Set(in)
+			}
+		}).
 		Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6), s.NoShrink(true)).Children(func() {
 				ui.Text(locales.DashboardMapExitsTitle).
 					Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.NoWrap(true))
 				ui.Text(func() string {
-					sc := sceneMemo.Get()
-					exitCount := len(sc.Exits)
-					if sc.DirectRateBps > 0 || sc.DirectConns > 0 {
-						exitCount++
-					}
-					if sc.TailnetRateBps > 0 || sc.TailnetConns > 0 {
-						exitCount++
-					}
-					return fmt.Sprintf("%d", exitCount)
+					return fmt.Sprintf("%d", activeCountFn()+len(standbyExitsMemo.Get()))
 				}).Style(s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
 			})
 
@@ -3072,116 +3157,22 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 								Style(s.FontSize(dsFontCaption), s.TextColor(pal.textDim))
 						})
 
-						ui.ForStore(exitsMemo, func(nd dashboardMapExitNode) string { return nd.NodeID }, func(ndMemo *ui.Store[dashboardMapExitNode]) {
-							nodeID := ndMemo.Peek().NodeID
-
-							isSelFn := func() bool {
-								selNode := a.dashboard.selectedMapNodeID.Get()
-								selKey := a.dashboard.selectedMapKey.Get()
-								cur := ndMemo.Get()
-								return selNode == nodeID || (selNode == "" && selKey == cur.ClusterKey)
-							}
-
-							ui.ButtonBase().
-								Key("dash-map-exit-"+nodeID).
-								Label("dash-map-exit-"+nodeID).
-								Style(
-									styleDashMapExitRow,
-									s.When(isSelFn, styleDashMapExitRowSelected),
-								).
-								OnHover(func(in bool) {
-									cur := ndMemo.Peek()
-									if in {
-										a.setDashboardHoveredMap(cur.ClusterKey, nodeID)
-									} else if a.dashboard.hoveredMapNodeID.Peek() == nodeID {
-										a.setDashboardHoveredMap("", "")
-									}
-								}).
-								OnClick(func() {
-									cur := ndMemo.Peek()
-									if a.dashboard.selectedMapNodeID.Peek() == nodeID {
-										a.setDashboardSelectedMap("", "")
-									} else {
-										a.setDashboardSelectedMap(cur.ClusterKey, nodeID)
-										a.setDashboardSelectedLane("")
-									}
-								}).
+						ui.Show(showBothTiersFn, func() {
+							ui.Row().
+								Key("dash-map-exits-active-divider").
+								Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(0, 2, 1, 2)).
 								Children(func() {
-									ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-										ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
-											ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
-												ui.DynamicOn(func() string { return ndMemo.Get().CountryCode }, func(cc string) {
-													renderDashboardRegionBadge(cc)
-												})
-												ui.Text(func() string { return ndMemo.Get().Name }).
-													Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
-											})
-											ui.Text(func() string {
-												cur := ndMemo.Get()
-												if cur.totalRate() > 0 {
-													return formatRateCompact(cur.totalRate())
-												}
-												return "—"
-											}).Style(
-												s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
-												s.TextColor(func() s.Color {
-													cur := ndMemo.Get()
-													if cur.totalRate() <= 0 {
-														return pal.textDim
-													}
-													if cur.IsBroken {
-														return pal.redText
-													}
-													if computeMapArcFlowMode(cur.DownloadBps, cur.UploadBps).PrimaryUpload {
-														return pal.greenText
-													}
-													return pal.accentText
-												}),
-												s.NoWrap(true), s.NoShrink(true),
-											)
-										})
-
-										ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
-											ui.Row().Style(s.Align(s.Center), s.Gap(3), s.MinWidth(0), s.Shrink(1)).Children(func() {
-												ui.Show(func() bool {
-													base, _ := ndMemo.Get().locationParts()
-													return base != ""
-												}, func() {
-													ui.Text(func() string {
-														base, _ := ndMemo.Get().locationParts()
-														return base
-													}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
-												})
-												ui.Show(func() bool {
-													_, warpHop := ndMemo.Get().locationParts()
-													return warpHop != ""
-												}, func() {
-													ui.Text(func() string {
-														_, warpHop := ndMemo.Get().locationParts()
-														return warpHop
-													}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.amberText), s.SingleLine(true), s.Ellipsis("…"))
-												})
-											})
-
-											ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
-												ui.Show(func() bool { return ndMemo.Get().IsBroken }, func() {
-													tagPill(locales.DashboardMapFaultStatus, pal.redText, pal.redBg)
-												})
-												ui.Show(func() bool {
-													cur := ndMemo.Get()
-													return cur.HasEWMA && cur.EWMAMs > 0
-												}, func() {
-													ui.Text(func() string { return fmt.Sprintf("%dms", ndMemo.Get().EWMAMs) }).
-														Style(
-															s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"),
-															s.TextColor(func() s.Color { return dashboardLatencyColor(ndMemo.Get().EWMAMs) }),
-															s.NoWrap(true),
-														)
-												})
-											})
-										})
-									})
+									ui.Text(locales.DashboardMapActiveStatus).
+										Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.NoWrap(true))
+									ui.Box().Style(s.Grow(1), s.Height(1), s.Background(pal.borderSubtle))
+									ui.Text(func() string {
+										return fmt.Sprintf("%d", activeCountFn())
+									}).Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true))
 								})
+						})
+
+						ui.ForStore(activeExitsMemo, func(nd dashboardMapExitNode) string { return nd.NodeID }, func(ndMemo *ui.Store[dashboardMapExitNode]) {
+							a.renderDashboardMapExitRow(ndMemo, sceneMemo, false)
 						})
 
 						ui.Show(func() bool {
@@ -3196,8 +3187,170 @@ func (a *app) renderDashboardMapExitsPanel(sceneMemo *ui.Memo[dashboardMapScene]
 						}, func() {
 							a.renderMapLocalExitRow(sceneMemo, true)
 						})
+
+						ui.Show(showBothTiersFn, func() {
+							ui.Row().
+								Key("dash-map-exits-standby-divider").
+								Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(4, 2, 1, 2)).
+								Children(func() {
+									ui.Text(locales.DashboardMapIdleStatus).
+										Style(s.FontSize(dsFontMicro), s.FontWeight(s.Medium), s.TextColor(pal.textDim), s.NoWrap(true))
+									ui.Box().Style(s.Grow(1), s.Height(1), s.Background(pal.borderSubtle))
+									ui.Text(func() string {
+										return fmt.Sprintf("%d", len(standbyExitsMemo.Get()))
+									}).Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"), s.TextColor(pal.textDim), s.NoWrap(true))
+								})
+						})
+
+						ui.ForStore(standbyExitsMemo, func(nd dashboardMapExitNode) string { return nd.NodeID }, func(ndMemo *ui.Store[dashboardMapExitNode]) {
+							a.renderDashboardMapExitRow(ndMemo, sceneMemo, true)
+						})
 					})
 				})
+		})
+}
+
+func (a *app) renderDashboardMapExitRow(ndMemo *ui.Store[dashboardMapExitNode], sceneMemo *ui.Memo[dashboardMapScene], standby bool) {
+	nodeID := ndMemo.Peek().NodeID
+	rowHovered := ui.NewSignal(false)
+
+	isSelFn := func() bool {
+		selNode := a.dashboard.selectedMapNodeID.Get()
+		selKey := a.dashboard.selectedMapKey.Get()
+		cur := ndMemo.Get()
+		return selNode == nodeID || (selNode == "" && selKey == cur.ClusterKey)
+	}
+
+	ui.ButtonBase().
+		Key("dash-map-exit-"+nodeID).
+		Label("dash-map-exit-"+nodeID).
+		Style(
+			styleDashMapExitRow,
+			s.When(isSelFn, styleDashMapExitRowSelected),
+			s.Opacity(func() float32 {
+				if standby && !isSelFn() && !rowHovered.Get() {
+					return 0.72
+				}
+				return 1.0
+			}),
+		).
+		OnHover(func(in bool) {
+			rowHovered.Set(in)
+			cur := ndMemo.Peek()
+			if in {
+				a.setDashboardHoveredMap(cur.ClusterKey, nodeID)
+			} else if a.dashboard.hoveredMapNodeID.Peek() == nodeID {
+				a.setDashboardHoveredMap("", "")
+			}
+		}).
+		OnClick(func() {
+			cur := ndMemo.Peek()
+			if a.dashboard.selectedMapNodeID.Peek() == nodeID {
+				a.setDashboardSelectedMap("", "")
+			} else {
+				a.setDashboardSelectedMap(cur.ClusterKey, nodeID)
+				a.setDashboardSelectedLane("")
+			}
+		}).
+		Children(func() {
+			// Subtle proportional throughput fill wash conveys live traffic share without reordering rows.
+			ui.Box().
+				Style(
+					s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0),
+					s.Width(func() s.Length {
+						cur := ndMemo.Get()
+						return s.Percent(mapExitBandwidthPct(cur.totalRate(), sceneMemo.Get().MaxExitRate))
+					}),
+					s.Background(func() s.Color {
+						cur := ndMemo.Get()
+						if cur.totalRate() <= 0 {
+							return s.Color{}
+						}
+						if cur.IsBroken {
+							return pal.red.Alpha(0.11)
+						}
+						if computeMapArcFlowMode(cur.DownloadBps, cur.UploadBps).PrimaryUpload {
+							return pal.green.Alpha(0.10)
+						}
+						return pal.accent.Alpha(0.10)
+					}),
+				).
+				PassThrough(true)
+
+			ui.Column().Style(s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						ui.DynamicOn(func() string { return ndMemo.Get().CountryCode }, func(cc string) {
+							renderDashboardRegionBadge(cc)
+						})
+						ui.Text(func() string { return ndMemo.Get().Name }).
+							Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+					})
+					ui.Text(func() string {
+						cur := ndMemo.Get()
+						if cur.totalRate() > 0 {
+							return formatRateCompact(cur.totalRate())
+						}
+						return "—"
+					}).Style(
+						s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+						s.TextColor(func() s.Color {
+							cur := ndMemo.Get()
+							if cur.totalRate() <= 0 {
+								return pal.textDim
+							}
+							if cur.IsBroken {
+								return pal.redText
+							}
+							if computeMapArcFlowMode(cur.DownloadBps, cur.UploadBps).PrimaryUpload {
+								return pal.greenText
+							}
+							return pal.accentText
+						}),
+						s.NoWrap(true), s.NoShrink(true),
+					)
+				})
+
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(3), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						ui.Show(func() bool {
+							base, _ := ndMemo.Get().locationParts()
+							return base != ""
+						}, func() {
+							ui.Text(func() string {
+								base, _ := ndMemo.Get().locationParts()
+								return base
+							}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+						})
+						ui.Show(func() bool {
+							_, warpHop := ndMemo.Get().locationParts()
+							return warpHop != ""
+						}, func() {
+							ui.Text(func() string {
+								_, warpHop := ndMemo.Get().locationParts()
+								return warpHop
+							}).Style(s.FontSize(dsFontMicro), s.TextColor(pal.amberText), s.SingleLine(true), s.Ellipsis("…"))
+						})
+					})
+
+					ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+						ui.Show(func() bool { return ndMemo.Get().IsBroken }, func() {
+							tagPill(locales.DashboardMapFaultStatus, pal.redText, pal.redBg)
+						})
+						ui.Show(func() bool {
+							cur := ndMemo.Get()
+							return cur.HasEWMA && cur.EWMAMs > 0
+						}, func() {
+							ui.Text(func() string { return fmt.Sprintf("%dms", ndMemo.Get().EWMAMs) }).
+								Style(
+									s.Font("monospace"), s.FontSize(dsFontMicro), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color { return dashboardLatencyColor(ndMemo.Get().EWMAMs) }),
+									s.NoWrap(true),
+								)
+						})
+					})
+				})
+			})
 		})
 }
 
@@ -3221,7 +3374,7 @@ func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTai
 		Key(key).
 		Label(key).
 		Style(
-			s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Radius(dsRadiusSM),
+			s.Width(s.Fill), s.Padding(0), s.Radius(dsRadiusSM), s.Overflow(s.Clip),
 			s.BorderWidth(1),
 			s.Background(func() s.Color {
 				if isSelFn() {
@@ -3262,7 +3415,35 @@ func (a *app) renderMapLocalExitRow(sceneMemo *ui.Memo[dashboardMapScene], isTai
 			}
 		}).
 		Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+			ui.Box().
+				Style(
+					s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0),
+					s.Width(func() s.Length {
+						sc := sceneMemo.Get()
+						rate := sc.DirectRateBps
+						if isTailnet {
+							rate = sc.TailnetRateBps
+						}
+						return s.Percent(mapExitBandwidthPct(rate, sc.MaxExitRate))
+					}),
+					s.Background(func() s.Color {
+						sc := sceneMemo.Get()
+						rate := sc.DirectRateBps
+						if isTailnet {
+							rate = sc.TailnetRateBps
+						}
+						if rate <= 0 {
+							return s.Color{}
+						}
+						if flowUploadFn() {
+							return pal.green.Alpha(0.10)
+						}
+						return pal.accent.Alpha(0.10)
+					}),
+				).
+				PassThrough(true)
+
+			ui.Column().Style(s.Width(s.Fill), s.Padding(7, 8, 7, 8), s.Gap(3)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
 						ui.DynamicOn(func() string {

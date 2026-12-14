@@ -671,7 +671,7 @@ func TestDashboardMap_ClusterAggregationAndChainedWarp(t *testing.T) {
 		t.Fatalf("expected Direct stats on Origin (dl=800, ul=100, conns=2) and ActiveClusters=1, got %+v", scene)
 	}
 	if len(scene.Exits) != 4 || scene.Exits[0].NodeID != "svc-jp1" || scene.Exits[1].NodeID != "svc-jp2" {
-		t.Fatalf("expected Active Exits list to remain unfolded with all 4 nodes ranked by rate, got %+v", scene.Exits)
+		t.Fatalf("expected Active Exits list to remain unfolded with active exits ahead of standby in config order, got %+v", scene.Exits)
 	}
 	// Chained WARP active exit formats as "-> City (WARP)" (or "Entry -> City (WARP)") instead of a separate +WARP badge.
 	if got := scene.Exits[0].locationLabel(); got != "→ Tokyo (WARP)" {
@@ -1443,6 +1443,231 @@ func TestDashboardMap_ExpandedRelayLabelOnlyWhenActiveOrFocused(t *testing.T) {
 
 	if darkActive := countDarkTextPixels(tt.Image()); darkActive < 20 {
 		t.Fatalf("expected active panoramic relay route to display its relay label, found only %d dark pixels in %v", darkActive, labelBox)
+	}
+	assertGraphHealthy(t, tt)
+}
+
+// Active Exits decouples panel order from map cluster throughput priority, keeps active exits in stable config order across speed/EWMA swings, and enforces 15s cooldown hysteresis before demoting to standby.
+func TestDashboardMap_ActiveExitsDecoupledStableOrderAndCooldown(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-a", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+		{ID: "svc-b", Name: "US-Los Angeles-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+		{ID: "svc-c", Name: "SG-Singapore-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+		{ID: "svc-d", Name: "DE-Frankfurt-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox},
+	}
+	a, _, _ := newTestApp(t, svcs)
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	a.dashboard.exitOrder.clockNow = func() time.Time { return now }
+
+	for _, id := range []string{"svc-a", "svc-b", "svc-c", "svc-d"} {
+		a.mgr.SetStatus(id, runner.Status{State: runner.StateRunning, Latency: 80 * time.Millisecond})
+	}
+	// Make svc-b have a much better EWMA score than svc-a so poolNodes sorts svc-b ahead of svc-a.
+	a.tracker.RecordProbe("svc-a", 180*time.Millisecond)
+	a.tracker.RecordProbe("svc-b", 35*time.Millisecond)
+
+	exitIDsAndTiers := func(exits []dashboardMapExitNode) ([]string, []bool) {
+		ids := make([]string, len(exits))
+		tiers := make([]bool, len(exits))
+		for i, nd := range exits {
+			ids[i] = nd.NodeID
+			tiers[i] = nd.IsActiveTier
+		}
+		return ids, tiers
+	}
+
+	// Tick 1: svc-b has 5x higher live speed and lower EWMA than svc-a, yet Active Exits keeps
+	// stable config order (svc-a before svc-b) while map clusters still prioritize svc-b (US).
+	poolNodes := a.buildDashboardPoolNodes(a.mgr.RunningServiceIDs())
+	stats1 := map[string]telemetry.OutboundTrafficStats{
+		"svc-a": {OutboundNodeID: "svc-a", DownloadBps: 1000, ActiveConns: 1},
+		"svc-b": {OutboundNodeID: "svc-b", DownloadBps: 5000, ActiveConns: 4},
+	}
+	sc1 := a.buildDashboardMapScene(poolNodes, nil, stats1)
+	if len(sc1.Clusters) == 0 || sc1.Clusters[0].Key != "US-Los-Angeles" {
+		t.Fatalf("expected map clusters to keep throughput priority (US first), got %+v", sc1.Clusters)
+	}
+	if sc1.MaxExitRate != 5000 {
+		t.Fatalf("expected MaxExitRate=5000, got %v", sc1.MaxExitRate)
+	}
+	ids1, tiers1 := exitIDsAndTiers(sc1.Exits)
+	wantIDs1 := []string{"svc-a", "svc-b", "svc-c", "svc-d"}
+	wantTiers1 := []bool{true, true, false, false}
+	for i := range wantIDs1 {
+		if ids1[i] != wantIDs1[i] || tiers1[i] != wantTiers1[i] {
+			t.Fatalf("tick 1: expected exits %v tiers %v, got %v tiers %v", wantIDs1, wantTiers1, ids1, tiers1)
+		}
+	}
+
+	// Tick 2 (t+1s): speeds and EWMA invert -> map clusters flip to JP first, Active Exits does not move.
+	now = now.Add(1 * time.Second)
+	a.tracker.RecordProbe("svc-a", 25*time.Millisecond)
+	a.tracker.RecordProbe("svc-b", 260*time.Millisecond)
+	poolNodes = a.buildDashboardPoolNodes(a.mgr.RunningServiceIDs())
+	stats2 := map[string]telemetry.OutboundTrafficStats{
+		"svc-a": {OutboundNodeID: "svc-a", DownloadBps: 8000, ActiveConns: 2},
+		"svc-b": {OutboundNodeID: "svc-b", DownloadBps: 200, ActiveConns: 1},
+	}
+	sc2 := a.buildDashboardMapScene(poolNodes, nil, stats2)
+	if sc2.Clusters[0].Key != "JP-Tokyo" {
+		t.Fatalf("expected map clusters to follow live rate flip (JP first), got %+v", sc2.Clusters)
+	}
+	ids2, tiers2 := exitIDsAndTiers(sc2.Exits)
+	for i := range wantIDs1 {
+		if ids2[i] != wantIDs1[i] || tiers2[i] != wantTiers1[i] {
+			t.Fatalf("tick 2: expected Active Exits order to stay stable across speed swap, got %v tiers %v", ids2, tiers2)
+		}
+	}
+
+	// Tick 3 (t+10s, 9s after svc-b last active < 15s cooldown): svc-b goes completely idle but stays in Active tier.
+	now = now.Add(9 * time.Second)
+	stats3 := map[string]telemetry.OutboundTrafficStats{
+		"svc-a": {OutboundNodeID: "svc-a", DownloadBps: 4000, ActiveConns: 1},
+	}
+	sc3 := a.buildDashboardMapScene(poolNodes, nil, stats3)
+	ids3, tiers3 := exitIDsAndTiers(sc3.Exits)
+	for i := range wantIDs1 {
+		if ids3[i] != wantIDs1[i] || tiers3[i] != wantTiers1[i] {
+			t.Fatalf("tick 3 (cooldown): expected svc-b to stay in Active tier during cooldown, got %v tiers %v", ids3, tiers3)
+		}
+	}
+
+	// Tick 4 (t+16s, 15s after svc-b last active): cooldown expires and svc-b demotes cleanly to Standby.
+	now = now.Add(6 * time.Second)
+	sc4 := a.buildDashboardMapScene(poolNodes, nil, stats3)
+	ids4, tiers4 := exitIDsAndTiers(sc4.Exits)
+	wantTiers4 := []bool{true, false, false, false}
+	for i := range wantIDs1 {
+		if ids4[i] != wantIDs1[i] || tiers4[i] != wantTiers4[i] {
+			t.Fatalf("tick 4 (cooldown expired): expected svc-b demoted to standby in config order, got %v tiers %v", ids4, tiers4)
+		}
+	}
+
+	// Tick 5 (t+17s): svc-d becomes active -> promotes into Active tier after svc-a, keeping config order in both tiers.
+	now = now.Add(1 * time.Second)
+	stats5 := map[string]telemetry.OutboundTrafficStats{
+		"svc-a": {OutboundNodeID: "svc-a", DownloadBps: 4000, ActiveConns: 1},
+		"svc-d": {OutboundNodeID: "svc-d", DownloadBps: 9000, ActiveConns: 2},
+	}
+	sc5 := a.buildDashboardMapScene(poolNodes, nil, stats5)
+	ids5, tiers5 := exitIDsAndTiers(sc5.Exits)
+	wantIDs5 := []string{"svc-a", "svc-d", "svc-b", "svc-c"}
+	wantTiers5 := []bool{true, true, false, false}
+	for i := range wantIDs5 {
+		if ids5[i] != wantIDs5[i] || tiers5[i] != wantTiers5[i] {
+			t.Fatalf("tick 5: expected svc-d promoted in config order %v tiers %v, got %v tiers %v", wantIDs5, wantTiers5, ids5, tiers5)
+		}
+	}
+}
+
+// Hovering the Active Exits panel freezes row order while updating live metrics, and leaving the panel applies pending promotions cleanly.
+func TestDashboardMap_ActiveExitsHoverFreezeAndRelease(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-jp", Name: "JP-Tokyo-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+		{ID: "svc-us", Name: "US-San Jose-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.2", ServerPort: 443},
+		{ID: "svc-sg", Name: "SG-Singapore-01", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.3", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	a.traffic.SetClock(func() time.Time { return now })
+	a.dashboard.exitOrder.clockNow = func() time.Time { return now }
+	a.traffic.Sample(now)
+
+	for _, id := range []string{"svc-jp", "svc-us", "svc-sg"} {
+		a.mgr.SetStatus(id, runner.Status{State: runner.StateRunning, Latency: 50 * time.Millisecond})
+	}
+	// Start traffic on svc-jp so svc-jp is Active and svc-us, svc-sg are Standby.
+	cidJP := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network: "tcp", AppName: "Browser", Target: "example.jp", Port: 443,
+		LaneID: "final", OutboundNodeID: "svc-jp", OutboundLabel: "JP-Tokyo-01",
+	})
+	a.traffic.AddConnBytes(cidJP, "Browser", "final", "example.jp", 16*1024, 2*1024)
+	now = now.Add(1 * time.Second)
+	a.traffic.Sample(now)
+
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
+	tt.Frame()
+
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("open expanded map: %v", err)
+	}
+	tt.MoveTo(ui.Point{X: 5, Y: 5})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	mustRowRect := func(id string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find("dash-map-exit-" + id)
+		if !ok {
+			t.Fatalf("expected exit row %q to be present", id)
+		}
+		return r
+	}
+
+	jpBefore := mustRowRect("svc-jp")
+	usBefore := mustRowRect("svc-us")
+	sgBefore := mustRowRect("svc-sg")
+	if !(jpBefore.Y < usBefore.Y && usBefore.Y < sgBefore.Y) {
+		t.Fatalf("expected initial vertical order jp < us < sg, got jp=%.1f us=%.1f sg=%.1f", jpBefore.Y, usBefore.Y, sgBefore.Y)
+	}
+
+	// Hover inside the Active Exits panel (over svc-us row) to freeze ordering.
+	tt.MoveTo(ui.Point{X: usBefore.X + usBefore.W*0.5, Y: usBefore.Y + usBefore.H*0.5})
+	tt.Frame()
+	if !a.dashboard.mapExitsHovered.Peek() {
+		t.Fatalf("expected hovering over exit row to mark mapExitsHovered=true")
+	}
+
+	// Activate traffic on svc-sg while hovered: svc-sg must NOT jump above svc-us under the cursor.
+	cidSG := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network: "tcp", AppName: "Browser", Target: "example.sg", Port: 443,
+		LaneID: "final", OutboundNodeID: "svc-sg", OutboundLabel: "SG-Singapore-01",
+	})
+	a.traffic.AddConnBytes(cidSG, "Browser", "final", "example.sg", 128*1024, 8*1024)
+	now = now.Add(1 * time.Second)
+	a.traffic.Sample(now)
+	bumpRev(a.sig.telemetryRev)
+	tt.Frame()
+
+	usFrozen := mustRowRect("svc-us")
+	sgFrozen := mustRowRect("svc-sg")
+	if usFrozen.Y != usBefore.Y || sgFrozen.Y != sgBefore.Y {
+		t.Fatalf("expected rows to stay frozen while hovered: before us=%.1f sg=%.1f, frozen us=%.1f sg=%.1f",
+			usBefore.Y, sgBefore.Y, usFrozen.Y, sgFrozen.Y)
+	}
+
+	// Move pointer out of the Active Exits panel: svc-sg now promotes to Active tier above svc-us.
+	tt.MoveTo(ui.Point{X: 5, Y: 5})
+	tt.Frame()
+	if a.dashboard.mapExitsHovered.Peek() {
+		t.Fatalf("expected moving pointer outside panel to clear mapExitsHovered")
+	}
+
+	jpAfter := mustRowRect("svc-jp")
+	sgAfter := mustRowRect("svc-sg")
+	usAfter := mustRowRect("svc-us")
+	if !(jpAfter.Y < sgAfter.Y && sgAfter.Y < usAfter.Y) {
+		t.Fatalf("expected svc-sg to promote above svc-us after hover release (jp < sg < us), got jp=%.1f sg=%.1f us=%.1f",
+			jpAfter.Y, sgAfter.Y, usAfter.Y)
+	}
+
+	// Dismiss expanded map and verify hover-freeze state resets cleanly with zero idle animation frames.
+	a.traffic.CloseTrackedConn(cidJP)
+	a.traffic.CloseTrackedConn(cidSG)
+	now = now.Add(2 * time.Second)
+	a.traffic.Sample(now)
+	bumpRev(a.sig.telemetryRev)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if a.dashboard.mapExitsHovered.Peek() {
+		t.Fatalf("expected closing expanded map to reset mapExitsHovered")
+	}
+	if tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("expected idle view after dismissing expanded map not to request frames")
 	}
 	assertGraphHealthy(t, tt)
 }

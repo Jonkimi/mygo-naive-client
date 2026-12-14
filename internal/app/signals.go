@@ -384,6 +384,10 @@ func (a *app) setDashboardLanesExpanded(open bool) {
 func (a *app) setDashboardMapExpanded(open bool) {
 	if a.dashboard != nil {
 		a.dashboard.mapExpanded.Set(open)
+		if !open {
+			a.dashboard.mapExitsHovered.Set(false)
+			a.dashboard.exitOrder.resetFrozen()
+		}
 		if a.dashboard.mapExitsScroll != nil {
 			a.dashboard.mapExitsScroll.ScrollTo(0, 0)
 		}

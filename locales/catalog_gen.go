@@ -10402,13 +10402,13 @@ func (msgs Messages) DashboardMapExpandedTitle() string {
 	return Catalog.Format(msgs.locale, "dashboardMapExpandedTitle", nil)
 }
 
-// DashboardMapExitsTitle says "Active Exits"
+// DashboardMapExitsTitle says "Exit Nodes"
 // in the language the app shows.
 func DashboardMapExitsTitle() string {
 	return i18n.Say(func(l string) string { return In(l).DashboardMapExitsTitle() })
 }
 
-// DashboardMapExitsTitle says "Active Exits"
+// DashboardMapExitsTitle says "Exit Nodes"
 // in the language of msgs.
 func (msgs Messages) DashboardMapExitsTitle() string {
 	return Catalog.Format(msgs.locale, "dashboardMapExitsTitle", nil)
@@ -10532,6 +10532,18 @@ func DashboardMapOriginTooltip(region string) string {
 // in the language of msgs.
 func (msgs Messages) DashboardMapOriginTooltip(region string) string {
 	return Catalog.Format(msgs.locale, "dashboardMapOriginTooltip", map[string]any{"region": region})
+}
+
+// DashboardMapActiveStatus says "Active"
+// in the language the app shows.
+func DashboardMapActiveStatus() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapActiveStatus() })
+}
+
+// DashboardMapActiveStatus says "Active"
+// in the language of msgs.
+func (msgs Messages) DashboardMapActiveStatus() string {
+	return Catalog.Format(msgs.locale, "dashboardMapActiveStatus", nil)
 }
 
 // DashboardMapIdleStatus says "Standby"

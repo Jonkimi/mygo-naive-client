@@ -1157,7 +1157,7 @@
   "dashboardMapResetGlobal": "Global view",
   "dashboardMapFocusSelected": "Focus selected path",
   "dashboardMapExpandedTitle": "Global Real-Time Traffic Trajectory",
-  "dashboardMapExitsTitle": "Active Exits",
+  "dashboardMapExitsTitle": "Exit Nodes",
   "dashboardMapEmptyHint": "Start a proxy node to visualize global trajectories",
   "dashboardMapLegendOrigin": "Local",
   "dashboardMapLegendRelay": "Relay",
@@ -1173,6 +1173,7 @@
       "region": { "type": "String" }
     }
   },
+  "dashboardMapActiveStatus": "Active",
   "dashboardMapIdleStatus": "Standby",
   "dashboardMapFaultStatus": "Fault",
   "dashboardMapActiveConns": "{count} active",
