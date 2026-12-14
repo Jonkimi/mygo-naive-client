@@ -322,7 +322,7 @@ func TestLayoutMapArcs_PanoramicCurvatureStaysRestrained(t *testing.T) {
 	}
 }
 
-// Regression: local origin label previously used a fixed (ox-20, oy+9) offset that overlapped the bullseye dot (especially for city names like Shanghai); it must use the same horizontal/baseline offset pattern as other nodes and flip cleanly when a neighbor dot sits to its right.
+// Regression: local origin and remote labels must use a unified tight offset ring around their anchor, avoid crossing trajectory lines (e.g. CN flips left when arcs exit right, while US stays close to the right when arcs arrive from the left instead of floating far up-right), and clear neighboring dots.
 func TestDashboardMap_OriginLabelUsesStandardOffsetAndClearsBullseye(t *testing.T) {
 	bounds := ui.Rect{X: 0, Y: 0, W: 640, H: 420}
 	ox, oy := float32(240), float32(200)
@@ -330,34 +330,116 @@ func TestDashboardMap_OriginLabelUsesStandardOffsetAndClearsBullseye(t *testing.
 		return float32(len([]rune(text))) * size * 0.6
 	}
 
-	// 1. Unobstructed origin city label ("Shanghai") sits to the right at baseline oy+4, clearing the bullseye ring (r=6.4).
+	// 1. Unobstructed origin city label ("Shanghai") sits to the right, vertically centered with the dot, clearing the bullseye ring (r=6.4).
 	lblCity := originMapLabel(ox, oy, "Shanghai", pal.textMuted, true)
-	placedCity := layoutMapLabels([]mapTextLabel{lblCity}, [][2]float32{{ox, oy}}, bounds, true, measure)
+	placedCity := layoutMapLabels([]mapTextLabel{lblCity}, [][2]float32{{ox, oy}}, nil, bounds, true, measure)
 	if len(placedCity) != 1 {
 		t.Fatalf("expected 1 placed origin label, got %d", len(placedCity))
 	}
 	got := placedCity[0]
-	if got.y != oy+4 {
-		t.Fatalf("expected origin label baseline aligned with other nodes at oy+4 (%.1f), got %.1f", oy+4, got.y)
+	if math.Abs(float64(got.y-(oy+3.5))) > 1.0 {
+		t.Fatalf("expected origin label baseline vertically centered near oy+3.5 (%.1f), got %.1f", oy+3.5, got.y)
 	}
 	if got.x < ox+7.5 {
 		t.Fatalf("expected origin city label left edge (%.1f) to clear bullseye ring (>= %.1f)", got.x, ox+7.5)
 	}
 
-	// 2. When a nearby eastern dot (e.g. Tokyo on a compact global map) occupies ox+18, origin label flips cleanly left without touching the bullseye.
+	// 2. When trajectories exit CN to the right toward JP and US (user screenshot topology),
+	// CN avoids the lines by flipping left while US stays close to the right instead of floating diagonally upward.
+	pCN := [2]float32{140, 210}
+	pJP := [2]float32{220, 180}
+	pUS := [2]float32{520, 190}
+	arcs := []mapPlacedArc{
+		newMapPlacedArc(pCN, mapArcControlPoint(pCN, pJP, 1.0), pJP),
+		newMapPlacedArc(pCN, mapArcControlPoint(pCN, pUS, -1.0), pUS),
+		newMapPlacedArc(pJP, mapArcControlPoint(pJP, pUS, 1.0), pUS),
+	}
+	pending := []mapTextLabel{
+		originMapLabel(pCN[0], pCN[1], "CN", pal.textMuted, false),
+		{priority: 12, ax: pUS[0], ay: pUS[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "US", size: 9.5, col: pal.textMuted},
+	}
+	placed := layoutMapLabels(pending, [][2]float32{pCN, pJP, pUS}, arcs, bounds, false, measure)
+	if len(placed) != 2 {
+		t.Fatalf("expected 2 placed labels (CN & US), got %d", len(placed))
+	}
+	var gotCN, gotUS *placedMapLabel
+	for i := range placed {
+		switch placed[i].label.text {
+		case "CN":
+			gotCN = &placed[i]
+		case "US":
+			gotUS = &placed[i]
+		}
+	}
+	cnW := max(float32(14), measure("CN", 9.5))
+	if gotCN == nil || gotCN.x+cnW > pCN[0]-7.5 {
+		t.Fatalf("expected CN label to flip left of bullseye to avoid eastward arcs, got %+v", gotCN)
+	}
+	if gotUS == nil || gotUS.x < pUS[0]+5.0 || gotUS.x > pUS[0]+8.0 || math.Abs(float64(gotUS.y-(pUS[1]+3.5))) > 1.5 {
+		t.Fatalf("expected US label to sit close to the right of its dot (not floating up-right), got %+v (dot=%v)", gotUS, pUS)
+	}
+
+	// 3. When a nearby eastern dot blocks the right side without arcs, origin label still flips cleanly left.
 	lblCN := originMapLabel(ox, oy, "CN", pal.textMuted, false)
 	anchors := [][2]float32{{ox, oy}, {ox + 18, oy - 4}}
-	placedCompact := layoutMapLabels([]mapTextLabel{lblCN}, anchors, bounds, false, measure)
+	placedCompact := layoutMapLabels([]mapTextLabel{lblCN}, anchors, nil, bounds, false, measure)
 	if len(placedCompact) != 1 {
 		t.Fatalf("expected 1 placed compact origin label, got %d", len(placedCompact))
 	}
 	gotLeft := placedCompact[0]
 	textW := max(float32(14), measure("CN", 9.5))
-	if gotLeft.y != oy+4 {
-		t.Fatalf("expected flipped compact origin label to stay baseline-aligned at oy+4 (%.1f), got %.1f", oy+4, gotLeft.y)
-	}
 	if gotLeft.x+textW > ox-7.5 {
 		t.Fatalf("expected left-flipped origin label right edge (%.1f) to clear bullseye ring (<= %.1f)", gotLeft.x+textW, ox-7.5)
+	}
+}
+
+// Regression: activating traffic on a trajectory previously re-sorted clusters by rate, bumped active cluster/relay label priorities above idle clusters (allowing a co-located relay label to steal a cluster's label), and shifted label positions; layout order and positions must stay invariant across idle/active traffic transitions.
+func TestDashboardMap_LabelsAndArcsStayStableWhenTrafficActivates(t *testing.T) {
+	bounds := ui.Rect{X: 0, Y: 0, W: 640, H: 420}
+	pCN := [2]float32{140, 210}
+	pJP := [2]float32{220, 180}
+	pHK := [2]float32{128, 245}
+	pUS := [2]float32{520, 190}
+	anchors := [][2]float32{pCN, pHK, pJP, pUS}
+	arcs := []mapPlacedArc{
+		newMapPlacedArc(pCN, mapArcControlPoint(pCN, pJP, 1.0), pJP),
+		newMapPlacedArc(pCN, mapArcControlPoint(pCN, pUS, -1.0), pUS),
+		newMapPlacedArc(pJP, mapArcControlPoint(pJP, pUS, 1.0), pUS),
+		newMapPlacedArc(pCN, mapArcControlPoint(pCN, pHK, -1.0), pHK),
+	}
+	measure := func(text string, size float32) float32 {
+		return float32(len([]rune(text))) * size * 0.6
+	}
+
+	// Idle state: Origin + landing clusters (JP, US, HK); no relay label shown yet.
+	idlePending := []mapTextLabel{
+		originMapLabel(pCN[0], pCN[1], "CN", pal.textMuted, false),
+		{stableKey: "1:JP-Tokyo", priority: 20, ax: pJP[0], ay: pJP[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "JP", size: 9.5, col: pal.textMuted},
+		{stableKey: "1:US-Los-Angeles", priority: 20, ax: pUS[0], ay: pUS[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "US", size: 9.5, col: pal.textMuted},
+		{stableKey: "1:HK-Hong-Kong", priority: 20, ax: pHK[0], ay: pHK[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "HK", size: 9.5, col: pal.textMuted},
+	}
+	idlePlaced := layoutMapLabels(idlePending, anchors, arcs, bounds, false, measure)
+
+	// Active state: US-Via-JP activates (clusters appended in flipped traffic order, plus co-located relay ◇ JP at prio 10).
+	activePending := []mapTextLabel{
+		{stableKey: "1:US-Los-Angeles", priority: 20, ax: pUS[0], ay: pUS[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "US", size: 9.5, col: pal.text},
+		{stableKey: "2:US-Los-Angeles:JP-Tokyo", priority: 10, ax: pJP[0], ay: pJP[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapRelayLabelPadY, text: "JP", size: 9.0, col: pal.textMuted},
+		{stableKey: "1:HK-Hong-Kong", priority: 20, ax: pHK[0], ay: pHK[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "HK", size: 9.5, col: pal.textMuted},
+		{stableKey: "1:JP-Tokyo", priority: 20, ax: pJP[0], ay: pJP[1], padX: dashboardMapNodeLabelPadX, padY: dashboardMapNodeLabelPadY, text: "JP", size: 9.5, col: pal.textMuted},
+		originMapLabel(pCN[0], pCN[1], "CN", pal.accentText, false),
+	}
+	activePlaced := layoutMapLabels(activePending, anchors, arcs, bounds, false, measure)
+
+	if len(idlePlaced) != len(activePlaced) {
+		t.Fatalf("expected identical placed label count idle=%d vs active=%d", len(idlePlaced), len(activePlaced))
+	}
+	for i := range idlePlaced {
+		a, b := idlePlaced[i], activePlaced[i]
+		if a.label.stableKey != b.label.stableKey || a.label.text != b.label.text || a.label.size != b.label.size || a.x != b.x || a.y != b.y {
+			t.Fatalf("label %d changed on traffic activation:\n  idle:   key=%q text=%q size=%.1f pos=(%.2f,%.2f)\n  active: key=%q text=%q size=%.1f pos=(%.2f,%.2f)",
+				i, a.label.stableKey, a.label.text, a.label.size, a.x, a.y,
+				b.label.stableKey, b.label.text, b.label.size, b.x, b.y)
+		}
 	}
 }
 
@@ -1282,4 +1364,85 @@ func TestDashboardMap_ActiveTrajectoryRendersAboveInactiveNodes(t *testing.T) {
 	if amberPixels < 30 {
 		t.Fatalf("expected active amber WARP route to render above co-located idle Proxy node, found only %d amber pixels", amberPixels)
 	}
+}
+
+// Regression: intermediate relay labels on the panoramic map previously rendered even when idle (unlike the compact map); they must stay hidden when idle and appear only when traffic is active or the route is focused.
+func TestDashboardMap_ExpandedRelayLabelOnlyWhenActiveOrFocused(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-us-relay", Name: "US-Via-HK", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.5", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	tt.Resize(1200, 780)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	cnGeo := telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true}
+	hkGeo := telemetry.GeoPoint{CountryCode: "HK", City: "Hong Kong", Lat: 22.32, Lon: 114.17, Valid: true}
+	usGeo := telemetry.GeoPoint{CountryCode: "US", City: "San Jose", Lat: 37.34, Lon: -121.89, Valid: true}
+	a.regions.SetOriginGeo(cnGeo)
+	a.regions.SetRuntimeGeo("svc-us-relay", usGeo)
+	a.regions.SetEntryGeo("svc-us-relay", hkGeo)
+	a.mgr.SetStatus("svc-us-relay", runner.Status{State: runner.StateRunning, Latency: 120 * time.Millisecond})
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
+	tt.Frame()
+
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("open expanded map: %v", err)
+	}
+	// Move cursor off the map so hover does not force the relay label visible.
+	tt.MoveTo(ui.Point{X: 5, Y: 5})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	origRect, ok := tt.Find("dash-map-exp-origin")
+	if !ok {
+		t.Fatalf("expected expanded map origin button to be present")
+	}
+	win := a.dashboardExpandedMapCanvas.win
+	relVP := a.dashboardExpandedMapCanvas.vp
+	oxRel, oyRel := projectInWindow(cnGeo.Lon, cnGeo.Lat, win, relVP)
+	hkRelX, hkRelY := projectInWindow(hkGeo.Lon, hkGeo.Lat, win, relVP)
+	origCenterX := origRect.X + origRect.W*0.5
+	origCenterY := origRect.Y + origRect.H*0.5
+	hkScreenX := int(math.Round(float64(origCenterX + (hkRelX - oxRel))))
+	hkScreenY := int(math.Round(float64(origCenterY + (hkRelY - oyRel))))
+
+	// Sample strictly to the left of the HK relay diamond (clear of both northeast & east trajectory legs).
+	labelBox := image.Rect(hkScreenX-58, hkScreenY-6, hkScreenX-7, hkScreenY+7)
+	countDarkTextPixels := func(img *image.RGBA) int {
+		b := labelBox.Intersect(img.Bounds())
+		n := 0
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				px := img.RGBAAt(x, y)
+				if px.R < 185 && px.G < 185 && px.B < 185 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	if darkIdle := countDarkTextPixels(tt.Image()); darkIdle > 0 {
+		t.Fatalf("expected idle panoramic relay diamond not to render a text label, found %d dark pixels in %v", darkIdle, labelBox)
+	}
+
+	// Activate traffic on the relayed node -> relay label must now render cleanly beside the diamond.
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	a.traffic.SetClock(func() time.Time { return now })
+	a.traffic.Sample(now)
+	cid := a.traffic.OpenTrackedConn(telemetry.ActiveConnMeta{
+		Network: "tcp", AppName: "Browser", Target: "example.com", Port: 443,
+		LaneID: "final", OutboundNodeID: "svc-us-relay", OutboundLabel: "US-Via-HK",
+	})
+	a.traffic.AddConnBytes(cid, "Browser", "final", "example.com", 64*1024, 4*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+	bumpRev(a.sig.telemetryRev)
+	tt.Frame()
+
+	if darkActive := countDarkTextPixels(tt.Image()); darkActive < 20 {
+		t.Fatalf("expected active panoramic relay route to display its relay label, found only %d dark pixels in %v", darkActive, labelBox)
+	}
+	assertGraphHealthy(t, tt)
 }
