@@ -8158,6 +8158,30 @@ func (msgs Messages) NodeEditorEnableWarpDesc() string {
 	return Catalog.Format(msgs.locale, "nodeEditorEnableWarpDesc", nil)
 }
 
+// NodeEditorSplitWarpCompanion says "Split into Companion Node"
+// in the language the app shows.
+func NodeEditorSplitWarpCompanion() string {
+	return i18n.Say(func(l string) string { return In(l).NodeEditorSplitWarpCompanion() })
+}
+
+// NodeEditorSplitWarpCompanion says "Split into Companion Node"
+// in the language of msgs.
+func (msgs Messages) NodeEditorSplitWarpCompanion() string {
+	return Catalog.Format(msgs.locale, "nodeEditorSplitWarpCompanion", nil)
+}
+
+// NodeEditorSplitWarpCompanionDesc says "Keep the original node direct and add a separate WARP node for split routing; turn off to chain inline"
+// in the language the app shows.
+func NodeEditorSplitWarpCompanionDesc() string {
+	return i18n.Say(func(l string) string { return In(l).NodeEditorSplitWarpCompanionDesc() })
+}
+
+// NodeEditorSplitWarpCompanionDesc says "Keep the original node direct and add a separate WARP node for split routing; turn off to chain inline"
+// in the language of msgs.
+func (msgs Messages) NodeEditorSplitWarpCompanionDesc() string {
+	return Catalog.Format(msgs.locale, "nodeEditorSplitWarpCompanionDesc", nil)
+}
+
 // NodeEditorWarpNaiveNotice says "NaiveProxy nodes only support TCP and will automatically detour WARP over pure-TCP MASQUE HTTP/2"
 // in the language the app shows.
 func NodeEditorWarpNaiveNotice() string {

@@ -141,6 +141,7 @@ type Service struct {
 
 	// Cloudflare WARP egress chaining or standalone node settings
 	EnableWARP      bool            `json:"enableWarp,omitempty"`
+	SplitWarpNode   bool            `json:"splitWarpNode,omitempty"`
 	DetourServiceID string          `json:"detourServiceId,omitempty"`
 	WARPConfig      *WarpNodeConfig `json:"warpConfig,omitempty"`
 
@@ -218,6 +219,18 @@ func (s Service) IsManagedWarp() bool {
 	return s.IsBuiltinWarp() || s.IsCompanionWarp()
 }
 
+// HasInlineWARP reports whether s chains WARP egress inline inside the same node outbound
+// (EnableWARP=true with SplitWarpNode=false on a non-WARP proxy node).
+func (s Service) HasInlineWARP() bool {
+	return s.EnableWARP && !s.SplitWarpNode && s.EffectiveProtocol() != ProtoWARP && !s.IsBuiltinWarp() && !s.IsCompanionWarp()
+}
+
+// HasSplitCompanionWARP reports whether s keeps its own outbound direct while spawning
+// a managed companion WARP node (<id>::warp).
+func (s Service) HasSplitCompanionWARP() bool {
+	return s.EnableWARP && s.SplitWarpNode && s.EffectiveProtocol() != ProtoWARP && !s.IsBuiltinWarp() && !s.IsCompanionWarp()
+}
+
 // CloneWarpNodeConfig returns a deep copy of wc (including Reserved and MasquePreferH2 pointers).
 func CloneWarpNodeConfig(wc *WarpNodeConfig) *WarpNodeConfig {
 	if wc == nil {
@@ -265,13 +278,14 @@ func BuildCompanionWarpService(parent Service, displayName string) Service {
 }
 
 // ExpandCompanionWarpServices normalizes services so every non-WARP service with EnableWARP
-// has a managed companion WARP node. Newly materialized companions are placed immediately after
-// their parent, while already-positioned companions preserve their custom Name, Tags, AutoStart,
-// Pinned, IPv6Mode, UDPMode, WARPConfig, and relative order, and orphaned companions are pruned.
+// and SplitWarpNode enabled has a managed companion WARP node. Newly materialized companions are
+// placed immediately after their parent, while already-positioned companions preserve their custom
+// Name, Tags, AutoStart, Pinned, IPv6Mode, UDPMode, WARPConfig, and relative order, and companions
+// whose parent disabled WARP or SplitWarpNode (or was deleted) are pruned.
 func ExpandCompanionWarpServices(services []Service) []Service {
 	parentByCompID := make(map[string]Service)
 	for _, s := range services {
-		if s.IsCompanionWarp() || s.IsBuiltinWarp() || !s.EnableWARP || s.EffectiveProtocol() == ProtoWARP {
+		if !s.HasSplitCompanionWARP() {
 			continue
 		}
 		if compID := WarpCompanionID(s.ID); compID != "" {
@@ -373,10 +387,10 @@ func (s Service) IsTCPOnlyProxy() bool {
 }
 
 // IsStaticTCPOnly reports whether the node cannot forward UDP traffic by protocol design
-// (NaiveProxy or HTTP proxy). When EnableWARP is set, UDP/IPv6 is provided by its managed
-// companion WARP node (<id>::warp) while the parent node itself remains TCP-only.
+// (TCP-only protocols without inline WARP MASQUE chaining). When SplitWarpNode is enabled,
+// the parent node itself remains TCP-only while UDP/IPv6 is provided by its companion WARP node.
 func (s Service) IsStaticTCPOnly() bool {
-	return s.IsTCPOnlyProxy()
+	return s.IsTCPOnlyProxy() && !s.HasInlineWARP()
 }
 
 // IsNaiveHTTP2Sidecar reports whether the node is a NaiveProxy sidecar using HTTPS (HTTP/2)
@@ -611,6 +625,9 @@ func (s Service) RedactedProxy() string {
 			res = strings.Join(out, " -> ")
 		}
 	}
+	if s.HasInlineWARP() {
+		return res + " → WARP"
+	}
 	return res
 }
 
@@ -656,6 +673,9 @@ func (s Service) CompactRemoteEndpoint() string {
 			}
 			res = strings.Join(out, " → ")
 		}
+	}
+	if s.HasInlineWARP() && res != "" {
+		return res + " → WARP"
 	}
 	return res
 }

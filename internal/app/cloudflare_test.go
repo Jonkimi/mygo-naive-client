@@ -20,6 +20,7 @@ import (
 	"naive-client/internal/routing"
 	"naive-client/internal/runner"
 	"naive-client/internal/tailnet"
+	"naive-client/internal/telemetry"
 	"naive-client/internal/warp"
 )
 
@@ -599,13 +600,14 @@ func TestCloudflarePage_AttachedNodesHealth(t *testing.T) {
 // 3. Dynamically sync its allocated port into sing-box outbounds (node-<id> + node-<id>::warp) when started.
 func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 	naiveSvc := config.Service{
-		ID:         "naive-warp-01",
-		Name:       "Naive + WARP",
-		Protocol:   config.ProtoNaive,
-		Engine:     config.EngineSidecar,
-		Listens:    []string{"socks://127.0.0.1:0"},
-		Proxies:    []string{"https://user:pass@example.com:443"},
-		EnableWARP: true,
+		ID:            "naive-warp-01",
+		Name:          "Naive + WARP",
+		Protocol:      config.ProtoNaive,
+		Engine:        config.EngineSidecar,
+		Listens:       []string{"socks://127.0.0.1:0"},
+		Proxies:       []string{"https://user:pass@example.com:443"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{naiveSvc})
@@ -670,10 +672,11 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 // consecutive failures tripped the circuit breaker.
 func TestWARPNode_TransientProbeFailureStaysHealthy(t *testing.T) {
 	chainedSvc := config.Service{
-		ID:         "vless-warp-health",
-		Name:       "VLESS + WARP",
-		Protocol:   config.ProtoVLESS,
-		EnableWARP: true,
+		ID:            "vless-warp-health",
+		Name:          "VLESS + WARP",
+		Protocol:      config.ProtoVLESS,
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 	directWarp := config.Service{
 		ID:       config.BuiltinWarpServiceID,
@@ -836,13 +839,14 @@ func TestCollectNodeServerIPs_IncludesWARPAnycastCIDRs(t *testing.T) {
 
 func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T) {
 	chainedSvc := config.Service{
-		ID:         "vless-warp-drawer",
-		Name:       "JP-VLESS-WARP",
-		Protocol:   config.ProtoVLESS,
-		Server:     "jp.example.com",
-		ServerPort: 443,
-		UUID:       "11111111-2222-3333-4444-555555555555",
-		EnableWARP: true,
+		ID:            "vless-warp-drawer",
+		Name:          "JP-VLESS-WARP",
+		Protocol:      config.ProtoVLESS,
+		Server:        "jp.example.com",
+		ServerPort:    443,
+		UUID:          "11111111-2222-3333-4444-555555555555",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 	a, tt, _ := newTestApp(t, []config.Service{chainedSvc})
 	a.setActiveTab(TabCloudflare)
@@ -1178,23 +1182,25 @@ func TestCloudflareAccountUpdate_DoesNotRestartOrDeadlockGateway(t *testing.T) {
 // badge for direct WARP nodes), diverging from the main node cards and drawer.
 func TestCloudflarePage_AttachedNodesShowsActualWarpTransportBadges(t *testing.T) {
 	naiveSvc := config.Service{
-		ID:         "cf-naive-warp",
-		Name:       "CF-Naive-WARP",
-		Protocol:   config.ProtoNaive,
-		Engine:     config.EngineSidecar,
-		Listens:    []string{"socks://127.0.0.1:1080"},
-		Proxies:    []string{"https://user:pass@example.com:443"},
-		EnableWARP: true,
-		WARPConfig: &config.WarpNodeConfig{Transport: config.WarpTransportWireGuard},
+		ID:            "cf-naive-warp",
+		Name:          "CF-Naive-WARP",
+		Protocol:      config.ProtoNaive,
+		Engine:        config.EngineSidecar,
+		Listens:       []string{"socks://127.0.0.1:1080"},
+		Proxies:       []string{"https://user:pass@example.com:443"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
+		WARPConfig:    &config.WarpNodeConfig{Transport: config.WarpTransportWireGuard},
 	}
 	vlessSvc := config.Service{
-		ID:         "cf-vless-warp",
-		Name:       "CF-VLESS-WARP",
-		Protocol:   config.ProtoVLESS,
-		Server:     "vless.example.com",
-		ServerPort: 443,
-		UUID:       "11111111-1111-1111-1111-111111111111",
-		EnableWARP: true,
+		ID:            "cf-vless-warp",
+		Name:          "CF-VLESS-WARP",
+		Protocol:      config.ProtoVLESS,
+		Server:        "vless.example.com",
+		ServerPort:    443,
+		UUID:          "11111111-1111-1111-1111-111111111111",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 	directSvc := config.Service{
 		ID:       "cf-direct-warp",
@@ -1445,10 +1451,25 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 	if !a.editor.enableWARP.Peek() {
 		t.Fatalf("expected editor.enableWARP to become true")
 	}
+	// By default SplitWarpNode is false (inline mode, same as before); toggling it enables companion splitting.
+	inlineBuilt, err := a.buildServiceFromEditor()
+	if err != nil {
+		t.Fatalf("buildServiceFromEditor inline failed: %v", err)
+	}
+	if !inlineBuilt.HasInlineWARP() || inlineBuilt.SplitWarpNode {
+		t.Fatalf("expected default EnableWARP without split toggle to remain inline WARP, got %+v", inlineBuilt)
+	}
+	if err := tt.Click(a.catalog().NodeEditorSplitWarpCompanion()); err != nil {
+		t.Fatalf("toggle split warp companion: %v", err)
+	}
+	tt.Frame()
 
 	built, err := a.buildServiceFromEditor()
 	if err != nil {
 		t.Fatalf("buildServiceFromEditor failed: %v", err)
+	}
+	if !built.SplitWarpNode {
+		t.Fatalf("expected built.SplitWarpNode=true after clicking sub-option")
 	}
 	if built.WARPConfig == nil || built.WARPConfig.Transport != config.WarpTransportMasque {
 		t.Fatalf("expected Naive+WARP to save WarpTransportMasque, got %+v", built.WARPConfig)
@@ -1462,6 +1483,7 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 	a.dismissEditorDrawer(false)
 	legacy := naiveSvc
 	legacy.EnableWARP = true
+	legacy.SplitWarpNode = true
 	legacy.WARPConfig = &config.WarpNodeConfig{Transport: config.WarpTransportWireGuard}
 	a.state.Services = []config.Service{legacy}
 	a.saveState()
@@ -1508,13 +1530,14 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 // or out of sync.
 func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	naiveSvc := config.Service{
-		ID:         "naive-warp-disable-01",
-		Name:       "Naive Sidecar WARP",
-		Protocol:   config.ProtoNaive,
-		Engine:     config.EngineSidecar,
-		Listens:    []string{"socks://127.0.0.1:0"},
-		Proxies:    []string{"https://user:pass@example.com:443"},
-		EnableWARP: true,
+		ID:            "naive-warp-disable-01",
+		Name:          "Naive Sidecar WARP",
+		Protocol:      config.ProtoNaive,
+		Engine:        config.EngineSidecar,
+		Listens:       []string{"socks://127.0.0.1:0"},
+		Proxies:       []string{"https://user:pass@example.com:443"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{naiveSvc})
@@ -1677,6 +1700,10 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 		t.Fatalf("toggle enable warp: %v", err)
 	}
 	tt.Frame()
+	if err := tt.Click(a.catalog().NodeEditorSplitWarpCompanion()); err != nil {
+		t.Fatalf("toggle split warp companion: %v", err)
+	}
+	tt.Frame()
 
 	// Arm the blocking Tailnet client right before saving so any synchronous tailnet call
 	// inside saveEditorService blocks past the 500ms assertion without stalling test setup.
@@ -1813,14 +1840,15 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 // PROXY_POOL, and allows explicit split routing across both nodes.
 func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	parentSvc := config.Service{
-		ID:         "naive-split-01",
-		Name:       "Tokyo Naive",
-		Protocol:   config.ProtoNaive,
-		Engine:     config.EngineSidecar,
-		Listens:    []string{"socks://127.0.0.1:0"},
-		Proxies:    []string{"https://user:pass@example.com:443"},
-		Tags:       []string{"hk"},
-		EnableWARP: true,
+		ID:            "naive-split-01",
+		Name:          "Tokyo Naive",
+		Protocol:      config.ProtoNaive,
+		Engine:        config.EngineSidecar,
+		Listens:       []string{"socks://127.0.0.1:0"},
+		Proxies:       []string{"https://user:pass@example.com:443"},
+		Tags:          []string{"hk"},
+		EnableWARP:    true,
+		SplitWarpNode: false,
 	}
 	a, tt, _ := newTestApp(t, []config.Service{parentSvc})
 	a.warpRegistering = true
@@ -1832,6 +1860,20 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	defer a.stopGateway()
 
 	compID := config.WarpCompanionID(parentSvc.ID)
+	// 0. With EnableWARP=true and SplitWarpNode=false, no companion is created (stays single inline WARP node).
+	if _, exists := a.findService(compID); exists {
+		t.Fatalf("did not expect companion WARP %s when SplitWarpNode=false", compID)
+	}
+	// Enable SplitWarpNode on the node in editor -> companion WARP node is materialized.
+	tt.Resize(1000, 800)
+	a.openEditServiceDialog(parentSvc)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	a.editor.splitWarpNode.Set(true)
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
 	compSvc, ok := a.findService(compID)
 	if !ok {
 		t.Fatalf("expected companion WARP service %s to exist", compID)
@@ -2096,10 +2138,39 @@ func TestEditor_SelectiveRestartSkipsSidecarOnMetadataOrWarpToggle(t *testing.T)
 		t.Fatalf("expected running sidecar with allocated port, got %+v", initialSt)
 	}
 
-	// 1. Edit Name, Tags, AutoStart, IPv6Mode, and EnableWARP=true -> parent sidecar must NOT restart,
-	// while companion WARP node starts automatically.
+	// 1. Seed stale direct-proxy telemetry, geo, and errors, then toggle inline WARP on:
+	// sidecar must NOT restart, while stale caches clear and gateway updates to inline WARP.
+	for i := 0; i < 3; i++ {
+		a.tracker.RecordProbeFailureReason(parentSvc.ID, "direct outage")
+	}
+	if a.regions != nil {
+		a.regions.SetRuntimeGeo(parentSvc.ID, telemetry.GeoPoint{City: "Tokyo", CountryCode: "JP", IP: "198.51.100.1", Valid: true})
+	}
 	tt.Resize(960, 900)
 	cur, _ := a.findService(parentSvc.ID)
+	a.openEditServiceDialog(cur)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	a.editor.enableWARP.Set(true)
+	a.editor.splitWarpNode.Set(false)
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	afterInlineSt := a.mgr.StatusOf(parentSvc.ID)
+	if !afterInlineSt.StartedAt.Equal(initialSt.StartedAt) || afterInlineSt.AllocatedPort != initialSt.AllocatedPort {
+		t.Fatalf("expected sidecar not to restart when enabling inline WARP; before=%+v after=%+v", initialSt, afterInlineSt)
+	}
+	if sc := a.tracker.GetScore(parentSvc.ID); sc.ConsecutiveFailures != 0 || sc.CircuitState != telemetry.CircuitClosed {
+		t.Fatalf("expected tracker circuit/failures reset after toggling inline WARP, got %+v", sc)
+	}
+	if a.regions != nil && a.regions.HasRuntimeGeo(parentSvc.ID) {
+		t.Fatalf("expected stale runtime geo cleared after toggling inline WARP")
+	}
+
+	// 2. Edit Name, Tags, AutoStart, IPv6Mode, and SplitWarpNode=true -> parent sidecar still must NOT restart,
+	// while companion WARP node starts automatically.
+	cur, _ = a.findService(parentSvc.ID)
 	a.openEditServiceDialog(cur)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -2108,6 +2179,7 @@ func TestEditor_SelectiveRestartSkipsSidecarOnMetadataOrWarpToggle(t *testing.T)
 	a.editor.autoStart.Set(true)
 	a.editor.ipv6ModeIndex.Set(1)
 	a.editor.enableWARP.Set(true)
+	a.editor.splitWarpNode.Set(true)
 	a.saveEditorService()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

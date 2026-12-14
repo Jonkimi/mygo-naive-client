@@ -186,7 +186,11 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 						drawerInlineNeutralChip(locales.ChainedTag)
 					})
 					drawerInlineNeutralChip(func() string { return a.warpTransportPillLabel(stateMemo.Get().svc) })
-				}, nil)
+				}, func() {
+					ui.Show(func() bool { return stateMemo.Get().svc.HasInlineWARP() }, func() {
+						drawerInlineAccentChip(func() string { return "➔ " + a.warpTransportPillLabel(stateMemo.Get().svc) })
+					})
+				})
 
 				ui.For(tagsMemo, func(tag string) string { return tag }, func(tag string) {
 					drawerInlineNeutralChip("#" + tag)
@@ -607,7 +611,7 @@ func (a *app) nodeIPv6StatusDisplayWith(cat locales.Messages, svc config.Service
 	case config.IPv6ModeSupported:
 		return cat.NodeIPv6StatusSupported(), pal.greenText
 	}
-	if svc.EffectiveProtocol() == config.ProtoWARP {
+	if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
 		return cat.NodeIPv6StatusSupportedWarp(), pal.greenText
 	}
 	if a.tracker != nil {
@@ -647,12 +651,12 @@ func (a *app) nodeUDPStatusDisplayWith(cat locales.Messages, svc config.Service)
 	case config.UDPModeUnsupported:
 		return cat.NodeUDPStatusUnsupported(), pal.amberText, cat.NodeUDPEditorHint()
 	case config.UDPModeSupported:
-		if svc.EffectiveProtocol() == config.ProtoWARP {
+		if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
 			return cat.NodeUDPStatusSupportedWarp(), pal.greenText, ""
 		}
 		return cat.NodeUDPStatusSupported(), pal.greenText, ""
 	}
-	if svc.EffectiveProtocol() == config.ProtoWARP {
+	if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
 		if a.tracker != nil {
 			if cap, _ := a.tracker.GetUDPCapability(svc.ID); cap == telemetry.UDPUnsupported {
 				return cat.NodeUDPStatusUnavailable(), pal.amberText, cat.NodeUDPEditorHint()
@@ -782,17 +786,21 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 			})
 
 			ui.Show(func() bool {
-				return stateMemo.Get().displaySvc.IsCompanionWarp()
+				svc := stateMemo.Get().displaySvc
+				return svc.IsCompanionWarp() || svc.HasInlineWARP()
 			}, func() {
 				dsDetailKvRow(
 					locales.NodeDrawerWarpChain,
 					func() string {
 						svc := stateMemo.Get().displaySvc
-						parentName := svc.DetourServiceID
-						if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
-							parentName = parent.Name
+						if svc.IsCompanionWarp() {
+							parentName := svc.DetourServiceID
+							if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
+								parentName = parent.Name
+							}
+							return parentName + " ➔ " + a.warpTransportPillLabel(svc)
 						}
-						return parentName + " ➔ " + a.warpTransportPillLabel(svc)
+						return a.warpTransportPillLabel(svc)
 					},
 					false, false, pal.text,
 				)

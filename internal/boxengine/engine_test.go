@@ -87,10 +87,10 @@ func TestEngine_StartAndDirectRouting(t *testing.T) {
 	bl := blocker.NewEngine(blocker.Options{})
 
 	opts := EngineOptions{
-		ListenAddr: "127.0.0.1:0", // allocate free port
-		Tracker:    tracker,
+		ListenAddr:     "127.0.0.1:0", // allocate free port
+		Tracker:        tracker,
 		FailureMonitor: fm,
-		Blocker:    bl,
+		Blocker:        bl,
 		Rules: []routing.Rule{
 			{
 				ID:      "rule-direct-local",
@@ -167,11 +167,11 @@ func TestEngine_BlockerIntegration(t *testing.T) {
 	})
 
 	opts := EngineOptions{
-		ListenAddr: "127.0.0.1:0",
-		Tracker:    tracker,
+		ListenAddr:     "127.0.0.1:0",
+		Tracker:        tracker,
 		FailureMonitor: fm,
-		Blocker:    bl,
-		FinalAction: "direct",
+		Blocker:        bl,
+		FinalAction:    "direct",
 	}
 
 	eng, err := New(opts)
@@ -405,8 +405,8 @@ func TestEngine_SidecarRouting(t *testing.T) {
 	fm := telemetry.NewFailureMonitor(100)
 
 	opts := EngineOptions{
-		ListenAddr: "127.0.0.1:0",
-		Tracker:    tracker,
+		ListenAddr:     "127.0.0.1:0",
+		Tracker:        tracker,
 		FailureMonitor: fm,
 		Services: []config.Service{
 			{
@@ -543,10 +543,10 @@ func TestCollectAllBootstrapDomains(t *testing.T) {
 	}
 	domains := collectAllBootstrapDomains(opts)
 	expected := map[string]bool{
-		"naive.example.com":  true,
-		"ext.example.com":    true,
-		"doh.pub":            true,
-		"dns.alidns.com":     true,
+		"naive.example.com": true,
+		"ext.example.com":   true,
+		"doh.pub":           true,
+		"dns.alidns.com":    true,
 	}
 	for _, d := range domains {
 		if !expected[d] {
@@ -595,7 +595,6 @@ func TestBoxPlatformWriter_LevelFilterAndCleanMessage(t *testing.T) {
 		t.Fatalf("expected info message after raising threshold, got %v", captured)
 	}
 }
-
 
 // Regression: User rules containing both domain criteria and IP CIDR criteria were previously
 // combined into a single sing-box rule. Because sing-box evaluates fields within a rule with
@@ -762,10 +761,10 @@ func TestEngine_TailnetHostMode_ConfigAndRouting(t *testing.T) {
 		TailnetMagicDNSSuffix: "my-tailnet.ts.net",
 		Rules: []routing.Rule{
 			{
-				ID:      "rule-tailnet-action",
-				Enabled: true,
+				ID:           "rule-tailnet-action",
+				Enabled:      true,
 				DomainSuffix: []string{"internal.corp"},
-				Action:  routing.RouteAction{Type: routing.ActionTailnet},
+				Action:       routing.RouteAction{Type: routing.ActionTailnet},
 			},
 		},
 	}
@@ -856,23 +855,23 @@ func TestEngine_TailnetEmbeddedMode_Config(t *testing.T) {
 	opts := EngineOptions{
 		TailnetMode: tailnet.ModeEmbedded,
 		TailnetConfig: &tailnet.Config{
-			Enabled:            true,
-			Mode:               tailnet.ModeEmbedded,
-			Hostname:           "node-embedded",
-			ControlURL:         "https://hs.example.com",
-			AuthKey:            "tskey-auth-12345",
-			AcceptRoutes:       true,
-			AdvertiseExitNode:  true,
-			AdvertiseRoutes:    []string{"10.0.0.0/24"},
-			ExposeMixedPort:    true,
+			Enabled:           true,
+			Mode:              tailnet.ModeEmbedded,
+			Hostname:          "node-embedded",
+			ControlURL:        "https://hs.example.com",
+			AuthKey:           "tskey-auth-12345",
+			AcceptRoutes:      true,
+			AdvertiseExitNode: true,
+			AdvertiseRoutes:   []string{"10.0.0.0/24"},
+			ExposeMixedPort:   true,
 		},
 		TailnetMagicDNSSuffix: "hs.example.com",
 		Rules: []routing.Rule{
 			{
-				ID:      "rule-tailnet-action",
-				Enabled: true,
+				ID:           "rule-tailnet-action",
+				Enabled:      true,
 				DomainSuffix: []string{"hs.internal"},
-				Action:  routing.RouteAction{Type: routing.ActionTailnet},
+				Action:       routing.RouteAction{Type: routing.ActionTailnet},
 			},
 		},
 	}
@@ -1273,17 +1272,17 @@ func TestEngine_DNSRuleSplitByRoutingRules(t *testing.T) {
 		FinalAction: "proxy_pool",
 		Rules: []routing.Rule{
 			{
-				ID:      "rule-direct-company",
-				Enabled: true,
-				Action:  routing.RouteAction{Type: routing.ActionDirect},
+				ID:           "rule-direct-company",
+				Enabled:      true,
+				Action:       routing.RouteAction{Type: routing.ActionDirect},
 				DomainSuffix: []string{"corp.internal", "local.domain"},
 				DomainFull:   []string{"direct.example.com"},
 				GeoSite:      []string{"apple"},
 			},
 			{
-				ID:      "rule-proxy-overseas",
-				Enabled: true,
-				Action:  routing.RouteAction{Type: routing.ActionProxyPool},
+				ID:           "rule-proxy-overseas",
+				Enabled:      true,
+				Action:       routing.RouteAction{Type: routing.ActionProxyPool},
 				DomainSuffix: []string{"overseas.com"},
 			},
 		},
@@ -1627,20 +1626,20 @@ func TestEngine_RulePriorityCustomBeforePreset(t *testing.T) {
 // Tests isolated sub-builders extracted from buildConfig (Item 13).
 func TestEngine_DecomposedConfigBuilders(t *testing.T) {
 	opts := EngineOptions{
-		TrafficMode: "tun",
+		TrafficMode:  "tun",
 		TunAddresses: []string{"172.19.0.1/30"},
-		TunMTU: 1500,
+		TunMTU:       1500,
 		Services: []config.Service{
 			{
-				ID: "sidecar-1",
+				ID:     "sidecar-1",
 				Engine: config.EngineSidecar,
-				Tags: []string{"us", "fast"},
+				Tags:   []string{"us", "fast"},
 				Server: "node1.example.com",
 			},
 			{
-				ID: "native-1",
+				ID:     "native-1",
 				Engine: config.EngineSingBox,
-				Tags: []string{"hk"},
+				Tags:   []string{"hk"},
 				Server: "node2.example.com",
 			},
 		},
@@ -1650,17 +1649,17 @@ func TestEngine_DecomposedConfigBuilders(t *testing.T) {
 		NodeIPResolver: func(string) []net.IP { return nil },
 		Rules: []routing.Rule{
 			{
-				ID: "r1",
-				Enabled: true,
+				ID:           "r1",
+				Enabled:      true,
 				DomainSuffix: []string{"cn"},
-				Action: routing.RouteAction{Type: routing.ActionDirect},
+				Action:       routing.RouteAction{Type: routing.ActionDirect},
 			},
 		},
 		FinalAction: "PROXY_TAG:hk",
 		TailnetMode: tailnet.ModeEmbedded,
 		TailnetConfig: &tailnet.Config{
-			AuthKey: "tskey-auth-xxx",
-			Hostname: "my-node",
+			AuthKey:         "tskey-auth-xxx",
+			Hostname:        "my-node",
 			ExposeMixedPort: true,
 		},
 		PreferIPv4: true,
@@ -1901,13 +1900,14 @@ func TestEngine_WarpRoleDefaultsAndExplicitTransport(t *testing.T) {
 		AutoStart: true,
 	}
 	chainedVLESS := config.Service{
-		ID:         "vless-chained",
-		Name:       "VLESS + WARP",
-		Protocol:   config.ProtoVLESS,
-		Server:     "example.com",
-		ServerPort: 443,
-		UUID:       "12345678-1234-1234-1234-123456789abc",
-		EnableWARP: true,
+		ID:            "vless-chained",
+		Name:          "VLESS + WARP",
+		Protocol:      config.ProtoVLESS,
+		Server:        "example.com",
+		ServerPort:    443,
+		UUID:          "12345678-1234-1234-1234-123456789abc",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	opts := EngineOptions{
@@ -1967,8 +1967,8 @@ type testOutboundManager struct {
 }
 
 func (m *testOutboundManager) Start(stage adapter.StartStage, scope *adapter.Scope) error { return nil }
-func (m *testOutboundManager) Close() error                  { return nil }
-func (m *testOutboundManager) Outbounds() []adapter.Outbound { return nil }
+func (m *testOutboundManager) Close() error                                               { return nil }
+func (m *testOutboundManager) Outbounds() []adapter.Outbound                              { return nil }
 func (m *testOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	ob, ok := m.outbounds[tag]
 	return ob, ok
@@ -2761,12 +2761,13 @@ func TestEngine_DNSChainFormattingResolvesOutboundTargets(t *testing.T) {
 				Tags:     []string{"US"},
 			},
 			{
-				ID:         "svc-warp",
-				Name:       "Chained Node",
-				Protocol:   config.ProtoNaive,
-				Server:     "198.51.100.2",
-				Listens:    []string{"socks://127.0.0.1:10822"},
-				EnableWARP: true,
+				ID:            "svc-warp",
+				Name:          "Chained Node",
+				Protocol:      config.ProtoNaive,
+				Server:        "198.51.100.2",
+				Listens:       []string{"socks://127.0.0.1:10822"},
+				EnableWARP:    true,
+				SplitWarpNode: true,
 			},
 		},
 		AllocatedPorts: map[string]int{

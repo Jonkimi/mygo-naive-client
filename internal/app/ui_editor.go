@@ -1,10 +1,12 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -278,6 +280,7 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		ZeroRTT:            svc.ZeroRTTHandshake,
 		ExternalURI:        svc.ExternalURI,
 		EnableWARP:         svc.EnableWARP,
+		SplitWarpNode:      svc.SplitWarpNode,
 		WarpModeIndex:      warpModeIdx,
 		WarpMasquePreferH2: warpMasquePreferH2,
 		WarpEndpoint:       warpEndpoint,
@@ -348,6 +351,7 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 				transport = config.WarpTransportMasque
 			}
 			svc.EnableWARP = true
+			svc.SplitWarpNode = readEditorSignal(ed.splitWarpNode, tracked)
 			svc.WARPConfig = &config.WarpNodeConfig{
 				Transport:      transport,
 				MasquePreferH2: &preferH2,
@@ -1187,6 +1191,9 @@ func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 
 		ui.Show(a.editor.enableWARP.Get, func() {
 			ui.Column().Style(s.Gap(8), s.Padding(10, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
+				switchRow("inp-warp-split-companion", locales.NodeEditorSplitWarpCompanion, a.editor.splitWarpNode, nil)
+				ui.Text(locales.NodeEditorSplitWarpCompanionDesc).
+					Style(s.FontSize(11), s.TextColor(pal.textDim), s.LineHeight(1.35))
 				if proto == config.ProtoNaive || proto == config.ProtoHTTP {
 					ui.Row().Style(s.Gap(6), s.Padding(8, 10, 8, 10), s.Radius(6), s.Background(pal.accentBg)).Children(func() {
 						ui.Text(locales.NodeEditorWarpNaiveNotice).
@@ -1256,7 +1263,7 @@ func (a *app) renderEditorAdvancedTab(protoFn func() config.Protocol) {
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				isStaticTCPOnly := func() bool {
 					p := protoFn()
-					return p == config.ProtoNaive || p == config.ProtoHTTP
+					return (p == config.ProtoNaive || p == config.ProtoHTTP) && (!a.editor.enableWARP.Get() || a.editor.splitWarpNode.Get())
 				}
 				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
 					ui.Text(locales.NodeUDPCapabilityLabel).
@@ -1461,8 +1468,18 @@ func serviceRuntimeConfigEqual(prev, next config.Service) bool {
 		s.ALPN = normalizeSliceForCompare(s.ALPN)
 		s.ExtraHeaders = strings.ReplaceAll(strings.TrimSpace(s.ExtraHeaders), "\r\n", "\n")
 		if !s.IsCompanionWarp() && s.Protocol != config.ProtoWARP {
-			s.EnableWARP = false
-			s.WARPConfig = nil
+			if s.Engine == config.EngineSidecar {
+				s.EnableWARP = false
+				s.SplitWarpNode = false
+				s.WARPConfig = nil
+			} else if !s.EnableWARP {
+				s.SplitWarpNode = false
+				s.WARPConfig = nil
+			} else if s.SplitWarpNode {
+				s.WARPConfig = nil
+			} else {
+				s.WARPConfig = normalizeWarpConfigForCompare(s.WARPConfig)
+			}
 		} else {
 			s.WARPConfig = normalizeWarpConfigForCompare(s.WARPConfig)
 		}
@@ -1482,6 +1499,7 @@ func (a *app) saveEditorService() {
 		shouldRestart       bool
 		shouldStartComp     bool
 		compChangedOnParent bool
+		shouldRefreshInline bool
 	)
 	if meta.IsNew {
 		a.insertNewServices(svc)
@@ -1516,7 +1534,7 @@ func (a *app) saveEditorService() {
 					break
 				}
 			}
-		} else if svc.EnableWARP {
+		} else if svc.HasSplitCompanionWARP() {
 			if compID := config.WarpCompanionID(svc.ID); compID != "" {
 				for i := range a.state.Services {
 					if a.state.Services[i].ID == compID {
@@ -1548,14 +1566,28 @@ func (a *app) saveEditorService() {
 				a.toast(a.catalog().ToastServiceUpdatedRestarted(svc.Name))
 			} else {
 				a.mgr.UpdateService(svc)
+				if hasPrev {
+					inlineWarpChanged := prevSvc.HasInlineWARP() != svc.HasInlineWARP() ||
+						(svc.HasInlineWARP() && !reflect.DeepEqual(normalizeWarpConfigForCompare(prevSvc.WARPConfig), normalizeWarpConfigForCompare(svc.WARPConfig)))
+					if inlineWarpChanged {
+						shouldRefreshInline = true
+						if a.tracker != nil {
+							a.tracker.ResetNode(svc.ID)
+						}
+						if a.regions != nil {
+							a.regions.ClearRuntimeGeo(svc.ID)
+						}
+						a.mgr.ClearErrors(svc.ID)
+					}
+				}
 				a.toast(a.catalog().ToastServiceUpdated(svc.Name))
 			}
 		} else {
 			a.toast(a.catalog().ToastServiceUpdated(svc.Name))
 		}
-		if !svc.IsCompanionWarp() && svc.EnableWARP && isActive && a.isGatewayEnabled() {
+		if !svc.IsCompanionWarp() && svc.HasSplitCompanionWARP() && isActive && a.isGatewayEnabled() {
 			compID := config.WarpCompanionID(svc.ID)
-			if !hasPrev || !prevSvc.EnableWARP {
+			if !hasPrev || !prevSvc.HasSplitCompanionWARP() {
 				shouldStartComp = true
 			} else if !reflect.DeepEqual(normalizeWarpConfigForCompare(prevSvc.WARPConfig), normalizeWarpConfigForCompare(svc.WARPConfig)) && a.isServiceActive(compID) {
 				compChangedOnParent = true
@@ -1565,7 +1597,7 @@ func (a *app) saveEditorService() {
 	a.saveState()
 	if shouldRestart {
 		go func(sv config.Service) {
-			if err := a.mgr.Start(sv); err == nil && sv.EnableWARP && a.isGatewayEnabled() {
+			if err := a.mgr.Start(sv); err == nil && sv.HasSplitCompanionWARP() && a.isGatewayEnabled() {
 				if comp, ok := a.findService(config.WarpCompanionID(sv.ID)); ok {
 					_ = a.mgr.Start(comp)
 				}
@@ -1577,6 +1609,22 @@ func (a *app) saveEditorService() {
 				_ = a.mgr.Start(c)
 			}(comp)
 		}
+	} else if shouldRefreshInline {
+		go func(sv config.Service) {
+			if a.isGatewayEnabled() {
+				_ = a.ensureGatewaySynced()
+			}
+			if a.desktop().BackgroundEnabled() && a.mgr != nil && a.mgr.StatusOf(sv.ID).State == runner.StateRunning {
+				if a.state.AutoProbeOnStart {
+					probeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					_, _ = a.mgr.ProbeServiceAutoCtx(probeCtx, sv, a.probeURLForService(sv))
+					cancel()
+				} else {
+					a.maybeProbeServiceGeo(sv.ID, false)
+					a.schedulePendingUpdateRetry()
+				}
+			}
+		}(svc)
 	}
 	a.rebuildTrayMenu()
 	returnID := ""

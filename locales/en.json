@@ -848,6 +848,8 @@
   "cloudflareTunnelDisconnected": "Disconnected",
   "nodeEditorEnableWarp": "Enable WARP Egress Anonymity",
   "nodeEditorEnableWarpDesc": "Chains Cloudflare WARP egress after this proxy node, masking the real VPS IP and unblocking geo-restricted services",
+  "nodeEditorSplitWarpCompanion": "Split into Companion Node",
+  "nodeEditorSplitWarpCompanionDesc": "Keep the original node direct and add a separate WARP node for split routing; turn off to chain inline",
   "nodeEditorWarpNaiveNotice": "NaiveProxy nodes only support TCP and will automatically detour WARP over pure-TCP MASQUE HTTP/2",
   "nodeEditorProtocolWarp": "Cloudflare WARP (Direct)",
   "routingWarp": "WARP Direct",

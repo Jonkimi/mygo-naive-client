@@ -307,14 +307,15 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 // diverged from the design system.
 func TestP1Redesign_CloudflareScanAndAttachedNodesAlignmentAndContent(t *testing.T) {
 	chainedSvc := config.Service{
-		ID:         "cf-sg-warp",
-		Name:       "SG-Xray-WARP",
-		Protocol:   config.ProtoVLESS,
-		Engine:     config.EngineSingBox,
-		Server:     "sg.example.com",
-		ServerPort: 443,
-		UUID:       "11111111-2222-3333-4444-555555555555",
-		EnableWARP: true,
+		ID:            "cf-sg-warp",
+		Name:          "SG-Xray-WARP",
+		Protocol:      config.ProtoVLESS,
+		Engine:        config.EngineSingBox,
+		Server:        "sg.example.com",
+		ServerPort:    443,
+		UUID:          "11111111-2222-3333-4444-555555555555",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 	a, tt, _ := newTestApp(t, []config.Service{chainedSvc})
 	a.warpRegistering = true

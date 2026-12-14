@@ -301,7 +301,7 @@ func (a *app) renderCloudflareWarpView() {
 		acc := a.getCloudflareAccount()
 		var attached []config.Service
 		for _, svc := range services {
-			if svc.EffectiveProtocol() == config.ProtoWARP {
+			if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
 				attached = append(attached, svc)
 			}
 		}

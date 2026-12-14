@@ -1270,6 +1270,15 @@ func (a *app) formatNodeListMetaAndRemote(displaySvc, svc config.Service) (strin
 				remote = parentName + " → " + remote
 			}
 		}
+	} else if svc.HasInlineWARP() {
+		warpLabel := a.warpTransportPillLabel(svc)
+		if strings.HasSuffix(remote, " → WARP") {
+			remote = strings.TrimSuffix(remote, " → WARP") + " → " + warpLabel
+		} else if remote == "" {
+			remote = "→ " + warpLabel
+		} else {
+			remote = remote + " → " + warpLabel
+		}
 	}
 	return meta, remote
 }
@@ -1905,7 +1914,7 @@ func (a *app) warpTransportPillLabel(svc config.Service) string {
 		if parent, ok := a.findService(svc.DetourServiceID); ok && parent.IsTCPOnlyProxy() {
 			return "WARP · MASQUE H2"
 		}
-	} else if svc.EffectiveProtocol() != config.ProtoWARP && svc.IsTCPOnlyProxy() {
+	} else if svc.HasInlineWARP() && svc.IsTCPOnlyProxy() {
 		return "WARP · MASQUE H2"
 	}
 	if boxengine.ResolveServiceWarpMode(svc, &a.state.Cloudflare) == warp.ModeWireGuard {

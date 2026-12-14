@@ -1605,6 +1605,8 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		Tags                 []string
 		Listens              []string
 		EnableWARP           bool
+		SplitWarpNode        bool
+		DetourServiceID      string
 		WARPConfig           warpConfigSig
 	}
 	svcs := make([]svcSig, len(snap.Services))
@@ -1663,6 +1665,8 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 			Tags:                 s.Tags,
 			Listens:              s.Listens,
 			EnableWARP:           s.EnableWARP,
+			SplitWarpNode:        s.SplitWarpNode,
+			DetourServiceID:      s.DetourServiceID,
 			WARPConfig:           wcSig,
 		}
 	}

@@ -409,7 +409,11 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 		for _, t := range p.targets {
 			if t.Kind == routing.TargetNode {
 				if svc, ok := a.serviceOrBuiltinWarp(t.Value); ok {
-					targetParts = append(targetParts, svc.Name)
+					part := svc.Name
+					if svc.HasInlineWARP() {
+						part += " +WARP"
+					}
+					targetParts = append(targetParts, part)
 				} else {
 					targetParts = append(targetParts, t.Value+" ("+cat.RuleTargetMissingNode()+")")
 				}
@@ -601,6 +605,7 @@ func (a *app) renderRuleDrawerProxyAction(stateMemo *ui.Memo[ruleDrawerViewState
 		for i := range x {
 			if x[i].ID != y[i].ID || x[i].Name != y[i].Name ||
 				x[i].UDPMode != y[i].UDPMode || x[i].EnableWARP != y[i].EnableWARP ||
+				x[i].SplitWarpNode != y[i].SplitWarpNode ||
 				x[i].DetourServiceID != y[i].DetourServiceID || x[i].Protocol != y[i].Protocol {
 				return false
 			}

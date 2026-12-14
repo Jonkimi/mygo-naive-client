@@ -417,7 +417,7 @@ func (a *app) buildLaneFromRule(
 }
 
 func (a *app) dashboardLaneWarpBadge(svc config.Service) string {
-	if svc.IsCompanionWarp() {
+	if svc.IsCompanionWarp() || svc.HasInlineWARP() {
 		return "+WARP"
 	}
 	if svc.EffectiveProtocol() == config.ProtoWARP {
@@ -458,7 +458,7 @@ func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNo
 		if len(svc.Tags) > 0 {
 			tag = "#" + strings.TrimPrefix(strings.TrimSpace(svc.Tags[0]), "#")
 		}
-		warpChained := svc.IsCompanionWarp()
+		warpChained := svc.IsCompanionWarp() || svc.HasInlineWARP()
 		items = append(items, dashboardPoolNodeItem{
 			Service:      svc,
 			Running:      true,

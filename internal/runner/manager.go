@@ -958,7 +958,7 @@ func (m *Manager) probeServiceCtx(ctx context.Context, svc config.Service, probe
 
 	var rtt time.Duration
 	var err error
-	if svc.EffectiveEngine() == config.EngineSingBox && m.ServiceDialer != nil {
+	if (svc.EffectiveEngine() == config.EngineSingBox || svc.HasInlineWARP()) && m.ServiceDialer != nil {
 		probeCtx, cancel := context.WithTimeout(runCtx, 10*time.Second)
 		tr := &http.Transport{
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
@@ -1012,7 +1012,7 @@ func (m *Manager) probeServiceCtx(ctx context.Context, svc config.Service, probe
 	} else {
 		inst.status.Latency = rtt
 		inst.status.ProbeError = ""
-		if svc.EffectiveProtocol() == config.ProtoWARP {
+		if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
 			// Clear stale WARP tunnel errors from a previous download test once connectivity recovers.
 			inst.status.SpeedError = ""
 		}
@@ -1066,7 +1066,7 @@ func (m *Manager) ProbeServiceIPv6OutcomeCtx(ctx context.Context, svc config.Ser
 	if dialer == nil {
 		dialer = m.ServiceDialer
 	}
-	if svc.EffectiveEngine() == config.EngineSingBox && dialer != nil {
+	if (svc.EffectiveEngine() == config.EngineSingBox || svc.HasInlineWARP()) && dialer != nil {
 		tr = &http.Transport{
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: 6 * time.Second,
@@ -1178,7 +1178,7 @@ func (m *Manager) FetchServiceURLCtx(ctx context.Context, svc config.Service, ta
 	}
 
 	var tr *http.Transport
-	if svc.EffectiveEngine() == config.EngineSingBox && m.ServiceDialer != nil {
+	if (svc.EffectiveEngine() == config.EngineSingBox || svc.HasInlineWARP()) && m.ServiceDialer != nil {
 		tr = &http.Transport{
 			DisableKeepAlives: true,
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
@@ -1234,7 +1234,7 @@ func (m *Manager) DownloadTestServiceCtx(ctx context.Context, svc config.Service
 
 	var bps float64
 	var err error
-	if svc.EffectiveEngine() == config.EngineSingBox && m.ServiceDialer != nil {
+	if (svc.EffectiveEngine() == config.EngineSingBox || svc.HasInlineWARP()) && m.ServiceDialer != nil {
 		speedCtx, cancel := context.WithTimeout(runCtx, 12*time.Second)
 		tr := &http.Transport{
 			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {

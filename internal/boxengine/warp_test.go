@@ -120,12 +120,13 @@ func TestBuildOutboundsConfig_MASQUEPreferH2(t *testing.T) {
 		},
 	}
 	naiveSvc := config.Service{
-		ID:         "naive-warp",
-		Name:       "Naive + WARP",
-		Protocol:   config.ProtoNaive,
-		Listens:    []string{"socks://127.0.0.1:1080"},
-		Proxies:    []string{"https://user:pass@naive.example.com"},
-		EnableWARP: true,
+		ID:            "naive-warp",
+		Name:          "Naive + WARP",
+		Protocol:      config.ProtoNaive,
+		Listens:       []string{"socks://127.0.0.1:1080"},
+		Proxies:       []string{"https://user:pass@naive.example.com"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	outbounds, err := buildOutboundsConfig(EngineOptions{
@@ -206,28 +207,41 @@ func TestBuildOutboundsAndEndpoints_StandaloneWARP_WireGuard(t *testing.T) {
 
 func TestBuildOutboundsConfig_ChainedProxy_EnableWARP(t *testing.T) {
 	vlessSvc := config.Service{
-		ID:         "vless-node",
-		Name:       "My VLESS Server",
-		Protocol:   config.ProtoVLESS,
-		Server:     "vless.example.com",
-		ServerPort: 443,
-		UUID:       "12345678-1234-1234-1234-123456789abc",
-		EnableWARP: true,
+		ID:            "vless-node",
+		Name:          "My VLESS Server",
+		Protocol:      config.ProtoVLESS,
+		Server:        "vless.example.com",
+		ServerPort:    443,
+		UUID:          "12345678-1234-1234-1234-123456789abc",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	naiveSvc := config.Service{
-		ID:         "naive-node",
-		Name:       "My Naive Node",
-		Protocol:   config.ProtoNaive,
-		Listens:    []string{"socks://127.0.0.1:1080"},
-		Proxies:    []string{"https://user:pass@naive.example.com"},
-		EnableWARP: true,
+		ID:            "naive-node",
+		Name:          "My Naive Node",
+		Protocol:      config.ProtoNaive,
+		Listens:       []string{"socks://127.0.0.1:1080"},
+		Proxies:       []string{"https://user:pass@naive.example.com"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
+	}
+
+	inlineNaiveSvc := config.Service{
+		ID:            "naive-inline",
+		Name:          "My Inline Naive",
+		Protocol:      config.ProtoNaive,
+		Listens:       []string{"socks://127.0.0.1:1081"},
+		Proxies:       []string{"https://user:pass@inline.example.com"},
+		EnableWARP:    true,
+		SplitWarpNode: false,
 	}
 
 	opts := EngineOptions{
-		Services: []config.Service{vlessSvc, naiveSvc},
+		Services: []config.Service{vlessSvc, naiveSvc, inlineNaiveSvc},
 		AllocatedPorts: map[string]int{
-			"naive-node": 1080,
+			"naive-node":   1080,
+			"naive-inline": 1081,
 		},
 		CloudflareConfig: &warp.Config{
 			DefaultMode: warp.ModeMASQUE,
@@ -270,6 +284,19 @@ func TestBuildOutboundsConfig_ChainedProxy_EnableWARP(t *testing.T) {
 	}
 	if warpNaive["tcp_only_detour"] != true {
 		t.Errorf("expected tcp_only_detour: true for Naive TCP sidecar companion WARP node, got %+v", warpNaive["tcp_only_detour"])
+	}
+
+	// Verify inline Naive+WARP (SplitWarpNode=false): raw-node-naive-inline -> node-naive-inline (masque)
+	rawInline, ok := outboundByTag["raw-node-naive-inline"]
+	if !ok || rawInline["type"] != "socks" {
+		t.Errorf("expected raw-node-naive-inline of type socks, got %+v", rawInline)
+	}
+	warpInline, ok := outboundByTag["node-naive-inline"]
+	if !ok || warpInline["type"] != "masque" || warpInline["detour"] != "raw-node-naive-inline" {
+		t.Errorf("expected node-naive-inline detouring to raw-node-naive-inline via masque, got %+v", warpInline)
+	}
+	if _, hasSplit := outboundByTag["node-naive-inline::warp"]; hasSplit {
+		t.Errorf("did not expect split companion node-naive-inline::warp when SplitWarpNode=false")
 	}
 }
 
@@ -460,13 +487,14 @@ func TestBuildOutboundsConfig_StandardProxy_NoWARP(t *testing.T) {
 // and chained masque node must be built with tcp_only_detour: true.
 func TestBuildOutboundsConfig_StoppedAutoZeroSidecar_EnableWARP(t *testing.T) {
 	naiveSvc := config.Service{
-		ID:         "naive-auto",
-		Name:       "Naive Auto",
-		Protocol:   config.ProtoNaive,
-		Engine:     config.EngineSidecar,
-		Listens:    []string{"socks://127.0.0.1:0"},
-		Proxies:    []string{"https://user:pass@naive.example.com"},
-		EnableWARP: true,
+		ID:            "naive-auto",
+		Name:          "Naive Auto",
+		Protocol:      config.ProtoNaive,
+		Engine:        config.EngineSidecar,
+		Listens:       []string{"socks://127.0.0.1:0"},
+		Proxies:       []string{"https://user:pass@naive.example.com"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	// 1. Before starting (no allocated port): must succeed and skip naive-auto
@@ -511,13 +539,14 @@ func TestBuildOutboundsConfig_StoppedAutoZeroSidecar_EnableWARP(t *testing.T) {
 func TestInsightsChain_ChainedProxyWarpSuffix(t *testing.T) {
 	services := []config.Service{
 		{
-			ID:         "svc-warp-proxy",
-			Name:       "HK-Proxy",
-			Protocol:   config.ProtoVLESS,
-			Server:     "hk.example.com",
-			ServerPort: 443,
-			UUID:       "11111111-2222-3333-4444-555555555555",
-			EnableWARP: true,
+			ID:            "svc-warp-proxy",
+			Name:          "HK-Proxy",
+			Protocol:      config.ProtoVLESS,
+			Server:        "hk.example.com",
+			ServerPort:    443,
+			UUID:          "11111111-2222-3333-4444-555555555555",
+			EnableWARP:    true,
+			SplitWarpNode: true,
 		},
 		{
 			ID:         "svc-plain-proxy",
@@ -598,10 +627,11 @@ func TestDialNode_WarpErrorClassification(t *testing.T) {
 				Protocol: config.ProtoWARP,
 			},
 			{
-				ID:         "svc-chained",
-				Name:       "Chained Node",
-				Protocol:   config.ProtoVLESS,
-				EnableWARP: true,
+				ID:            "svc-chained",
+				Name:          "Chained Node",
+				Protocol:      config.ProtoVLESS,
+				EnableWARP:    true,
+				SplitWarpNode: true,
 			},
 		}),
 	}
@@ -671,28 +701,31 @@ func TestBuildOutboundsConfig_CleanIPScopeIsolation(t *testing.T) {
 		},
 	}
 	chainedUS := config.Service{
-		ID:         "us-node",
-		Name:       "US VLESS + WARP",
-		Protocol:   config.ProtoVLESS,
-		Server:     "us.example.com:443",
-		EnableWARP: true,
+		ID:            "us-node",
+		Name:          "US VLESS + WARP",
+		Protocol:      config.ProtoVLESS,
+		Server:        "us.example.com:443",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 	chainedUSWG := config.Service{
-		ID:         "us-wg-node",
-		Name:       "US VLESS + WARP WG",
-		Protocol:   config.ProtoVLESS,
-		Server:     "us-wg.example.com:443",
-		EnableWARP: true,
+		ID:            "us-wg-node",
+		Name:          "US VLESS + WARP WG",
+		Protocol:      config.ProtoVLESS,
+		Server:        "us-wg.example.com:443",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 		WARPConfig: &config.WarpNodeConfig{
 			Transport: config.WarpTransportWireGuard,
 		},
 	}
 	chainedJPExplicit := config.Service{
-		ID:         "jp-node",
-		Name:       "JP VLESS + WARP",
-		Protocol:   config.ProtoVLESS,
-		Server:     "jp.example.com:443",
-		EnableWARP: true,
+		ID:            "jp-node",
+		Name:          "JP VLESS + WARP",
+		Protocol:      config.ProtoVLESS,
+		Server:        "jp.example.com:443",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 		WARPConfig: &config.WarpNodeConfig{
 			Endpoint: "162.159.198.12:443",
 		},
@@ -827,13 +860,14 @@ func TestWarpAutoWireGuardOutbound_CloseStopsClientBindLoop(t *testing.T) {
 
 	bl := blocker.NewEngine(blocker.Options{})
 	svc := config.Service{
-		ID:          "svc-wg-test",
-		Name:        "WG Test",
-		Kind:        config.KindExternalProxy,
-		Protocol:    config.ProtoSOCKS5,
-		Engine:      config.EngineSingBox,
-		ExternalURI: fmt.Sprintf("socks5://%s", upstreamLn.Addr().String()),
-		EnableWARP:  true,
+		ID:            "svc-wg-test",
+		Name:          "WG Test",
+		Kind:          config.KindExternalProxy,
+		Protocol:      config.ProtoSOCKS5,
+		Engine:        config.EngineSingBox,
+		ExternalURI:   fmt.Sprintf("socks5://%s", upstreamLn.Addr().String()),
+		EnableWARP:    true,
+		SplitWarpNode: true,
 		WARPConfig: &config.WarpNodeConfig{
 			Transport:  config.WarpTransportWireGuard,
 			PrivateKey: privKey,
@@ -1002,14 +1036,15 @@ func TestBlockerOutbound_ForwardsLifecycleAndInterfaceHooks(t *testing.T) {
 		ExternalURI: "socks5://127.0.0.1:1080",
 	}
 	trojanSvc := config.Service{
-		ID:         "svc-trojan",
-		Name:       "Trojan",
-		Protocol:   config.ProtoTrojan,
-		Engine:     config.EngineSingBox,
-		Server:     "127.0.0.1",
-		ServerPort: 443,
-		Password:   "secret",
-		EnableWARP: true,
+		ID:            "svc-trojan",
+		Name:          "Trojan",
+		Protocol:      config.ProtoTrojan,
+		Engine:        config.EngineSingBox,
+		Server:        "127.0.0.1",
+		ServerPort:    443,
+		Password:      "secret",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 	warpSvc := config.Service{
 		ID:       config.BuiltinWarpServiceID,
@@ -1435,13 +1470,14 @@ func TestWarpAutoWireGuardOutbound_CanceledDialsDoNotRotateOrMarkFailed(t *testi
 	sel.SetCached(key, cachedEP, "wireguard", 10*time.Millisecond)
 
 	svc := config.Service{
-		ID:          "svc-wg-cancel",
-		Name:        "WG Cancel",
-		Kind:        config.KindExternalProxy,
-		Protocol:    config.ProtoSOCKS5,
-		Engine:      config.EngineSingBox,
-		ExternalURI: fmt.Sprintf("socks5://%s", upstreamLn.Addr().String()),
-		EnableWARP:  true,
+		ID:            "svc-wg-cancel",
+		Name:          "WG Cancel",
+		Kind:          config.KindExternalProxy,
+		Protocol:      config.ProtoSOCKS5,
+		Engine:        config.EngineSingBox,
+		ExternalURI:   fmt.Sprintf("socks5://%s", upstreamLn.Addr().String()),
+		EnableWARP:    true,
+		SplitWarpNode: true,
 		WARPConfig: &config.WarpNodeConfig{
 			Transport:  config.WarpTransportWireGuard,
 			PrivateKey: privKey,
@@ -1615,13 +1651,14 @@ func TestWarpAutoWireGuardOutbound_TunnelDNSFailureRotatesAndDefaultsCloudflareC
 	sel.SetCached(key, cachedEP, "wireguard", 10*time.Millisecond)
 
 	svc := config.Service{
-		ID:          "svc-wg-dns",
-		Name:        "WG DNS",
-		Kind:        config.KindExternalProxy,
-		Protocol:    config.ProtoSOCKS5,
-		Engine:      config.EngineSingBox,
-		ExternalURI: fmt.Sprintf("socks5://%s", upstreamLn.Addr().String()),
-		EnableWARP:  true,
+		ID:            "svc-wg-dns",
+		Name:          "WG DNS",
+		Kind:          config.KindExternalProxy,
+		Protocol:      config.ProtoSOCKS5,
+		Engine:        config.EngineSingBox,
+		ExternalURI:   fmt.Sprintf("socks5://%s", upstreamLn.Addr().String()),
+		EnableWARP:    true,
+		SplitWarpNode: true,
 		WARPConfig: &config.WarpNodeConfig{
 			Transport:  config.WarpTransportWireGuard,
 			PrivateKey: privKey,
@@ -1896,25 +1933,27 @@ func TestWarpDoHDomainResolution_DirectVsChainedAndCache(t *testing.T) {
 		Protocol: config.ProtoWARP,
 	}
 	chainedWarpSvc := config.Service{
-		ID:          "chained-warp",
-		Name:        "Chained WARP",
-		Kind:        config.KindExternalProxy,
-		Protocol:    config.ProtoSOCKS5,
-		Engine:      config.EngineSingBox,
-		ExternalURI: "socks5://127.0.0.1:1080",
-		EnableWARP:  true,
+		ID:            "chained-warp",
+		Name:          "Chained WARP",
+		Kind:          config.KindExternalProxy,
+		Protocol:      config.ProtoSOCKS5,
+		Engine:        config.EngineSingBox,
+		ExternalURI:   "socks5://127.0.0.1:1080",
+		EnableWARP:    true,
+		SplitWarpNode: true,
 		WARPConfig: &config.WarpNodeConfig{
 			Transport: config.WarpTransportWireGuard,
 		},
 	}
 	stoppedSidecarWarpSvc := config.Service{
-		ID:         "sidecar-stopped",
-		Name:       "Stopped Sidecar WARP",
-		Protocol:   config.ProtoNaive,
-		Engine:     config.EngineSidecar,
-		Listens:    []string{"socks://127.0.0.1:0"},
-		Proxies:    []string{"https://u:p@example.com"},
-		EnableWARP: true,
+		ID:            "sidecar-stopped",
+		Name:          "Stopped Sidecar WARP",
+		Protocol:      config.ProtoNaive,
+		Engine:        config.EngineSidecar,
+		Listens:       []string{"socks://127.0.0.1:0"},
+		Proxies:       []string{"https://u:p@example.com"},
+		EnableWARP:    true,
+		SplitWarpNode: true,
 	}
 
 	rules := []routing.Rule{

@@ -517,7 +517,7 @@ func (a *app) initSubsystems() {
 				if a.mgr != nil {
 					var clearSpeedIf func(string) bool
 					for _, svc := range a.snapshotServices() {
-						if svc.ID == nodeID && svc.EffectiveProtocol() == config.ProtoWARP {
+						if svc.ID == nodeID && (svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP()) {
 							clearSpeedIf = isWarpTunnelError
 							break
 						}
@@ -581,6 +581,8 @@ func (a *app) initSubsystems() {
 				}
 				return fmt.Errorf("请先启动前置节点 %s", parentName)
 			}
+		} else if svc.HasInlineWARP() && !a.isGatewayEnabled() {
+			return errors.New("网关功能未开启，开启 WARP 链式代理需先在设置中启用网关")
 		}
 		return nil
 	}
@@ -714,7 +716,7 @@ func (a *app) initSubsystems() {
 				time.Sleep(200 * time.Millisecond)
 			}
 			if a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
-				if (svc.IsCompanionWarp() || svc.EnableWARP) && a.isGatewayEnabled() {
+				if (svc.IsCompanionWarp() || svc.HasInlineWARP()) && a.isGatewayEnabled() {
 					_ = a.ensureGatewaySynced()
 				}
 				probeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1109,7 +1111,7 @@ func (a *app) toggleService(svc config.Service) {
 	if err := a.mgr.Start(svc); err != nil {
 		a.toast("启动失败: " + err.Error())
 	} else {
-		if !svc.IsCompanionWarp() && svc.EnableWARP && a.isGatewayEnabled() {
+		if !svc.IsCompanionWarp() && svc.HasSplitCompanionWARP() && a.isGatewayEnabled() {
 			if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok && !a.isServiceActive(comp.ID) {
 				_ = a.mgr.Start(comp)
 			}
@@ -1123,7 +1125,7 @@ func (a *app) restartService(svc config.Service) {
 	cat := a.catalog()
 	var comp config.Service
 	var restartComp bool
-	if !svc.IsCompanionWarp() && svc.EnableWARP && a.isGatewayEnabled() {
+	if !svc.IsCompanionWarp() && svc.HasSplitCompanionWARP() && a.isGatewayEnabled() {
 		if c, ok := a.findService(config.WarpCompanionID(svc.ID)); ok && a.isServiceActive(c.ID) {
 			comp = c
 			restartComp = true

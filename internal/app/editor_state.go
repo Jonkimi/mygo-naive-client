@@ -91,6 +91,7 @@ type editorSeed struct {
 
 	// Cloudflare WARP
 	EnableWARP         bool
+	SplitWarpNode      bool
 	WarpModeIndex      int // 0: MASQUE, 1: WireGuard
 	WarpMasquePreferH2 bool
 	WarpEndpoint       string
@@ -171,6 +172,7 @@ type editorState struct {
 
 	// Cloudflare WARP
 	enableWARP         *ui.Signal[bool]
+	splitWarpNode      *ui.Signal[bool]
 	warpModeIndex      *ui.Signal[int] // 0: MASQUE, 1: WireGuard
 	warpMasquePreferH2 *ui.Signal[bool]
 	warpEndpoint       *ui.Signal[string]
@@ -239,6 +241,7 @@ func newEditorState() *editorState {
 		zeroRTT:            ui.NewSignal(false),
 		externalURI:        ui.NewSignal(""),
 		enableWARP:         ui.NewSignal(false),
+		splitWarpNode:      ui.NewSignal(false),
 		warpModeIndex:      ui.NewSignal(0),
 		warpMasquePreferH2: ui.NewSignal(false),
 		warpEndpoint:       ui.NewSignal(""),
@@ -306,6 +309,7 @@ func (s *editorState) load(seed editorSeed) {
 	s.zeroRTT.Set(seed.ZeroRTT)
 	s.externalURI.Set(seed.ExternalURI)
 	s.enableWARP.Set(seed.EnableWARP)
+	s.splitWarpNode.Set(seed.SplitWarpNode)
 	s.warpModeIndex.Set(seed.WarpModeIndex)
 	s.warpMasquePreferH2.Set(seed.WarpMasquePreferH2)
 	s.warpEndpoint.Set(seed.WarpEndpoint)

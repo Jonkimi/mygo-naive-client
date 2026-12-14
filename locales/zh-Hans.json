@@ -832,6 +832,8 @@
   "cloudflareTunnelDisconnected": "未连接",
   "nodeEditorEnableWarp": "启用 WARP 出口匿名",
   "nodeEditorEnableWarpDesc": "在当前节点出口后附加一层 Cloudflare WARP 落地，隐藏真实 VPS IP 并解锁区域服务",
+  "nodeEditorSplitWarpCompanion": "拆分为独立附属节点",
+  "nodeEditorSplitWarpCompanionDesc": "保留原节点直连并新增独立 WARP 节点供分流；关闭则直接内嵌到原节点",
   "nodeEditorWarpNaiveNotice": "NaiveProxy 节点仅支持 TCP 流量，将自动通过纯 TCP 的 MASQUE HTTP/2 协议挂载 WARP 出口",
   "nodeEditorProtocolWarp": "Cloudflare WARP (直连)",
   "routingWarp": "WARP 匿名直连",

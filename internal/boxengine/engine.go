@@ -1158,7 +1158,7 @@ func (e *Engine) isWarpNode(nodeID string) bool {
 	defer e.mu.RUnlock()
 	for _, svc := range e.services {
 		if svc.ID == cleanID {
-			return svc.EffectiveProtocol() == config.ProtoWARP
+			return svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP()
 		}
 	}
 	return false
@@ -1173,7 +1173,7 @@ func (e *Engine) isChainedWarpNode(nodeID string) bool {
 	defer e.mu.RUnlock()
 	for _, svc := range e.services {
 		if svc.ID == cleanID {
-			return svc.IsCompanionWarp()
+			return svc.IsCompanionWarp() || svc.HasInlineWARP()
 		}
 	}
 	return false
@@ -1835,6 +1835,16 @@ func buildOutboundsConfig(opts EngineOptions, finalOutbound string, allocatedPor
 	for _, s := range services {
 		byID[s.ID] = s
 	}
+	appendWarpOutbound := func(svc config.Service, outboundTag, detourTag string, tcpOnlyDetour bool) {
+		if !tcpOnlyDetour && isWarpWireGuard(svc, opts.CloudflareConfig) {
+			if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) == "" {
+				outbounds = append(outbounds, buildAutoWireGuardOutboundConfig(svc, opts.CloudflareConfig, outboundTag, detourTag))
+			}
+			// Explicit endpoints are handled in buildEndpointsConfig as WireGuard endpoint.
+			return
+		}
+		outbounds = append(outbounds, buildMasqueOutboundConfig(svc, opts.CloudflareConfig, outboundTag, detourTag, tcpOnlyDetour))
+	}
 	for _, svc := range services {
 		if svc.EffectiveProtocol() == config.ProtoWARP {
 			detourTag := ""
@@ -1853,19 +1863,14 @@ func buildOutboundsConfig(opts EngineOptions, finalOutbound string, allocatedPor
 				detourTag = "node-" + parent.ID
 				tcpOnlyDetour = parent.IsTCPOnlyProxy()
 			}
-			if !tcpOnlyDetour && isWarpWireGuard(svc, opts.CloudflareConfig) {
-				if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) == "" {
-					outbounds = append(outbounds, buildAutoWireGuardOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, detourTag))
-				}
-				// Explicit endpoints are handled in buildEndpointsConfig as WireGuard endpoint.
-				continue
-			}
-			masqueOb := buildMasqueOutboundConfig(svc, opts.CloudflareConfig, "node-"+svc.ID, detourTag, tcpOnlyDetour)
-			outbounds = append(outbounds, masqueOb)
+			appendWarpOutbound(svc, "node-"+svc.ID, detourTag, tcpOnlyDetour)
 			continue
 		}
 
 		baseTag := "node-" + svc.ID
+		if svc.HasInlineWARP() {
+			baseTag = "raw-node-" + svc.ID
+		}
 		if isSidecarService(svc) {
 			allocPort, hasAutoZero := resolveSidecarPort(svc, allocatedPorts)
 			if allocPort <= 0 {
@@ -1894,6 +1899,9 @@ func buildOutboundsConfig(opts EngineOptions, finalOutbound string, allocatedPor
 			nativeOb["tag"] = baseTag
 			ConfigureNativeOutboundTailnet(nativeOb, opts, tailnetHostIf)
 			outbounds = append(outbounds, nativeOb)
+		}
+		if svc.HasInlineWARP() {
+			appendWarpOutbound(svc, "node-"+svc.ID, baseTag, svc.IsTCPOnlyProxy())
 		}
 	}
 	return outbounds, nil
@@ -2242,7 +2250,7 @@ func buildEndpointsConfig(opts EngineOptions) []map[string]any {
 		byID[s.ID] = s
 	}
 	for _, svc := range services {
-		if svc.EffectiveProtocol() != config.ProtoWARP {
+		if svc.EffectiveProtocol() != config.ProtoWARP && !svc.HasInlineWARP() {
 			continue
 		}
 		detour := ""
@@ -2258,6 +2266,17 @@ func buildEndpointsConfig(opts EngineOptions) []map[string]any {
 				}
 			}
 			detour = "node-" + parent.ID
+		} else if svc.HasInlineWARP() {
+			if svc.IsTCPOnlyProxy() {
+				continue
+			}
+			if isSidecarService(svc) {
+				allocPort, _ := resolveSidecarPort(svc, opts.AllocatedPorts)
+				if allocPort <= 0 {
+					continue
+				}
+			}
+			detour = "raw-node-" + svc.ID
 		}
 		mode := ResolveServiceWarpMode(svc, opts.CloudflareConfig)
 		if resolveExplicitWarpEndpoint(svc, opts.CloudflareConfig, warp.ModeWireGuard) != "" {
@@ -2386,11 +2405,17 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 		return tag
 	}
 	for _, svc := range services {
-		if !svc.IsCompanionWarp() {
+		if !svc.IsCompanionWarp() && !svc.HasInlineWARP() {
 			continue
 		}
-		if parent, ok := byID[svc.DetourServiceID]; ok && isSidecarService(parent) {
-			allocPort, hasAutoZero := resolveSidecarPort(parent, opts.AllocatedPorts)
+		target := svc
+		if svc.IsCompanionWarp() {
+			if parent, ok := byID[svc.DetourServiceID]; ok {
+				target = parent
+			}
+		}
+		if isSidecarService(target) {
+			allocPort, hasAutoZero := resolveSidecarPort(target, opts.AllocatedPorts)
 			if allocPort <= 0 && hasAutoZero {
 				continue
 			}

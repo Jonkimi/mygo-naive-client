@@ -77,7 +77,7 @@ func (a *app) triggerWarpRegister() {
 			a.saveState()
 			a.toast(cat.CloudflareWarpToastRegSuccess(merged.IPv4))
 			for _, svc := range a.snapshotServices() {
-				if svc.EffectiveProtocol() == config.ProtoWARP && a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
+				if (svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP()) && a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 					a.mgr.ProbeService(svc, a.probeURLForService(svc))
 				}
 			}
@@ -135,7 +135,7 @@ func (a *app) triggerWarpBindLicense() {
 
 func (a *app) resetWarpNodesHealth(reprobe bool) {
 	for _, svc := range a.snapshotServices() {
-		if svc.EffectiveProtocol() != config.ProtoWARP {
+		if svc.EffectiveProtocol() != config.ProtoWARP && !svc.HasInlineWARP() {
 			continue
 		}
 		a.cancelCooldownWakeup(svc.ID)
@@ -384,7 +384,7 @@ func (a *app) syncCompanionWarpServices() {
 	a.refreshServicesSnapshot()
 	if !a.getCloudflareAccount().IsRegistered() && !a.warpRegistering {
 		for _, svc := range a.snapshotServices() {
-			if svc.IsCompanionWarp() {
+			if svc.IsCompanionWarp() || svc.HasInlineWARP() {
 				a.triggerWarpRegister()
 				break
 			}
