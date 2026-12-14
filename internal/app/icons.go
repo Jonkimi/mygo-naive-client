@@ -46,6 +46,7 @@ var (
 	iconExpand          = uikit.IconExpand
 	iconMinus           = uikit.IconMinus
 	iconFitView         = uikit.IconFitView
+	iconGlobe           = uikit.IconGlobe
 	iconGripVertical    = uikit.IconGripVertical
 
 	iconBrandFor = uikit.IconBrandFor

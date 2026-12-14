@@ -1156,6 +1156,15 @@
   "dashboardMapFitView": "Fit to nodes",
   "dashboardMapResetGlobal": "Global view",
   "dashboardMapFocusSelected": "Focus selected path",
+  "dashboardMapProjectionEqualEarth": "Equal Earth",
+  "dashboardMapProjectionNaturalEarth": "Natural Earth",
+  "dashboardMapProjectionFlat": "Flat",
+  "dashboardMapProjectionTooltip": "Map projection: {name} (click to switch)",
+  "@dashboardMapProjectionTooltip": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
   "dashboardMapExpandedTitle": "Global Real-Time Traffic Trajectory",
   "dashboardMapExitsTitle": "Exit Nodes",
   "dashboardMapEmptyHint": "Start a proxy node to visualize global trajectories",

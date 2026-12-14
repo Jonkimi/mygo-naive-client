@@ -56,7 +56,7 @@ func TestDashboardMap_CompactBasemapRendersContinentsAcrossFrames(t *testing.T) 
 	}
 }
 
-// Compact smart auto-fit zooms tightly around regional clusters (e.g. East Asia / Asia-Pacific) while falling back to global view for worldwide spreads.
+// Compact smart auto-fit zooms tightly around regional clusters (e.g. East Asia / Asia-Pacific) while falling back to global view for worldwide spreads across every projection.
 func TestCompactMapWindow_SmartAutoFitAndGlobalFallback(t *testing.T) {
 	cnOrigin, _ := telemetry.LookupCountryCoord("CN")
 	jpPt, _ := telemetry.LookupCountryCoord("JP")
@@ -65,7 +65,6 @@ func TestCompactMapWindow_SmartAutoFitAndGlobalFallback(t *testing.T) {
 	dePt, _ := telemetry.LookupCountryCoord("DE")
 	usePt, _ := telemetry.LookupColoCoord("JFK")
 
-	// 1. East Asia only (CN -> JP + SG): should zoom in tightly (< 180° lon span) and contain all anchors with margin.
 	eastAsia := dashboardMapScene{
 		Origin: cnOrigin,
 		Clusters: []dashboardMapCluster{
@@ -73,18 +72,6 @@ func TestCompactMapWindow_SmartAutoFitAndGlobalFallback(t *testing.T) {
 			{Key: "SG-Singapore", Lat: sgPt.Lat, Lon: sgPt.Lon},
 		},
 	}
-	wAsia := computeCompactMapWindow(eastAsia, 2.2)
-	if wAsia.spanLon() >= 180 || wAsia.spanLat() >= 90 {
-		t.Fatalf("expected East Asia smart window to zoom in (<180x90 deg), got %.0fx%.0f (%+v)", wAsia.spanLon(), wAsia.spanLat(), wAsia)
-	}
-	for _, pt := range []telemetry.GeoPoint{cnOrigin, jpPt, sgPt} {
-		sl := shiftPacificLon(pt.Lon)
-		if sl <= wAsia.minLon || sl >= wAsia.maxLon || pt.Lat <= wAsia.minLat || pt.Lat >= wAsia.maxLat {
-			t.Fatalf("expected point %+v strictly inside smart window %+v", pt, wAsia)
-		}
-	}
-
-	// 2. Asia-Pacific + US West (CN -> JP + SG + SJC): skips Europe/Africa/South America (< 280° lon span).
 	transPac := dashboardMapScene{
 		Origin: cnOrigin,
 		Clusters: []dashboardMapCluster{
@@ -93,12 +80,6 @@ func TestCompactMapWindow_SmartAutoFitAndGlobalFallback(t *testing.T) {
 			{Key: "US-San-Jose", Lat: uswPt.Lat, Lon: uswPt.Lon},
 		},
 	}
-	wPac := computeCompactMapWindow(transPac, 2.2)
-	if wPac.spanLon() >= 280 || wPac.spanLon() <= wAsia.spanLon() {
-		t.Fatalf("expected Asia-Pacific+USW window (%.0f deg) between East Asia (%.0f) and global", wPac.spanLon(), wAsia.spanLon())
-	}
-
-	// 3. Worldwide spread (DE + JP + JFK): smoothly falls back to full global window.
 	worldwide := dashboardMapScene{
 		Origin: cnOrigin,
 		Clusters: []dashboardMapCluster{
@@ -107,9 +88,33 @@ func TestCompactMapWindow_SmartAutoFitAndGlobalFallback(t *testing.T) {
 			{Key: "US-New-York", Lat: usePt.Lat, Lon: usePt.Lon},
 		},
 	}
-	wGlobal := computeCompactMapWindow(worldwide, 2.2)
-	if wGlobal != globalMapGeoWindow {
-		t.Fatalf("expected worldwide spread to fall back to global window, got %+v", wGlobal)
+
+	for _, proj := range []mapProjection{mapProjectionEqualEarth, mapProjectionNaturalEarth, mapProjectionEquirectangular} {
+		gw := globalMapWindowFor(proj)
+
+		// 1. East Asia only (CN -> JP + SG): zooms tightly (< 50% width & < 70% height) and contains all anchors with margin.
+		wAsia := computeCompactMapWindow(proj, eastAsia, 2.2)
+		if wAsia.spanX() >= gw.spanX()*0.50 || wAsia.spanY() >= gw.spanY()*0.70 {
+			t.Fatalf("[%s] expected East Asia smart window to zoom tightly, got %.2fx%.2f vs global %.2fx%.2f", proj, wAsia.spanX(), wAsia.spanY(), gw.spanX(), gw.spanY())
+		}
+		for _, pt := range []telemetry.GeoPoint{cnOrigin, jpPt, sgPt} {
+			px, py := projectGeoToPlanar(proj, pt.Lon, pt.Lat)
+			if px <= wAsia.minX || px >= wAsia.maxX || py <= wAsia.minY || py >= wAsia.maxY {
+				t.Fatalf("[%s] expected point %+v (%.2f,%.2f) strictly inside smart window %+v", proj, pt, px, py, wAsia)
+			}
+		}
+
+		// 2. Asia-Pacific + US West (CN -> JP + SG + SJC): wider than East Asia yet tighter than global.
+		wPac := computeCompactMapWindow(proj, transPac, 2.2)
+		if wPac.spanX() >= gw.spanX()*0.80 || wPac.spanX() <= wAsia.spanX() {
+			t.Fatalf("[%s] expected Asia-Pacific+USW span (%.2f) between East Asia (%.2f) and global (%.2f)", proj, wPac.spanX(), wAsia.spanX(), gw.spanX())
+		}
+
+		// 3. Worldwide spread (DE + JP + JFK): smoothly falls back to full global window.
+		wGlobal := computeCompactMapWindow(proj, worldwide, 2.2)
+		if wGlobal != gw {
+			t.Fatalf("[%s] expected worldwide spread to fall back to global window %+v, got %+v", proj, gw, wGlobal)
+		}
 	}
 }
 
@@ -127,10 +132,11 @@ func TestMapArcObstacleAvoidance_ClearsIntermediateNode(t *testing.T) {
 			{Key: "US-San-Jose", Lat: uswPt.Lat, Lon: uswPt.Lon},
 		},
 	}
-	vp, win := resolveMapViewportAndWindow(bounds, scene, false, nil)
-	ox, oy := projectInWindow(cnPt.Lon, cnPt.Lat, win, vp)
-	jpx, jpy := projectInWindow(jpPt.Lon, jpPt.Lat, win, vp)
-	usx, usy := projectInWindow(uswPt.Lon, uswPt.Lat, win, vp)
+	proj := mapProjectionEqualEarth
+	vp, win := resolveMapViewportAndWindow(bounds, scene, false, nil, proj)
+	ox, oy := projectInWindow(proj, cnPt.Lon, cnPt.Lat, win, vp)
+	jpx, jpy := projectInWindow(proj, jpPt.Lon, jpPt.Lat, win, vp)
+	usx, usy := projectInWindow(proj, uswPt.Lon, uswPt.Lat, win, vp)
 
 	p0 := [2]float32{ox, oy}
 	pJP := [2]float32{jpx, jpy}
@@ -174,9 +180,10 @@ func TestLayoutMapArcs_AvoidsArcToArcCrossingsAndRelayObstacles(t *testing.T) {
 			{Key: "DE-Frankfurt", Lat: dePt.Lat, Lon: dePt.Lon},
 		},
 	}
-	vp, win := resolveMapViewportAndWindow(bounds, scene, true, nil)
+	projMode := mapProjectionEqualEarth
+	vp, win := resolveMapViewportAndWindow(bounds, scene, true, nil, projMode)
 	proj := func(g telemetry.GeoPoint) [2]float32 {
-		x, y := projectInWindow(g.Lon, g.Lat, win, vp)
+		x, y := projectInWindow(projMode, g.Lon, g.Lat, win, vp)
 		return [2]float32{x, y}
 	}
 
@@ -268,9 +275,10 @@ func TestLayoutMapArcs_PanoramicCurvatureStaysRestrained(t *testing.T) {
 			{Key: "DE-Frankfurt", Lat: dePt.Lat, Lon: dePt.Lon},
 		},
 	}
-	vp, win := resolveMapViewportAndWindow(bounds, scene, true, nil)
+	projMode := mapProjectionEqualEarth
+	vp, win := resolveMapViewportAndWindow(bounds, scene, true, nil, projMode)
 	proj := func(g telemetry.GeoPoint) [2]float32 {
-		x, y := projectInWindow(g.Lon, g.Lat, win, vp)
+		x, y := projectInWindow(projMode, g.Lon, g.Lat, win, vp)
 		return [2]float32{x, y}
 	}
 
@@ -605,31 +613,44 @@ func TestDashboardMap_EntryToExitRelayHopAndAnycastGuard(t *testing.T) {
 	}
 }
 
-// Pacific-centered projection keeps Europe -> Asia -> Americas ordered left-to-right without antimeridian wrap and inside viewport bounds.
+// Pacific/China-centered projections keep Europe -> Asia -> Americas ordered left-to-right without antimeridian wrap and inside viewport bounds across all 3 projections.
 func TestWorldMapProjection_PacificContinuityAndBounds(t *testing.T) {
-	vp := mapInnerViewport(ui.Rect{X: 10, Y: 20, W: 640, H: 300}, 10, 14, 14)
+	for _, proj := range []mapProjection{mapProjectionEqualEarth, mapProjectionNaturalEarth, mapProjectionEquirectangular} {
+		vp := mapInnerViewport(ui.Rect{X: 10, Y: 20, W: 640, H: 300}, 10, 14, 14, proj)
 
-	xDE, yDE := projectPacific(8.68, 50.11, vp)
-	xCN, yCN := projectPacific(121.47, 31.23, vp)
-	xJP, _ := projectPacific(139.69, 35.68, vp)
-	xUSW, _ := projectPacific(-121.89, 37.34, vp)
-	xUSE, _ := projectPacific(-74.01, 40.71, vp)
+		xDE, yDE := projectPacific(proj, 8.68, 50.11, vp)
+		xCN, yCN := projectPacific(proj, 121.47, 31.23, vp)
+		xJP, _ := projectPacific(proj, 139.69, 35.68, vp)
+		xUSW, _ := projectPacific(proj, -121.89, 37.34, vp)
+		xUSE, _ := projectPacific(proj, -74.01, 40.71, vp)
 
-	if !(xDE < xCN && xCN < xJP && xJP < xUSW && xUSW < xUSE) {
-		t.Fatalf("expected strict Pacific left-to-right order DE<CN<JP<USW<USE, got %.1f, %.1f, %.1f, %.1f, %.1f", xDE, xCN, xJP, xUSW, xUSE)
-	}
-	if !(yDE < yCN) {
-		t.Fatalf("expected higher-latitude Frankfurt (%.1f) above Shanghai (%.1f)", yDE, yCN)
-	}
-
-	for idx, poly := range worldMapPolygons {
-		if len(poly) < 4 {
-			t.Fatalf("polygon %d has fewer than 4 vertices", idx)
+		if !(xDE < xCN && xCN < xJP && xJP < xUSW && xUSW < xUSE) {
+			t.Fatalf("[%s] expected strict Pacific left-to-right order DE<CN<JP<USW<USE, got %.1f, %.1f, %.1f, %.1f, %.1f", proj, xDE, xCN, xJP, xUSW, xUSE)
 		}
-		for _, pt := range poly {
-			px, py := projectPacific(pt[0], pt[1], vp)
-			if px < vp.X-0.5 || px > vp.X+vp.W+0.5 || py < vp.Y-0.5 || py > vp.Y+vp.H+0.5 {
-				t.Fatalf("polygon %d vertex (%.1f, %.1f) projected outside viewport %+v: (%.1f, %.1f)", idx, pt[0], pt[1], vp, px, py)
+		if !(yDE < yCN) {
+			t.Fatalf("[%s] expected higher-latitude Frankfurt (%.1f) above Shanghai (%.1f)", proj, yDE, yCN)
+		}
+
+		if proj.isPseudocylindrical() {
+			// High-latitude parallels must taper inward compared to the equator in Equal Earth / Natural Earth.
+			eqL, _ := projectShiftedToPlanar(proj, worldMapSplitLon, 0)
+			eqR, _ := projectShiftedToPlanar(proj, worldMapMaxLon, 0)
+			hiL, _ := projectShiftedToPlanar(proj, worldMapSplitLon, 60)
+			hiR, _ := projectShiftedToPlanar(proj, worldMapMaxLon, 60)
+			if (hiR - hiL) >= (eqR-eqL)*0.90 {
+				t.Fatalf("[%s] expected 60N parallel span (%.3f) to taper inward relative to equator (%.3f)", proj, hiR-hiL, eqR-eqL)
+			}
+		}
+
+		for idx, poly := range worldMapPolygons {
+			if len(poly) < 4 {
+				t.Fatalf("[%s] polygon %d has fewer than 4 vertices", proj, idx)
+			}
+			for _, pt := range poly {
+				px, py := projectPacific(proj, pt[0], pt[1], vp)
+				if px < vp.X-0.5 || px > vp.X+vp.W+0.5 || py < vp.Y-0.5 || py > vp.Y+vp.H+0.5 {
+					t.Fatalf("[%s] polygon %d vertex (%.1f, %.1f) projected outside viewport %+v: (%.1f, %.1f)", proj, idx, pt[0], pt[1], vp, px, py)
+				}
 			}
 		}
 	}
@@ -983,89 +1004,95 @@ func TestMapCamera_ZoomPanFitAndFastBlit(t *testing.T) {
 	usPt, _ := telemetry.LookupColoCoord("LAX")
 	dePt, _ := telemetry.LookupCountryCoord("DE")
 
-	// 1. Expanded adaptive window zooms tightly on regional nodes and falls back to global on worldwide spread.
-	regional := dashboardMapScene{
-		Origin: cnOrigin,
-		Clusters: []dashboardMapCluster{
-			{Key: "JP-Tokyo", CountryCode: "JP", Lat: jpPt.Lat, Lon: jpPt.Lon},
-			{Key: "HK", CountryCode: "HK", Lat: hkPt.Lat, Lon: hkPt.Lon},
-		},
-	}
-	regWin := computeExpandedMapWindow(regional, 1.8)
-	if regWin == globalMapGeoWindow || regWin.spanLon() >= 220 {
-		t.Fatalf("expected expanded regional window to zoom in tightly, got %+v", regWin)
-	}
+	for _, proj := range []mapProjection{mapProjectionEqualEarth, mapProjectionNaturalEarth, mapProjectionEquirectangular} {
+		gw := globalMapWindowFor(proj)
 
-	worldwide := dashboardMapScene{
-		Origin: cnOrigin,
-		Clusters: []dashboardMapCluster{
-			{Key: "DE", CountryCode: "DE", Lat: dePt.Lat, Lon: dePt.Lon},
-			{Key: "US-LAX", CountryCode: "US", Lat: usPt.Lat, Lon: usPt.Lon},
-		},
-		Exits: []dashboardMapExitNode{
-			{NodeID: "svc-us", ClusterKey: "US-LAX", Lat: usPt.Lat, Lon: usPt.Lon, PlotRelay: true, EntryGeo: hkPt},
-		},
-	}
-	if w := computeExpandedMapWindow(worldwide, 1.8); w != globalMapGeoWindow {
-		t.Fatalf("expected worldwide spread to fall back to global window, got %+v", w)
-	}
+		// 1. Expanded adaptive window zooms tightly on regional nodes and falls back to global on worldwide spread.
+		regional := dashboardMapScene{
+			Origin: cnOrigin,
+			Clusters: []dashboardMapCluster{
+				{Key: "JP-Tokyo", CountryCode: "JP", Lat: jpPt.Lat, Lon: jpPt.Lon},
+				{Key: "HK", CountryCode: "HK", Lat: hkPt.Lat, Lon: hkPt.Lon},
+			},
+		}
+		regWin := computeExpandedMapWindow(proj, regional, 1.8)
+		if regWin == gw || regWin.spanX() >= gw.spanX()*0.62 {
+			t.Fatalf("[%s] expected expanded regional window to zoom in tightly, got %+v vs global %+v", proj, regWin, gw)
+		}
 
-	// 2. Focusing a selected relayed node frames Origin + Relay + Exit tightly.
-	focusWin, ok := computeFocusPathMapWindow(worldwide, "US-LAX", "svc-us", 1.8)
-	if !ok || focusWin == globalMapGeoWindow {
-		t.Fatalf("expected focus window for selected relayed node, got ok=%v win=%+v", ok, focusWin)
-	}
-	if shiftPacificLon(hkPt.Lon) < focusWin.minLon || shiftPacificLon(usPt.Lon) > focusWin.maxLon {
-		t.Fatalf("expected focus window %+v to contain HK relay and LAX exit", focusWin)
-	}
+		worldwide := dashboardMapScene{
+			Origin: cnOrigin,
+			Clusters: []dashboardMapCluster{
+				{Key: "DE", CountryCode: "DE", Lat: dePt.Lat, Lon: dePt.Lon},
+				{Key: "US-LAX", CountryCode: "US", Lat: usPt.Lat, Lon: usPt.Lon},
+			},
+			Exits: []dashboardMapExitNode{
+				{NodeID: "svc-us", ClusterKey: "US-LAX", Lat: usPt.Lat, Lon: usPt.Lon, PlotRelay: true, EntryGeo: hkPt},
+			},
+		}
+		if w := computeExpandedMapWindow(proj, worldwide, 1.8); w != gw {
+			t.Fatalf("[%s] expected worldwide spread to fall back to global window %+v, got %+v", proj, gw, w)
+		}
 
-	// 3. Cursor-anchored zoom keeps the geographic point under (px, py) stationary and clamps cleanly.
-	vp := ui.Rect{X: 10, Y: 20, W: 600, H: 300}
-	px, py := float32(430), float32(110)
-	lonBefore := globalMapGeoWindow.minLon + ((px-vp.X)/vp.W)*globalMapGeoWindow.spanLon()
-	latBefore := globalMapGeoWindow.maxLat - ((py-vp.Y)/vp.H)*globalMapGeoWindow.spanLat()
+		// 2. Focusing a selected relayed node frames Origin + Relay + Exit tightly.
+		focusWin, ok := computeFocusPathMapWindow(proj, worldwide, "US-LAX", "svc-us", 1.8)
+		if !ok || focusWin == gw {
+			t.Fatalf("[%s] expected focus window for selected relayed node, got ok=%v win=%+v", proj, ok, focusWin)
+		}
+		hkX, _ := projectGeoToPlanar(proj, hkPt.Lon, hkPt.Lat)
+		usX, _ := projectGeoToPlanar(proj, usPt.Lon, usPt.Lat)
+		if hkX < focusWin.minX || usX > focusWin.maxX {
+			t.Fatalf("[%s] expected focus window %+v to contain HK relay (%.2f) and LAX exit (%.2f)", proj, focusWin, hkX, usX)
+		}
 
-	zoomed := zoomMapWindowAt(globalMapGeoWindow, vp, px, py, 2.0, vp.W/vp.H)
-	if mapWindowZoomLevel(zoomed) <= 1.5 {
-		t.Fatalf("expected 2x zoom to shrink longitude span, got %+v (zoom=%.2f)", zoomed, mapWindowZoomLevel(zoomed))
-	}
-	lonAfter := zoomed.minLon + ((px-vp.X)/vp.W)*zoomed.spanLon()
-	latAfter := zoomed.maxLat - ((py-vp.Y)/vp.H)*zoomed.spanLat()
-	if math.Abs(float64(lonAfter-lonBefore)) > 1.0 || math.Abs(float64(latAfter-latBefore)) > 1.0 {
-		t.Fatalf("expected cursor anchor (%.1f, %.1f) to stay fixed under zoom, got (%.1f, %.1f)", lonBefore, latBefore, lonAfter, latAfter)
-	}
+		// 3. Cursor-anchored zoom keeps the projected point under (px, py) stationary and clamps cleanly.
+		vp := ui.Rect{X: 10, Y: 20, W: 600, H: 300}
+		px, py := float32(430), float32(110)
+		xBefore := gw.minX + ((px-vp.X)/vp.W)*gw.spanX()
+		yBefore := gw.maxY - ((py-vp.Y)/vp.H)*gw.spanY()
 
-	// Repeated zoom-in respects minimum 110m span; zoom-out snaps back to globalMapGeoWindow.
-	maxZoomed := zoomed
-	for range 12 {
-		maxZoomed = zoomMapWindowAt(maxZoomed, vp, px, py, 1.5, vp.W/vp.H)
-	}
-	if maxZoomed.spanLon() < mapMinManualSpanLon-0.1 || maxZoomed.spanLat() < mapMinManualSpanLat-0.1 {
-		t.Fatalf("expected max zoom span to respect minimum bounds, got %+v", maxZoomed)
-	}
-	zoomedOut := zoomMapWindowAt(globalMapGeoWindow, vp, px, py, 0.5, vp.W/vp.H)
-	if zoomedOut != globalMapGeoWindow {
-		t.Fatalf("expected zooming out from global to stay global, got %+v", zoomedOut)
-	}
+		zoomed := zoomMapWindowAt(proj, gw, vp, px, py, 2.0, vp.W/vp.H)
+		if mapWindowZoomLevel(proj, zoomed) <= 1.5 {
+			t.Fatalf("[%s] expected 2x zoom to shrink horizontal span, got %+v (zoom=%.2f)", proj, zoomed, mapWindowZoomLevel(proj, zoomed))
+		}
+		xAfter := zoomed.minX + ((px-vp.X)/vp.W)*zoomed.spanX()
+		yAfter := zoomed.maxY - ((py-vp.Y)/vp.H)*zoomed.spanY()
+		if math.Abs(float64(xAfter-xBefore)) > float64(gw.spanX()*0.005) || math.Abs(float64(yAfter-yBefore)) > float64(gw.spanY()*0.01) {
+			t.Fatalf("[%s] expected cursor anchor (%.3f, %.3f) to stay fixed under zoom, got (%.3f, %.3f)", proj, xBefore, yBefore, xAfter, yAfter)
+		}
 
-	// 4. Pan preserves exact span even when hitting world edge.
-	panned := panMapWindowBy(zoomed, vp, 5000, -5000)
-	if math.Abs(float64(panned.spanLon()-zoomed.spanLon())) > 0.01 || math.Abs(float64(panned.spanLat()-zoomed.spanLat())) > 0.01 {
-		t.Fatalf("expected clamped pan to preserve window span: before=%+v after=%+v", zoomed, panned)
-	}
-	if panned.minLon < worldMapSplitLon || panned.maxLon > worldMapMaxLon || panned.minLat < worldMapMinLat || panned.maxLat > worldMapMaxLat {
-		t.Fatalf("expected panned window within global bounds, got %+v", panned)
-	}
+		// Repeated zoom-in respects minimum 110m span; zoom-out snaps back to global window.
+		maxZoomed := zoomed
+		for range 12 {
+			maxZoomed = zoomMapWindowAt(proj, maxZoomed, vp, px, py, 1.5, vp.W/vp.H)
+		}
+		if maxZoomed.spanX() < gw.spanX()*mapMinManualFracX-1e-3 || maxZoomed.spanY() < gw.spanY()*mapMinManualFracY-1e-3 {
+			t.Fatalf("[%s] expected max zoom span to respect minimum bounds, got %+v", proj, maxZoomed)
+		}
+		zoomedOut := zoomMapWindowAt(proj, gw, vp, px, py, 0.5, vp.W/vp.H)
+		if zoomedOut != gw {
+			t.Fatalf("[%s] expected zooming out from global to stay global, got %+v", proj, zoomedOut)
+		}
 
-	// 5. GPU fast-blit rect maps a cached geographic point onto the exact same screen pixel as projectInWindow.
-	bounds := ui.Rect{X: 0, Y: 0, W: 620, H: 340}
-	dest := mapCachedBasemapDestRect(bounds, vp, globalMapGeoWindow, vp, zoomed)
-	oldX, oldY := projectInWindow(jpPt.Lon, jpPt.Lat, globalMapGeoWindow, vp)
-	newX, newY := projectInWindow(jpPt.Lon, jpPt.Lat, zoomed, vp)
-	mappedX := dest.X + (oldX-bounds.X)/bounds.W*dest.W
-	mappedY := dest.Y + (oldY-bounds.Y)/bounds.H*dest.H
-	if math.Abs(float64(mappedX-newX)) > 0.5 || math.Abs(float64(mappedY-newY)) > 0.5 {
-		t.Fatalf("expected fast-blit transform to align JP anchor: mapped=(%.2f,%.2f) expected=(%.2f,%.2f)", mappedX, mappedY, newX, newY)
+		// 4. Pan preserves exact span even when hitting world edge.
+		panned := panMapWindowBy(proj, zoomed, vp, 5000, -5000)
+		if math.Abs(float64(panned.spanX()-zoomed.spanX())) > 1e-3 || math.Abs(float64(panned.spanY()-zoomed.spanY())) > 1e-3 {
+			t.Fatalf("[%s] expected clamped pan to preserve window span: before=%+v after=%+v", proj, zoomed, panned)
+		}
+		if panned.minX < gw.minX-1e-4 || panned.maxX > gw.maxX+1e-4 || panned.minY < gw.minY-1e-4 || panned.maxY > gw.maxY+1e-4 {
+			t.Fatalf("[%s] expected panned window within global bounds %+v, got %+v", proj, gw, panned)
+		}
+
+		// 5. GPU fast-blit rect maps a cached geographic point onto the exact same screen pixel as projectInWindow.
+		bounds := ui.Rect{X: 0, Y: 0, W: 620, H: 340}
+		dest := mapCachedBasemapDestRect(bounds, vp, gw, vp, zoomed)
+		oldX, oldY := projectInWindow(proj, jpPt.Lon, jpPt.Lat, gw, vp)
+		newX, newY := projectInWindow(proj, jpPt.Lon, jpPt.Lat, zoomed, vp)
+		mappedX := dest.X + (oldX-bounds.X)/bounds.W*dest.W
+		mappedY := dest.Y + (oldY-bounds.Y)/bounds.H*dest.H
+		if math.Abs(float64(mappedX-newX)) > 0.5 || math.Abs(float64(mappedY-newY)) > 0.5 {
+			t.Fatalf("[%s] expected fast-blit transform to align JP anchor: mapped=(%.2f,%.2f) expected=(%.2f,%.2f)", proj, mappedX, mappedY, newX, newY)
+		}
 	}
 }
 
@@ -1109,7 +1136,8 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 	if !a.dashboardExpandedMapCam.Manual {
 		t.Fatalf("expected zoom-in button to switch expanded camera to Manual mode")
 	}
-	zAfterPlus := mapWindowZoomLevel(a.dashboardExpandedMapCam.Window)
+	proj := a.dashboardMapProjection()
+	zAfterPlus := mapWindowZoomLevel(proj, a.dashboardExpandedMapCam.Window)
 	if zAfterPlus <= 1.25 {
 		t.Fatalf("expected zoom level > 1.25x after clicking +, got %.2f", zAfterPlus)
 	}
@@ -1117,7 +1145,7 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 	// 3. Mouse wheel zoom over expanded map uses fast-blit first, then settles into crisp cached bitmap after 130ms.
 	tt.Scroll(ui.Point{X: 420, Y: 320}, 0, -60)
 	tt.Frame()
-	zAfterWheel := mapWindowZoomLevel(a.dashboardExpandedMapCam.Window)
+	zAfterWheel := mapWindowZoomLevel(proj, a.dashboardExpandedMapCam.Window)
 	if zAfterWheel <= zAfterPlus {
 		t.Fatalf("expected wheel-up over expanded map to zoom further in: before=%.2f after=%.2f", zAfterPlus, zAfterWheel)
 	}
@@ -1153,7 +1181,7 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 		t.Fatalf("click Fit to focus selected path: %v", err)
 	}
 	tt.Frame()
-	if !a.dashboardExpandedMapCam.Manual || a.dashboardExpandedMapCam.Window == globalMapGeoWindow {
+	if !a.dashboardExpandedMapCam.Manual || a.dashboardExpandedMapCam.Window == globalMapWindowFor(proj) {
 		t.Fatalf("expected Fit with selected node to focus tightly on selected path, got %+v", a.dashboardExpandedMapCam.Window)
 	}
 	if err := tt.Click("btn-dash-map-fit"); err != nil {
@@ -1163,6 +1191,83 @@ func TestDashboardMap_ExpandedZoomPanFitAndIdleBudget(t *testing.T) {
 	if a.dashboardExpandedMapCam.Manual {
 		t.Fatalf("expected second Fit click to reset expanded camera back to Auto-Fit")
 	}
+}
+
+// Cycling map projections via compact and expanded map buttons switches Equal Earth -> Natural Earth -> Equirectangular, persists settings, resets manual zoom, re-rasterizes basemap caches, and stays idle.
+func TestDashboardMap_ProjectionSwitchingPersistenceAndIdleBudget(t *testing.T) {
+	svcs := []config.Service{
+		{ID: "svc-de", Name: "DE-Frankfurt", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "198.51.100.1", ServerPort: 443},
+		{ID: "svc-us", Name: "US-LosAngeles", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox, Server: "203.0.113.2", ServerPort: 443},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	a.regions.SetOriginGeo(telemetry.GeoPoint{CountryCode: "CN", City: "Shanghai", Lat: 31.23, Lon: 121.47, Valid: true})
+	a.regions.SetRuntimeGeo("svc-de", telemetry.GeoPoint{CountryCode: "DE", City: "Frankfurt", Colo: "FRA", Lat: 50.11, Lon: 8.68, Valid: true})
+	a.regions.SetRuntimeGeo("svc-us", telemetry.GeoPoint{CountryCode: "US", City: "Los Angeles", Colo: "LAX", Lat: 33.94, Lon: -118.41, Valid: true})
+	a.mgr.SetStatus("svc-de", runner.Status{State: runner.StateRunning, Latency: 150 * time.Millisecond})
+	a.mgr.SetStatus("svc-us", runner.Status{State: runner.StateRunning, Latency: 145 * time.Millisecond})
+
+	a.syncRuntimeSignals()
+	a.setDashboardTopologyView(dashboardTopologyViewMap)
+	a.setActiveTab(TabDashboard)
+	tt.Frame()
+	tt.Frame()
+
+	// Default projection is Equal Earth and basemap cache matches it.
+	if got := a.dashboardMapProjection(); got != mapProjectionEqualEarth {
+		t.Fatalf("expected default map projection %q, got %q", mapProjectionEqualEarth, got)
+	}
+	if a.dashboardMapCanvas.proj != mapProjectionEqualEarth {
+		t.Fatalf("expected compact basemap cache projection %q, got %q", mapProjectionEqualEarth, a.dashboardMapCanvas.proj)
+	}
+
+	// Compact switcher cycles Equal Earth -> Natural Earth -> Equirectangular -> Equal Earth.
+	wantOrder := []mapProjection{mapProjectionNaturalEarth, mapProjectionEquirectangular, mapProjectionEqualEarth}
+	for _, want := range wantOrder {
+		if err := tt.Click("btn-dash-map-projection"); err != nil {
+			t.Fatalf("click compact projection toggle for %q: %v", want, err)
+		}
+		tt.Frame()
+		if a.state.DashboardMapProjection != string(want) || a.dashboardMapProjection() != want {
+			t.Fatalf("expected persisted map projection %q, got state=%q sig=%q", want, a.state.DashboardMapProjection, a.dashboardMapProjection())
+		}
+		if a.dashboardMapCanvas.proj != want {
+			t.Fatalf("expected compact basemap cache to re-rasterize for %q, got %q", want, a.dashboardMapCanvas.proj)
+		}
+	}
+
+	// Open expanded map, zoom in manually, then click expanded projection pill -> switches projection and resets manual camera.
+	if err := tt.Click("btn-dash-expand-map"); err != nil {
+		t.Fatalf("open expanded map: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if err := tt.Click("btn-dash-map-zoom-in"); err != nil {
+		t.Fatalf("zoom in expanded map: %v", err)
+	}
+	tt.Frame()
+	if !a.dashboardExpandedMapCam.Manual {
+		t.Fatalf("expected expanded camera to be Manual after zoom-in")
+	}
+
+	if err := tt.Click("btn-dash-map-exp-projection"); err != nil {
+		t.Fatalf("click expanded projection pill: %v", err)
+	}
+	tt.Frame()
+	if a.dashboardMapProjection() != mapProjectionNaturalEarth {
+		t.Fatalf("expected expanded projection toggle to switch to %q, got %q", mapProjectionNaturalEarth, a.dashboardMapProjection())
+	}
+	if a.dashboardExpandedMapCam.Manual {
+		t.Fatalf("expected switching projection to reset manual camera state")
+	}
+	if a.dashboardExpandedMapCanvas.proj != mapProjectionNaturalEarth {
+		t.Fatalf("expected expanded basemap cache projection %q, got %q", mapProjectionNaturalEarth, a.dashboardExpandedMapCanvas.proj)
+	}
+	if tt.Animating() || tt.FrameRequested() || tt.Timers() != 0 {
+		t.Fatalf("expected idle expanded map after projection switch to request zero frames/timers (anim=%v frame=%v timers=%d)",
+			tt.Animating(), tt.FrameRequested(), tt.Timers())
+	}
+	assertGraphHealthy(t, tt)
 }
 
 // Regression: when Local Direct (preset-cn-direct) has WARP enabled, its traffic exits via Cloudflare WARP
@@ -1399,10 +1504,11 @@ func TestDashboardMap_ExpandedRelayLabelOnlyWhenActiveOrFocused(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected expanded map origin button to be present")
 	}
+	proj := a.dashboardExpandedMapCanvas.proj
 	win := a.dashboardExpandedMapCanvas.win
 	relVP := a.dashboardExpandedMapCanvas.vp
-	oxRel, oyRel := projectInWindow(cnGeo.Lon, cnGeo.Lat, win, relVP)
-	hkRelX, hkRelY := projectInWindow(hkGeo.Lon, hkGeo.Lat, win, relVP)
+	oxRel, oyRel := projectInWindow(proj, cnGeo.Lon, cnGeo.Lat, win, relVP)
+	hkRelX, hkRelY := projectInWindow(proj, hkGeo.Lon, hkGeo.Lat, win, relVP)
 	origCenterX := origRect.X + origRect.W*0.5
 	origCenterY := origRect.Y + origRect.H*0.5
 	hkScreenX := int(math.Round(float64(origCenterX + (hkRelX - oxRel))))

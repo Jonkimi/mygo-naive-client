@@ -161,6 +161,7 @@ func (o *dashboardMapExitOrderer) applyHoverFreeze(exits []dashboardMapExitNode,
 // or ui.Watch mirror callbacks.
 type dashboardUIState struct {
 	topologyView      *ui.Signal[string]
+	mapProjection     *ui.Signal[string]
 	selectedLane      *ui.Signal[string]
 	lanesExpanded     *ui.Signal[bool]
 	mapExpanded       *ui.Signal[bool]
@@ -183,9 +184,10 @@ type dashboardUIState struct {
 	mapExitsScroll *ui.ScrollState
 }
 
-func newDashboardUIState(initialTopologyView string) *dashboardUIState {
+func newDashboardUIState(initialTopologyView, initialMapProjection string) *dashboardUIState {
 	return &dashboardUIState{
 		topologyView:      ui.NewSignal(initialTopologyView),
+		mapProjection:     ui.NewSignal(string(normalizeMapProjection(initialMapProjection))),
 		selectedLane:      ui.NewSignal(""),
 		lanesExpanded:     ui.NewSignal(false),
 		mapExpanded:       ui.NewSignal(false),

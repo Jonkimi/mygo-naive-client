@@ -461,7 +461,7 @@ func newApp(dataDir string) *app {
 		routingUI:      newRoutingUIState(),
 		drawers:        newDetailDrawersState(),
 		nodesUI:        newNodesUIState(),
-		dashboard:      newDashboardUIState(st.DashboardTopologyView),
+		dashboard:      newDashboardUIState(st.DashboardTopologyView, st.DashboardMapProjection),
 		insights:       newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
 		cloudflareUI:   newCloudflareUIState(st.Cloudflare),
 		tailnetUI:      newTailnetUIState(st),

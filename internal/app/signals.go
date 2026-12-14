@@ -254,6 +254,7 @@ func (a *app) syncSettingsStateSignals() {
 	}
 	if a.dashboard != nil {
 		a.dashboard.topologyView.Set(a.state.DashboardTopologyView)
+		a.dashboard.mapProjection.Set(string(normalizeMapProjection(a.state.DashboardMapProjection)))
 	}
 	a.syncBlockerSignals()
 	if a.settingsUI != nil {

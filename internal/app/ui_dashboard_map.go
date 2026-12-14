@@ -48,6 +48,7 @@ type dashboardMapCanvasCache struct {
 	w      int
 	h      int
 	dark   bool
+	proj   mapProjection
 	win    mapGeoWindow
 	vp     ui.Rect // viewport rect relative to container bounds origin
 }
@@ -289,6 +290,51 @@ func clusterKeyForGeo(geo telemetry.GeoPoint, fallbackID string) string {
 		return tok
 	}
 	return "UNKNOWN"
+}
+
+func (a *app) dashboardMapProjection() mapProjection {
+	if a.dashboard != nil && a.dashboard.mapProjection != nil {
+		return normalizeMapProjection(a.dashboard.mapProjection.Peek())
+	}
+	return normalizeMapProjection(a.state.DashboardMapProjection)
+}
+
+func (a *app) setDashboardMapProjection(proj mapProjection) {
+	proj = normalizeMapProjection(string(proj))
+	curState := normalizeMapProjection(a.state.DashboardMapProjection)
+	curSig := proj
+	if a.dashboard != nil && a.dashboard.mapProjection != nil {
+		curSig = normalizeMapProjection(a.dashboard.mapProjection.Peek())
+	}
+	if a.state.DashboardMapProjection == string(proj) && curState == proj && curSig == proj {
+		return
+	}
+	a.state.DashboardMapProjection = string(proj)
+	if a.dashboard != nil && a.dashboard.mapProjection != nil {
+		a.dashboard.mapProjection.Set(string(proj))
+	}
+	a.dashboardMapCam.reset()
+	a.dashboardExpandedMapCam.reset()
+	if a.dashboard != nil {
+		a.dashboard.bumpMapCam()
+		a.dashboard.bumpExpandedMapCam()
+	}
+	a.saveState()
+}
+
+func (a *app) cycleDashboardMapProjection() {
+	a.setDashboardMapProjection(nextMapProjection(a.dashboardMapProjection()))
+}
+
+func mapProjectionLabel(proj mapProjection, cat locales.Messages) string {
+	switch normalizeMapProjection(string(proj)) {
+	case mapProjectionNaturalEarth:
+		return cat.DashboardMapProjectionNaturalEarth()
+	case mapProjectionEquirectangular:
+		return cat.DashboardMapProjectionFlat()
+	default:
+		return cat.DashboardMapProjectionEqualEarth()
+	}
 }
 
 func (a *app) dashboardTopologyView() string {
@@ -842,25 +888,26 @@ func drawAALine(img *image.RGBA, x0, y0, x1, y1 float32, c color.NRGBA) {
 	}
 }
 
-func resolveMapViewportAndWindow(bounds ui.Rect, scene dashboardMapScene, expanded bool, cam *dashboardMapCamera) (ui.Rect, mapGeoWindow) {
+func resolveMapViewportAndWindow(bounds ui.Rect, scene dashboardMapScene, expanded bool, cam *dashboardMapCamera, proj mapProjection) (ui.Rect, mapGeoWindow) {
 	availW := max(1, bounds.W-8)
 	availH := max(1, bounds.H-8)
-	if cam != nil && cam.Manual && cam.Window.spanLon() > 0 && cam.Window.spanLat() > 0 {
-		return mapViewportForWindow(bounds, cam.Window), cam.Window
+	if cam != nil && cam.Manual && cam.Window.spanX() > 0 && cam.Window.spanY() > 0 {
+		return mapViewportForWindow(bounds, cam.Window, proj), cam.Window
 	}
 	var win mapGeoWindow
 	if expanded {
-		win = computeExpandedMapWindow(scene, availW/availH)
+		win = computeExpandedMapWindow(proj, scene, availW/availH)
 	} else {
-		win = computeCompactMapWindow(scene, availW/availH)
+		win = computeCompactMapWindow(proj, scene, availW/availH)
 	}
-	return mapViewportForWindow(bounds, win), win
+	return mapViewportForWindow(bounds, win, proj), win
 }
 
-func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.Rect, vp ui.Rect, win mapGeoWindow, theme *ui.Theme) *ui.Bitmap {
+func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.Rect, vp ui.Rect, win mapGeoWindow, proj mapProjection, theme *ui.Theme) *ui.Bitmap {
 	if bounds.W <= 1 || bounds.H <= 1 {
 		return nil
 	}
+	proj = normalizeMapProjection(string(proj))
 	isDark := theme != nil && theme.Dark
 	resolve := func(c s.Color) color.NRGBA {
 		if theme != nil {
@@ -884,7 +931,7 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 		H: vp.H,
 	}
 
-	if cache.bitmap != nil && cache.w == cw && cache.h == ch && cache.dark == isDark && cache.win == win && cache.vp == relVP {
+	if cache.bitmap != nil && cache.w == cw && cache.h == ch && cache.dark == isDark && cache.proj == proj && cache.win == win && cache.vp == relVP {
 		return cache.bitmap
 	}
 
@@ -901,58 +948,107 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 	gridCol := resolve(pal.borderSubtle.Alpha(0.55))
 	landFill := resolve(pal.textDim.Alpha(0.16))
 	landStroke := resolve(pal.border.Alpha(0.75))
+	oceanFill := resolve(pal.accent.Alpha(0.035))
+	globeOutline := resolve(pal.border.Alpha(0.72))
 	if isDark {
 		gridCol = resolve(pal.borderSubtle.Alpha(0.45))
 		landFill = resolve(pal.textDim.Alpha(0.20))
 		landStroke = resolve(pal.border.Alpha(0.60))
+		oceanFill = resolve(pal.accent.Alpha(0.055))
+		globeOutline = resolve(pal.border.Alpha(0.58))
 	}
 
-	// 1. Adaptive precision-instrument graticule lines (10°/15° when zoomed in, 30°/60° at wider spans)
+	// Adaptive precision-instrument graticule spacing based on horizontal magnification.
+	zoom := mapWindowZoomLevel(proj, win)
 	latStep := float32(30)
 	lonStep := float32(60)
-	if win.spanLon() <= 105 {
+	if zoom >= 3.4 {
 		latStep = 10
 		lonStep = 15
-	} else if win.spanLon() <= 160 {
+	} else if zoom >= 2.2 {
 		latStep = 15
 		lonStep = 30
-	} else if win.spanLon() <= 240 {
+	} else if zoom >= 1.5 {
 		latStep = 20
-		lonStep = 40
+		lonStep = 30
 	}
-	for lat := float32(-60); lat <= 75; lat += latStep {
-		if lat < win.minLat-1 || lat > win.maxLat+1 {
-			continue
+
+	var outlinePts [][2]float32
+	if proj.isPseudocylindrical() {
+		// 1a. Subtle tinted ocean silhouette inside the curved Equal Earth / Natural Earth globe boundary.
+		outlinePts = buildGlobeOutlineRing(proj)
+		if len(outlinePts) >= 3 {
+			oceanRas := vector.NewRasterizer(cw, ch)
+			for i, ptCoord := range outlinePts {
+				px, py := mapPlanarToScreen(ptCoord[0], ptCoord[1], win, texVP)
+				if i == 0 {
+					oceanRas.MoveTo(px, py)
+				} else {
+					oceanRas.LineTo(px, py)
+				}
+			}
+			oceanRas.ClosePath()
+			oceanRas.Draw(rgba, rgba.Bounds(), image.NewUniform(oceanFill), image.Point{})
 		}
-		_, gy := projectInWindow(0, lat, win, texVP)
-		iy := int(math.Round(float64(gy)))
-		for x := 0; x < cw; x++ {
-			blendPixelOver(rgba, x, iy, gridCol)
+
+		// 1b. Curved meridians and globe-clipped parallels.
+		minLat, maxLat := proj.latBounds()
+		startLat := float32(math.Ceil(float64(minLat+0.5)/float64(latStep))) * latStep
+		for lat := startLat; lat <= maxLat-0.5; lat += latStep {
+			x0, gy := projectShiftedInWindow(proj, worldMapSplitLon, lat, win, texVP)
+			x1, _ := projectShiftedInWindow(proj, worldMapMaxLon, lat, win, texVP)
+			drawAALine(rgba, x0, gy, x1, gy, gridCol)
 		}
-	}
-	for slon := float32(-20); slon <= 330; slon += lonStep {
-		if slon < win.minLon-1 || slon > win.maxLon+1 {
-			continue
+		for slon := worldMapSplitLon + lonStep; slon <= worldMapMaxLon-0.5; slon += lonStep {
+			var prevX, prevY float32
+			hasPrev := false
+			for lat := minLat; lat <= maxLat+0.01; lat += 4 {
+				clampedLat := min(lat, maxLat)
+				gx, gy := projectShiftedInWindow(proj, slon, clampedLat, win, texVP)
+				if hasPrev {
+					drawAALine(rgba, prevX, prevY, gx, gy, gridCol)
+				}
+				prevX, prevY = gx, gy
+				hasPrev = true
+				if clampedLat >= maxLat {
+					break
+				}
+			}
 		}
-		rawLon := slon
-		if rawLon > 180 {
-			rawLon -= 360
+	} else {
+		// 1. Full-canvas rectangular graticule lines for Equirectangular projection.
+		minLat, maxLat := proj.latBounds()
+		startLat := float32(math.Ceil(float64(minLat)/float64(latStep))) * latStep
+		for lat := startLat; lat <= maxLat; lat += latStep {
+			_, gy := projectShiftedInWindow(proj, worldMapCenterLon, lat, win, texVP)
+			iy := int(math.Round(float64(gy)))
+			if iy < 0 || iy >= ch {
+				continue
+			}
+			for x := 0; x < cw; x++ {
+				blendPixelOver(rgba, x, iy, gridCol)
+			}
 		}
-		gx, _ := projectInWindow(rawLon, 0, win, texVP)
-		ix := int(math.Round(float64(gx)))
-		for y := 0; y < ch; y++ {
-			blendPixelOver(rgba, ix, y, gridCol)
+		for slon := worldMapSplitLon + lonStep; slon < worldMapMaxLon; slon += lonStep {
+			gx, _ := projectShiftedInWindow(proj, slon, 0, win, texVP)
+			ix := int(math.Round(float64(gx)))
+			if ix < 0 || ix >= cw {
+				continue
+			}
+			for y := 0; y < ch; y++ {
+				blendPixelOver(rgba, ix, y, gridCol)
+			}
 		}
 	}
 
-	// 2. Anti-aliased Natural Earth landmass fills via vector.Rasterizer
+	// 2. Anti-aliased Natural Earth landmass fills via vector.Rasterizer (using subdivided rings so curved edges stay smooth).
 	ras := vector.NewRasterizer(cw, ch)
-	for _, poly := range worldMapPolygons {
+	for _, poly := range worldMapPolygonsDense {
 		if len(poly) < 3 {
 			continue
 		}
 		for i, ptCoord := range poly {
-			px, py := projectInWindow(ptCoord[0], ptCoord[1], win, texVP)
+			px, py := projectShiftedInWindow(proj, ptCoord[0], ptCoord[1], win, texVP)
 			if i == 0 {
 				ras.MoveTo(px, py)
 			} else {
@@ -963,15 +1059,26 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 	}
 	ras.Draw(rgba, rgba.Bounds(), image.NewUniform(landFill), image.Point{})
 
-	// 3. Crisp anti-aliased coastline outlines
-	for _, poly := range worldMapPolygons {
+	// 3. Crisp anti-aliased coastline outlines.
+	for _, poly := range worldMapPolygonsDense {
 		if len(poly) < 3 {
 			continue
 		}
 		for i := 0; i < len(poly)-1; i++ {
-			x0, y0 := projectInWindow(poly[i][0], poly[i][1], win, texVP)
-			x1, y1 := projectInWindow(poly[i+1][0], poly[i+1][1], win, texVP)
+			x0, y0 := projectShiftedInWindow(proj, poly[i][0], poly[i][1], win, texVP)
+			x1, y1 := projectShiftedInWindow(proj, poly[i+1][0], poly[i+1][1], win, texVP)
 			drawAALine(rgba, x0, y0, x1, y1, landStroke)
+		}
+	}
+
+	// 4. Crisp outer globe boundary stroke for pseudocylindrical projections.
+	if len(outlinePts) >= 3 {
+		for i := 0; i < len(outlinePts); i++ {
+			aPt := outlinePts[i]
+			bPt := outlinePts[(i+1)%len(outlinePts)]
+			x0, y0 := mapPlanarToScreen(aPt[0], aPt[1], win, texVP)
+			x1, y1 := mapPlanarToScreen(bPt[0], bPt[1], win, texVP)
+			drawAALine(rgba, x0, y0, x1, y1, globeOutline)
 		}
 	}
 
@@ -982,6 +1089,7 @@ func (a *app) ensureMapBasemapBitmap(cache *dashboardMapCanvasCache, bounds ui.R
 	cache.w = cw
 	cache.h = ch
 	cache.dark = isDark
+	cache.proj = proj
 	cache.win = win
 	cache.vp = relVP
 	return bm
@@ -1403,13 +1511,14 @@ func (a *app) renderDashboardTrajectoryMap(
 		)
 	sizeReader := container.Size()
 
-	// Repaint canvas whenever scene, selection, hover, camera, theme, or language changes.
+	// Repaint canvas whenever scene, selection, hover, camera, projection, theme, or language changes.
 	ui.Effect(func() {
 		_ = sceneMemo.Get()
 		_ = a.dashboard.selectedMapKey.Get()
 		_ = a.dashboard.selectedMapNodeID.Get()
 		_ = a.dashboard.hoveredMapKey.Get()
 		_ = a.dashboard.hoveredMapNodeID.Get()
+		_ = a.dashboard.mapProjection.Get()
 		_ = camRevSig.Get()
 		_ = a.dashboard.mapExpanded.Get()
 		_ = a.sig.language.Get()
@@ -1427,10 +1536,11 @@ func (a *app) renderDashboardTrajectoryMap(
 		if ev.Scale <= 0 || math.Abs(float64(ev.Scale-1)) <= 1e-4 {
 			return
 		}
+		proj := a.dashboardMapProjection()
 		localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
 		innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
-		vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam)
-		cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, ev.Scale, innerAspect)
+		vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam, proj)
+		cam.Window = zoomMapWindowAt(proj, win, vp, ev.X, ev.Y, ev.Scale, innerAspect)
 		cam.Manual = true
 		if c.Preferences().ReduceMotion {
 			cam.LastEditAt = time.Time{}
@@ -1453,9 +1563,10 @@ func (a *app) renderDashboardTrajectoryMap(
 		if ev.DY == 0 {
 			return expanded
 		}
+		proj := a.dashboardMapProjection()
 		localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
 		innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
-		vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam)
+		vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam, proj)
 		sens := 0.008
 		if ev.Precise {
 			sens = 0.0045
@@ -1466,7 +1577,7 @@ func (a *app) renderDashboardTrajectoryMap(
 		} else if scale > 1.35 {
 			scale = 1.35
 		}
-		cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, scale, innerAspect)
+		cam.Window = zoomMapWindowAt(proj, win, vp, ev.X, ev.Y, scale, innerAspect)
 		cam.Manual = true
 		if c.Preferences().ReduceMotion {
 			cam.LastEditAt = time.Time{}
@@ -1512,16 +1623,17 @@ func (a *app) renderDashboardTrajectoryMap(
 		}
 
 		now := pt.Now()
-		vp, win := resolveMapViewportAndWindow(bounds, localScene, expanded, cam)
+		proj := a.dashboardMapProjection()
+		vp, win := resolveMapViewportAndWindow(bounds, localScene, expanded, cam, proj)
 
 		// Two-stage basemap rendering: reuse cached GPU bitmap via affine transform during active pan/zoom
 		// for 60 fps responsiveness, then re-rasterize crisp 2x Retina coastlines once input settles.
 		elapsed := now.Sub(cam.LastEditAt)
 		interacting := cam.Dragging || (!cam.LastEditAt.IsZero() && elapsed >= 0 && elapsed < mapBasemapSettleDelay)
-		canFastBlit := interacting && cache.bitmap != nil && cache.dark == isDark &&
+		canFastBlit := interacting && cache.bitmap != nil && cache.dark == isDark && cache.proj == proj &&
 			cache.w > 0 && cache.h > 0 && cache.vp.W > 1 && cache.vp.H > 1
 
-		ox, oy := projectInWindow(localScene.Origin.Lon, localScene.Origin.Lat, win, vp)
+		ox, oy := projectInWindow(proj, localScene.Origin.Lon, localScene.Origin.Lat, win, vp)
 		originPt := [2]float32{ox, oy}
 
 		hasActiveAnimation := localScene.TotalActiveBps > 0 && !reduceMotion && (expanded || !mapExpanded)
@@ -1548,7 +1660,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					}
 					pt.RepaintAfter(remaining)
 				}
-			} else if bm := a.ensureMapBasemapBitmap(cache, bounds, vp, win, theme); bm != nil {
+			} else if bm := a.ensureMapBasemapBitmap(cache, bounds, vp, win, proj, theme); bm != nil {
 				pt.Image(bm, bounds, ui.FillBox)
 			}
 			// Precompute projected anchor positions and obstacle-avoiding control points for both 1-hop and 2-hop paths.
@@ -1560,7 +1672,7 @@ func (a *app) renderDashboardTrajectoryMap(
 			relayCP1s := make([][2]float32, len(localScene.Clusters))
 			relayCP2s := make([][2]float32, len(localScene.Clusters))
 			for i, cl := range localScene.Clusters {
-				tx, ty := projectInWindow(cl.Lon, cl.Lat, win, vp)
+				tx, ty := projectInWindow(proj, cl.Lon, cl.Lat, win, vp)
 				clusterPts[i] = [2]float32{tx, ty}
 				rGeo := cl.RelayGeo
 				hasR := cl.HasRelay && rGeo.Valid
@@ -1576,7 +1688,7 @@ func (a *app) renderDashboardTrajectoryMap(
 				clusterRelayGeo[i] = rGeo
 				clusterHasRelay[i] = hasR
 				if hasR {
-					rx, ry := projectInWindow(rGeo.Lon, rGeo.Lat, win, vp)
+					rx, ry := projectInWindow(proj, rGeo.Lon, rGeo.Lat, win, vp)
 					relayPts[i] = [2]float32{rx, ry}
 				}
 			}
@@ -1874,7 +1986,7 @@ func (a *app) renderDashboardTrajectoryMap(
 
 			// Semantic zoom LOD: show city names automatically when zoomed in enough (>= 3 DIP/deg),
 			// and stay on concise country codes at global overview unless selected or hovered.
-			zoomedForCities := vp.W/max(1, win.spanLon()) >= 3.0
+			zoomedForCities := vp.W*mapWindowZoomLevel(proj, win)/360.0 >= 3.0
 			pendingLabels := make([]mapTextLabel, 0, len(localScene.Clusters)*2+1)
 
 			// Helper to draw an intermediate entry/relay diamond marker (◇) for a 2-hop trajectory.
@@ -2244,6 +2356,7 @@ func (a *app) renderDashboardTrajectoryMap(
 	type mapVPMemoState struct {
 		hasBounds bool
 		w, h      float32
+		proj      mapProjection
 		vp        ui.Rect
 		win       mapGeoWindow
 		camManual bool
@@ -2251,17 +2364,19 @@ func (a *app) renderDashboardTrajectoryMap(
 	vpMemo := ui.NewMemo(func() mapVPMemoState {
 		sz := sizeReader.Get()
 		sc := sceneMemo.Get()
+		proj := normalizeMapProjection(a.dashboard.mapProjection.Get())
 		_ = camRevSig.Get()
 		hasBounds := sz.Width > 4 && sz.Height > 4
 		if !hasBounds {
-			return mapVPMemoState{win: globalMapGeoWindow, camManual: cam.Manual}
+			return mapVPMemoState{proj: proj, win: globalMapWindowFor(proj), camManual: cam.Manual}
 		}
 		localBounds := ui.Rect{X: 0, Y: 0, W: sz.Width, H: sz.Height}
-		vp, win := resolveMapViewportAndWindow(localBounds, sc, expanded, cam)
+		vp, win := resolveMapViewportAndWindow(localBounds, sc, expanded, cam, proj)
 		return mapVPMemoState{
 			hasBounds: true,
 			w:         sz.Width,
 			h:         sz.Height,
+			proj:      proj,
 			vp:        vp,
 			win:       win,
 			camManual: cam.Manual,
@@ -2307,9 +2422,10 @@ func (a *app) renderDashboardTrajectoryMap(
 				if bounds.W <= 4 || bounds.H <= 4 {
 					return
 				}
+				proj := a.dashboardMapProjection()
 				localBounds := ui.Rect{X: 0, Y: 0, W: bounds.W, H: bounds.H}
 				innerAspect := max(1, bounds.W-8) / max(1, bounds.H-8)
-				vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam)
+				vp, win := resolveMapViewportAndWindow(localBounds, sceneMemo.Peek(), expanded, cam, proj)
 				evTime := c.Now()
 				reduceMotion := c.Preferences().ReduceMotion
 				switch ev.Kind {
@@ -2318,10 +2434,10 @@ func (a *app) renderDashboardTrajectoryMap(
 						return
 					}
 					if ev.Clicks >= 2 {
-						if mapWindowZoomLevel(win) >= 3.4 {
+						if mapWindowZoomLevel(proj, win) >= 3.4 {
 							cam.reset()
 						} else {
-							cam.Window = zoomMapWindowAt(win, vp, ev.X, ev.Y, 1.65, innerAspect)
+							cam.Window = zoomMapWindowAt(proj, win, vp, ev.X, ev.Y, 1.65, innerAspect)
 							cam.Manual = true
 							cam.LastEditAt = time.Time{}
 						}
@@ -2329,7 +2445,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						container.Repaint()
 						return
 					}
-					if expanded || (cam.Manual && mapWindowZoomLevel(win) > 1.05) {
+					if expanded || (cam.Manual && mapWindowZoomLevel(proj, win) > 1.05) {
 						cam.Dragging = true
 						cam.DragMoved = false
 						cam.DragStartX = ev.X
@@ -2344,7 +2460,7 @@ func (a *app) renderDashboardTrajectoryMap(
 							cam.DragMoved = true
 						}
 						if cam.DragMoved {
-							cam.Window = panMapWindowBy(cam.DragStartWin, vp, dx, dy)
+							cam.Window = panMapWindowBy(proj, cam.DragStartWin, vp, dx, dy)
 							cam.Manual = true
 							if reduceMotion {
 								cam.LastEditAt = time.Time{}
@@ -2400,7 +2516,7 @@ func (a *app) renderDashboardTrajectoryMap(
 					}{}
 				}
 				sc := sceneMemo.Get()
-				ox, oy := projectInWindow(sc.Origin.Lon, sc.Origin.Lat, v.win, v.vp)
+				ox, oy := projectInWindow(v.proj, sc.Origin.Lon, sc.Origin.Lat, v.win, v.vp)
 				if ox < -12 || ox > v.w+12 || oy < -12 || oy > v.h+12 {
 					return struct {
 						visible   bool
@@ -2465,7 +2581,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						}{}
 					}
 					cur := clStore.Get()
-					tx, ty := projectInWindow(cur.Lon, cur.Lat, v.win, v.vp)
+					tx, ty := projectInWindow(v.proj, cur.Lon, cur.Lat, v.win, v.vp)
 					if tx < -12 || tx > v.w+12 || ty < -12 || ty > v.h+12 {
 						return struct {
 							visible   bool
@@ -2543,6 +2659,12 @@ func (a *app) renderDashboardTrajectoryMap(
 				})
 		})
 
+		projTooltipFn := func() string {
+			cat := locales.Current()
+			p := normalizeMapProjection(a.dashboard.mapProjection.Get())
+			return cat.DashboardMapProjectionTooltip(mapProjectionLabel(p, cat))
+		}
+
 		// Minimal translucent frosted controls floating in the top-right corner of the map canvas.
 		if !expanded {
 			ui.Row().Key(keyPrefix+"-controls").Style(
@@ -2562,6 +2684,15 @@ func (a *app) renderDashboardTrajectoryMap(
 					})
 				})
 				mapGlassIconButton(
+					"dash-map-compact-proj-btn",
+					"btn-dash-map-projection",
+					projTooltipFn,
+					iconGlobe,
+					nil,
+				).OnClick(func() {
+					a.cycleDashboardMapProjection()
+				})
+				mapGlassIconButton(
 					"dash-map-expand-btn",
 					"btn-dash-expand-map",
 					locales.DashboardMapExpand,
@@ -2573,31 +2704,37 @@ func (a *app) renderDashboardTrajectoryMap(
 			})
 		} else {
 			zoomLevelMemo := ui.NewMemo(func() float32 {
-				return mapWindowZoomLevel(vpMemo.Get().win)
+				v := vpMemo.Get()
+				return mapWindowZoomLevel(v.proj, v.win)
 			})
 			canZoomInFn := func() bool { return zoomLevelMemo.Get() < 4.45 }
-			canZoomOutFn := func() bool { return vpMemo.Get().win != globalMapGeoWindow }
+			canZoomOutFn := func() bool {
+				v := vpMemo.Get()
+				return v.win != globalMapWindowFor(v.proj)
+			}
 
 			fitTooltipFn := func() string {
 				cat := locales.Current()
 				v := vpMemo.Get()
-				innerAspect := float32(worldMapAspect)
+				gw := globalMapWindowFor(v.proj)
+				innerAspect := gw.spanX() / gw.spanY()
 				if v.hasBounds {
 					innerAspect = max(1, v.w-8) / max(1, v.h-8)
 				}
 				focusWin, hasFocusTarget := computeFocusPathMapWindow(
+					v.proj,
 					sceneMemo.Get(),
 					a.dashboard.selectedMapKey.Get(),
 					a.dashboard.selectedMapNodeID.Get(),
 					innerAspect,
 				)
-				if hasFocusTarget && !mapWindowApproxEqual(v.win, focusWin) {
+				if hasFocusTarget && !mapWindowApproxEqual(v.proj, v.win, focusWin) {
 					return cat.DashboardMapFocusSelected()
 				}
 				if v.camManual {
 					return cat.DashboardMapFitView()
 				}
-				if v.win != globalMapGeoWindow {
+				if v.win != gw {
 					return cat.DashboardMapResetGlobal()
 				}
 				return cat.DashboardMapFitView()
@@ -2606,6 +2743,33 @@ func (a *app) renderDashboardTrajectoryMap(
 			ui.Row().Key(keyPrefix+"-controls").Style(
 				s.Position(s.Absolute), s.Right(10), s.Top(10), s.Align(s.Center), s.Gap(4),
 			).Children(func() {
+				ui.ButtonBase().
+					Key("dash-map-exp-proj-pill").
+					Label("btn-dash-map-exp-projection").
+					Tooltip(projTooltipFn).
+					Material(glass.Blur{Radius: 8}).
+					Style(
+						s.Height(26), s.Padding(0, 8, 0, 7), s.Radius(dsRadiusSM),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Background(pal.card.Alpha(0.68)),
+						s.BorderWidth(1), s.BorderColor(pal.border.Alpha(0.70)),
+						s.Hover(s.Background(pal.card.Alpha(0.88)), s.BorderColor(pal.border)),
+						s.Pressed(s.Background(pal.elevated.Alpha(0.90)), s.BorderColor(pal.border)),
+					).
+					OnClick(func() {
+						a.cycleDashboardMapProjection()
+					}).
+					Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+							ui.Icon(iconGlobe).Style(s.Width(12), s.Height(12), s.TextColor(pal.textMuted))
+							ui.Text(func() string {
+								cat := locales.Current()
+								p := normalizeMapProjection(a.dashboard.mapProjection.Get())
+								return mapProjectionLabel(p, cat)
+							}).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(pal.textMuted), s.NoWrap(true))
+						})
+					})
+
 				ui.Show(func() bool { return zoomLevelMemo.Get() > 1.05 }, func() {
 					ui.ButtonBase().
 						Key("dash-map-exp-zoom-pill").
@@ -2639,13 +2803,13 @@ func (a *app) renderDashboardTrajectoryMap(
 					func() bool { return !canZoomInFn() },
 				).OnClick(func() {
 					v := vpMemo.Peek()
-					if !v.hasBounds || mapWindowZoomLevel(v.win) >= 4.45 {
+					if !v.hasBounds || mapWindowZoomLevel(v.proj, v.win) >= 4.45 {
 						return
 					}
 					innerAspect := max(1, v.w-8) / max(1, v.h-8)
 					centerX := v.vp.X + v.vp.W*0.5
 					centerY := v.vp.Y + v.vp.H*0.5
-					cam.Window = zoomMapWindowAt(v.win, v.vp, centerX, centerY, 1.45, innerAspect)
+					cam.Window = zoomMapWindowAt(v.proj, v.win, v.vp, centerX, centerY, 1.45, innerAspect)
 					cam.Manual = true
 					cam.LastEditAt = time.Time{}
 					bumpRev(camRevSig)
@@ -2660,13 +2824,13 @@ func (a *app) renderDashboardTrajectoryMap(
 					func() bool { return !canZoomOutFn() },
 				).OnClick(func() {
 					v := vpMemo.Peek()
-					if !v.hasBounds || v.win == globalMapGeoWindow {
+					if !v.hasBounds || v.win == globalMapWindowFor(v.proj) {
 						return
 					}
 					innerAspect := max(1, v.w-8) / max(1, v.h-8)
 					centerX := v.vp.X + v.vp.W*0.5
 					centerY := v.vp.Y + v.vp.H*0.5
-					cam.Window = zoomMapWindowAt(v.win, v.vp, centerX, centerY, 1.0/1.45, innerAspect)
+					cam.Window = zoomMapWindowAt(v.proj, v.win, v.vp, centerX, centerY, 1.0/1.45, innerAspect)
 					cam.Manual = true
 					cam.LastEditAt = time.Time{}
 					bumpRev(camRevSig)
@@ -2681,25 +2845,27 @@ func (a *app) renderDashboardTrajectoryMap(
 					nil,
 				).OnClick(func() {
 					v := vpMemo.Peek()
-					innerAspect := float32(worldMapAspect)
+					gw := globalMapWindowFor(v.proj)
+					innerAspect := gw.spanX() / gw.spanY()
 					if v.hasBounds {
 						innerAspect = max(1, v.w-8) / max(1, v.h-8)
 					}
 					focusWin, hasFocusTarget := computeFocusPathMapWindow(
+						v.proj,
 						sceneMemo.Peek(),
 						a.dashboard.selectedMapKey.Peek(),
 						a.dashboard.selectedMapNodeID.Peek(),
 						innerAspect,
 					)
-					if hasFocusTarget && !mapWindowApproxEqual(v.win, focusWin) {
+					if hasFocusTarget && !mapWindowApproxEqual(v.proj, v.win, focusWin) {
 						cam.Manual = true
 						cam.Window = focusWin
 						cam.LastEditAt = time.Time{}
 					} else if cam.Manual {
 						cam.reset()
-					} else if v.win != globalMapGeoWindow {
+					} else if v.win != gw {
 						cam.Manual = true
-						cam.Window = globalMapGeoWindow
+						cam.Window = gw
 						cam.LastEditAt = time.Time{}
 					} else {
 						cam.reset()

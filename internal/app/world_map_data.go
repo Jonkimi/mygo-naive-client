@@ -7,37 +7,175 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const (
-	// worldMapSplitLon cuts the projection cleanly down the Mid-Atlantic (-28 deg)
-	// so Asia-Pacific <-> Americas trans-Pacific arcs never wrap across the map edge.
-	worldMapSplitLon float32 = -28.0
-	worldMapMaxLon   float32 = 332.0 // worldMapSplitLon + 360
-	worldMapMinLat   float32 = -55.0
-	worldMapMaxLat   float32 = 78.0
-	worldMapAspect   float32 = 2.15
+// mapProjection identifies the world map projection rendered on the Overview trajectory map.
+type mapProjection string
 
-	mapGlobalDegRatio   float32 = (worldMapMaxLon - worldMapSplitLon) / (worldMapMaxLat - worldMapMinLat)
-	mapMinManualSpanLon float32 = 80.0
-	mapMinManualSpanLat float32 = 32.0
+const (
+	mapProjectionEqualEarth      mapProjection = "equal-earth"
+	mapProjectionNaturalEarth    mapProjection = "natural-earth"
+	mapProjectionEquirectangular mapProjection = "equirectangular"
 )
 
-// mapGeoWindow defines a geographic viewport in Pacific-shifted longitude space [-28, 332] and latitude [-55, 75].
+func normalizeMapProjection(raw string) mapProjection {
+	switch mapProjection(raw) {
+	case mapProjectionNaturalEarth:
+		return mapProjectionNaturalEarth
+	case mapProjectionEquirectangular:
+		return mapProjectionEquirectangular
+	default:
+		return mapProjectionEqualEarth
+	}
+}
+
+func nextMapProjection(p mapProjection) mapProjection {
+	switch normalizeMapProjection(string(p)) {
+	case mapProjectionEqualEarth:
+		return mapProjectionNaturalEarth
+	case mapProjectionNaturalEarth:
+		return mapProjectionEquirectangular
+	default:
+		return mapProjectionEqualEarth
+	}
+}
+
+func (p mapProjection) isPseudocylindrical() bool {
+	np := normalizeMapProjection(string(p))
+	return np == mapProjectionEqualEarth || np == mapProjectionNaturalEarth
+}
+
+func (p mapProjection) latBounds() (minLat, maxLat float32) {
+	if p.isPseudocylindrical() {
+		return worldMapCurvedMinLat, worldMapCurvedMaxLat
+	}
+	return worldMapMinLat, worldMapMaxLat
+}
+
+const (
+	// worldMapSplitLon cuts the projection cleanly down the Mid-Atlantic (-30 deg),
+	// placing the central meridian at 150 deg E (China/Asia-Pacific world map standard)
+	// so neither Americas nor Eurasia is split and trans-Pacific arcs never wrap across the edge.
+	worldMapSplitLon  float32 = -30.0
+	worldMapMaxLon    float32 = 330.0 // worldMapSplitLon + 360
+	worldMapCenterLon float32 = 150.0
+	worldMapMinLat    float32 = -55.0
+	worldMapMaxLat    float32 = 78.0
+	// Pseudocylindrical projections (Equal Earth / Natural Earth) omit Antarctica to maximize
+	// usable area in compact and panoramic dashboard views while keeping clean curved borders.
+	worldMapCurvedMinLat float32 = -60.0
+	worldMapCurvedMaxLat float32 = 80.0
+	worldMapAspect       float32 = 2.15
+
+	mapMinManualFracX float32 = 80.0 / 360.0
+	mapMinManualFracY float32 = 32.0 / 133.0
+)
+
+// mapGeoWindow defines a geographic viewport in projected isotropic planar coordinates
+// (+X eastward, +Y northward) so pan, cursor-anchored zoom, auto-fit, and GPU fast-blit
+// remain exact 2D affine transforms across all supported map projections.
 type mapGeoWindow struct {
-	minLon float32
-	maxLon float32
-	minLat float32
-	maxLat float32
+	minX float32
+	maxX float32
+	minY float32
+	maxY float32
 }
 
-var globalMapGeoWindow = mapGeoWindow{
-	minLon: worldMapSplitLon,
-	maxLon: worldMapMaxLon,
-	minLat: worldMapMinLat,
-	maxLat: worldMapMaxLat,
+func (w mapGeoWindow) spanX() float32 { return w.maxX - w.minX }
+func (w mapGeoWindow) spanY() float32 { return w.maxY - w.minY }
+
+var (
+	globalWindowEqualEarth      mapGeoWindow
+	globalWindowNaturalEarth    mapGeoWindow
+	globalWindowEquirectangular mapGeoWindow
+	// worldMapPolygonsDense stores subdivided Natural Earth landmass rings in [slon, lat] space
+	// (slon in [-30, 330]) so long high-latitude edges curve smoothly under nonlinear projections.
+	worldMapPolygonsDense [][][2]float32
+)
+
+func init() {
+	globalWindowEqualEarth = computeGlobalMapWindow(mapProjectionEqualEarth)
+	globalWindowNaturalEarth = computeGlobalMapWindow(mapProjectionNaturalEarth)
+	globalWindowEquirectangular = computeGlobalMapWindow(mapProjectionEquirectangular)
+	worldMapPolygonsDense = subdivideWorldMapPolygons(worldMapPolygons, 4.0)
 }
 
-func (w mapGeoWindow) spanLon() float32 { return w.maxLon - w.minLon }
-func (w mapGeoWindow) spanLat() float32 { return w.maxLat - w.minLat }
+func computeGlobalMapWindow(p mapProjection) mapGeoWindow {
+	minLat, maxLat := p.latBounds()
+	minX, _ := projectShiftedToPlanar(p, worldMapSplitLon, 0)
+	maxX, _ := projectShiftedToPlanar(p, worldMapMaxLon, 0)
+	_, minY := projectShiftedToPlanar(p, worldMapCenterLon, minLat)
+	_, maxY := projectShiftedToPlanar(p, worldMapCenterLon, maxLat)
+	return mapGeoWindow{minX: minX, maxX: maxX, minY: minY, maxY: maxY}
+}
+
+func globalMapWindowFor(p mapProjection) mapGeoWindow {
+	switch normalizeMapProjection(string(p)) {
+	case mapProjectionNaturalEarth:
+		return globalWindowNaturalEarth
+	case mapProjectionEquirectangular:
+		return globalWindowEquirectangular
+	default:
+		return globalWindowEqualEarth
+	}
+}
+
+func subdivideWorldMapPolygons(polys [][][2]float32, maxStepDeg float32) [][][2]float32 {
+	out := make([][][2]float32, len(polys))
+	for i, poly := range polys {
+		if len(poly) < 2 {
+			continue
+		}
+		ring := make([][2]float32, 0, len(poly)*2)
+		for j := 0; j < len(poly)-1; j++ {
+			lon0, lat0 := shiftPacificLon(poly[j][0]), poly[j][1]
+			lon1, lat1 := shiftPacificLon(poly[j+1][0]), poly[j+1][1]
+			ring = append(ring, [2]float32{lon0, lat0})
+			dLon := float32(math.Abs(float64(lon1 - lon0)))
+			dLat := float32(math.Abs(float64(lat1 - lat0)))
+			maxD := max(dLon, dLat)
+			if maxD > maxStepDeg {
+				steps := int(math.Ceil(float64(maxD / maxStepDeg)))
+				for s := 1; s < steps; s++ {
+					t := float32(s) / float32(steps)
+					ring = append(ring, [2]float32{
+						lon0 + (lon1-lon0)*t,
+						lat0 + (lat1-lat0)*t,
+					})
+				}
+			}
+		}
+		last := poly[len(poly)-1]
+		ring = append(ring, [2]float32{shiftPacificLon(last[0]), last[1]})
+		out[i] = ring
+	}
+	return out
+}
+
+// buildGlobeOutlineRing returns the outer silhouette of a pseudocylindrical projection in planar (x, y) coordinates.
+func buildGlobeOutlineRing(p mapProjection) [][2]float32 {
+	minLat, maxLat := p.latBounds()
+	pts := make([][2]float32, 0, 260)
+	// Top flat parallel (west -> east)
+	for slon := worldMapSplitLon; slon < worldMapMaxLon; slon += 6 {
+		x, y := projectShiftedToPlanar(p, slon, maxLat)
+		pts = append(pts, [2]float32{x, y})
+	}
+	// Right curved meridian (north -> south)
+	for lat := maxLat; lat > minLat; lat -= 2 {
+		x, y := projectShiftedToPlanar(p, worldMapMaxLon, lat)
+		pts = append(pts, [2]float32{x, y})
+	}
+	// Bottom flat parallel (east -> west)
+	for slon := worldMapMaxLon; slon > worldMapSplitLon; slon -= 6 {
+		x, y := projectShiftedToPlanar(p, slon, minLat)
+		pts = append(pts, [2]float32{x, y})
+	}
+	// Left curved meridian (south -> north)
+	for lat := minLat; lat <= maxLat; lat += 2 {
+		x, y := projectShiftedToPlanar(p, worldMapSplitLon, lat)
+		pts = append(pts, [2]float32{x, y})
+	}
+	return pts
+}
 
 // worldMapPolygons stores simplified Natural Earth 110m landmass outlines as [lon, lat] rings.
 // All rings stay cleanly east or west of worldMapSplitLon (-28 deg) without antimeridian wrap artifacts.
@@ -195,10 +333,10 @@ var worldMapPolygons = [][][2]float32{
 		{-129.0, 52.5}, {-135.0, 57.0}, {-141.0, 60.0}, {-150.0, 60.5}, {-156.0, 57.0},
 		{-163.0, 55.0}, {-161.5, 58.6}, {-166.0, 60.0}, {-165.0, 63.0}, {-166.0, 65.5},
 	},
-	// Greenland (clipped west of -28 deg so zero wrap)
+	// Greenland (clipped west of -30 deg so zero wrap across the Mid-Atlantic split)
 	{
 		{-72.5, 76.5}, {-54.0, 74.0}, {-51.0, 66.0}, {-44.0, 60.0},
-		{-37.0, 65.5}, {-28.5, 70.0}, {-28.5, 75.0}, {-48.0, 75.0}, {-72.5, 76.5},
+		{-37.0, 65.5}, {-30.5, 70.0}, {-30.5, 75.0}, {-48.0, 75.0}, {-72.5, 76.5},
 	},
 	// Cuba
 	{
@@ -217,7 +355,7 @@ var worldMapPolygons = [][][2]float32{
 	},
 }
 
-// shiftPacificLon shifts longitudes west of -28 deg by +360 so the Pacific stays contiguous.
+// shiftPacificLon shifts longitudes west of -30 deg by +360 so the Pacific stays contiguous around 150 deg E.
 func shiftPacificLon(lon float32) float32 {
 	if lon < worldMapSplitLon {
 		return lon + 360
@@ -225,18 +363,103 @@ func shiftPacificLon(lon float32) float32 {
 	return lon
 }
 
-// mapInnerViewport computes an aspect-ratio-preserving sub-rect centered inside bounds.
-func mapInnerViewport(bounds ui.Rect, padX, padTop, padBot float32) ui.Rect {
+// projectShiftedToPlanar projects a shifted longitude (in [-30, 330]) and latitude (in [-90, 90])
+// into isotropic planar coordinates (+X east, +Y north) for the requested projection.
+func projectShiftedToPlanar(p mapProjection, slon, lat float32) (float32, float32) {
+	if slon < worldMapSplitLon {
+		slon = worldMapSplitLon
+	} else if slon > worldMapMaxLon {
+		slon = worldMapMaxLon
+	}
+	if lat < -89.999 {
+		lat = -89.999
+	} else if lat > 89.999 {
+		lat = 89.999
+	}
+	switch normalizeMapProjection(string(p)) {
+	case mapProjectionEquirectangular:
+		x := (slon - worldMapCenterLon) / 360.0 * worldMapAspect
+		y := (lat-worldMapMinLat)/(worldMapMaxLat-worldMapMinLat) - 0.5
+		return x, y
+	case mapProjectionNaturalEarth:
+		// Šavrič et al. (2011) polynomial formulation of Tom Patterson's Natural Earth projection.
+		const (
+			a0 = 0.870700
+			a1 = -0.131979
+			a2 = -0.013791
+			a3 = 0.003971
+			a4 = -0.001529
+
+			b0 = 1.007226
+			b1 = 0.015085
+			b2 = -0.044475
+			b3 = 0.028874
+			b4 = -0.005916
+		)
+		dLon := float64(slon-worldMapCenterLon) * math.Pi / 180.0
+		phi := float64(lat) * math.Pi / 180.0
+		p2 := phi * phi
+		p4 := p2 * p2
+		p6 := p4 * p2
+		p8 := p4 * p4
+		p10 := p8 * p2
+		p12 := p8 * p4
+		x := dLon * (a0 + a1*p2 + a2*p4 + a3*p10 + a4*p12)
+		y := phi * (b0 + b1*p2 + b2*p6 + b3*p8 + b4*p10)
+		return float32(x), float32(y)
+	default:
+		// Šavrič, Patterson & Jenny (2018) Equal Earth equal-area pseudocylindrical projection.
+		const (
+			a1 = 1.340264
+			a2 = -0.081106
+			a3 = 0.000893
+			a4 = 0.003796
+		)
+		dLon := float64(slon-worldMapCenterLon) * math.Pi / 180.0
+		phi := float64(lat) * math.Pi / 180.0
+		sinTheta := (math.Sqrt(3.0) * 0.5) * math.Sin(phi)
+		theta := math.Asin(sinTheta)
+		t2 := theta * theta
+		t6 := t2 * t2 * t2
+		denom := 3.0 * (a1 + 3.0*a2*t2 + t6*(7.0*a3+9.0*a4*t2))
+		x := (2.0 * math.Sqrt(3.0) * dLon * math.Cos(theta)) / denom
+		y := theta * (a1 + a2*t2 + t6*(a3+a4*t2))
+		return float32(x), float32(y)
+	}
+}
+
+func projectGeoToPlanar(p mapProjection, lon, lat float32) (float32, float32) {
+	return projectShiftedToPlanar(p, shiftPacificLon(lon), lat)
+}
+
+func mapPlanarToScreen(px, py float32, win mapGeoWindow, vp ui.Rect) (float32, float32) {
+	spanX := win.spanX()
+	if spanX <= 0 {
+		spanX = 1
+	}
+	spanY := win.spanY()
+	if spanY <= 0 {
+		spanY = 1
+	}
+	normX := (px - win.minX) / spanX
+	normY := (win.maxY - py) / spanY
+	return vp.X + normX*vp.W, vp.Y + normY*vp.H
+}
+
+// mapInnerViewport computes an aspect-ratio-preserving sub-rect centered inside bounds for proj's global view.
+func mapInnerViewport(bounds ui.Rect, padX, padTop, padBot float32, p mapProjection) ui.Rect {
 	availW := bounds.W - padX*2
 	availH := bounds.H - padTop - padBot
 	if availW <= 1 || availH <= 1 {
 		return bounds
 	}
+	gw := globalMapWindowFor(p)
+	natAspect := gw.spanX() / gw.spanY()
 	w := availW
-	h := w / worldMapAspect
+	h := w / natAspect
 	if h > availH {
 		h = availH
-		w = h * worldMapAspect
+		w = h * natAspect
 	}
 	return ui.Rect{
 		X: bounds.X + padX + (availW-w)*0.5,
@@ -248,9 +471,10 @@ func mapInnerViewport(bounds ui.Rect, padX, padTop, padBot float32) ui.Rect {
 
 // mapViewportForWindow returns the largest centered sub-rect inside bounds that preserves
 // true landmass proportions for win (filling the full inner canvas whenever win matches bounds aspect).
-func mapViewportForWindow(bounds ui.Rect, win mapGeoWindow) ui.Rect {
+func mapViewportForWindow(bounds ui.Rect, win mapGeoWindow, p mapProjection) ui.Rect {
+	gw := globalMapWindowFor(p)
 	padX, padTop, padBot := float32(4), float32(4), float32(4)
-	if win == globalMapGeoWindow {
+	if win == gw {
 		padX, padTop, padBot = 6, 8, 10
 	}
 	availW := bounds.W - padX*2
@@ -258,12 +482,12 @@ func mapViewportForWindow(bounds ui.Rect, win mapGeoWindow) ui.Rect {
 	if availW <= 1 || availH <= 1 {
 		return bounds
 	}
-	spanLon := win.spanLon()
-	spanLat := win.spanLat()
-	if spanLon <= 0 || spanLat <= 0 {
-		return mapInnerViewport(bounds, 6, 8, 10)
+	spanX := win.spanX()
+	spanY := win.spanY()
+	if spanX <= 0 || spanY <= 0 {
+		return mapInnerViewport(bounds, 6, 8, 10, p)
 	}
-	natAspect := (spanLon / spanLat) * (worldMapAspect / mapGlobalDegRatio)
+	natAspect := spanX / spanY
 	boxAspect := availW / availH
 	if math.Abs(float64(natAspect-boxAspect))/float64(max(natAspect, boxAspect)) < 0.025 {
 		return ui.Rect{
@@ -287,62 +511,59 @@ func mapViewportForWindow(bounds ui.Rect, win mapGeoWindow) ui.Rect {
 	}
 }
 
-// projectInWindow maps (lon, lat) into DIP coordinates inside vp using the given geographic window.
-func projectInWindow(lon, lat float32, win mapGeoWindow, vp ui.Rect) (float32, float32) {
-	slon := shiftPacificLon(lon)
-	spanLon := win.spanLon()
-	if spanLon <= 0 {
-		spanLon = 360
-	}
-	spanLat := win.spanLat()
-	if spanLat <= 0 {
-		spanLat = 130
-	}
-	normX := (slon - win.minLon) / spanLon
-	normY := (win.maxLat - lat) / spanLat
-	return vp.X + normX*vp.W, vp.Y + normY*vp.H
+// projectInWindow maps (lon, lat) into DIP coordinates inside vp using the given projection and planar window.
+func projectInWindow(p mapProjection, lon, lat float32, win mapGeoWindow, vp ui.Rect) (float32, float32) {
+	px, py := projectGeoToPlanar(p, lon, lat)
+	return mapPlanarToScreen(px, py, win, vp)
 }
 
-// projectPacific maps (lon, lat) into DIP coordinates inside the full global map viewport.
-func projectPacific(lon, lat float32, vp ui.Rect) (float32, float32) {
-	return projectInWindow(lon, lat, globalMapGeoWindow, vp)
+// projectShiftedInWindow maps pre-shifted (slon, lat) into DIP coordinates inside vp.
+func projectShiftedInWindow(p mapProjection, slon, lat float32, win mapGeoWindow, vp ui.Rect) (float32, float32) {
+	px, py := projectShiftedToPlanar(p, slon, lat)
+	return mapPlanarToScreen(px, py, win, vp)
 }
 
-// clampGeoWindow shifts and clamps a geographic window inside the contiguous Pacific-centered world bounds,
+// projectPacific maps (lon, lat) into DIP coordinates inside the full global map viewport for projection p.
+func projectPacific(p mapProjection, lon, lat float32, vp ui.Rect) (float32, float32) {
+	return projectInWindow(p, lon, lat, globalMapWindowFor(p), vp)
+}
+
+// clampGeoWindow shifts and clamps a planar window inside proj's global bounds,
 // preserving its span whenever only one edge exceeds the boundary.
-func clampGeoWindow(w mapGeoWindow) mapGeoWindow {
-	if w.minLon < worldMapSplitLon {
-		shift := worldMapSplitLon - w.minLon
-		w.minLon += shift
-		w.maxLon += shift
+func clampGeoWindow(p mapProjection, w mapGeoWindow) mapGeoWindow {
+	gw := globalMapWindowFor(p)
+	if w.minX < gw.minX {
+		shift := gw.minX - w.minX
+		w.minX += shift
+		w.maxX += shift
 	}
-	if w.maxLon > worldMapMaxLon {
-		shift := w.maxLon - worldMapMaxLon
-		w.minLon -= shift
-		w.maxLon -= shift
+	if w.maxX > gw.maxX {
+		shift := w.maxX - gw.maxX
+		w.minX -= shift
+		w.maxX -= shift
 	}
-	if w.minLon < worldMapSplitLon {
-		w.minLon = worldMapSplitLon
+	if w.minX < gw.minX {
+		w.minX = gw.minX
 	}
-	if w.maxLon > worldMapMaxLon {
-		w.maxLon = worldMapMaxLon
+	if w.maxX > gw.maxX {
+		w.maxX = gw.maxX
 	}
 
-	if w.minLat < worldMapMinLat {
-		shift := worldMapMinLat - w.minLat
-		w.minLat += shift
-		w.maxLat += shift
+	if w.minY < gw.minY {
+		shift := gw.minY - w.minY
+		w.minY += shift
+		w.maxY += shift
 	}
-	if w.maxLat > worldMapMaxLat {
-		shift := w.maxLat - worldMapMaxLat
-		w.minLat -= shift
-		w.maxLat -= shift
+	if w.maxY > gw.maxY {
+		shift := w.maxY - gw.maxY
+		w.minY -= shift
+		w.maxY -= shift
 	}
-	if w.minLat < worldMapMinLat {
-		w.minLat = worldMapMinLat
+	if w.minY < gw.minY {
+		w.minY = gw.minY
 	}
-	if w.maxLat > worldMapMaxLat {
-		w.maxLat = worldMapMaxLat
+	if w.maxY > gw.maxY {
+		w.maxY = gw.maxY
 	}
 	return w
 }
@@ -359,125 +580,135 @@ func collectSceneGeoPoints(scene dashboardMapScene) [][2]float32 {
 	return pts
 }
 
-// computePointsMapWindow calculates an aspect-matched geographic window framing pts without
+// computePointsMapWindow calculates an aspect-matched planar window framing pts without
 // distorting landmass proportions or over-zooming 110m coastlines.
-func computePointsMapWindow(pts [][2]float32, boxAspect, minGeoSpanLon, minGeoSpanLat float32, quantize bool) mapGeoWindow {
+func computePointsMapWindow(p mapProjection, pts [][2]float32, boxAspect, minFracX, minFracY float32, quantize bool) mapGeoWindow {
+	gw := globalMapWindowFor(p)
 	if len(pts) < 2 || boxAspect <= 0.2 {
-		return globalMapGeoWindow
+		return gw
 	}
 
-	minLon := shiftPacificLon(pts[0][0])
-	maxLon := minLon
-	minLat := pts[0][1]
-	maxLat := minLat
+	fullX := gw.spanX()
+	fullY := gw.spanY()
+
+	x0, y0 := projectGeoToPlanar(p, pts[0][0], pts[0][1])
+	minX, maxX := x0, x0
+	minY, maxY := y0, y0
 	for _, pt := range pts[1:] {
-		sl := shiftPacificLon(pt[0])
-		if sl < minLon {
-			minLon = sl
+		px, py := projectGeoToPlanar(p, pt[0], pt[1])
+		if px < minX {
+			minX = px
 		}
-		if sl > maxLon {
-			maxLon = sl
+		if px > maxX {
+			maxX = px
 		}
-		if pt[1] < minLat {
-			minLat = pt[1]
+		if py < minY {
+			minY = py
 		}
-		if pt[1] > maxLat {
-			maxLat = pt[1]
+		if py > maxY {
+			maxY = py
 		}
 	}
 
-	rawSpanLon := maxLon - minLon
-	rawSpanLat := maxLat - minLat
+	rawSpanX := maxX - minX
+	rawSpanY := maxY - minY
 
 	// Add breathing room around points plus extra top headroom for northward Bézier arc bulges.
-	padLon := float32(math.Max(18.0, float64(rawSpanLon)*0.20))
-	padBot := float32(math.Max(11.0, float64(rawSpanLat)*0.24))
-	padTop := float32(math.Max(15.0, float64(rawSpanLat)*0.32))
+	padX := float32(math.Max(float64(fullX*0.05), float64(rawSpanX)*0.20))
+	padBot := float32(math.Max(float64(fullY*0.082), float64(rawSpanY)*0.24))
+	padTop := float32(math.Max(float64(fullY*0.112), float64(rawSpanY)*0.32))
 
-	minLon -= padLon
-	maxLon += padLon
-	minLat -= padBot
-	maxLat += padTop
+	minX -= padX
+	maxX += padX
+	minY -= padBot
+	maxY += padTop
 
-	if span := maxLon - minLon; span < minGeoSpanLon {
-		mid := (minLon + maxLon) * 0.5
-		minLon = mid - minGeoSpanLon*0.5
-		maxLon = mid + minGeoSpanLon*0.5
+	minSpanX := fullX * minFracX
+	minSpanY := fullY * minFracY
+	if span := maxX - minX; span < minSpanX {
+		mid := (minX + maxX) * 0.5
+		minX = mid - minSpanX*0.5
+		maxX = mid + minSpanX*0.5
 	}
-	if span := maxLat - minLat; span < minGeoSpanLat {
-		mid := (minLat + maxLat) * 0.5
-		minLat = mid - minGeoSpanLat*0.5
-		maxLat = mid + minGeoSpanLat*0.5
+	if span := maxY - minY; span < minSpanY {
+		mid := (minY + maxY) * 0.5
+		minY = mid - minSpanY*0.5
+		maxY = mid + minSpanY*0.5
 	}
 
 	// Expand the tighter axis to match the container aspect without stretching landmasses.
-	targetDegRatio := mapGlobalDegRatio * (boxAspect / worldMapAspect)
-	curLon := maxLon - minLon
-	curLat := maxLat - minLat
-	if curLon/curLat < targetDegRatio {
-		wantLon := curLat * targetDegRatio
-		mid := (minLon + maxLon) * 0.5
-		minLon = mid - wantLon*0.5
-		maxLon = mid + wantLon*0.5
+	curX := maxX - minX
+	curY := maxY - minY
+	if curX/curY < boxAspect {
+		wantX := curY * boxAspect
+		mid := (minX + maxX) * 0.5
+		minX = mid - wantX*0.5
+		maxX = mid + wantX*0.5
 	} else {
-		wantLat := curLon / targetDegRatio
-		mid := (minLat + maxLat) * 0.5
-		minLat = mid - wantLat*0.5
-		maxLat = mid + wantLat*0.5
+		wantY := curX / boxAspect
+		mid := (minY + maxY) * 0.5
+		minY = mid - wantY*0.5
+		maxY = mid + wantY*0.5
 	}
 
-	// When the required longitude span already covers nearly the entire world, fall back cleanly to global view.
-	if maxLon-minLon >= 310 || (maxLon-minLon >= 270 && maxLat-minLat >= 115) {
-		return globalMapGeoWindow
+	// When the required span already covers nearly the entire globe, fall back cleanly to global view.
+	if (maxX-minX) >= fullX*0.86 || ((maxX-minX) >= fullX*0.75 && (maxY-minY) >= fullY*0.86) {
+		return gw
 	}
 
-	w := clampGeoWindow(mapGeoWindow{
-		minLon: minLon,
-		maxLon: maxLon,
-		minLat: minLat,
-		maxLat: maxLat,
+	w := clampGeoWindow(p, mapGeoWindow{
+		minX: minX,
+		maxX: maxX,
+		minY: minY,
+		maxY: maxY,
 	})
 
 	if quantize {
-		quant := func(v float32) float32 {
-			return float32(math.Round(float64(v)/2.0) * 2.0)
+		stepX := fullX / 180.0
+		stepY := fullY / 66.0
+		quant := func(v, step float32) float32 {
+			if step <= 0 {
+				return v
+			}
+			return float32(math.Round(float64(v/step))) * step
 		}
-		w = clampGeoWindow(mapGeoWindow{
-			minLon: quant(w.minLon),
-			maxLon: quant(w.maxLon),
-			minLat: quant(w.minLat),
-			maxLat: quant(w.maxLat),
+		w = clampGeoWindow(p, mapGeoWindow{
+			minX: quant(w.minX, stepX),
+			maxX: quant(w.maxX, stepX),
+			minY: quant(w.minY, stepY),
+			maxY: quant(w.maxY, stepY),
 		})
 	}
-	if w.spanLon() < 30 || w.spanLat() < 15 {
-		return globalMapGeoWindow
+	if w.spanX() < fullX*0.08 || w.spanY() < fullY*0.11 {
+		return gw
 	}
 	return w
 }
 
-// computeCompactMapWindow calculates a smart auto-fitted geographic window framing origin and all
+// computeCompactMapWindow calculates a smart auto-fitted planar window framing origin and all
 // active/standby clusters in the compact overview card.
-func computeCompactMapWindow(scene dashboardMapScene, boxAspect float32) mapGeoWindow {
+func computeCompactMapWindow(p mapProjection, scene dashboardMapScene, boxAspect float32) mapGeoWindow {
 	if len(scene.Clusters) == 0 || boxAspect <= 0.2 {
-		return globalMapGeoWindow
+		return globalMapWindowFor(p)
 	}
-	return computePointsMapWindow(collectSceneGeoPoints(scene), boxAspect, 88.0, 42.0, true)
+	return computePointsMapWindow(p, collectSceneGeoPoints(scene), boxAspect, 88.0/360.0, 42.0/133.0, true)
 }
 
 // computeExpandedMapWindow calculates an aspect-matched auto-fitted window for the panoramic map
 // so regional topologies fill the workspace cleanly while worldwide topologies show the full globe.
-func computeExpandedMapWindow(scene dashboardMapScene, boxAspect float32) mapGeoWindow {
+func computeExpandedMapWindow(p mapProjection, scene dashboardMapScene, boxAspect float32) mapGeoWindow {
 	if len(scene.Clusters) == 0 || boxAspect <= 0.2 {
-		return globalMapGeoWindow
+		return globalMapWindowFor(p)
 	}
-	return computePointsMapWindow(collectSceneGeoPoints(scene), boxAspect, 96.0, 44.0, true)
+	return computePointsMapWindow(p, collectSceneGeoPoints(scene), boxAspect, 96.0/360.0, 44.0/133.0, true)
 }
 
-// computeFocusPathMapWindow computes a focused geographic window framing Origin and the currently
+// computeFocusPathMapWindow computes a focused planar window framing Origin and the currently
 // selected exit node (including its intermediate relay city if applicable) or cluster.
-func computeFocusPathMapWindow(scene dashboardMapScene, selectedKey, selectedNodeID string, boxAspect float32) (mapGeoWindow, bool) {
+func computeFocusPathMapWindow(p mapProjection, scene dashboardMapScene, selectedKey, selectedNodeID string, boxAspect float32) (mapGeoWindow, bool) {
+	gw := globalMapWindowFor(p)
 	if selectedKey == "" || selectedKey == dashboardMapOriginDirectKey || boxAspect <= 0.2 {
-		return globalMapGeoWindow, false
+		return gw, false
 	}
 	pts := [][2]float32{{scene.Origin.Lon, scene.Origin.Lat}}
 	if selectedNodeID != "" {
@@ -487,7 +718,7 @@ func computeFocusPathMapWindow(scene dashboardMapScene, selectedKey, selectedNod
 				if nd.PlotRelay && nd.EntryGeo.Valid {
 					pts = append(pts, [2]float32{nd.EntryGeo.Lon, nd.EntryGeo.Lat})
 				}
-				return computePointsMapWindow(pts, boxAspect, mapMinManualSpanLon, 36.0, false), true
+				return computePointsMapWindow(p, pts, boxAspect, mapMinManualFracX, 36.0/133.0, false), true
 			}
 		}
 	}
@@ -497,63 +728,63 @@ func computeFocusPathMapWindow(scene dashboardMapScene, selectedKey, selectedNod
 			if cl.HasRelay && cl.RelayGeo.Valid {
 				pts = append(pts, [2]float32{cl.RelayGeo.Lon, cl.RelayGeo.Lat})
 			}
-			return computePointsMapWindow(pts, boxAspect, mapMinManualSpanLon, 36.0, false), true
+			return computePointsMapWindow(p, pts, boxAspect, mapMinManualFracX, 36.0/133.0, false), true
 		}
 	}
-	return globalMapGeoWindow, false
+	return gw, false
 }
 
 // zoomMapWindowAt scales win by scaleFactor (>1 zooms in, <1 zooms out) anchored at pointer (px, py) inside vp,
 // preserving landmass proportions for the container's boxAspect and clamping cleanly to [minSpan, global].
-func zoomMapWindowAt(win mapGeoWindow, vp ui.Rect, px, py, scaleFactor, boxAspect float32) mapGeoWindow {
+func zoomMapWindowAt(p mapProjection, win mapGeoWindow, vp ui.Rect, px, py, scaleFactor, boxAspect float32) mapGeoWindow {
 	if scaleFactor <= 0 || vp.W <= 1 || vp.H <= 1 || boxAspect <= 0.2 {
 		return win
 	}
-	const (
-		fullLon = worldMapMaxLon - worldMapSplitLon
-		fullLat = worldMapMaxLat - worldMapMinLat
-	)
+	gw := globalMapWindowFor(p)
+	fullX := gw.spanX()
+	fullY := gw.spanY()
+	minSpanX := fullX * mapMinManualFracX
+	minSpanY := fullY * mapMinManualFracY
 
-	targetDegRatio := mapGlobalDegRatio * (boxAspect / worldMapAspect)
-	curSpanLon := win.spanLon()
-	if curSpanLon <= 1 {
-		curSpanLon = fullLon
+	curSpanX := win.spanX()
+	if curSpanX <= 1e-4 {
+		curSpanX = fullX
 	}
 
-	newSpanLon := curSpanLon / scaleFactor
-	newSpanLat := newSpanLon / targetDegRatio
+	newSpanX := curSpanX / scaleFactor
+	newSpanY := newSpanX / boxAspect
 
 	if scaleFactor < 1 {
 		// Zooming out near full world snaps cleanly to the full global window.
-		if newSpanLon >= fullLon*0.97 {
-			return globalMapGeoWindow
+		if newSpanX >= fullX*0.97 {
+			return gw
 		}
-		if newSpanLat > fullLat {
-			newSpanLat = fullLat
+		if newSpanY > fullY {
+			newSpanY = fullY
 		}
 	} else {
 		// Zooming in: clamp both axes to minimum readable 110m span while preserving aspect ratio.
-		if newSpanLon < mapMinManualSpanLon {
-			newSpanLon = mapMinManualSpanLon
-			newSpanLat = newSpanLon / targetDegRatio
+		if newSpanX < minSpanX {
+			newSpanX = minSpanX
+			newSpanY = newSpanX / boxAspect
 		}
-		if newSpanLat < mapMinManualSpanLat {
-			newSpanLat = mapMinManualSpanLat
-			newSpanLon = newSpanLat * targetDegRatio
+		if newSpanY < minSpanY {
+			newSpanY = minSpanY
+			newSpanX = newSpanY * boxAspect
 		}
-		if newSpanLat > fullLat {
-			newSpanLat = fullLat
+		if newSpanY > fullY {
+			newSpanY = fullY
 		}
-		if newSpanLon > fullLon {
-			newSpanLon = fullLon
+		if newSpanX > fullX {
+			newSpanX = fullX
 		}
 	}
 
-	if newSpanLat > fullLat {
-		newSpanLat = fullLat
+	if newSpanY > fullY {
+		newSpanY = fullY
 	}
-	if newSpanLon > fullLon {
-		newSpanLon = fullLon
+	if newSpanX > fullX {
+		newSpanX = fullX
 	}
 
 	fx := (px - vp.X) / vp.W
@@ -569,63 +800,67 @@ func zoomMapWindowAt(win mapGeoWindow, vp ui.Rect, px, py, scaleFactor, boxAspec
 		fy = 1
 	}
 
-	anchorLon := win.minLon + fx*win.spanLon()
-	anchorLat := win.maxLat - fy*win.spanLat()
+	anchorX := win.minX + fx*win.spanX()
+	anchorY := win.maxY - fy*win.spanY()
 
 	out := mapGeoWindow{
-		minLon: anchorLon - fx*newSpanLon,
-		maxLon: anchorLon + (1-fx)*newSpanLon,
-		maxLat: anchorLat + fy*newSpanLat,
-		minLat: anchorLat - (1-fy)*newSpanLat,
+		minX: anchorX - fx*newSpanX,
+		maxX: anchorX + (1-fx)*newSpanX,
+		maxY: anchorY + fy*newSpanY,
+		minY: anchorY - (1-fy)*newSpanY,
 	}
-	return clampGeoWindow(out)
+	return clampGeoWindow(p, out)
 }
 
 // panMapWindowBy translates win by screen-space pointer delta (dx, dy) inside vp without changing its span.
-func panMapWindowBy(win mapGeoWindow, vp ui.Rect, dx, dy float32) mapGeoWindow {
+func panMapWindowBy(p mapProjection, win mapGeoWindow, vp ui.Rect, dx, dy float32) mapGeoWindow {
 	if vp.W <= 1 || vp.H <= 1 {
 		return win
 	}
-	dLon := -(dx / vp.W) * win.spanLon()
-	dLat := (dy / vp.H) * win.spanLat()
-	return clampGeoWindow(mapGeoWindow{
-		minLon: win.minLon + dLon,
-		maxLon: win.maxLon + dLon,
-		minLat: win.minLat + dLat,
-		maxLat: win.maxLat + dLat,
+	dX := -(dx / vp.W) * win.spanX()
+	dY := (dy / vp.H) * win.spanY()
+	return clampGeoWindow(p, mapGeoWindow{
+		minX: win.minX + dX,
+		maxX: win.maxX + dX,
+		minY: win.minY + dY,
+		maxY: win.maxY + dY,
 	})
 }
 
-// mapWindowZoomLevel returns the horizontal magnification relative to the full 360-degree globe (>= 1.0).
-func mapWindowZoomLevel(win mapGeoWindow) float32 {
-	if win == globalMapGeoWindow || win.spanLon() <= 0 {
+// mapWindowZoomLevel returns the horizontal magnification relative to the full globe (>= 1.0).
+func mapWindowZoomLevel(p mapProjection, win mapGeoWindow) float32 {
+	gw := globalMapWindowFor(p)
+	if win == gw || win.spanX() <= 0 {
 		return 1.0
 	}
-	z := (worldMapMaxLon - worldMapSplitLon) / win.spanLon()
+	z := gw.spanX() / win.spanX()
 	if z < 1.0 {
 		return 1.0
 	}
 	return z
 }
 
-func mapWindowApproxEqual(a, b mapGeoWindow) bool {
-	return math.Abs(float64(a.minLon-b.minLon)) < 1.5 &&
-		math.Abs(float64(a.maxLon-b.maxLon)) < 1.5 &&
-		math.Abs(float64(a.minLat-b.minLat)) < 1.5 &&
-		math.Abs(float64(a.maxLat-b.maxLat)) < 1.5
+func mapWindowApproxEqual(p mapProjection, a, b mapGeoWindow) bool {
+	gw := globalMapWindowFor(p)
+	tolX := float64(gw.spanX() * (1.5 / 360.0))
+	tolY := float64(gw.spanY() * (1.5 / 133.0))
+	return math.Abs(float64(a.minX-b.minX)) < tolX &&
+		math.Abs(float64(a.maxX-b.maxX)) < tolX &&
+		math.Abs(float64(a.minY-b.minY)) < tolY &&
+		math.Abs(float64(a.maxY-b.maxY)) < tolY
 }
 
 // mapCachedBasemapDestRect computes the affine screen-space destination rect that aligns a previously
 // rasterized basemap bitmap (rendered for cachedWin in cachedVP) with the current (curWin, curVP) on GPU.
 func mapCachedBasemapDestRect(bounds, cachedVP ui.Rect, cachedWin mapGeoWindow, curVP ui.Rect, curWin mapGeoWindow) ui.Rect {
-	if cachedVP.W <= 1 || cachedVP.H <= 1 || curWin.spanLon() <= 0 || curWin.spanLat() <= 0 {
+	if cachedVP.W <= 1 || cachedVP.H <= 1 || curWin.spanX() <= 0 || curWin.spanY() <= 0 {
 		return bounds
 	}
-	aX := (cachedWin.spanLon() / curWin.spanLon()) * (curVP.W / cachedVP.W)
-	bX := curVP.X - aX*cachedVP.X + ((cachedWin.minLon-curWin.minLon)/curWin.spanLon())*curVP.W
+	aX := (cachedWin.spanX() / curWin.spanX()) * (curVP.W / cachedVP.W)
+	bX := curVP.X - aX*cachedVP.X + ((cachedWin.minX-curWin.minX)/curWin.spanX())*curVP.W
 
-	aY := (cachedWin.spanLat() / curWin.spanLat()) * (curVP.H / cachedVP.H)
-	bY := curVP.Y - aY*cachedVP.Y + ((curWin.maxLat-cachedWin.maxLat)/curWin.spanLat())*curVP.H
+	aY := (cachedWin.spanY() / curWin.spanY()) * (curVP.H / cachedVP.H)
+	bY := curVP.Y - aY*cachedVP.Y + ((curWin.maxY-cachedWin.maxY)/curWin.spanY())*curVP.H
 
 	return ui.Rect{
 		X: aX*bounds.X + bX,

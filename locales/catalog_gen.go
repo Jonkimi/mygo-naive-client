@@ -10390,6 +10390,54 @@ func (msgs Messages) DashboardMapFocusSelected() string {
 	return Catalog.Format(msgs.locale, "dashboardMapFocusSelected", nil)
 }
 
+// DashboardMapProjectionEqualEarth says "Equal Earth"
+// in the language the app shows.
+func DashboardMapProjectionEqualEarth() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapProjectionEqualEarth() })
+}
+
+// DashboardMapProjectionEqualEarth says "Equal Earth"
+// in the language of msgs.
+func (msgs Messages) DashboardMapProjectionEqualEarth() string {
+	return Catalog.Format(msgs.locale, "dashboardMapProjectionEqualEarth", nil)
+}
+
+// DashboardMapProjectionNaturalEarth says "Natural Earth"
+// in the language the app shows.
+func DashboardMapProjectionNaturalEarth() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapProjectionNaturalEarth() })
+}
+
+// DashboardMapProjectionNaturalEarth says "Natural Earth"
+// in the language of msgs.
+func (msgs Messages) DashboardMapProjectionNaturalEarth() string {
+	return Catalog.Format(msgs.locale, "dashboardMapProjectionNaturalEarth", nil)
+}
+
+// DashboardMapProjectionFlat says "Flat"
+// in the language the app shows.
+func DashboardMapProjectionFlat() string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapProjectionFlat() })
+}
+
+// DashboardMapProjectionFlat says "Flat"
+// in the language of msgs.
+func (msgs Messages) DashboardMapProjectionFlat() string {
+	return Catalog.Format(msgs.locale, "dashboardMapProjectionFlat", nil)
+}
+
+// DashboardMapProjectionTooltip says "Map projection: {name} (click to switch)"
+// in the language the app shows.
+func DashboardMapProjectionTooltip(name string) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardMapProjectionTooltip(name) })
+}
+
+// DashboardMapProjectionTooltip says "Map projection: {name} (click to switch)"
+// in the language of msgs.
+func (msgs Messages) DashboardMapProjectionTooltip(name string) string {
+	return Catalog.Format(msgs.locale, "dashboardMapProjectionTooltip", map[string]any{"name": name})
+}
+
 // DashboardMapExpandedTitle says "Global Real-Time Traffic Trajectory"
 // in the language the app shows.
 func DashboardMapExpandedTitle() string {
