@@ -3862,37 +3862,37 @@ func (msgs Messages) DownloadChannelTitle() string {
 	return Catalog.Format(msgs.locale, "downloadChannelTitle", nil)
 }
 
-// DownloadChannelDesc says "Shared network and mirror settings for downloading NaiveProxy core and Loyalsoldier routing databases."
+// DownloadChannelDesc says "Shared network and mirror settings for client, core, and routing database updates."
 // in the language the app shows.
 func DownloadChannelDesc() string {
 	return i18n.Say(func(l string) string { return In(l).DownloadChannelDesc() })
 }
 
-// DownloadChannelDesc says "Shared network and mirror settings for downloading NaiveProxy core and Loyalsoldier routing databases."
+// DownloadChannelDesc says "Shared network and mirror settings for client, core, and routing database updates."
 // in the language of msgs.
 func (msgs Messages) DownloadChannelDesc() string {
 	return Catalog.Format(msgs.locale, "downloadChannelDesc", nil)
 }
 
-// CoreUseRunningProxy says "Route update checks and downloads through running proxy (for core & ruleset)"
+// CoreUseRunningProxy says "Route update checks and downloads through running proxy (with automatic multi-path fallback)"
 // in the language the app shows.
 func CoreUseRunningProxy() string {
 	return i18n.Say(func(l string) string { return In(l).CoreUseRunningProxy() })
 }
 
-// CoreUseRunningProxy says "Route update checks and downloads through running proxy (for core & ruleset)"
+// CoreUseRunningProxy says "Route update checks and downloads through running proxy (with automatic multi-path fallback)"
 // in the language of msgs.
 func (msgs Messages) CoreUseRunningProxy() string {
 	return Catalog.Format(msgs.locale, "coreUseRunningProxy", nil)
 }
 
-// GitHubMirrorLabel says "GitHub Mirror Prefix (for core & ruleset)"
+// GitHubMirrorLabel says "GitHub Mirror Prefix (fallback acceleration)"
 // in the language the app shows.
 func GitHubMirrorLabel() string {
 	return i18n.Say(func(l string) string { return In(l).GitHubMirrorLabel() })
 }
 
-// GitHubMirrorLabel says "GitHub Mirror Prefix (for core & ruleset)"
+// GitHubMirrorLabel says "GitHub Mirror Prefix (fallback acceleration)"
 // in the language of msgs.
 func (msgs Messages) GitHubMirrorLabel() string {
 	return Catalog.Format(msgs.locale, "gitHubMirrorLabel", nil)
@@ -3910,13 +3910,13 @@ func (msgs Messages) GitHubMirrorHint() string {
 	return Catalog.Format(msgs.locale, "gitHubMirrorHint", nil)
 }
 
-// UpdateProxyLabel says "Dedicated Download Proxy URI (for core & ruleset, optional)"
+// UpdateProxyLabel says "Dedicated Update Proxy URI (optional)"
 // in the language the app shows.
 func UpdateProxyLabel() string {
 	return i18n.Say(func(l string) string { return In(l).UpdateProxyLabel() })
 }
 
-// UpdateProxyLabel says "Dedicated Download Proxy URI (for core & ruleset, optional)"
+// UpdateProxyLabel says "Dedicated Update Proxy URI (optional)"
 // in the language of msgs.
 func (msgs Messages) UpdateProxyLabel() string {
 	return Catalog.Format(msgs.locale, "updateProxyLabel", nil)

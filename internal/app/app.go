@@ -105,6 +105,18 @@ type app struct {
 	xrayReleaseAPI    string
 	geodataReleaseAPI string
 
+	updateNetCfgMu sync.RWMutex
+	updateNetCfg   updateNetConfig
+
+	updateRetryMu            sync.Mutex
+	updateRetryTimer         *time.Timer
+	pendingNaiveCheckRetry   bool
+	pendingXrayCheckRetry    bool
+	pendingGeodataCheckRetry bool
+	naiveCheckRetried        bool
+	xrayCheckRetried         bool
+	geodataCheckRetried      bool
+
 	localVersion   string
 	latestRelease  *updater.Release
 	hasUpdate      bool
@@ -316,6 +328,7 @@ func Run() error {
 		if a.batchCancel != nil {
 			a.batchCancel()
 		}
+		a.cancelPendingUpdateRetry()
 		a.cancelAllCooldownWakeups()
 		a.tailnetSyncMu.Lock()
 		if a.tailnetSyncTimer != nil {
@@ -469,6 +482,7 @@ func newApp(dataDir string) *app {
 		quitCh:         make(chan struct{}),
 	}
 	a.tun = newOSTunBackend(a.collectNodeServerIPs)
+	a.refreshUpdateNetConfig()
 	a.gatewayLogs = runner.NewLogBuffer(1000, func() {
 		a.dispatchUI(func() {
 			bumpRev(a.sig.logStreamRev)
@@ -613,6 +627,7 @@ func (a *app) initSubsystems() {
 			a.maybeProbeServiceUDP(id, true)
 		}
 		a.maybeProbeServiceGeo(id, true)
+		a.schedulePendingUpdateRetry()
 	}
 	a.mgr.OnAutoProbeSuccess = func(id string, rtt time.Duration) {
 		if a.tracker != nil {
@@ -623,6 +638,7 @@ func (a *app) initSubsystems() {
 			a.maybeProbeServiceUDP(id, false)
 		}
 		a.maybeProbeServiceGeo(id, false)
+		a.schedulePendingUpdateRetry()
 	}
 	a.mgr.OnProbeFailure = func(id string, err error) {
 		if a.tracker != nil {
@@ -662,6 +678,7 @@ func (a *app) initSubsystems() {
 				}
 				if a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 					a.maybeProbeServiceGeo(svc.ID, false)
+					a.schedulePendingUpdateRetry()
 				}
 			}()
 			return

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,8 +37,11 @@ type fakeDesktopShell struct {
 	clipboard         string
 	openAtLogin       bool
 	openedURLs        []string
-	localeSetter      func(string)
-	quitCalls         int
+	localeSetter           func(string)
+	quitCalls              int
+	clientUpdaterClient    *http.Client
+	systemProxyFn          func(*http.Request) (*url.URL, error)
+	clientUpdateCheckCount int
 }
 
 func newFakeDesktopShell() *fakeDesktopShell {
@@ -129,7 +134,23 @@ func (f *fakeDesktopShell) InitClientUpdater(func()) (*clientUpdaterOps, func())
 	return nil, nil
 }
 
-func (f *fakeDesktopShell) CheckClientUpdates() {}
+func (f *fakeDesktopShell) SetClientUpdaterHTTPClient(client *http.Client) {
+	f.mu.Lock()
+	f.clientUpdaterClient = client
+	f.mu.Unlock()
+}
+
+func (f *fakeDesktopShell) SystemProxyFunc() func(*http.Request) (*url.URL, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.systemProxyFn
+}
+
+func (f *fakeDesktopShell) CheckClientUpdates() {
+	f.mu.Lock()
+	f.clientUpdateCheckCount++
+	f.mu.Unlock()
+}
 
 func (f *fakeDesktopShell) FreeOSMemory() {}
 

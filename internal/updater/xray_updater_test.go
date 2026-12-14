@@ -2,9 +2,14 @@ package updater
 
 import (
 	"archive/zip"
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -110,6 +115,54 @@ func TestExtractXrayZip(t *testing.T) {
 	}
 	if string(extracted) != string(content) {
 		t.Errorf("extracted content mismatch: got %q, want %q", string(extracted), string(content))
+	}
+}
+
+// Verifies SeamlessUpdateXrayForPlatform rejects a downloaded archive when its companion .dgst SHA256 mismatches.
+func TestSeamlessUpdateXray_RejectsDGSTMismatch(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	targetBin := filepath.Join(dir, XrayBinaryFilename(runtime.GOOS))
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create(filepath.Base(targetBin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("xray-binary")); err != nil {
+		t.Fatal(err)
+	}
+	_ = zw.Close()
+	zipBytes := buf.Bytes()
+
+	suffix, err := ExpectedXrayAssetSuffix(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skipf("unsupported test platform: %v", err)
+	}
+	assetName := "Xray-" + suffix
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".dgst") {
+			_, _ = w.Write([]byte("SHA256= 0000000000000000000000000000000000000000000000000000000000000000\n"))
+			return
+		}
+		_, _ = w.Write(zipBytes)
+	}))
+	defer srv.Close()
+
+	rel := &Release{
+		TagName: "v25.1.30",
+		Assets: []Asset{
+			{Name: assetName, BrowserDownloadURL: srv.URL + "/" + assetName},
+			{Name: assetName + ".dgst", BrowserDownloadURL: srv.URL + "/" + assetName + ".dgst"},
+		},
+	}
+
+	err = SeamlessUpdateXrayForPlatform(context.Background(), rel, runtime.GOOS, runtime.GOARCH, targetBin, nil, HTTPClientOptions{}, "", nil)
+	if err == nil || !strings.Contains(err.Error(), "SHA256") {
+		t.Fatalf("expected SHA256 mismatch error, got %v", err)
 	}
 }
 

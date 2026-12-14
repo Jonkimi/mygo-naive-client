@@ -623,6 +623,7 @@ func (a *app) loadState() {
 	a.gatewayMu.Lock()
 	a.state = st
 	a.gatewayMu.Unlock()
+	a.refreshUpdateNetConfig()
 	if a.cloudflareUI != nil {
 		a.cloudflareUI.warpCleanEndpointInput.Set(formatWarpCleanEndpoint(st.Cloudflare))
 	}
@@ -737,6 +738,9 @@ func (a *app) saveState() {
 	a.syncBuiltinWarpService()
 	a.syncRouter()
 	a.syncRoutingSignals()
+	if a.refreshUpdateNetConfig() {
+		a.schedulePendingUpdateRetry()
+	}
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.UpdateConfigAsync(a.state.tailnetConfig())
 	}

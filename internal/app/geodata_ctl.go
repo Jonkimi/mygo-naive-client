@@ -228,7 +228,28 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		rel, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
+		var (
+			rel         *updater.Release
+			needsByHash bool
+			usedHash    bool
+			err         error
+		)
+		if apiURL != "" && apiURL != updater.LatestGeodataReleaseAPI {
+			rel, err = updater.CheckLatestFromURL(ctx, apiURL, opts)
+		} else {
+			rel, err = updater.CheckLatestGeodata(ctx, opts)
+			if err != nil && strings.TrimSpace(opts.GitHubMirror) != "" {
+				if changed, hErr := geodata.CheckUpdatesByChecksums(ctx, geodata.UpdateOptions{
+					DestDir:      a.geodataDir(),
+					GitHubMirror: opts.GitHubMirror,
+					HTTPOptions:  &opts,
+				}); hErr == nil {
+					needsByHash = changed
+					usedHash = true
+					err = nil
+				}
+			}
+		}
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingGeodataUpdate = false
@@ -236,6 +257,21 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 			if err != nil {
 				if manual {
 					a.toast("检查规则库更新失败: " + err.Error())
+				} else {
+					a.markUpdateCheckPendingRetry("geodata")
+				}
+				return
+			}
+			a.clearUpdateCheckPendingRetry("geodata")
+			if usedHash {
+				a.latestGeodataRelease = nil
+				a.hasGeodataUpdate = needsByHash || !a.geoDataReady
+				if a.hasGeodataUpdate {
+					if manual {
+						a.toast("发现规则库新版本")
+					}
+				} else if manual {
+					a.toast("规则库当前已是最新版本")
 				}
 				return
 			}
@@ -277,6 +313,7 @@ func (a *app) triggerUpdateGeoData() {
 			GitHubMirror: a.state.GitHubMirror,
 			ProxyURL:     httpOpts.ProxyURL,
 			ProxyEP:      httpOpts.LocalEndpoint,
+			HTTPOptions:  &httpOpts,
 			Tag:          targetTag,
 		}
 		ver, err := geodata.Update(context.Background(), opts, nil)

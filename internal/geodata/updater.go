@@ -31,6 +31,7 @@ type UpdateOptions struct {
 	GitHubMirror  string
 	ProxyURL      string
 	ProxyEP       *config.ListenEndpoint
+	HTTPOptions   *updater.HTTPClientOptions
 	Tag           string
 }
 
@@ -44,17 +45,85 @@ func applyMirror(rawURL, mirror string) string {
 }
 
 func extractReleaseTag(rawURL string) string {
-	const marker = "/releases/download/"
-	idx := strings.Index(rawURL, marker)
-	if idx == -1 {
-		return ""
+	return updater.ExtractReleaseTagFromURL(rawURL)
+}
+
+func buildGeodataHTTPClient(opts UpdateOptions, timeout time.Duration) *http.Client {
+	var httpOpts updater.HTTPClientOptions
+	if opts.HTTPOptions != nil {
+		httpOpts = *opts.HTTPOptions
 	}
-	rem := rawURL[idx+len(marker):]
-	slash := strings.IndexByte(rem, '/')
-	if slash == -1 {
-		return rem
+	if httpOpts.ProxyURL == "" {
+		httpOpts.ProxyURL = opts.ProxyURL
 	}
-	return rem[:slash]
+	if httpOpts.LocalEndpoint == nil {
+		httpOpts.LocalEndpoint = opts.ProxyEP
+	}
+	if httpOpts.GitHubMirror == "" {
+		httpOpts.GitHubMirror = opts.GitHubMirror
+	}
+	httpOpts.Timeout = timeout
+	return updater.NewHTTPClient(httpOpts)
+}
+
+func resolveGeodataURL(override, def string, opts UpdateOptions) string {
+	if override != "" {
+		return override
+	}
+	explicitProxy := strings.TrimSpace(opts.ProxyURL) != "" || (opts.HTTPOptions != nil && strings.TrimSpace(opts.HTTPOptions.ProxyURL) != "")
+	if explicitProxy && strings.TrimSpace(opts.GitHubMirror) != "" {
+		return applyMirror(def, opts.GitHubMirror)
+	}
+	return def
+}
+
+// CheckUpdatesByChecksums checks whether local geoip.dat or geosite.dat differs from
+// the remote .sha256sum files (e.g. via GitHubMirror when tag endpoints are unavailable).
+func CheckUpdatesByChecksums(ctx context.Context, opts UpdateOptions) (bool, error) {
+	if opts.DestDir == "" {
+		return false, errors.New("destDir is required")
+	}
+	client := buildGeodataHTTPClient(opts, 20*time.Second)
+
+	checkOne := func(sumURL, localFile string) (bool, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, sumURL, nil)
+		if err != nil {
+			return false, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return false, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return false, fmt.Errorf("checksum HTTP %d", resp.StatusCode)
+		}
+		sumBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if err != nil {
+			return false, err
+		}
+		fields := strings.Fields(string(sumBytes))
+		if len(fields) == 0 {
+			return false, errors.New("empty checksum response")
+		}
+		expectedHash := strings.ToLower(strings.TrimSpace(fields[0]))
+		localHash, err := updater.FileSHA256(localFile)
+		if err != nil {
+			return true, nil
+		}
+		return !strings.EqualFold(localHash, expectedHash), nil
+	}
+
+	ipSumURL := resolveGeodataURL(opts.GeoIPSumURL, DefaultGeoIPURL+".sha256sum", opts)
+	ipChanged, err := checkOne(ipSumURL, filepath.Join(opts.DestDir, "geoip.dat"))
+	if err != nil {
+		return false, err
+	}
+	if ipChanged {
+		return true, nil
+	}
+	siteSumURL := resolveGeodataURL(opts.GeoSiteSumURL, DefaultGeoSiteURL+".sha256sum", opts)
+	return checkOne(siteSumURL, filepath.Join(opts.DestDir, "geosite.dat"))
 }
 
 // DetectLocalVersion reads the locally recorded release version from DestDir/version.txt if present.
@@ -73,30 +142,14 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(stage strin
 		return "", err
 	}
 
-	ipURL := opts.GeoIPURL
-	if ipURL == "" {
-		ipURL = applyMirror(DefaultGeoIPURL, opts.GitHubMirror)
-	}
-	ipSumURL := opts.GeoIPSumURL
-	if ipSumURL == "" {
-		ipSumURL = applyMirror(DefaultGeoIPURL+".sha256sum", opts.GitHubMirror)
-	}
+	ipURL := resolveGeodataURL(opts.GeoIPURL, DefaultGeoIPURL, opts)
+	ipSumURL := resolveGeodataURL(opts.GeoIPSumURL, DefaultGeoIPURL+".sha256sum", opts)
 
-	siteURL := opts.GeoSiteURL
-	if siteURL == "" {
-		siteURL = applyMirror(DefaultGeoSiteURL, opts.GitHubMirror)
-	}
-	siteSumURL := opts.GeoSiteSumURL
-	if siteSumURL == "" {
-		siteSumURL = applyMirror(DefaultGeoSiteURL+".sha256sum", opts.GitHubMirror)
-	}
+	siteURL := resolveGeodataURL(opts.GeoSiteURL, DefaultGeoSiteURL, opts)
+	siteSumURL := resolveGeodataURL(opts.GeoSiteSumURL, DefaultGeoSiteURL+".sha256sum", opts)
 
 	// Build HTTP client
-	client := updater.NewHTTPClient(updater.HTTPClientOptions{
-		ProxyURL:      opts.ProxyURL,
-		LocalEndpoint: opts.ProxyEP,
-		Timeout:       60 * time.Second,
-	})
+	client := buildGeodataHTTPClient(opts, 60*time.Second)
 
 	// 1. Download & verify geoip.dat
 	ipDest := filepath.Join(opts.DestDir, "geoip.dat")

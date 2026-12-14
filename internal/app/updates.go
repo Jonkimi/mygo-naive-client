@@ -1,23 +1,26 @@
 package app
 
 import (
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
+	mygoupdater "github.com/egoist/mygo/plugins/updater"
+
+	"naive-client/internal/updater"
 )
 
 // Client updater function pointers, swappable for testing.
 var (
-	checkForClientUpdates    = updater.CheckForUpdates
-	clientUpdateChecks       = updater.AutomaticChecks
-	setClientUpdateChecks    = updater.SetAutomaticChecks
-	clientUpdateDownloads    = updater.AutomaticDownloads
-	setClientUpdateDownloads = updater.SetAutomaticDownloads
-	lastClientUpdateCheck    = updater.LastCheck
-	clientUpdateAvailable    = updater.AvailableVersion
-	onClientUpdateChange     = updater.OnChange
+	checkForClientUpdates    = mygoupdater.CheckForUpdates
+	clientUpdateChecks       = mygoupdater.AutomaticChecks
+	setClientUpdateChecks    = mygoupdater.SetAutomaticChecks
+	clientUpdateDownloads    = mygoupdater.AutomaticDownloads
+	setClientUpdateDownloads = mygoupdater.SetAutomaticDownloads
+	lastClientUpdateCheck    = mygoupdater.LastCheck
+	clientUpdateAvailable    = mygoupdater.AvailableVersion
+	onClientUpdateChange     = mygoupdater.OnChange
 	clientAppVersion         = mygo.App.Version
 )
 
@@ -40,6 +43,11 @@ func (a *app) initClientUpdater() {
 	})
 	a.clientUpdater = ops
 	a.clientUpdaterUnsub = unsub
+	a.desktop().SetClientUpdaterHTTPClient(&http.Client{
+		Transport: updater.NewDynamicTransport(func() updater.HTTPClientOptions {
+			return a.buildUpdaterHTTPOptions(0)
+		}),
+	})
 }
 
 func (a *app) syncClientUpdaterState() {

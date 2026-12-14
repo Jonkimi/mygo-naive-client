@@ -177,3 +177,56 @@ func TestUpdateGeoData_VersionRecording(t *testing.T) {
 		t.Fatalf("DetectLocalVersion expected %q, got %q", expectedTag, localVer)
 	}
 }
+
+// Verifies CheckUpdatesByChecksums detects local vs remote .sha256sum differences without needing GitHub API.
+func TestCheckUpdatesByChecksums(t *testing.T) {
+	t.Parallel()
+	mockGeoIP := []byte("geoip-v1")
+	mockGeoSite := []byte("geosite-v1")
+	ipSum := sha256.Sum256(mockGeoIP)
+	siteSum := sha256.Sum256(mockGeoSite)
+
+	remoteIPHash := hex.EncodeToString(ipSum[:])
+	remoteSiteHash := hex.EncodeToString(siteSum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/geoip.dat.sha256sum":
+			_, _ = fmt.Fprintf(w, "%s  geoip.dat\n", remoteIPHash)
+		case "/geosite.dat.sha256sum":
+			_, _ = fmt.Fprintf(w, "%s  geosite.dat\n", remoteSiteHash)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	destDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(destDir, "geoip.dat"), mockGeoIP, 0o644)
+	_ = os.WriteFile(filepath.Join(destDir, "geosite.dat"), mockGeoSite, 0o644)
+
+	opts := UpdateOptions{
+		DestDir:       destDir,
+		GeoIPSumURL:   srv.URL + "/geoip.dat.sha256sum",
+		GeoSiteSumURL: srv.URL + "/geosite.dat.sha256sum",
+	}
+
+	changed, err := CheckUpdatesByChecksums(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("CheckUpdatesByChecksums failed: %v", err)
+	}
+	if changed {
+		t.Fatalf("expected changed=false when local hashes match remote checksums")
+	}
+
+	// Mutate remote geosite checksum to simulate new release.
+	newSiteSum := sha256.Sum256([]byte("geosite-v2"))
+	remoteSiteHash = hex.EncodeToString(newSiteSum[:])
+	changed, err = CheckUpdatesByChecksums(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("CheckUpdatesByChecksums after update failed: %v", err)
+	}
+	if !changed {
+		t.Fatalf("expected changed=true when remote geosite checksum differs")
+	}
+}

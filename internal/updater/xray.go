@@ -4,10 +4,12 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +24,9 @@ import (
 
 // LatestXrayReleaseAPI is the GitHub API endpoint for XTLS/Xray-core releases.
 const LatestXrayReleaseAPI = "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
+
+// LatestXrayReleasePageURL is the GitHub Releases redirect endpoint for XTLS/Xray-core.
+const LatestXrayReleasePageURL = "https://github.com/XTLS/Xray-core/releases/latest"
 
 // XrayBinaryFilename returns the platform-specific executable name ("xray" or "xray.exe").
 func XrayBinaryFilename(goos string) string {
@@ -187,9 +192,97 @@ func ExtractXrayZip(zipPath, targetBinPath string) error {
 	return nil
 }
 
-// CheckLatestXray fetches the latest release metadata for XTLS/Xray-core.
+// BuildXrayReleaseForTag constructs a deterministic Xray-core Release descriptor for tag and platform.
+func BuildXrayReleaseForTag(tag, goos, goarch string) (*Release, error) {
+	suffix, err := ExpectedXrayAssetSuffix(goos, goarch)
+	if err != nil {
+		return nil, err
+	}
+	assetName := "Xray-" + suffix
+	base := "https://github.com/XTLS/Xray-core/releases/download/" + url.PathEscape(tag) + "/"
+	if tag == "" || strings.EqualFold(tag, "latest") {
+		base = "https://github.com/XTLS/Xray-core/releases/latest/download/"
+	}
+	return &Release{
+		TagName: tag,
+		Name:    tag,
+		Assets: []Asset{
+			{
+				Name:               assetName,
+				BrowserDownloadURL: base + url.PathEscape(assetName),
+			},
+			{
+				Name:               assetName + ".dgst",
+				BrowserDownloadURL: base + url.PathEscape(assetName+".dgst"),
+			},
+		},
+	}, nil
+}
+
+// CheckLatestXray fetches the latest release metadata for XTLS/Xray-core,
+// preferring the zero-quota github.com releases/latest redirect and falling back to the GitHub API.
 func CheckLatestXray(ctx context.Context, opts HTTPClientOptions) (*Release, error) {
-	return CheckLatestFromURL(ctx, LatestXrayReleaseAPI, opts)
+	rel, _, err := CheckLatestXrayWithLocal(ctx, "", opts)
+	return rel, err
+}
+
+// CheckLatestXrayWithLocal checks for the latest Xray-core release using github.com redirect,
+// GitHub API fallback, and finally .dgst SHA256 comparison when GitHubMirror is configured.
+// When upToDate is true, localSHA256 already matches the remote .dgst checksum.
+func CheckLatestXrayWithLocal(ctx context.Context, localSHA256 string, opts HTTPClientOptions) (*Release, bool, error) {
+	if rel, err := CheckLatestReleaseByRedirect(ctx, LatestXrayReleasePageURL, opts); err == nil {
+		built, bErr := BuildXrayReleaseForTag(rel.TagName, runtime.GOOS, runtime.GOARCH)
+		if bErr == nil {
+			return built, false, nil
+		}
+		return rel, false, nil
+	}
+
+	rel, apiErr := CheckLatestFromURL(ctx, LatestXrayReleaseAPI, opts)
+	if apiErr == nil {
+		return rel, false, nil
+	}
+
+	if strings.TrimSpace(opts.GitHubMirror) != "" {
+		if suffix, sErr := ExpectedXrayAssetSuffix(runtime.GOOS, runtime.GOARCH); sErr == nil {
+			dgstURL := "https://github.com/XTLS/Xray-core/releases/latest/download/" + url.PathEscape("Xray-"+suffix+".dgst")
+			if remoteSHA, dErr := fetchXrayDGST(ctx, dgstURL, opts); dErr == nil && remoteSHA != "" {
+				if localSHA256 != "" && strings.EqualFold(strings.TrimSpace(localSHA256), remoteSHA) {
+					return nil, true, nil
+				}
+				latestRel, _ := BuildXrayReleaseForTag("latest", runtime.GOOS, runtime.GOARCH)
+				return latestRel, false, nil
+			}
+		}
+	}
+	return nil, false, apiErr
+}
+
+func fetchXrayDGST(ctx context.Context, dgstURL string, opts HTTPClientOptions) (string, error) {
+	opts.Timeout = 15 * time.Second
+	client := NewHTTPClient(opts)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dgstURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "naive-client-mygo/0.1")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	sum := ParseXrayDGST(string(body))
+	if len(sum) != 64 {
+		return "", errors.New("missing SHA256 in dgst")
+	}
+	return sum, nil
 }
 
 // SeamlessUpdateXray downloads the xray release asset for the current platform,
@@ -240,7 +333,12 @@ func SeamlessUpdateXrayForPlatform(
 		_ = os.Remove(tmpArchivePath)
 	}()
 
-	downloadURL := MirrorURL(asset.BrowserDownloadURL, mirrorPrefix)
+	downloadURL := asset.BrowserDownloadURL
+	if strings.TrimSpace(opts.ProxyURL) != "" && strings.TrimSpace(mirrorPrefix) != "" {
+		downloadURL = MirrorURL(downloadURL, mirrorPrefix)
+	} else if strings.TrimSpace(opts.GitHubMirror) == "" {
+		opts.GitHubMirror = strings.TrimSpace(mirrorPrefix)
+	}
 	onProgress(0.02, "正在连接下载服务器…")
 
 	opts.Timeout = 10 * time.Minute
@@ -252,10 +350,6 @@ func SeamlessUpdateXrayForPlatform(
 	req.Header.Set("User-Agent", "naive-client-mygo/0.1")
 
 	resp, err := client.Do(req)
-	if err != nil && opts.LocalEndpoint != nil && opts.ProxyURL == "" {
-		direct := &http.Client{Timeout: 10 * time.Minute}
-		resp, err = direct.Do(req)
-	}
 	if err != nil {
 		return fmt.Errorf("下载失败: %w", err)
 	}
@@ -263,6 +357,11 @@ func SeamlessUpdateXrayForPlatform(
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("下载服务器返回 HTTP %d", resp.StatusCode)
+	}
+	if (rel.TagName == "" || strings.EqualFold(rel.TagName, "latest")) && resp.Request != nil && resp.Request.URL != nil {
+		if realTag := ExtractReleaseTagFromURL(resp.Request.URL.String()); realTag != "" {
+			rel.TagName = realTag
+		}
 	}
 
 	totalSize := asset.Size
@@ -295,6 +394,28 @@ func SeamlessUpdateXrayForPlatform(
 	}
 	if err := tmpArchive.Close(); err != nil {
 		return err
+	}
+
+	dgstURL := ""
+	for _, a := range rel.Assets {
+		if a.Name == asset.Name+".dgst" && a.BrowserDownloadURL != "" {
+			dgstURL = a.BrowserDownloadURL
+			break
+		}
+	}
+	if dgstURL != "" {
+		if strings.TrimSpace(opts.ProxyURL) != "" && strings.TrimSpace(mirrorPrefix) != "" {
+			dgstURL = MirrorURL(dgstURL, mirrorPrefix)
+		}
+		dgstCtx, dgstCancel := context.WithTimeout(ctx, 10*time.Second)
+		expectedHex, dErr := fetchXrayDGST(dgstCtx, dgstURL, opts)
+		dgstCancel()
+		if dErr == nil && len(expectedHex) == 64 {
+			actualHex := hex.EncodeToString(hasher.Sum(nil))
+			if !strings.EqualFold(actualHex, expectedHex) {
+				return fmt.Errorf("SHA256 校验失败: 期望 %s，实际 %s", expectedHex[:12], actualHex[:12])
+			}
+		}
 	}
 
 	onProgress(0.84, "正在解压核心文件…")

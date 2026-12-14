@@ -28,6 +28,9 @@ import (
 // LatestReleaseAPI is the GitHub API endpoint for klzgrad/naiveproxy releases.
 const LatestReleaseAPI = "https://api.github.com/repos/klzgrad/naiveproxy/releases/latest"
 
+// LatestReleasePageURL is the GitHub Releases redirect endpoint for klzgrad/naiveproxy.
+const LatestReleasePageURL = "https://github.com/klzgrad/naiveproxy/releases/latest"
+
 // Asset represents a downloadable release asset on GitHub.
 type Asset struct {
 	Name               string `json:"name"`
@@ -224,43 +227,119 @@ func MirrorURL(downloadURL, mirrorPrefix string) string {
 	return downloadURL
 }
 
-// HTTPClientOptions configures how GitHub API and asset downloads connect.
-type HTTPClientOptions struct {
-	ProxyURL      string                 // explicit HTTP/SOCKS5 proxy URL in settings
-	LocalEndpoint *config.ListenEndpoint // optional running local naive service to tunnel through
-	Timeout       time.Duration
-}
-
-// NewHTTPClient builds an *http.Client honoring proxy settings or active local service.
+// NewHTTPClient builds an *http.Client honoring proxy settings, direct node dialers,
+// system proxy, GitHub mirror, and direct fallback.
 func NewHTTPClient(opts HTTPClientOptions) *http.Client {
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	if proxyRaw := strings.TrimSpace(opts.ProxyURL); proxyRaw != "" {
-		if ep, err := config.ParseListenURI(proxyRaw); err == nil {
-			if tr, err := runner.ProxyTransport(ep); err == nil {
-				return &http.Client{Transport: tr, Timeout: timeout}
-			}
-		}
-		if u, err := url.Parse(proxyRaw); err == nil && u.Scheme != "" {
-			return &http.Client{
-				Transport: &http.Transport{Proxy: http.ProxyURL(u)},
-				Timeout:   timeout,
-			}
-		}
+	return &http.Client{
+		Transport: NewTransport(opts),
+		Timeout:   timeout,
 	}
-	if opts.LocalEndpoint != nil {
-		if tr, err := runner.ProxyTransport(*opts.LocalEndpoint); err == nil {
-			return &http.Client{Transport: tr, Timeout: timeout}
-		}
-	}
-	return &http.Client{Timeout: timeout}
 }
 
-// CheckLatest fetches the latest release metadata from GitHub Releases API.
+// CheckLatest fetches the latest release metadata for klzgrad/naiveproxy,
+// preferring GitHub API (for SHA256 digest & asset metadata) and falling back
+// to the GitHub releases/latest redirect when API is unreachable or rate-limited.
 func CheckLatest(ctx context.Context, opts HTTPClientOptions) (*Release, error) {
-	return CheckLatestFromURL(ctx, LatestReleaseAPI, opts)
+	rel, err := CheckLatestFromURL(ctx, LatestReleaseAPI, opts)
+	if err == nil {
+		return rel, nil
+	}
+	fallbackRel, fbErr := checkLatestNaiveByRedirect(ctx, LatestReleasePageURL, opts)
+	if fbErr == nil {
+		return fallbackRel, nil
+	}
+	return nil, err
+}
+
+func checkLatestNaiveByRedirect(ctx context.Context, pageURL string, opts HTTPClientOptions) (*Release, error) {
+	rel, err := CheckLatestReleaseByRedirect(ctx, pageURL, opts)
+	if err != nil {
+		return nil, err
+	}
+	suffix, sErr := ExpectedAssetSuffix(runtime.GOOS, runtime.GOARCH)
+	if sErr != nil {
+		return rel, nil
+	}
+	assetName := "naiveproxy-" + rel.TagName + suffix
+	rel.Assets = []Asset{{
+		Name:               assetName,
+		BrowserDownloadURL: "https://github.com/klzgrad/naiveproxy/releases/download/" + url.PathEscape(rel.TagName) + "/" + url.PathEscape(assetName),
+	}}
+	return rel, nil
+}
+
+// CheckLatestReleaseByRedirect resolves the latest release tag by issuing a non-redirecting
+// HEAD (with GET fallback) request to a GitHub releases/latest URL and reading the Location header.
+func CheckLatestReleaseByRedirect(ctx context.Context, latestPageURL string, opts HTTPClientOptions) (*Release, error) {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 20 * time.Second
+	}
+	client := NewHTTPClient(opts)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	tryMethod := func(method string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, method, latestPageURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "naive-client-mygo/0.1")
+		return client.Do(req)
+	}
+
+	resp, err := tryMethod(http.MethodHead)
+	if err == nil && resp.StatusCode == http.StatusMethodNotAllowed {
+		_ = resp.Body.Close()
+		resp, err = tryMethod(http.MethodGet)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("检查更新请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if loc := strings.TrimSpace(resp.Header.Get("Location")); loc != "" {
+		if tag := ExtractReleaseTagFromURL(loc); tag != "" {
+			return &Release{TagName: tag, Name: tag}, nil
+		}
+	}
+	if resp.Request != nil && resp.Request.URL != nil {
+		if tag := ExtractReleaseTagFromURL(resp.Request.URL.String()); tag != "" {
+			return &Release{TagName: tag, Name: tag}, nil
+		}
+	}
+	return nil, fmt.Errorf("未从重定向获取到有效 Release Tag (HTTP %d)", resp.StatusCode)
+}
+
+// ExtractReleaseTagFromURL extracts the release tag from GitHub release URLs such as
+// ".../releases/tag/<tag>" or ".../releases/download/<tag>/...".
+func ExtractReleaseTagFromURL(rawURL string) string {
+	for _, marker := range []string{"/releases/tag/", "/releases/download/"} {
+		idx := strings.Index(rawURL, marker)
+		if idx == -1 {
+			continue
+		}
+		rem := rawURL[idx+len(marker):]
+		if q := strings.IndexAny(rem, "?#"); q != -1 {
+			rem = rem[:q]
+		}
+		if slash := strings.IndexByte(rem, '/'); slash != -1 {
+			rem = rem[:slash]
+		}
+		rem = strings.TrimSpace(rem)
+		if rem == "" || strings.EqualFold(rem, "latest") {
+			continue
+		}
+		if unescaped, err := url.PathUnescape(rem); err == nil && unescaped != "" {
+			return unescaped
+		}
+		return rem
+	}
+	return ""
 }
 
 // CheckLatestFromURL fetches the latest release metadata from the specified GitHub Releases API URL.
@@ -274,11 +353,6 @@ func CheckLatestFromURL(ctx context.Context, apiURL string, opts HTTPClientOptio
 	req.Header.Set("User-Agent", "naive-client-mygo/0.1")
 
 	resp, err := client.Do(req)
-	if err != nil && opts.LocalEndpoint != nil && opts.ProxyURL == "" {
-		// Fall back to direct connection if the local tunnel failed.
-		direct := &http.Client{Timeout: 15 * time.Second}
-		resp, err = direct.Do(req)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("检查更新请求失败: %w", err)
 	}
@@ -351,7 +425,12 @@ func SeamlessUpdateForPlatform(
 		_ = os.Remove(tmpArchivePath)
 	}()
 
-	downloadURL := MirrorURL(asset.BrowserDownloadURL, mirrorPrefix)
+	downloadURL := asset.BrowserDownloadURL
+	if strings.TrimSpace(opts.ProxyURL) != "" && strings.TrimSpace(mirrorPrefix) != "" {
+		downloadURL = MirrorURL(downloadURL, mirrorPrefix)
+	} else if strings.TrimSpace(opts.GitHubMirror) == "" {
+		opts.GitHubMirror = strings.TrimSpace(mirrorPrefix)
+	}
 	onProgress(0.02, "正在连接下载服务器…")
 
 	opts.Timeout = 10 * time.Minute
@@ -363,11 +442,6 @@ func SeamlessUpdateForPlatform(
 	req.Header.Set("User-Agent", "naive-client-mygo/0.1")
 
 	resp, err := client.Do(req)
-	if err != nil && opts.LocalEndpoint != nil && opts.ProxyURL == "" {
-		// Fallback to direct download if local proxy failed
-		direct := &http.Client{Timeout: 10 * time.Minute}
-		resp, err = direct.Do(req)
-	}
 	if err != nil {
 		return fmt.Errorf("下载失败: %w", err)
 	}

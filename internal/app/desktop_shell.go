@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
@@ -9,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/netproxy"
 	"github.com/egoist/mygo/plugins/updater"
 )
 
@@ -34,6 +37,8 @@ type desktopShell interface {
 	SetActivationPolicy(policy mygo.ActivationPolicy)
 	NewTray(opts mygo.TrayOptions) (*mygo.Tray, error)
 	InitClientUpdater(onChange func()) (*clientUpdaterOps, func())
+	SetClientUpdaterHTTPClient(client *http.Client)
+	SystemProxyFunc() func(*http.Request) (*url.URL, error)
 	CheckClientUpdates()
 	FreeOSMemory()
 }
@@ -135,6 +140,14 @@ func (nativeDesktopShell) InitClientUpdater(onChange func()) (*clientUpdaterOps,
 	}
 	unsub := onClientUpdateChange(onChange)
 	return ops, unsub
+}
+
+func (nativeDesktopShell) SetClientUpdaterHTTPClient(client *http.Client) {
+	mygo.Updater.SetHTTPClient(client)
+}
+
+func (nativeDesktopShell) SystemProxyFunc() func(*http.Request) (*url.URL, error) {
+	return netproxy.Proxy
 }
 
 func (nativeDesktopShell) CheckClientUpdates() {

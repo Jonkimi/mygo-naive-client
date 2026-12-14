@@ -771,6 +771,7 @@ func (a *app) startGatewayLocked() error {
 		a.runSysproxyOp(func() { _ = sp.MarkDirtyTun(iface) })
 	}
 	a.releaseUnusedMemory()
+	a.schedulePendingUpdateRetry()
 	a.dispatchUI(func() {
 		if a.sig.trafficMode != nil {
 			a.sig.trafficMode.Set(a.getTrafficMode())

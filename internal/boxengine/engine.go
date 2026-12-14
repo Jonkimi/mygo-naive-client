@@ -1018,10 +1018,9 @@ func (e *Engine) resetWarpRemoteDoHTransport(warpOutboundTag string) {
 
 // DialNode dials a destination address through the specified node outbound.
 func (e *Engine) DialNode(ctx context.Context, nodeID string, network, addr string) (net.Conn, error) {
-	cleanID := strings.TrimPrefix(nodeID, "node-")
-	ob, ok := e.GetOutbound(cleanID)
+	ob, ok := e.GetOutbound(nodeID)
 	if !ok {
-		return nil, fmt.Errorf("outbound not found for node %s", cleanID)
+		return nil, fmt.Errorf("outbound not found for node %s", nodeID)
 	}
 	dest := M.ParseSocksaddr(addr)
 	if !dest.IsValid() {
@@ -1030,10 +1029,10 @@ func (e *Engine) DialNode(ctx context.Context, nodeID string, network, addr stri
 	if e.blocker != nil && dest.IsDomain() && e.blocker.ShouldBlock(dest.Fqdn) {
 		return nil, syscall.EPERM
 	}
-	isWarp := e.isWarpNode(cleanID)
+	isWarp := e.isWarpNode(nodeID)
 	var err error
 	if isWarp {
-		dest, err = e.ResolveWarpDomain(ctx, cleanID, ob, dest)
+		dest, err = e.ResolveWarpDomain(ctx, nodeID, ob, dest)
 	}
 	var conn net.Conn
 	if err == nil {
@@ -1050,7 +1049,7 @@ func (e *Engine) DialNode(ctx context.Context, nodeID string, network, addr stri
 				strings.Contains(errLower, "detour outbound") ||
 				strings.Contains(errLower, "masque") ||
 				strings.Contains(errLower, "wireguard")) {
-			ep := e.getWarpEndpoint(cleanID)
+			ep := e.getWarpEndpoint(nodeID)
 			return nil, fmt.Errorf("warp server (%s) connection failed: %w", ep, err)
 		}
 	}
@@ -1060,10 +1059,9 @@ func (e *Engine) DialNode(ctx context.Context, nodeID string, network, addr stri
 // ListenNodePacket opens a direct UDP PacketConn through the specified node outbound,
 // bypassing pool routing and TUN DNS hijacking for active UDP capability probing.
 func (e *Engine) ListenNodePacket(ctx context.Context, nodeID string, addr string) (net.PacketConn, error) {
-	cleanID := strings.TrimPrefix(nodeID, "node-")
-	ob, ok := e.GetOutbound(cleanID)
+	ob, ok := e.GetOutbound(nodeID)
 	if !ok {
-		return nil, fmt.Errorf("outbound not found for node %s", cleanID)
+		return nil, fmt.Errorf("outbound not found for node %s", nodeID)
 	}
 	if !outboundSupportsUDP(ob) {
 		return nil, errors.New("network udp is not supported")
@@ -1072,10 +1070,10 @@ func (e *Engine) ListenNodePacket(ctx context.Context, nodeID string, addr strin
 	if !dest.IsValid() {
 		return nil, fmt.Errorf("invalid destination addr %q", addr)
 	}
-	isWarp := e.isWarpNode(cleanID)
+	isWarp := e.isWarpNode(nodeID)
 	var err error
 	if isWarp {
-		dest, err = e.ResolveWarpDomain(ctx, cleanID, ob, dest)
+		dest, err = e.ResolveWarpDomain(ctx, nodeID, ob, dest)
 		if err != nil {
 			return nil, err
 		}

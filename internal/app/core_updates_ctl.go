@@ -3,12 +3,148 @@ package app
 import (
 	"context"
 	"fmt"
+	"net"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"naive-client/internal/boxengine"
 	"naive-client/internal/config"
+	"naive-client/internal/runner"
+	"naive-client/internal/telemetry"
 	"naive-client/internal/updater"
 )
+
+type updateNetConfig struct {
+	ProxyURL          string
+	UseRunningService bool
+	GitHubMirror      string
+}
+
+func (a *app) refreshUpdateNetConfig() bool {
+	next := updateNetConfig{
+		ProxyURL:          strings.TrimSpace(a.state.UpdateProxy),
+		UseRunningService: a.state.UseRunningServiceForUpd,
+		GitHubMirror:      strings.TrimSpace(a.state.GitHubMirror),
+	}
+	a.updateNetCfgMu.Lock()
+	changed := a.updateNetCfg != next
+	a.updateNetCfg = next
+	a.updateNetCfgMu.Unlock()
+	if changed {
+		a.updateRetryMu.Lock()
+		a.naiveCheckRetried = false
+		a.xrayCheckRetried = false
+		a.geodataCheckRetried = false
+		a.updateRetryMu.Unlock()
+	}
+	return changed
+}
+
+func (a *app) snapshotUpdateNetConfig() updateNetConfig {
+	a.updateNetCfgMu.RLock()
+	cfg := a.updateNetCfg
+	a.updateNetCfgMu.RUnlock()
+	return cfg
+}
+
+func (a *app) markUpdateCheckPendingRetry(kind string) {
+	a.updateRetryMu.Lock()
+	switch kind {
+	case "naive":
+		if !a.naiveCheckRetried {
+			a.pendingNaiveCheckRetry = true
+		}
+	case "xray":
+		if !a.xrayCheckRetried {
+			a.pendingXrayCheckRetry = true
+		}
+	case "geodata":
+		if !a.geodataCheckRetried {
+			a.pendingGeodataCheckRetry = true
+		}
+	}
+	a.updateRetryMu.Unlock()
+}
+
+func (a *app) clearUpdateCheckPendingRetry(kind string) {
+	a.updateRetryMu.Lock()
+	switch kind {
+	case "naive":
+		a.pendingNaiveCheckRetry = false
+	case "xray":
+		a.pendingXrayCheckRetry = false
+	case "geodata":
+		a.pendingGeodataCheckRetry = false
+	}
+	a.updateRetryMu.Unlock()
+}
+
+func (a *app) cancelPendingUpdateRetry() {
+	a.updateRetryMu.Lock()
+	if a.updateRetryTimer != nil {
+		a.updateRetryTimer.Stop()
+		a.updateRetryTimer = nil
+	}
+	a.updateRetryMu.Unlock()
+}
+
+func (a *app) schedulePendingUpdateRetry() {
+	if !a.desktop().BackgroundEnabled() || a.quitting {
+		return
+	}
+	a.updateRetryMu.Lock()
+	defer a.updateRetryMu.Unlock()
+	if !a.pendingNaiveCheckRetry && !a.pendingXrayCheckRetry && !a.pendingGeodataCheckRetry {
+		return
+	}
+	if a.updateRetryTimer != nil {
+		return
+	}
+	a.updateRetryTimer = time.AfterFunc(1200*time.Millisecond, func() {
+		a.updateRetryMu.Lock()
+		a.updateRetryTimer = nil
+		if a.quitting {
+			a.updateRetryMu.Unlock()
+			return
+		}
+		retryNaive := a.pendingNaiveCheckRetry && !a.naiveCheckRetried
+		retryXray := a.pendingXrayCheckRetry && !a.xrayCheckRetried
+		retryGeo := a.pendingGeodataCheckRetry && !a.geodataCheckRetried
+		if retryNaive {
+			a.pendingNaiveCheckRetry = false
+			a.naiveCheckRetried = true
+		}
+		if retryXray {
+			a.pendingXrayCheckRetry = false
+			a.xrayCheckRetried = true
+		}
+		if retryGeo {
+			a.pendingGeodataCheckRetry = false
+			a.geodataCheckRetried = true
+		}
+		a.updateRetryMu.Unlock()
+
+		if !retryNaive && !retryXray && !retryGeo {
+			return
+		}
+		a.dispatchUI(func() {
+			if a.quitting {
+				return
+			}
+			if retryNaive && a.state.AutoCheckUpdate {
+				a.triggerCheckUpdate(false)
+			}
+			if retryXray && a.state.AutoCheckXray {
+				a.triggerCheckXrayUpdate(false)
+			}
+			if retryGeo {
+				a.triggerCheckGeodataUpdate(false)
+			}
+		})
+	})
+}
 
 func (a *app) syncBinaryPathAndVersion() {
 	binPath := a.resolveBinaryPath()
@@ -69,26 +205,122 @@ func (a *app) startPeriodicUpdateCheck() {
 
 // Update Tracking & Seamless Hot-Swap
 func (a *app) buildUpdaterHTTPOptions(timeout time.Duration) updater.HTTPClientOptions {
+	cfg := a.snapshotUpdateNetConfig()
 	opts := updater.HTTPClientOptions{
-		ProxyURL: strings.TrimSpace(a.state.UpdateProxy),
-		Timeout:  timeout,
+		ProxyURL:     cfg.ProxyURL,
+		GitHubMirror: cfg.GitHubMirror,
+		SystemProxy:  a.desktop().SystemProxyFunc(),
+		Timeout:      timeout,
 	}
-	if opts.ProxyURL == "" && a.state.UseRunningServiceForUpd {
-		if gw := a.getGateway(); gw != nil && a.state.GatewayEnabled && gw.Port() > 0 {
+	if opts.ProxyURL == "" && cfg.UseRunningService {
+		gw := a.getGateway()
+		if gw != nil && gw.Port() > 0 {
 			ep := config.ListenEndpoint{
 				Proto: "http",
 				Addr:  "127.0.0.1",
 				Port:  gw.Port(),
 			}
 			opts.LocalEndpoint = &ep
-		} else if a.mgr != nil {
-			if ep, ok := a.mgr.FirstRunningEndpoint(); ok {
-				opts.LocalEndpoint = &ep
+			opts.SkipProxyHostPort = net.JoinHostPort("127.0.0.1", strconv.Itoa(gw.Port()))
+			opts.Epoch = fmt.Sprintf("%p", gw)
+		}
+
+		if a.mgr != nil {
+			const maxDirectNodeHops = 4
+			running := a.mgr.RunningServices()
+			type scoredSvc struct {
+				svc      config.Service
+				broken   bool
+				halfOpen bool
+				score    float64
+			}
+			var candidates []scoredSvc
+			for _, svc := range running {
+				var sc telemetry.QualityScore
+				if a.tracker != nil {
+					sc = a.tracker.GetScore(svc.ID)
+				}
+				if sc.CircuitState == telemetry.CircuitOpen {
+					continue
+				}
+				candidates = append(candidates, scoredSvc{
+					svc:      svc,
+					broken:   sc.IsBroken,
+					halfOpen: sc.CircuitState == telemetry.CircuitHalfOpen,
+					score:    sc.Score,
+				})
+			}
+			sort.SliceStable(candidates, func(i, j int) bool {
+				if candidates[i].broken != candidates[j].broken {
+					return !candidates[i].broken
+				}
+				if candidates[i].halfOpen != candidates[j].halfOpen {
+					return !candidates[i].halfOpen
+				}
+				return candidates[i].score < candidates[j].score
+			})
+
+			added := 0
+			for _, c := range candidates {
+				if added >= maxDirectNodeHops {
+					break
+				}
+				svc := c.svc
+				if svc.EffectiveEngine() == config.EngineSingBox {
+					if gw == nil {
+						continue
+					}
+					if _, ok := gw.GetOutbound(svc.ID); !ok {
+						continue
+					}
+					eng := gw
+					svcID := svc.ID
+					opts.NodeDialers = append(opts.NodeDialers, updater.NodeDialer{
+						Label: svcID,
+						Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+							return eng.DialNode(ctx, svcID, network, addr)
+						},
+					})
+					added++
+					continue
+				}
+
+				st := a.mgr.StatusOf(svc.ID)
+				if st.State != runner.StateRunning {
+					continue
+				}
+				ep, err := config.ParseListenURI(svc.PrimaryListen())
+				if err != nil {
+					continue
+				}
+				if st.AllocatedPort > 0 {
+					ep.Port = st.AllocatedPort
+				}
+				if ep.Port <= 0 || (ep.Proto != "socks" && ep.Proto != "socks5" && ep.Proto != "socks5h" && ep.Proto != "http") {
+					continue
+				}
+				if opts.LocalEndpoint == nil {
+					epCopy := ep
+					opts.LocalEndpoint = &epCopy
+				} else {
+					opts.ExtraEndpoints = append(opts.ExtraEndpoints, ep)
+				}
+				added++
 			}
 		}
 	}
 	return opts
 }
+
+func (a *app) checkNaiveRelease(ctx context.Context, apiURL string, opts updater.HTTPClientOptions) (*updater.Release, error) {
+	if apiURL != "" && apiURL != updater.LatestReleaseAPI {
+		return updater.CheckLatestFromURL(ctx, apiURL, opts)
+	}
+	return updater.CheckLatest(ctx, opts)
+}
+
+// Unused helper guard for boxengine import check in case methods are refactored.
+var _ *boxengine.Engine
 
 func (a *app) triggerCheckUpdate(manual bool) {
 	if a.checkingUpdate || a.updatingCore {
@@ -110,7 +342,7 @@ func (a *app) triggerCheckUpdate(manual bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		rel, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
+		rel, err := a.checkNaiveRelease(ctx, apiURL, opts)
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingUpdate = false
@@ -126,9 +358,12 @@ func (a *app) triggerCheckUpdate(manual bool) {
 				a.updateError = err.Error()
 				if manual {
 					a.toast("检查更新失败: " + err.Error())
+				} else {
+					a.markUpdateCheckPendingRetry("naive")
 				}
 				return
 			}
+			a.clearUpdateCheckPendingRetry("naive")
 			a.latestRelease = rel
 			a.hasUpdate = updater.NeedsUpdateWithTag(a.state.InstalledNaiveTag, detected, rel.TagName)
 			if rel != nil && a.state.LastKnownRemoteTag != rel.TagName {
@@ -177,7 +412,7 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 		defer cancel()
 
 		if rel == nil {
-			fetched, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
+			fetched, err := a.checkNaiveRelease(ctx, apiURL, opts)
 			if err != nil {
 				a.dispatchUI(func() {
 					a.updatingCore = false
@@ -263,14 +498,27 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 		apiURL = updater.LatestXrayReleaseAPI
 	}
 
+	binPath := a.resolveXrayBinaryPath()
+	localSHA := a.state.InstalledXraySHA256
+	if localSHA == "" {
+		localSHA, _ = updater.FileSHA256(binPath)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		rel, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
+		var (
+			rel      *updater.Release
+			upToDate bool
+			err      error
+		)
+		if apiURL != "" && apiURL != updater.LatestXrayReleaseAPI {
+			rel, err = updater.CheckLatestFromURL(ctx, apiURL, opts)
+		} else {
+			rel, upToDate, err = updater.CheckLatestXrayWithLocal(ctx, localSHA, opts)
+		}
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingXrayUpdate = false
-			binPath := a.resolveXrayBinaryPath()
 			var detected string
 			if a.state.InstalledXrayTag != "" && strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
 				a.localXrayVersion = a.state.InstalledXrayTag
@@ -282,12 +530,26 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 				a.updateXrayError = err.Error()
 				if manual {
 					a.toast("检查 Xray 更新失败: " + err.Error())
+				} else {
+					a.markUpdateCheckPendingRetry("xray")
+				}
+				return
+			}
+			a.clearUpdateCheckPendingRetry("xray")
+			if upToDate {
+				a.hasXrayUpdate = false
+				if manual {
+					a.toast("Xray 当前已是最新版本")
 				}
 				return
 			}
 			a.latestXrayRelease = rel
-			a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, rel.TagName)
-			if rel != nil && a.state.LastKnownRemoteXrayTag != rel.TagName {
+			if rel != nil && strings.EqualFold(rel.TagName, "latest") {
+				a.hasXrayUpdate = true
+			} else {
+				a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, rel.TagName)
+			}
+			if rel != nil && rel.TagName != "" && !strings.EqualFold(rel.TagName, "latest") && a.state.LastKnownRemoteXrayTag != rel.TagName {
 				a.state.LastKnownRemoteXrayTag = rel.TagName
 				a.saveState()
 			}
@@ -297,7 +559,11 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 					return
 				}
 				if manual {
-					a.toast("发现 Xray 新版本: " + rel.TagName)
+					if strings.EqualFold(rel.TagName, "latest") {
+						a.toast("发现 Xray 新版本")
+					} else {
+						a.toast("发现 Xray 新版本: " + rel.TagName)
+					}
 				}
 			} else if manual {
 				a.toast("Xray 当前已是最新版本")
@@ -329,7 +595,13 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 		defer cancel()
 
 		if rel == nil {
-			fetched, err := updater.CheckLatestFromURL(ctx, apiURL, opts)
+			var fetched *updater.Release
+			var err error
+			if apiURL != "" && apiURL != updater.LatestXrayReleaseAPI {
+				fetched, err = updater.CheckLatestFromURL(ctx, apiURL, opts)
+			} else {
+				fetched, _, err = updater.CheckLatestXrayWithLocal(ctx, "", opts)
+			}
 			if err != nil {
 				a.dispatchUI(func() {
 					a.updatingXrayCore = false
@@ -372,7 +644,15 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 			}
 
 			if strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
-				a.state.InstalledXrayTag = rel.TagName
+				installedTag := rel.TagName
+				if installedTag == "" || strings.EqualFold(installedTag, "latest") {
+					if detectedVer := updater.DetectLocalXrayVersion(binPath); detectedVer != "" {
+						installedTag = detectedVer
+					}
+				}
+				if installedTag != "" && !strings.EqualFold(installedTag, "latest") {
+					a.state.InstalledXrayTag = installedTag
+				}
 				if sum, sumErr := updater.FileSHA256(binPath); sumErr == nil {
 					a.state.InstalledXraySHA256 = sum
 				}
