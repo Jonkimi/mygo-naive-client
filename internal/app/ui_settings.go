@@ -1336,6 +1336,31 @@ func (a *app) renderSettingsCoreTab() {
 }
 
 func (a *app) renderSettingsTelemetryTab() {
+	proxyOverrideActive := func() bool {
+		return strings.TrimSpace(a.settingsUI.updateProxy.Get()) != ""
+	}
+	effectiveUpdateRoute := func() string {
+		cat := locales.Current()
+		updProxy := strings.TrimSpace(a.settingsUI.updateProxy.Get())
+		if updProxy != "" {
+			return cat.UpdateChannelEffectivePrefix() + cat.UpdateChannelRouteDedicated(updProxy)
+		}
+		var hops []string
+		if a.settingsUI.useRunningServiceForUpd.Get() {
+			hops = append(hops, cat.UpdateChannelHopLocal())
+		}
+		hops = append(hops, cat.UpdateChannelHopSysProxy())
+		if strings.TrimSpace(a.settingsUI.githubMirror.Get()) != "" {
+			hops = append(hops, cat.UpdateChannelHopMirror())
+		}
+		if a.sig.trafficMode != nil && a.sig.trafficMode.Get() == "tun" {
+			hops = append(hops, cat.UpdateChannelHopDirectTun())
+		} else {
+			hops = append(hops, cat.UpdateChannelHopDirect())
+		}
+		return cat.UpdateChannelEffectivePrefix() + strings.Join(hops, " → ")
+	}
+
 	// Download & Update Channels Card
 	ui.Column().Style(
 		s.Gap(12), s.Padding(16), s.Radius(10),
@@ -1348,21 +1373,77 @@ func (a *app) renderSettingsTelemetryTab() {
 				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 
-		switchRow("page-set-use-running", locales.CoreUseRunningProxy, a.settingsUI.useRunningServiceForUpd, func() {
-			a.state.UseRunningServiceForUpd = a.settingsUI.useRunningServiceForUpd.Peek()
-			a.saveState()
+		ui.Row().Key("page-set-upd-effective-route").Style(
+			s.Align(s.Center), s.Gap(8), s.Padding(8, 10, 8, 10), s.Radius(8),
+			s.Background(pal.elevated), s.BorderWidth(1), s.BorderColor(pal.borderSubtle),
+		).Children(func() {
+			statusDot(func() s.Color {
+				if proxyOverrideActive() {
+					return pal.amber
+				}
+				return pal.green
+			})
+			ui.Text(effectiveUpdateRoute).
+				Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(pal.textMuted), s.Grow(1), s.Shrink(1))
+		})
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(3), s.Grow(1), s.Shrink(1), s.MinWidth(160)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(locales.CoreUseRunningProxy).
+						Style(
+							s.FontSize(12),
+							s.TextColor(func() s.Color {
+								if proxyOverrideActive() {
+									return pal.textDim
+								}
+								return pal.text
+							}),
+						).
+						OnClick(func() {
+							if strings.TrimSpace(a.settingsUI.updateProxy.Peek()) != "" {
+								return
+							}
+							a.settingsUI.useRunningServiceForUpd.Set(!a.settingsUI.useRunningServiceForUpd.Peek())
+							a.state.UseRunningServiceForUpd = a.settingsUI.useRunningServiceForUpd.Peek()
+							a.saveState()
+						})
+					ui.Show(proxyOverrideActive, func() {
+						tagPill(locales.UpdateChannelOverriddenBadge, pal.amberText, pal.amberBg)
+					})
+				})
+				ui.Show(proxyOverrideActive, func() {
+					ui.Text(locales.UpdateChannelOverriddenDesc).
+						Style(s.FontSize(11), s.TextColor(pal.amberText))
+				})
+			})
+			ui.Switch(a.settingsUI.useRunningServiceForUpd, "").
+				Key("page-set-use-running").
+				Label(locales.CoreUseRunningProxy).
+				Disabled(proxyOverrideActive).
+				OnChange(func() {
+					if strings.TrimSpace(a.settingsUI.updateProxy.Peek()) != "" {
+						return
+					}
+					a.state.UseRunningServiceForUpd = a.settingsUI.useRunningServiceForUpd.Peek()
+					a.saveState()
+				})
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
-		labeledInput(
-			"page-set-gh-mirror",
-			locales.GitHubMirrorLabel,
-			a.settingsUI.githubMirror,
-			locales.GitHubMirrorHint,
-		).OnChange(func() {
-			a.state.GitHubMirror = a.settingsUI.githubMirror.Peek()
-			a.saveState()
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			labeledInput(
+				"page-set-gh-mirror",
+				locales.GitHubMirrorLabel,
+				a.settingsUI.githubMirror,
+				locales.GitHubMirrorHint,
+			).OnChange(func() {
+				a.state.GitHubMirror = a.settingsUI.githubMirror.Peek()
+				a.saveState()
+			})
+			ui.Text(locales.UpdateChannelMirrorNote).
+				Style(s.FontSize(11), s.TextColor(pal.textDim))
 		})
 		labeledInput(
 			"page-set-upd-proxy",

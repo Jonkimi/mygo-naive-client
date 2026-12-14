@@ -3922,6 +3922,126 @@ func (msgs Messages) UpdateProxyLabel() string {
 	return Catalog.Format(msgs.locale, "updateProxyLabel", nil)
 }
 
+// UpdateChannelOverriddenBadge says "Overridden by dedicated proxy"
+// in the language the app shows.
+func UpdateChannelOverriddenBadge() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelOverriddenBadge() })
+}
+
+// UpdateChannelOverriddenBadge says "Overridden by dedicated proxy"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelOverriddenBadge() string {
+	return Catalog.Format(msgs.locale, "updateChannelOverriddenBadge", nil)
+}
+
+// UpdateChannelOverriddenDesc says "Ignored while a dedicated update proxy is set; clear it to re-enable."
+// in the language the app shows.
+func UpdateChannelOverriddenDesc() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelOverriddenDesc() })
+}
+
+// UpdateChannelOverriddenDesc says "Ignored while a dedicated update proxy is set; clear it to re-enable."
+// in the language of msgs.
+func (msgs Messages) UpdateChannelOverriddenDesc() string {
+	return Catalog.Format(msgs.locale, "updateChannelOverriddenDesc", nil)
+}
+
+// UpdateChannelEffectivePrefix says "Effective route: "
+// in the language the app shows.
+func UpdateChannelEffectivePrefix() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelEffectivePrefix() })
+}
+
+// UpdateChannelEffectivePrefix says "Effective route: "
+// in the language of msgs.
+func (msgs Messages) UpdateChannelEffectivePrefix() string {
+	return Catalog.Format(msgs.locale, "updateChannelEffectivePrefix", nil)
+}
+
+// UpdateChannelRouteDedicated says "Dedicated proxy ({proxy}) — no automatic fallback"
+// in the language the app shows.
+func UpdateChannelRouteDedicated(proxy string) string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelRouteDedicated(proxy) })
+}
+
+// UpdateChannelRouteDedicated says "Dedicated proxy ({proxy}) — no automatic fallback"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelRouteDedicated(proxy string) string {
+	return Catalog.Format(msgs.locale, "updateChannelRouteDedicated", map[string]any{"proxy": proxy})
+}
+
+// UpdateChannelHopLocal says "Local Gateway / Healthy Nodes"
+// in the language the app shows.
+func UpdateChannelHopLocal() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelHopLocal() })
+}
+
+// UpdateChannelHopLocal says "Local Gateway / Healthy Nodes"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelHopLocal() string {
+	return Catalog.Format(msgs.locale, "updateChannelHopLocal", nil)
+}
+
+// UpdateChannelHopSysProxy says "System Proxy"
+// in the language the app shows.
+func UpdateChannelHopSysProxy() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelHopSysProxy() })
+}
+
+// UpdateChannelHopSysProxy says "System Proxy"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelHopSysProxy() string {
+	return Catalog.Format(msgs.locale, "updateChannelHopSysProxy", nil)
+}
+
+// UpdateChannelHopMirror says "GitHub Mirror"
+// in the language the app shows.
+func UpdateChannelHopMirror() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelHopMirror() })
+}
+
+// UpdateChannelHopMirror says "GitHub Mirror"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelHopMirror() string {
+	return Catalog.Format(msgs.locale, "updateChannelHopMirror", nil)
+}
+
+// UpdateChannelHopDirect says "Direct"
+// in the language the app shows.
+func UpdateChannelHopDirect() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelHopDirect() })
+}
+
+// UpdateChannelHopDirect says "Direct"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelHopDirect() string {
+	return Catalog.Format(msgs.locale, "updateChannelHopDirect", nil)
+}
+
+// UpdateChannelHopDirectTun says "Direct (via TUN)"
+// in the language the app shows.
+func UpdateChannelHopDirectTun() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelHopDirectTun() })
+}
+
+// UpdateChannelHopDirectTun says "Direct (via TUN)"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelHopDirectTun() string {
+	return Catalog.Format(msgs.locale, "updateChannelHopDirectTun", nil)
+}
+
+// UpdateChannelMirrorNote says "Used as fallback for github.com when proxies fail (with dedicated proxy, applies to core & ruleset downloads only)."
+// in the language the app shows.
+func UpdateChannelMirrorNote() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelMirrorNote() })
+}
+
+// UpdateChannelMirrorNote says "Used as fallback for github.com when proxies fail (with dedicated proxy, applies to core & ruleset downloads only)."
+// in the language of msgs.
+func (msgs Messages) UpdateChannelMirrorNote() string {
+	return Catalog.Format(msgs.locale, "updateChannelMirrorNote", nil)
+}
+
 // CustomCorePathLabel says "Custom naive Binary Path (leave blank for default managed path)"
 // in the language the app shows.
 func CustomCorePathLabel() string {

@@ -329,6 +329,21 @@
   "gitHubMirrorLabel": "GitHub 下载加速镜像前缀 (作为兜底加速)",
   "gitHubMirrorHint": "例如: https://ghfast.top/",
   "updateProxyLabel": "指定更新专用代理地址 (可选，覆盖自动选路)",
+  "updateChannelOverriddenBadge": "已被专用代理接管",
+  "updateChannelOverriddenDesc": "当前已配置专用更新代理，该开关暂不生效；清空下方代理地址后恢复。",
+  "updateChannelEffectivePrefix": "当前生效链路: ",
+  "updateChannelRouteDedicated": "专用代理 ({proxy})（不自动回退）",
+  "@updateChannelRouteDedicated": {
+    "placeholders": {
+      "proxy": { "type": "String" }
+    }
+  },
+  "updateChannelHopLocal": "本地网关 / 健康节点",
+  "updateChannelHopSysProxy": "系统代理",
+  "updateChannelHopMirror": "镜像兜底",
+  "updateChannelHopDirect": "直连",
+  "updateChannelHopDirectTun": "直连 (经由 TUN 接管)",
+  "updateChannelMirrorNote": "仅在代理不可用且请求 github.com 时作兜底（若设置了专用代理，仅用于内核与规则库下载）。",
   "customCorePathLabel": "自定义本地 naive 可执行文件路径 (留空使用默认管理路径)",
   "customCorePathHint": "留空使用默认管理路径",
   "telemetrySectionTitle": "连通性与速度测试",

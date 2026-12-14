@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"naive-client/internal/config"
 	"naive-client/internal/telemetry"
 	"naive-client/internal/updater"
@@ -331,4 +333,118 @@ func TestPendingUpdateCheckRetry_TriggersOnceWhenReady(t *testing.T) {
 	if hitCount.Load() != 2 {
 		t.Fatalf("expected no additional retry hits, got %d", hitCount.Load())
 	}
+}
+
+// Verifies Settings Probe & Updates card updates the live effective route summary, disables the local-proxy switch when dedicated UpdateProxy overrides it, and restores control when cleared.
+func TestSettingsTelemetry_UpdateChannelOverrideAndEffectiveRoute(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	a.state.UseRunningServiceForUpd = true
+	a.state.UpdateProxy = ""
+	a.state.GitHubMirror = ""
+	a.syncSettingsStateSignals()
+
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	cat := a.catalog()
+	if err := tt.Click(cat.SettingsTabTelemetry()); err != nil {
+		t.Fatalf("click SettingsTabTelemetry: %v", err)
+	}
+	tt.Resize(900, 1200)
+	tt.Frame()
+
+	// 1. Default: local gateway/nodes -> system proxy -> direct.
+	wantDefault := cat.UpdateChannelEffectivePrefix() +
+		cat.UpdateChannelHopLocal() + " → " +
+		cat.UpdateChannelHopSysProxy() + " → " +
+		cat.UpdateChannelHopDirect()
+	if _, ok := tt.Find(wantDefault); !ok {
+		t.Fatalf("expected effective route %q, texts=%v", wantDefault, tt.Texts())
+	}
+
+	clickCenter := func(info ui.AccessInfo) {
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
+	}
+
+	// 2. Toggle UseRunningServiceForUpd off -> route drops local gateway/nodes.
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, cat.CoreUseRunningProxy())
+	if !ok {
+		t.Fatalf("expected switch %q", cat.CoreUseRunningProxy())
+	}
+	if sw.Disabled {
+		t.Fatalf("expected switch enabled when UpdateProxy is empty")
+	}
+	clickCenter(sw)
+	tt.Frame()
+	if a.state.UseRunningServiceForUpd {
+		t.Fatalf("expected UseRunningServiceForUpd=false after click")
+	}
+	wantNoLocal := cat.UpdateChannelEffectivePrefix() +
+		cat.UpdateChannelHopSysProxy() + " → " +
+		cat.UpdateChannelHopDirect()
+	if _, ok := tt.Find(wantNoLocal); !ok {
+		t.Fatalf("expected route without local hop %q, texts=%v", wantNoLocal, tt.Texts())
+	}
+
+	// Toggle back on.
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, cat.CoreUseRunningProxy())
+	clickCenter(sw)
+	tt.Frame()
+	if !a.state.UseRunningServiceForUpd {
+		t.Fatalf("expected UseRunningServiceForUpd=true after second click")
+	}
+
+	// 3. Set dedicated UpdateProxy -> switch disables, override badge appears, route switches to dedicated proxy.
+	a.settingsUI.updateProxy.Set("socks5://127.0.0.1:10808")
+	a.state.UpdateProxy = "socks5://127.0.0.1:10808"
+	a.saveState()
+	tt.Frame()
+
+	if _, ok := tt.Find(cat.UpdateChannelOverriddenBadge()); !ok {
+		t.Fatalf("expected override badge %q", cat.UpdateChannelOverriddenBadge())
+	}
+	wantDedicated := cat.UpdateChannelEffectivePrefix() + cat.UpdateChannelRouteDedicated("socks5://127.0.0.1:10808")
+	if _, ok := tt.Find(wantDedicated); !ok {
+		t.Fatalf("expected dedicated route %q, texts=%v", wantDedicated, tt.Texts())
+	}
+
+	sw, ok = tt.AccessByRole(ui.RoleSwitch, cat.CoreUseRunningProxy())
+	if !ok || !sw.Disabled {
+		t.Fatalf("expected local-proxy switch Disabled=true while UpdateProxy is set, got ok=%v disabled=%v", ok, sw.Disabled)
+	}
+	// Clicking disabled switch or label must not change UseRunningServiceForUpd.
+	clickCenter(sw)
+	tt.Frame()
+	_ = tt.Click(cat.CoreUseRunningProxy())
+	tt.Frame()
+	if !a.state.UseRunningServiceForUpd {
+		t.Fatalf("expected UseRunningServiceForUpd to remain true while overridden")
+	}
+
+	// 4. Clear UpdateProxy and set GitHubMirror -> switch re-enables and route includes mirror hop.
+	a.settingsUI.updateProxy.Set("")
+	a.state.UpdateProxy = ""
+	a.settingsUI.githubMirror.Set("https://ghfast.top/")
+	a.state.GitHubMirror = "https://ghfast.top/"
+	a.saveState()
+	tt.Frame()
+
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, cat.CoreUseRunningProxy())
+	if sw.Disabled {
+		t.Fatalf("expected local-proxy switch re-enabled after clearing UpdateProxy")
+	}
+	wantWithMirror := cat.UpdateChannelEffectivePrefix() +
+		cat.UpdateChannelHopLocal() + " → " +
+		cat.UpdateChannelHopSysProxy() + " → " +
+		cat.UpdateChannelHopMirror() + " → " +
+		cat.UpdateChannelHopDirect()
+	if _, ok := tt.Find(wantWithMirror); !ok {
+		t.Fatalf("expected effective route with mirror %q, texts=%v", wantWithMirror, tt.Texts())
+	}
+
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("expected idle view to have no pending frames")
+	}
+	assertGraphHealthy(t, tt)
 }
