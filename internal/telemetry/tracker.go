@@ -121,7 +121,6 @@ type NodeStats struct {
 	udpProbedAt            time.Time
 	udpExplicitUnsupported bool
 	udpBlackholeHosts      map[string]time.Time
-	udpSoftTimeoutCount    int
 	circuitTrippedAt       time.Time
 	circuitCooldown        time.Duration
 	circuitTripCount       int
@@ -1078,7 +1077,6 @@ func (t *Tracker) SetUDPCapability(nodeID string, cap UDPCapability) {
 	st.udpCap = cap
 	st.udpBlackholeHosts = nil
 	st.udpExplicitUnsupported = false
-	st.udpSoftTimeoutCount = 0
 	if cap == UDPUnknown {
 		st.udpProbedAt = time.Time{}
 	} else {
@@ -1109,7 +1107,6 @@ func (t *Tracker) RecordPassiveUDPSuccess(nodeID string) {
 	st.udpProbedAt = now
 	st.udpExplicitUnsupported = false
 	st.udpBlackholeHosts = nil
-	st.udpSoftTimeoutCount = 0
 	var cb func(string)
 	if changed {
 		cb = t.onCapabilityChange
@@ -1142,7 +1139,6 @@ func (t *Tracker) RecordPassiveUDPFailure(nodeID string, err error) bool {
 	st.udpProbedAt = now
 	st.udpExplicitUnsupported = true
 	st.udpBlackholeHosts = nil
-	st.udpSoftTimeoutCount = 0
 	cb := t.onCapabilityChange
 	t.mu.Unlock()
 	if cb != nil {
@@ -1212,7 +1208,6 @@ func (t *Tracker) RecordPassiveUDPBlackhole(nodeID string, targetHost string) bo
 	st.udpProbedAt = now
 	st.udpExplicitUnsupported = false
 	st.udpBlackholeHosts = nil
-	st.udpSoftTimeoutCount = 0
 	cb := t.onCapabilityChange
 	t.mu.Unlock()
 	if cb != nil {
@@ -1221,15 +1216,11 @@ func (t *Tracker) RecordPassiveUDPBlackhole(nodeID string, targetHost string) bo
 	return true
 }
 
-const activeUDPSoftTimeoutTarget = 2
-
-// RecordActiveUDPTimeout records an active UDP probe that timed out across all probe endpoints
-// without returning an explicit UDP-unsupported error.
-//   - For UDPUnknown nodes, transitions to UDPUnsupported (caller should already have confirmed).
-//   - For UDPSupported nodes, requires 2 consecutive timeout probe sessions before demoting,
-//     preventing transient jitter from flipping a healthy UDP node.
-//
-// It returns true when the node's UDPCapability transitions to UDPUnsupported.
+// RecordActiveUDPTimeout records an active DNS-over-UDP (:53) probe that timed out across
+// all probe endpoints without returning an explicit proxy-level UDP-unsupported error.
+// Because upstream proxies or firewalls frequently block/drop outbound UDP port 53 while
+// allowing QUIC (:443) and other UDP ports, soft timeouts stamp udpProbedAt (for TTL pacing)
+// without demoting UDPUnknown or UDPSupported nodes to UDPUnsupported.
 func (t *Tracker) RecordActiveUDPTimeout(nodeID string) bool {
 	if t == nil || nodeID == "" {
 		return false
@@ -1241,29 +1232,9 @@ func (t *Tracker) RecordActiveUDPTimeout(nodeID string) bool {
 		st = &NodeStats{}
 		t.nodes[nodeID] = st
 	}
-	switch effectiveUDPCapLocked(st, now) {
-	case UDPUnsupported:
-		st.udpProbedAt = now
-		t.mu.Unlock()
-		return false
-	case UDPSupported:
-		st.udpSoftTimeoutCount++
-		if st.udpSoftTimeoutCount < activeUDPSoftTimeoutTarget {
-			t.mu.Unlock()
-			return false
-		}
-	}
-	st.udpCap = UDPUnsupported
 	st.udpProbedAt = now
-	st.udpExplicitUnsupported = false
-	st.udpBlackholeHosts = nil
-	st.udpSoftTimeoutCount = 0
-	cb := t.onCapabilityChange
 	t.mu.Unlock()
-	if cb != nil {
-		cb(nodeID)
-	}
-	return true
+	return false
 }
 
 // NeedsUDPProbe reports whether nodeID lacks a fresh runtime UDP forwarding check.
@@ -1275,7 +1246,10 @@ func (t *Tracker) NeedsUDPProbe(nodeID string, ttl time.Duration) bool {
 	defer t.mu.RUnlock()
 	now := t.nowLocked()
 	st, ok := t.nodes[nodeID]
-	if !ok || effectiveUDPCapLocked(st, now) == UDPUnknown || st.udpProbedAt.IsZero() {
+	if !ok || st.udpProbedAt.IsZero() {
+		return true
+	}
+	if st.udpCap != UDPUnknown && effectiveUDPCapLocked(st, now) == UDPUnknown {
 		return true
 	}
 	if ttl > 0 && now.Sub(st.udpProbedAt) >= ttl {

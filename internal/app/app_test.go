@@ -5325,31 +5325,38 @@ func TestApp_UDPProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 		t.Fatalf("inconclusive UDP probe error must preserve UDPSupported, got %v", cap)
 	}
 
-	// 3. First timeout session preserves confirmed UDPSupported; second consecutive timeout session demotes.
+	// 3. Port-53 soft timeout sessions preserve UDPSupported (upstream DNS port blocks must not disable QUIC/UDP)
+	// and pace NeedsUDPProbe without leaving UDPUnknown nodes blocked.
 	mode.Store(2)
 	a.maybeProbeServiceUDP(svcs[0].ID, true)
 	waitUDPIdle()
-	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
-		t.Fatalf("single active UDP timeout session must not demote confirmed UDPSupported, got %v", cap)
-	}
 	a.maybeProbeServiceUDP(svcs[0].ID, true)
 	waitUDPIdle()
-	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPUnsupported {
-		t.Fatalf("second consecutive active UDP timeout session must demote to UDPUnsupported, got %v", cap)
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("active UDP soft timeout sessions must preserve UDPSupported, got %v", cap)
+	}
+	a.tracker.SetUDPCapability(svcs[0].ID, telemetry.UDPUnknown)
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPUnknown {
+		t.Fatalf("active UDP soft timeout on UDPUnknown must preserve UDPUnknown, got %v", cap)
+	}
+	if a.tracker.NeedsUDPProbe(svcs[0].ID, 30*time.Minute) {
+		t.Fatalf("expected NeedsUDPProbe to respect TTL after active UDP soft timeout")
 	}
 
-	// 4. Recovery probe restores UDPSupported, then definite rejection immediately demotes with explicit flag.
-	mode.Store(0)
-	a.maybeProbeServiceUDP(svcs[0].ID, true)
-	waitUDPIdle()
-	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
-		t.Fatalf("expected recovery probe to restore UDPSupported, got %v", cap)
-	}
+	// 4. Definite proxy rejection immediately demotes with explicit flag, then recovery restores UDPSupported.
 	mode.Store(3)
 	a.maybeProbeServiceUDP(svcs[0].ID, true)
 	waitUDPIdle()
 	if sc := a.tracker.GetScore(svcs[0].ID); sc.UDPCapability != telemetry.UDPUnsupported || !sc.UDPExplicitUnsupported {
 		t.Fatalf("expected definite UDP rejection to mark explicit UDPUnsupported, got %+v", sc)
+	}
+	mode.Store(0)
+	a.maybeProbeServiceUDP(svcs[0].ID, true)
+	waitUDPIdle()
+	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
+		t.Fatalf("expected recovery probe to restore UDPSupported, got %v", cap)
 	}
 
 	// 5. Batch test defers active UDP probe until download phase completes, then restores UDPSupported.

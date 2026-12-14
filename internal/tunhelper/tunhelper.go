@@ -36,9 +36,10 @@ const (
 	DNSAddress   = TunIPv4Peer
 	DNSAddressV6 = TunIPv6Peer
 
-	// DefaultTunMTU is the shared MTU configured on both the OS TUN interface and the
-	// sing-box TUN inbound so large UDP/QUIC packets are never dropped due to MTU mismatch.
-	DefaultTunMTU = 9000
+	// DefaultTunMTU is the shared standard Ethernet MTU configured on both the OS TUN
+	// interface and the sing-box TUN inbound so oversized UDP datagrams are not generated
+	// by apps and OS/inbound MTUs stay aligned.
+	DefaultTunMTU = 1500
 )
 
 // ReceivedDevice represents a TUN device file descriptor received from the privileged helper.

@@ -719,6 +719,9 @@ func TestEngine_TUNConfigOptions(t *testing.T) {
 			if tunOpts.StrictRoute != expectedAutoRoute {
 				t.Errorf("expected strict_route to be %v on %s, got %v", expectedAutoRoute, runtime.GOOS, tunOpts.StrictRoute)
 			}
+			if tunhelper.DefaultTunMTU != 1500 {
+				t.Errorf("expected DefaultTunMTU to be 1500, got %d", tunhelper.DefaultTunMTU)
+			}
 			if int(tunOpts.MTU) != tunhelper.DefaultTunMTU {
 				t.Errorf("expected tun mtu %d, got %d", tunhelper.DefaultTunMTU, tunOpts.MTU)
 			}

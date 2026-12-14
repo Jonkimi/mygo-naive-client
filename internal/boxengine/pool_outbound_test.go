@@ -2147,4 +2147,117 @@ func TestEngine_SidecarNaiveOutboundNetworkTCP(t *testing.T) {
 	t.Fatalf("node-naive-1 outbound not found in %+v", outbounds)
 }
 
+// Tests that WARP nodes respect runtime UDPUnsupported telemetry in PoolOutbound and that
+// DialContext(network="udp") filters out TCP-only/UDP-unsupported candidates without TCP penalty.
+func TestPoolOutbound_WarpUDPFallbackAndDialContextUDPFiltering(t *testing.T) {
+	t.Parallel()
+	tr := telemetry.NewTracker()
+	tr.RecordDial("node-warp", "quic.example.com", 10*time.Millisecond, nil)
+	tr.RecordDial("node-vless", "quic.example.com", 80*time.Millisecond, nil)
+
+	var warpUDPDials, vlessUDPDials int
+	provider := &udpAwareTestProvider{
+		testNodeProvider: &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-warp", "node-vless"}},
+			nodes: map[string]adapter.Outbound{
+				"node-warp": &funcMockOutbound{
+					tag: "node-warp",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						warpUDPDials++
+						return newFakeUDPPacketConn([]byte("warp-ok")), nil
+					},
+				},
+				"node-vless": &funcMockOutbound{
+					tag: "node-vless",
+					listenPacketFn: func(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
+						vlessUDPDials++
+						return newFakeUDPPacketConn([]byte("vless-ok")), nil
+					},
+				},
+			},
+		},
+		warpNodes: map[string]bool{"node-warp": true},
+	}
+
+	pool := NewPoolOutbound(PoolOutboundOptions{
+		Tag:          "PROXY_POOL",
+		NodeProvider: provider,
+		Tracker:      tr,
+	})
+
+	// 1. Unknown-telemetry WARP node is prioritized as UDPSupported.
+	pc1, err := pool.ListenPacket(context.Background(), M.ParseSocksaddr("quic.example.com:443"))
+	if err != nil {
+		t.Fatalf("ListenPacket via WARP failed: %v", err)
+	}
+	_ = pc1.Close()
+	if warpUDPDials != 1 || vlessUDPDials != 0 {
+		t.Fatalf("expected initial WARP UDP dial, got warp=%d vless=%d", warpUDPDials, vlessUDPDials)
+	}
+
+	// 2. Once tracker marks the WARP node UDPUnsupported, PoolOutbound skips it and routes to node-vless.
+	tr.SetUDPCapability("node-warp", telemetry.UDPUnsupported)
+	pc2, err := pool.ListenPacket(context.Background(), M.ParseSocksaddr("quic.example.com:443"))
+	if err != nil {
+		t.Fatalf("ListenPacket fallback after WARP UDPUnsupported failed: %v", err)
+	}
+	_ = pc2.Close()
+	if warpUDPDials != 1 || vlessUDPDials != 1 {
+		t.Fatalf("expected PoolOutbound to skip UDPUnsupported WARP node and use node-vless, got warp=%d vless=%d", warpUDPDials, vlessUDPDials)
+	}
+
+	// 3. DialContext("udp", ...) also filters static TCP-only nodes and marks explicit UDP errors without TCP penalty.
+	tr2 := telemetry.NewTracker()
+	tr2.RecordDial("node-naive", "game.example.com", 5*time.Millisecond, nil)
+	tr2.RecordDial("node-socks-tcp", "game.example.com", 10*time.Millisecond, nil)
+	tr2.RecordDial("node-hy2", "game.example.com", 60*time.Millisecond, nil)
+	var naiveDials, socksDials, hy2Dials int
+	pool2 := NewPoolOutbound(PoolOutboundOptions{
+		Tag: "PROXY_POOL",
+		NodeProvider: &udpAwareTestProvider{
+			testNodeProvider: &testNodeProvider{
+				candidates: map[string][]string{"PROXY_POOL": {"node-naive", "node-socks-tcp", "node-hy2"}},
+				nodes: map[string]adapter.Outbound{
+					"node-naive": &funcMockOutbound{
+						tag: "node-naive",
+						dialDestFn: func(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
+							naiveDials++
+							return nil, errors.New("should be skipped")
+						},
+					},
+					"node-socks-tcp": &funcMockOutbound{
+						tag: "node-socks-tcp",
+						dialDestFn: func(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
+							socksDials++
+							return nil, errors.New("socks5: command not supported")
+						},
+					},
+					"node-hy2": &funcMockOutbound{
+						tag: "node-hy2",
+						dialDestFn: func(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
+							hy2Dials++
+							c1, c2 := net.Pipe()
+							_ = c2.Close()
+							return c1, nil
+						},
+					},
+				},
+			},
+			staticTCPOnly: map[string]bool{"node-naive": true},
+		},
+		Tracker: tr2,
+	})
+	conn, err := pool2.DialContext(context.Background(), "udp", M.ParseSocksaddr("game.example.com:7777"))
+	if err != nil {
+		t.Fatalf("DialContext(udp) failed: %v", err)
+	}
+	_ = conn.Close()
+	if naiveDials != 0 || socksDials != 1 || hy2Dials != 1 {
+		t.Fatalf("expected naive=0 socks=1 hy2=1, got naive=%d socks=%d hy2=%d", naiveDials, socksDials, hy2Dials)
+	}
+	if sc := tr2.GetScore("node-socks-tcp"); sc.UDPCapability != telemetry.UDPUnsupported || sc.ConsecutiveFailures != 0 || sc.IsBroken {
+		t.Fatalf("expected explicit UDP DialContext error to mark UDPUnsupported without TCP penalty, got %+v", sc)
+	}
+}
+
 

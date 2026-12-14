@@ -269,7 +269,7 @@ const (
 	// (e.g. SOCKS5 command not supported, udp disabled, network udp not supported).
 	UDPProbeUnsupportedDefinite
 	// UDPProbeUnsupportedSoft means all probed endpoints timed out or closed without a reply,
-	// requiring confirmation retry + hysteresis before demoting a healthy node.
+	// indicating port-53/DNS UDP may be blocked without implying general UDP (e.g. QUIC) is broken.
 	UDPProbeUnsupportedSoft
 )
 

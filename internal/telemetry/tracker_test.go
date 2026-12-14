@@ -1144,6 +1144,25 @@ func TestTracker_UDPCapabilityAndBlackholeLifecycle(t *testing.T) {
 	if cap, _ := tr.GetUDPCapability("node-hy2"); cap != UDPUnsupported {
 		t.Fatalf("expected node-hy2 demoted to UDPUnsupported, got %v", cap)
 	}
+	// Expired passive blackhole must trigger NeedsUDPProbe even if probe TTL is longer than PassiveUDPBlackholeTTL.
+	now = now.Add(PassiveUDPBlackholeTTL + time.Second)
+	if !tr.NeedsUDPProbe("node-hy2", 30*time.Minute) {
+		t.Fatalf("expected expired passive blackhole to require a fresh UDP probe")
+	}
+	// Active port-53 soft timeout must preserve UDPUnknown/UDPSupported while pacing NeedsUDPProbe.
+	if tr.RecordActiveUDPTimeout("node-soft") {
+		t.Fatalf("soft active UDP timeout must not transition UDPUnknown to UDPUnsupported")
+	}
+	if cap, _ := tr.GetUDPCapability("node-soft"); cap != UDPUnknown {
+		t.Fatalf("expected node-soft to stay UDPUnknown, got %v", cap)
+	}
+	if tr.NeedsUDPProbe("node-soft", 30*time.Minute) {
+		t.Fatalf("expected NeedsUDPProbe false within TTL after soft timeout")
+	}
+	now = now.Add(31 * time.Minute)
+	if !tr.NeedsUDPProbe("node-soft", 30*time.Minute) {
+		t.Fatalf("expected NeedsUDPProbe true after TTL expires")
+	}
 	if len(capChanges) == 0 {
 		t.Fatalf("expected onCapabilityChange callbacks to fire on UDP transitions")
 	}

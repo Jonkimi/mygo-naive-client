@@ -518,12 +518,18 @@ func (p *PoolOutbound) effectiveUDPCapability(candID string) (telemetry.UDPCapab
 			return telemetry.UDPUnsupported, true
 		}
 	}
+	isWarp := false
 	if np, ok := p.provider.(nodeIPv6Provider); ok && np.IsWarpNode(candID) {
-		return telemetry.UDPSupported, false
+		isWarp = true
 	}
 	if p.tracker != nil {
 		cap, _ := p.tracker.GetUDPCapability(candID)
-		return cap, false
+		if cap != telemetry.UDPUnknown {
+			return cap, false
+		}
+	}
+	if isWarp {
+		return telemetry.UDPSupported, false
 	}
 	return telemetry.UDPUnknown, false
 }
@@ -645,6 +651,15 @@ func (p *PoolOutbound) dialAttempt(
 				p.blocker.Logger().AnnotateBySource(sourceKey, formatConnectionError(err))
 			}
 			return nil, err, true, false
+		}
+		if strings.HasPrefix(strings.ToLower(network), "udp") && telemetry.IsUDPUnsupportedError(err) {
+			if !attempt.forcedUDPCap && p.tracker != nil {
+				p.tracker.RecordPassiveUDPFailure(attempt.candID, err)
+				if p.onTelemetryUpdate != nil {
+					p.onTelemetryUpdate()
+				}
+			}
+			return nil, err, false, false
 		}
 		if attemptDest.IsIPv6() && telemetry.IsIPv6UnsupportedError(err) {
 			if !attempt.forcedCap && p.tracker != nil {
@@ -821,7 +836,24 @@ func (p *PoolOutbound) DialContext(ctx context.Context, network string, destinat
 	}
 
 	sniffedDomain := extractSniffedDomain(ctx)
-	attempts := p.buildDialAttempts(ordered, destination, sniffedDomain)
+	isUDP := strings.HasPrefix(strings.ToLower(network), "udp")
+	var attempts []poolDialAttempt
+	if isUDP {
+		var noUDPCandidates bool
+		attempts, noUDPCandidates = p.buildPacketAttempts(ordered, destination, sniffedDomain)
+		if noUDPCandidates {
+			err := fmt.Errorf("no UDP-capable candidates available for UDP dial in %s", p.tag)
+			if sourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
+				p.blocker.Logger().AnnotateBySource(sourceKey, "无支持 UDP 的节点")
+			}
+			if p.onTelemetryUpdate != nil {
+				p.onTelemetryUpdate()
+			}
+			return nil, err
+		}
+	} else {
+		attempts = p.buildDialAttempts(ordered, destination, sniffedDomain)
+	}
 	if destination.IsIPv6() && len(attempts) == 0 {
 		err := fmt.Errorf("no IPv6-capable candidates available in %s", p.tag)
 		if sourceKey != "" && p.blocker != nil && p.blocker.Logger() != nil {
@@ -851,6 +883,7 @@ func (p *PoolOutbound) DialContext(ctx context.Context, network string, destinat
 				candID:            attempt.candID,
 				useDomainFallback: true,
 				forcedCap:         attempt.forcedCap,
+				forcedUDPCap:      attempt.forcedUDPCap,
 			})
 		}
 		if err != nil {
