@@ -44,6 +44,26 @@ import (
 	"github.com/sagernet/sing/service"
 )
 
+// waitForLogEntry polls bl.Logger() with exponential backoff until an entry matching match
+// appears or timeout elapses, avoiding fixed blind sleeps for async gateway logging.
+func waitForLogEntry(t *testing.T, bl *blocker.Engine, limit int, timeout time.Duration, match func(blocker.QueryLogEntry) bool) (blocker.QueryLogEntry, bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	pause := time.Millisecond
+	for {
+		for _, e := range bl.Logger().GetEntries(limit) {
+			if match(e) {
+				return e, true
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return blocker.QueryLogEntry{}, false
+		}
+		time.Sleep(pause)
+		pause = min(2*pause, 20*time.Millisecond)
+	}
+}
+
 // Tests that Engine starts with Mixed inbound, accepts connections, and routes direct traffic.
 func TestEngine_StartAndDirectRouting(t *testing.T) {
 	// Start a local HTTP test server to be accessed via DIRECT
@@ -126,29 +146,14 @@ func TestEngine_StartAndDirectRouting(t *testing.T) {
 		t.Errorf("unexpected body: %s", string(body))
 	}
 
-	// Wait briefly for async source duration annotation on loopback-direct
-	deadline := time.Now().Add(500 * time.Millisecond)
-	var foundLoopbackDur bool
-	var foundProcess bool
-	for time.Now().Before(deadline) {
-		for _, entry := range bl.Logger().GetEntries(10) {
-			if entry.Domain == "127.0.0.1" && entry.Source == blocker.SourceGateway && entry.Duration > 0 {
-				foundLoopbackDur = true
-				if entry.Process != "" && entry.ProcessPath != "" {
-					foundProcess = true
-				}
-				break
-			}
-		}
-		if foundLoopbackDur {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	// Wait for async source duration annotation on loopback-direct
+	entry, foundLoopbackDur := waitForLogEntry(t, bl, 10, 5*time.Second, func(entry blocker.QueryLogEntry) bool {
+		return entry.Domain == "127.0.0.1" && entry.Source == blocker.SourceGateway && entry.Duration > 0
+	})
 	if !foundLoopbackDur {
 		t.Errorf("expected 127.0.0.1 gateway log entry to have Duration > 0, got entries: %+v", bl.Logger().GetEntries(10))
 	}
-	if !foundProcess {
+	if foundLoopbackDur && (entry.Process == "" || entry.ProcessPath == "") {
 		t.Errorf("expected 127.0.0.1 gateway log entry to record source Process and ProcessPath, got entries: %+v", bl.Logger().GetEntries(10))
 	}
 }
@@ -1104,22 +1109,15 @@ func TestEngine_SOCKS5_IP_SNI_Sniffing(t *testing.T) {
 	})
 	_ = tlsClient.Handshake() // Handshake may fail on target dummy server, but ClientHello is sent and sniffed!
 
-	time.Sleep(50 * time.Millisecond)
-
 	// Verify that Blocker QueryLogger recorded "ipinfo.io" as SourceGateway
-	entries := bl.Logger().GetEntries(10)
-	foundSNI := false
-	for _, e := range entries {
-		if e.Domain == "ipinfo.io" && e.Source == blocker.SourceGateway && e.Verdict == blocker.VerdictAllowed {
-			foundSNI = true
-			if !strings.Contains(e.Chain, "direct") {
-				t.Errorf("expected chain to route to direct, got %q", e.Chain)
-			}
-			break
-		}
-	}
+	sniEntry, foundSNI := waitForLogEntry(t, bl, 10, 5*time.Second, func(e blocker.QueryLogEntry) bool {
+		return e.Domain == "ipinfo.io" && e.Source == blocker.SourceGateway && e.Verdict == blocker.VerdictAllowed
+	})
 	if !foundSNI {
-		t.Fatalf("expected ipinfo.io to be logged as SourceGateway from sniffed TLS ClientHello, got entries: %+v", entries)
+		t.Fatalf("expected ipinfo.io to be logged as SourceGateway from sniffed TLS ClientHello, got entries: %+v", bl.Logger().GetEntries(10))
+	}
+	if !strings.Contains(sniEntry.Chain, "direct") {
+		t.Errorf("expected chain to route to direct, got %q", sniEntry.Chain)
 	}
 }
 
@@ -1484,22 +1482,14 @@ func TestEngine_GatewayNodeNameLogging(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Give a few milliseconds for goroutines/ring buffer update
-	time.Sleep(50 * time.Millisecond)
-
-	entries := bl.Logger().GetEntries(10)
-	var foundGateway bool
-	for _, e := range entries {
-		if e.Source == blocker.SourceGateway && strings.Contains(e.Chain, "US-Fast-Node") {
-			foundGateway = true
-			if !strings.HasSuffix(e.Chain, "US-Fast-Node") {
-				t.Errorf("expected chain to end with US-Fast-Node, got %q", e.Chain)
-			}
-		}
-	}
-
+	gwEntry, foundGateway := waitForLogEntry(t, bl, 10, 5*time.Second, func(e blocker.QueryLogEntry) bool {
+		return e.Source == blocker.SourceGateway && strings.Contains(e.Chain, "US-Fast-Node")
+	})
 	if !foundGateway {
-		t.Fatalf("expected Gateway entry containing 'US-Fast-Node', entries: %+v", entries)
+		t.Fatalf("expected Gateway entry containing 'US-Fast-Node', entries: %+v", bl.Logger().GetEntries(10))
+	}
+	if !strings.HasSuffix(gwEntry.Chain, "US-Fast-Node") {
+		t.Errorf("expected chain to end with US-Fast-Node, got %q", gwEntry.Chain)
 	}
 }
 

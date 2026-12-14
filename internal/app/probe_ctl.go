@@ -908,6 +908,13 @@ func (a *app) cancelServiceDownloadTest(svc config.Service) {
 }
 
 func (a *app) triggerBatchTest() {
+	_ = a.toggleBatchTest()
+}
+
+// toggleBatchTest cancels an active batch speed test or starts a new one.
+// When a new run starts, the returned channel closes once its deferred cleanup
+// callback has been posted to the UI thread.
+func (a *app) toggleBatchTest() <-chan struct{} {
 	if a.nodesUI.batchTesting.Peek() {
 		a.batchRunID++
 		a.batchActiveRunID.Store(0)
@@ -917,7 +924,7 @@ func (a *app) triggerBatchTest() {
 		}
 		a.nodesUI.setBatchState(false, "")
 		a.toast("已取消测速")
-		return
+		return nil
 	}
 
 	var targets []config.Service
@@ -928,7 +935,7 @@ func (a *app) triggerBatchTest() {
 	}
 	if len(targets) == 0 {
 		a.toast(a.catalog().TestRequiresRunning())
-		return
+		return nil
 	}
 
 	a.batchRunID++
@@ -944,6 +951,7 @@ func (a *app) triggerBatchTest() {
 		probeURLs[svc.ID] = a.probeURLForService(svc)
 	}
 
+	done := make(chan struct{})
 	go func() {
 		defer func() {
 			a.batchActiveRunID.CompareAndSwap(int64(runID), 0)
@@ -957,6 +965,7 @@ func (a *app) triggerBatchTest() {
 					a.refreshLatencySortSnapshot()
 				}
 			})
+			close(done)
 		}()
 
 		// Phase 1: Parallel latency probes
@@ -1029,4 +1038,5 @@ func (a *app) triggerBatchTest() {
 			}
 		})
 	}()
+	return done
 }

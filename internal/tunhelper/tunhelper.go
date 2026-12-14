@@ -165,11 +165,18 @@ func (c *HelperClient) RequestDevice(ctx context.Context, helperBin string, excl
 	tempDir := os.TempDir()
 	sockPath := filepath.Join(tempDir, fmt.Sprintf("naive-tun-%d-%d.sock", os.Getpid(), os.Getuid()))
 
+	fl, err := openFDListener(sockPath)
+	if err != nil {
+		return nil, fmt.Errorf("listen for TUN FD: %w", err)
+	}
+	acceptCtx, cancelAccept := context.WithCancel(ctx)
+	defer cancelAccept()
+
 	devCh := make(chan *ReceivedDevice, 1)
 	errCh := make(chan error, 1)
 
 	go func() {
-		dev, err := ListenForFD(ctx, sockPath)
+		dev, err := fl.accept(acceptCtx)
 		if err != nil {
 			errCh <- err
 			return

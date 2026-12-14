@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"naive-client/internal/blocker"
@@ -825,150 +826,153 @@ func TestPoolOutbound_FirstPacketTimeout_FastFail(t *testing.T) {
 // continue being funneled into the blackholed node while waiting for full timeout.
 func TestPoolOutbound_InFlightStallEvictsAffinity(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		tr := telemetry.NewTracker()
+		// Pre-seed affinity for target domain to node-bad
+		_, _ = tr.SelectBest([]string{"node-bad", "node-good"}, "example.com")
 
-	tr := telemetry.NewTracker()
-	// Pre-seed affinity for target domain to node-bad
-	_, _ = tr.SelectBest([]string{"node-bad", "node-good"}, "example.com")
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		defer serverConn.Close()
 
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
+		go func() {
+			buf := make([]byte, 64)
+			_, _ = serverConn.Read(buf)
+			// Server intentionally does not reply to simulate remote blackhole
+		}()
 
-	go func() {
-		buf := make([]byte, 64)
-		_, _ = serverConn.Read(buf)
-		// Server intentionally does not reply to simulate remote blackhole
-	}()
-
-	provider := &testNodeProvider{
-		candidates: map[string][]string{
-			"PROXY_POOL": {"node-bad", "node-good"},
-		},
-		nodes: map[string]adapter.Outbound{
-			"node-bad": &customMockOutbound{
-				tag:  "node-bad",
-				conn: clientConn,
+		provider := &testNodeProvider{
+			candidates: map[string][]string{
+				"PROXY_POOL": {"node-bad", "node-good"},
 			},
-			"node-good": &customMockOutbound{
-				tag: "node-good",
+			nodes: map[string]adapter.Outbound{
+				"node-bad": &customMockOutbound{
+					tag:  "node-bad",
+					conn: clientConn,
+				},
+				"node-good": &customMockOutbound{
+					tag: "node-good",
+				},
 			},
-		},
-		sidecars: map[string]bool{
-			"node-bad":  true,
-			"node-good": true,
-		},
-	}
+			sidecars: map[string]bool{
+				"node-bad":  true,
+				"node-good": true,
+			},
+		}
 
-	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:                "PROXY_POOL",
-		NodeProvider:       provider,
-		Tracker:            tr,
-		FirstPacketTimeout: 200 * time.Millisecond,
-		FirstPacketStall:   30 * time.Millisecond,
+		poolOb := NewPoolOutbound(PoolOutboundOptions{
+			Tag:                "PROXY_POOL",
+			NodeProvider:       provider,
+			Tracker:            tr,
+			FirstPacketTimeout: 200 * time.Millisecond,
+			FirstPacketStall:   30 * time.Millisecond,
+		})
+
+		ctx := context.Background()
+		dest := M.ParseSocksaddr("example.com:80")
+
+		conn, err := poolOb.DialContext(ctx, "tcp", dest)
+		if err != nil {
+			t.Fatalf("DialContext failed: %v", err)
+		}
+		defer conn.Close()
+
+		// Write TLS ClientHello to arm stall timer
+		tlsClientHello := []byte{0x16, 0x03, 0x01, 0x00, 0x05, 0x01, 0x00}
+		if _, err := conn.Write(tlsClientHello); err != nil {
+			t.Fatalf("Write failed: %v", err)
+		}
+
+		// Advance virtual clock past stall timer (30ms) and wait for its callback to finish
+		time.Sleep(30 * time.Millisecond)
+		synctest.Wait()
+
+		// Subsequent request for example.com must NOT pick node-bad
+		nextCand := poolOb.SelectCandidate("example.com")
+		if nextCand == "node-bad" {
+			t.Errorf("expected affinity to be evicted after in-flight stall, but got %q", nextCand)
+		}
+		if nextCand != "node-good" {
+			t.Errorf("expected next candidate to be node-good, got %q", nextCand)
+		}
 	})
-
-	ctx := context.Background()
-	dest := M.ParseSocksaddr("example.com:80")
-
-	conn, err := poolOb.DialContext(ctx, "tcp", dest)
-	if err != nil {
-		t.Fatalf("DialContext failed: %v", err)
-	}
-	defer conn.Close()
-
-	// Write TLS ClientHello to arm stall timer
-	tlsClientHello := []byte{0x16, 0x03, 0x01, 0x00, 0x05, 0x01, 0x00}
-	if _, err := conn.Write(tlsClientHello); err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
-
-	// Wait for stall timer (30ms) to trigger
-	time.Sleep(50 * time.Millisecond)
-
-	// Subsequent request for example.com must NOT pick node-bad
-	nextCand := poolOb.SelectCandidate("example.com")
-	if nextCand == "node-bad" {
-		t.Errorf("expected affinity to be evicted after in-flight stall, but got %q", nextCand)
-	}
-	if nextCand != "node-good" {
-		t.Errorf("expected next candidate to be node-good, got %q", nextCand)
-	}
 }
 
 // Regression test: when client aborts/closes the connection before receiving the first response byte,
 // firstRTTConn must record the elapsed duration instead of 0, correctly annotating "首包未响应中断".
 func TestPoolOutbound_ClientPrematureCloseRecordsDurationAndError(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		bl := blocker.NewEngine(blocker.Options{})
+		bl.Logger().SetDedupWindow(0)
+		tr := telemetry.NewTracker()
 
-	bl := blocker.NewEngine(blocker.Options{})
-	bl.Logger().SetDedupWindow(0)
-	tr := telemetry.NewTracker()
+		logID := bl.Logger().RecordWithChain("abort.com", blocker.SourceGateway, blocker.VerdictAllowed, "", "final -> PROXY_POOL -> node-abort")
+		bl.Logger().BindSourceConn("127.0.0.1:59999", logID)
 
-	logID := bl.Logger().RecordWithChain("abort.com", blocker.SourceGateway, blocker.VerdictAllowed, "", "final -> PROXY_POOL -> node-abort")
-	bl.Logger().BindSourceConn("127.0.0.1:59999", logID)
+		clientConn, serverConn := net.Pipe()
+		defer serverConn.Close()
 
-	clientConn, serverConn := net.Pipe()
-	defer serverConn.Close()
+		go func() {
+			buf := make([]byte, 64)
+			_, _ = serverConn.Read(buf)
+		}()
 
-	go func() {
-		buf := make([]byte, 64)
-		_, _ = serverConn.Read(buf)
-	}()
-
-	provider := &testNodeProvider{
-		candidates: map[string][]string{
-			"PROXY_POOL": {"node-abort"},
-		},
-		nodes: map[string]adapter.Outbound{
-			"node-abort": &customMockOutbound{
-				tag:  "node-abort",
-				conn: clientConn,
+		provider := &testNodeProvider{
+			candidates: map[string][]string{
+				"PROXY_POOL": {"node-abort"},
 			},
-		},
-		sidecars: map[string]bool{
-			"node-abort": true,
-		},
-	}
+			nodes: map[string]adapter.Outbound{
+				"node-abort": &customMockOutbound{
+					tag:  "node-abort",
+					conn: clientConn,
+				},
+			},
+			sidecars: map[string]bool{
+				"node-abort": true,
+			},
+		}
 
-	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:                "PROXY_POOL",
-		NodeProvider:       provider,
-		Tracker:            tr,
-		Blocker:            bl,
-		FirstPacketTimeout: 500 * time.Millisecond,
-		FirstPacketStall:   500 * time.Millisecond,
+		poolOb := NewPoolOutbound(PoolOutboundOptions{
+			Tag:                "PROXY_POOL",
+			NodeProvider:       provider,
+			Tracker:            tr,
+			Blocker:            bl,
+			FirstPacketTimeout: 500 * time.Millisecond,
+			FirstPacketStall:   500 * time.Millisecond,
+		})
+
+		inboundCtx := &adapter.InboundContext{
+			Source: M.ParseSocksaddr("127.0.0.1:59999"),
+		}
+		ctx := adapter.WithContext(context.Background(), inboundCtx)
+		dest := M.ParseSocksaddr("abort.com:80")
+
+		conn, err := poolOb.DialContext(ctx, "tcp", dest)
+		if err != nil {
+			t.Fatalf("DialContext failed: %v", err)
+		}
+
+		if _, err := conn.Write([]byte("GET / HTTP/1.1\r\n\r\n")); err != nil {
+			t.Fatalf("Write failed: %v", err)
+		}
+
+		time.Sleep(15 * time.Millisecond)
+
+		// Client closes prematurely
+		_ = conn.Close()
+
+		entries := bl.Logger().GetEntries(10)
+		if len(entries) == 0 {
+			t.Fatalf("expected log entries")
+		}
+		if entries[0].Duration <= 0 {
+			t.Errorf("expected positive duration on prematurely aborted log entry, got %v", entries[0].Duration)
+		}
+		if entries[0].Error != "首包未响应中断" {
+			t.Errorf("expected error to be '首包未响应中断', got %q", entries[0].Error)
+		}
 	})
-
-	inboundCtx := &adapter.InboundContext{
-		Source: M.ParseSocksaddr("127.0.0.1:59999"),
-	}
-	ctx := adapter.WithContext(context.Background(), inboundCtx)
-	dest := M.ParseSocksaddr("abort.com:80")
-
-	conn, err := poolOb.DialContext(ctx, "tcp", dest)
-	if err != nil {
-		t.Fatalf("DialContext failed: %v", err)
-	}
-
-	if _, err := conn.Write([]byte("GET / HTTP/1.1\r\n\r\n")); err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
-
-	time.Sleep(15 * time.Millisecond)
-
-	// Client closes prematurely
-	_ = conn.Close()
-
-	entries := bl.Logger().GetEntries(10)
-	if len(entries) == 0 {
-		t.Fatalf("expected log entries")
-	}
-	if entries[0].Duration <= 0 {
-		t.Errorf("expected positive duration on prematurely aborted log entry, got %v", entries[0].Duration)
-	}
-	if entries[0].Error != "首包未响应中断" {
-		t.Errorf("expected error to be '首包未响应中断', got %q", entries[0].Error)
-	}
 }
 
 // Tests that firstRTTConn accurately detects TLS ClientHello records to measure pure 1-RTT TLS handshake.
@@ -997,148 +1001,151 @@ func TestPoolOutbound_TLSClientHelloSniffing(t *testing.T) {
 // and does not pollute network PassiveEWMA or trip packet-loss circuit breaker when response is slow.
 func TestPoolOutbound_NonTLS_SlowAI_NoStallAndCleanEWMA(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		tr := telemetry.NewTracker()
+		// Initial healthy probe baseline so node has low EWMA (e.g. 30ms)
+		tr.RecordProbe("node-ai", 30*time.Millisecond)
+		// Seed affinity for api.openai.com
+		_, _ = tr.SelectBest([]string{"node-ai", "node-backup"}, "api.openai.com")
 
-	tr := telemetry.NewTracker()
-	// Initial healthy probe baseline so node has low EWMA (e.g. 30ms)
-	tr.RecordProbe("node-ai", 30*time.Millisecond)
-	// Seed affinity for api.openai.com
-	_, _ = tr.SelectBest([]string{"node-ai", "node-backup"}, "api.openai.com")
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		defer serverConn.Close()
 
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
+		// Server goroutine: simulates AI model processing for 60ms (longer than firstPacketStall=30ms)
+		// and then returning HTTP response
+		go func() {
+			buf := make([]byte, 128)
+			_, _ = serverConn.Read(buf)
+			time.Sleep(60 * time.Millisecond)
+			_, _ = serverConn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi"))
+		}()
 
-	// Server goroutine: simulates AI model processing for 60ms (longer than firstPacketStall=30ms)
-	// and then returning HTTP response
-	go func() {
-		buf := make([]byte, 128)
-		_, _ = serverConn.Read(buf)
-		time.Sleep(60 * time.Millisecond)
-		_, _ = serverConn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi"))
-	}()
-
-	provider := &testNodeProvider{
-		candidates: map[string][]string{
-			"PROXY_POOL": {"node-ai", "node-backup"},
-		},
-		nodes: map[string]adapter.Outbound{
-			"node-ai": &customMockOutbound{
-				tag:  "node-ai",
-				conn: clientConn,
+		provider := &testNodeProvider{
+			candidates: map[string][]string{
+				"PROXY_POOL": {"node-ai", "node-backup"},
 			},
-			"node-backup": &customMockOutbound{
-				tag: "node-backup",
+			nodes: map[string]adapter.Outbound{
+				"node-ai": &customMockOutbound{
+					tag:  "node-ai",
+					conn: clientConn,
+				},
+				"node-backup": &customMockOutbound{
+					tag: "node-backup",
+				},
 			},
-		},
-		sidecars: map[string]bool{
-			"node-ai":     true,
-			"node-backup": true,
-		},
-	}
+			sidecars: map[string]bool{
+				"node-ai":     true,
+				"node-backup": true,
+			},
+		}
 
-	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:                      "PROXY_POOL",
-		NodeProvider:             provider,
-		Tracker:                  tr,
-		FirstPacketTimeout:       200 * time.Millisecond,
-		FirstPacketStall:         30 * time.Millisecond,
-		NonTLSFirstPacketTimeout: 300 * time.Millisecond,
+		poolOb := NewPoolOutbound(PoolOutboundOptions{
+			Tag:                      "PROXY_POOL",
+			NodeProvider:             provider,
+			Tracker:                  tr,
+			FirstPacketTimeout:       200 * time.Millisecond,
+			FirstPacketStall:         30 * time.Millisecond,
+			NonTLSFirstPacketTimeout: 300 * time.Millisecond,
+		})
+
+		ctx := context.Background()
+		dest := M.ParseSocksaddr("api.openai.com:80")
+
+		conn, err := poolOb.DialContext(ctx, "tcp", dest)
+		if err != nil {
+			t.Fatalf("DialContext failed: %v", err)
+		}
+		defer conn.Close()
+
+		// Non-TLS plaintext HTTP request payload
+		if _, err := conn.Write([]byte("POST /v1/chat/completions HTTP/1.1\r\n\r\n")); err != nil {
+			t.Fatalf("Write failed: %v", err)
+		}
+
+		// Advance virtual clock 40ms (> 30ms stall timer) before server finishes at 60ms
+		time.Sleep(40 * time.Millisecond)
+		synctest.Wait()
+
+		// In-flight stall timer must NOT have evicted affinity because this is non-TLS!
+		cand := poolOb.SelectCandidate("api.openai.com")
+		if cand != "node-ai" {
+			t.Fatalf("expected sticky affinity to remain on node-ai for non-TLS request, got %q", cand)
+		}
+
+		// Read HTTP response
+		resp := make([]byte, 64)
+		n, readErr := conn.Read(resp)
+		if readErr != nil || n == 0 {
+			t.Fatalf("expected successful response read, got n=%d, err=%v", n, readErr)
+		}
+
+		sc := tr.GetScore("node-ai")
+		// Dial must be counted as successful
+		if sc.ConsecutiveFailures != 0 {
+			t.Fatalf("expected 0 consecutive failures, got %d", sc.ConsecutiveFailures)
+		}
+		if sc.IsBroken {
+			t.Fatalf("expected node-ai not broken")
+		}
 	})
-
-	ctx := context.Background()
-	dest := M.ParseSocksaddr("api.openai.com:80")
-
-	conn, err := poolOb.DialContext(ctx, "tcp", dest)
-	if err != nil {
-		t.Fatalf("DialContext failed: %v", err)
-	}
-	defer conn.Close()
-
-	// Non-TLS plaintext HTTP request payload
-	if _, err := conn.Write([]byte("POST /v1/chat/completions HTTP/1.1\r\n\r\n")); err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
-
-	// Wait 40ms (> 30ms stall timer) but before server finishes at 60ms
-	time.Sleep(40 * time.Millisecond)
-
-	// In-flight stall timer must NOT have evicted affinity because this is non-TLS!
-	cand := poolOb.SelectCandidate("api.openai.com")
-	if cand != "node-ai" {
-		t.Fatalf("expected sticky affinity to remain on node-ai for non-TLS request, got %q", cand)
-	}
-
-	// Read HTTP response
-	resp := make([]byte, 64)
-	n, readErr := conn.Read(resp)
-	if readErr != nil || n == 0 {
-		t.Fatalf("expected successful response read, got n=%d, err=%v", n, readErr)
-	}
-
-	sc := tr.GetScore("node-ai")
-	// Dial must be counted as successful
-	if sc.ConsecutiveFailures != 0 {
-		t.Fatalf("expected 0 consecutive failures, got %d", sc.ConsecutiveFailures)
-	}
-	if sc.IsBroken {
-		t.Fatalf("expected node-ai not broken")
-	}
 }
 
 // Tests that non-TLS traffic uses relaxed nonTLSFirstPacketTimeout instead of firstPacketTimeout.
 func TestPoolOutbound_NonTLS_RelaxedTimeout(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		defer serverConn.Close()
 
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
+		// Server replies after 60ms (> firstPacketTimeout 30ms, but < nonTLSFirstPacketTimeout 200ms)
+		go func() {
+			buf := make([]byte, 128)
+			_, _ = serverConn.Read(buf)
+			time.Sleep(60 * time.Millisecond)
+			_, _ = serverConn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+		}()
 
-	// Server replies after 60ms (> firstPacketTimeout 30ms, but < nonTLSFirstPacketTimeout 200ms)
-	go func() {
-		buf := make([]byte, 128)
-		_, _ = serverConn.Read(buf)
-		time.Sleep(60 * time.Millisecond)
-		_, _ = serverConn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
-	}()
-
-	provider := &testNodeProvider{
-		candidates: map[string][]string{
-			"PROXY_POOL": {"node-ai"},
-		},
-		nodes: map[string]adapter.Outbound{
-			"node-ai": &customMockOutbound{
-				tag:  "node-ai",
-				conn: clientConn,
+		provider := &testNodeProvider{
+			candidates: map[string][]string{
+				"PROXY_POOL": {"node-ai"},
 			},
-		},
-		sidecars: map[string]bool{
-			"node-ai": true,
-		},
-	}
+			nodes: map[string]adapter.Outbound{
+				"node-ai": &customMockOutbound{
+					tag:  "node-ai",
+					conn: clientConn,
+				},
+			},
+			sidecars: map[string]bool{
+				"node-ai": true,
+			},
+		}
 
-	poolOb := NewPoolOutbound(PoolOutboundOptions{
-		Tag:                      "PROXY_POOL",
-		NodeProvider:             provider,
-		FirstPacketTimeout:       30 * time.Millisecond,
-		NonTLSFirstPacketTimeout: 200 * time.Millisecond,
+		poolOb := NewPoolOutbound(PoolOutboundOptions{
+			Tag:                      "PROXY_POOL",
+			NodeProvider:             provider,
+			FirstPacketTimeout:       30 * time.Millisecond,
+			NonTLSFirstPacketTimeout: 200 * time.Millisecond,
+		})
+
+		conn, err := poolOb.DialContext(context.Background(), "tcp", M.ParseSocksaddr("slow-api.org:80"))
+		if err != nil {
+			t.Fatalf("DialContext failed: %v", err)
+		}
+		defer conn.Close()
+
+		if _, err := conn.Write([]byte("GET /slow HTTP/1.1\r\n\r\n")); err != nil {
+			t.Fatalf("Write failed: %v", err)
+		}
+
+		// Must NOT fail at 30ms because it's non-TLS. Reads successfully after 60ms.
+		resp := make([]byte, 64)
+		n, readErr := conn.Read(resp)
+		if readErr != nil || n == 0 {
+			t.Fatalf("expected successful response, got n=%d, err=%v", n, readErr)
+		}
 	})
-
-	conn, err := poolOb.DialContext(context.Background(), "tcp", M.ParseSocksaddr("slow-api.org:80"))
-	if err != nil {
-		t.Fatalf("DialContext failed: %v", err)
-	}
-	defer conn.Close()
-
-	if _, err := conn.Write([]byte("GET /slow HTTP/1.1\r\n\r\n")); err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
-
-	// Must NOT fail at 30ms because it's non-TLS. Reads successfully after 60ms.
-	resp := make([]byte, 64)
-	n, readErr := conn.Read(resp)
-	if readErr != nil || n == 0 {
-		t.Fatalf("expected successful response, got n=%d, err=%v", n, readErr)
-	}
 }
 
 // Regression: when sidecar node outbounds are wrapped by blockerOutbound (as done by
@@ -1513,51 +1520,52 @@ func TestPoolOutbound_UnifiedTargetsOrderFailoverAndIsolation(t *testing.T) {
 // a response must NOT double-penalize ConsecutiveFailures or pollute MaxProbeRTT.
 func TestPoolOutbound_SidecarSingleSlowTLSNoDoublePenaltyOrProbePollution(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		tr := telemetry.NewTracker()
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		defer serverConn.Close()
 
-	tr := telemetry.NewTracker()
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
+		go func() {
+			buf := make([]byte, 64)
+			_, _ = serverConn.Read(buf)
+			time.Sleep(55 * time.Millisecond) // exceeds firstPacketStall (25ms), well before timeout (300ms)
+			_, _ = serverConn.Write([]byte("server-hello"))
+		}()
 
-	go func() {
-		buf := make([]byte, 64)
-		_, _ = serverConn.Read(buf)
-		time.Sleep(55 * time.Millisecond) // exceeds firstPacketStall (25ms), well before timeout (300ms)
-		_, _ = serverConn.Write([]byte("server-hello"))
-	}()
+		provider := &testNodeProvider{
+			candidates: map[string][]string{"PROXY_POOL": {"node-slow-tls"}},
+			nodes:      map[string]adapter.Outbound{"node-slow-tls": &customMockOutbound{tag: "node-slow-tls", conn: clientConn}},
+			sidecars:   map[string]bool{"node-slow-tls": true},
+		}
+		pool := NewPoolOutbound(PoolOutboundOptions{
+			Tag:                "PROXY_POOL",
+			NodeProvider:       provider,
+			Tracker:            tr,
+			FirstPacketTimeout: 300 * time.Millisecond,
+			FirstPacketStall:   25 * time.Millisecond,
+		})
 
-	provider := &testNodeProvider{
-		candidates: map[string][]string{"PROXY_POOL": {"node-slow-tls"}},
-		nodes:      map[string]adapter.Outbound{"node-slow-tls": &customMockOutbound{tag: "node-slow-tls", conn: clientConn}},
-		sidecars:   map[string]bool{"node-slow-tls": true},
-	}
-	pool := NewPoolOutbound(PoolOutboundOptions{
-		Tag:                "PROXY_POOL",
-		NodeProvider:       provider,
-		Tracker:            tr,
-		FirstPacketTimeout: 300 * time.Millisecond,
-		FirstPacketStall:   25 * time.Millisecond,
+		conn, err := pool.DialContext(context.Background(), "tcp", M.ParseSocksaddr("slow-cold-forum.org:443"))
+		if err != nil {
+			t.Fatalf("DialContext failed: %v", err)
+		}
+		defer conn.Close()
+
+		// Write TLS ClientHello
+		if _, err := conn.Write([]byte{0x16, 0x03, 0x01, 0x00, 0x05, 0x01, 0x00}); err != nil {
+			t.Fatalf("Write failed: %v", err)
+		}
+		resp := make([]byte, 32)
+		if n, err := conn.Read(resp); err != nil || n == 0 {
+			t.Fatalf("Read failed: %v", err)
+		}
+
+		sc := tr.GetScore("node-slow-tls")
+		if sc.ConsecutiveFailures != 0 || sc.MaxProbeRTT != 0 || sc.IsBroken {
+			t.Fatalf("expected single slow TLS domain not to charge ConsecutiveFailures or pollute MaxProbeRTT, got %+v", sc)
+		}
 	})
-
-	conn, err := pool.DialContext(context.Background(), "tcp", M.ParseSocksaddr("slow-cold-forum.org:443"))
-	if err != nil {
-		t.Fatalf("DialContext failed: %v", err)
-	}
-	defer conn.Close()
-
-	// Write TLS ClientHello
-	if _, err := conn.Write([]byte{0x16, 0x03, 0x01, 0x00, 0x05, 0x01, 0x00}); err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
-	resp := make([]byte, 32)
-	if n, err := conn.Read(resp); err != nil || n == 0 {
-		t.Fatalf("Read failed: %v", err)
-	}
-
-	sc := tr.GetScore("node-slow-tls")
-	if sc.ConsecutiveFailures != 0 || sc.MaxProbeRTT != 0 || sc.IsBroken {
-		t.Fatalf("expected single slow TLS domain not to charge ConsecutiveFailures or pollute MaxProbeRTT, got %+v", sc)
-	}
 }
 
 // Regression: closing a sidecar connection before writing any data (e.g. speculative preconnect abort)

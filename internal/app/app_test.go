@@ -1115,8 +1115,8 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	}()
 
 	// Start run #1 and wait until its probe holds a connection on holdLn.
-	a.triggerBatchTest()
-	if !a.nodesUI.batchTesting.Peek() {
+	run1Done := a.toggleBatchTest()
+	if run1Done == nil || !a.nodesUI.batchTesting.Peek() {
 		t.Fatal("expected run #1 to enter batchTesting")
 	}
 	var conn1 net.Conn
@@ -1127,14 +1127,14 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	}
 
 	// Cancel run #1 and immediately start run #2 before run #1's cleanup runs.
-	a.triggerBatchTest()
-	a.triggerBatchTest()
-	if !a.nodesUI.batchTesting.Peek() || a.batchCancel == nil {
+	a.toggleBatchTest()
+	run2Done := a.toggleBatchTest()
+	if run2Done == nil || !a.nodesUI.batchTesting.Peek() || a.batchCancel == nil {
 		t.Fatal("expected run #2 to be active immediately after restart")
 	}
 
 	// Wait for run #2 to hold its own connection (Phase 2), then close conn1 so
-	// run #1's canceled goroutine finishes and enqueues its stale defer cleanup.
+	// run #1's canceled goroutine finishes and posts its stale defer cleanup.
 	var conn2 net.Conn
 	select {
 	case conn2 = <-conns:
@@ -1145,14 +1145,13 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	}
 	_ = conn1.Close()
 
-	// Wait until run #1's ProbeServiceCtx records cancellation, then ensure its
-	// deferred dispatchUI callback has drained while run #2 is still active.
-	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
-		return strings.Contains(a.mgr.LogsOf(svc.ID).Text(), "延迟测试已取消")
-	}) {
-		t.Fatal("timed out waiting for run #1 cancellation log")
+	// Wait until run #1's deferred cleanup has been posted to the UI context,
+	// then run a Tester frame to execute posted callbacks while run #2 is active.
+	select {
+	case <-run1Done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for run #1 deferred cleanup to post")
 	}
-	time.Sleep(20 * time.Millisecond)
 	tt.Frame()
 
 	if !a.nodesUI.batchTesting.Peek() || a.batchCancel == nil {
@@ -1160,14 +1159,19 @@ func TestBatchSpeedTest_StaleCancelDoesNotClearNewRun(t *testing.T) {
 	}
 
 	// Cleanly finish run #2.
-	a.triggerBatchTest()
+	a.toggleBatchTest()
 	_ = holdLn.Close()
 	_ = conn2.Close()
-	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
-		return !a.nodesUI.batchTesting.Peek()
-	}) {
+	select {
+	case <-run2Done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for run #2 to finish after cancel")
+	}
+	tt.Frame()
+	if a.nodesUI.batchTesting.Peek() {
 		t.Fatal("expected run #2 to stop after cancel")
 	}
+	assertGraphHealthy(t, tt)
 }
 
 func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {

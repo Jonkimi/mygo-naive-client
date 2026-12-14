@@ -51,17 +51,25 @@ func SendFDAndServe(sockPath string, fd int, name string) error {
 	return nil
 }
 
-// ListenForFD creates a Unix socket at sockPath and reads the transferred TUN FD and name.
-func ListenForFD(ctx context.Context, sockPath string) (*ReceivedDevice, error) {
+type fdListener struct {
+	l        *net.UnixListener
+	sockPath string
+}
+
+func openFDListener(sockPath string) (*fdListener, error) {
 	_ = os.Remove(sockPath)
 
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
 	if err != nil {
 		return nil, fmt.Errorf("listen unix socket %s: %w", sockPath, err)
 	}
+	return &fdListener{l: l, sockPath: sockPath}, nil
+}
+
+func (fl *fdListener) accept(ctx context.Context) (*ReceivedDevice, error) {
 	defer func() {
-		_ = l.Close()
-		_ = os.Remove(sockPath)
+		_ = fl.l.Close()
+		_ = os.Remove(fl.sockPath)
 	}()
 
 	closeDone := make(chan struct{})
@@ -69,12 +77,12 @@ func ListenForFD(ctx context.Context, sockPath string) (*ReceivedDevice, error) 
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = l.Close()
+			_ = fl.l.Close()
 		case <-closeDone:
 		}
 	}()
 
-	conn, err := l.AcceptUnix()
+	conn, err := fl.l.AcceptUnix()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -114,9 +122,18 @@ func ListenForFD(ctx context.Context, sockPath string) (*ReceivedDevice, error) 
 	return &ReceivedDevice{
 		FD:       fds[0],
 		Name:     name,
-		SockPath: sockPath,
+		SockPath: fl.sockPath,
 		Conn:     conn,
 	}, nil
+}
+
+// ListenForFD creates a Unix socket at sockPath and reads the transferred TUN FD and name.
+func ListenForFD(ctx context.Context, sockPath string) (*ReceivedDevice, error) {
+	fl, err := openFDListener(sockPath)
+	if err != nil {
+		return nil, err
+	}
+	return fl.accept(ctx)
 }
 
 func closeFD(fd int) error {

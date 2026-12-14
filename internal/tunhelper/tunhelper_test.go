@@ -32,20 +32,21 @@ func TestUnixSocket_PassFD(t *testing.T) {
 	defer rPipe.Close()
 	defer wPipe.Close()
 
-	// 2. Start receiver
+	// 2. Bind receiver socket synchronously before launching sender
+	fl, err := openFDListener(sockPath)
+	if err != nil {
+		t.Fatalf("openFDListener failed: %v", err)
+	}
 	recCh := make(chan *ReceivedDevice, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		dev, err := ListenForFD(ctx, sockPath)
+		dev, err := fl.accept(ctx)
 		if err != nil {
 			errCh <- err
 			return
 		}
 		recCh <- dev
 	}()
-
-	// Allow listener to bind
-	time.Sleep(50 * time.Millisecond)
 
 	// 3. Sender sends wPipe's FD with name "utun99"
 	go func() {
@@ -178,7 +179,6 @@ func TestHelperClient_RequestDevice(t *testing.T) {
 			if sockPath == "" {
 				return errors.New("no sock path in args")
 			}
-			time.Sleep(20 * time.Millisecond)
 			return SendFD(sockPath, int(wPipe.Fd()), "utun88")
 		},
 	}

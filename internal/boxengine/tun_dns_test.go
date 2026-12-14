@@ -434,19 +434,12 @@ func TestEngine_DNSReverseMappingRestoresNonSNISSHDomain(t *testing.T) {
 		t.Fatalf("expected SSH connection to 198.51.100.77 to match domain rule 'git.corp.example' via DNS reverse_mapping and route through PROXY_POOL")
 	}
 
-	time.Sleep(50 * time.Millisecond)
-
 	// Verify Gateway log recorded the reverse-mapped domain "git.corp.example" rather than raw IP "198.51.100.77"
-	entries := bl.Logger().GetEntries(10)
-	var foundReverseMappedGateway bool
-	for _, e := range entries {
-		if e.Source == blocker.SourceGateway && e.Domain == "git.corp.example" {
-			foundReverseMappedGateway = true
-			break
-		}
-	}
+	_, foundReverseMappedGateway := waitForLogEntry(t, bl, 10, 5*time.Second, func(e blocker.QueryLogEntry) bool {
+		return e.Source == blocker.SourceGateway && e.Domain == "git.corp.example"
+	})
 	if !foundReverseMappedGateway {
-		t.Fatalf("expected non-SNI SSH connection to raw IP to be reverse-mapped to 'git.corp.example' in Gateway logs, got entries: %+v", entries)
+		t.Fatalf("expected non-SNI SSH connection to raw IP to be reverse-mapped to 'git.corp.example' in Gateway logs, got entries: %+v", bl.Logger().GetEntries(10))
 	}
 }
 
