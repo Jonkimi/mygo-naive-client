@@ -248,6 +248,119 @@ func TestLayoutMapArcs_SeparatesCoLocatedSameCityClusters(t *testing.T) {
 	}
 }
 
+// Regression: panoramic long-haul trajectories must keep restrained sagitta curvature instead of ballooning proportionally with viewport width or inflating curvature for unnecessary extra clearance.
+func TestLayoutMapArcs_PanoramicCurvatureStaysRestrained(t *testing.T) {
+	cnPt, _ := telemetry.LookupCountryCoord("CN")
+	jpPt, _ := telemetry.LookupCountryCoord("JP")
+	hkPt, _ := telemetry.LookupCountryCoord("HK")
+	sgPt, _ := telemetry.LookupCountryCoord("SG")
+	usPt, _ := telemetry.LookupColoCoord("SJC")
+	dePt, _ := telemetry.LookupCountryCoord("DE")
+
+	bounds := ui.Rect{X: 0, Y: 0, W: 760, H: 540}
+	scene := dashboardMapScene{
+		Origin: cnPt,
+		Clusters: []dashboardMapCluster{
+			{Key: "JP-Tokyo", Lat: jpPt.Lat, Lon: jpPt.Lon},
+			{Key: "HK-Hong-Kong", Lat: hkPt.Lat, Lon: hkPt.Lon},
+			{Key: "SG-Singapore", Lat: sgPt.Lat, Lon: sgPt.Lon},
+			{Key: "US-San-Jose", Lat: usPt.Lat, Lon: usPt.Lon},
+			{Key: "DE-Frankfurt", Lat: dePt.Lat, Lon: dePt.Lon},
+		},
+	}
+	vp, win := resolveMapViewportAndWindow(bounds, scene, true, nil)
+	proj := func(g telemetry.GeoPoint) [2]float32 {
+		x, y := projectInWindow(g.Lon, g.Lat, win, vp)
+		return [2]float32{x, y}
+	}
+
+	pOrigin := proj(cnPt)
+	pJP := proj(jpPt)
+	pHK := proj(hkPt)
+	pSG := proj(sgPt)
+	pUS := proj(usPt)
+	pDE := proj(dePt)
+
+	defaultDir := func(p0, p1 [2]float32) float32 {
+		if p1[1] > p0[1]+18 {
+			return -1.0
+		}
+		return 1.0
+	}
+
+	anchors := [][2]float32{pOrigin, pJP, pHK, pSG, pUS, pDE}
+	specs := []mapArcSpec{
+		{P0: pOrigin, P1: pJP, DefaultDir: defaultDir(pOrigin, pJP)},
+		{P0: pOrigin, P1: pHK, DefaultDir: defaultDir(pOrigin, pHK)},
+		{P0: pOrigin, P1: pSG, DefaultDir: defaultDir(pOrigin, pSG)},
+		{P0: pOrigin, P1: pUS, DefaultDir: defaultDir(pOrigin, pUS)},
+		{P0: pOrigin, P1: pDE, DefaultDir: defaultDir(pOrigin, pDE)},
+		{P0: pHK, P1: pUS, DefaultDir: defaultDir(pHK, pUS)},
+	}
+	cps := layoutMapArcs(specs, anchors, bounds)
+
+	placed := make([]mapPlacedArc, len(specs))
+	for i, sp := range specs {
+		placed[i] = newMapPlacedArc(sp.P0, cps[i], sp.P1)
+		midChord := [2]float32{(sp.P0[0] + sp.P1[0]) * 0.5, (sp.P0[1] + sp.P1[1]) * 0.5}
+		apex := evalQuadBezier(sp.P0, cps[i], sp.P1, 0.5)
+		chord := float32(math.Hypot(float64(sp.P1[0]-sp.P0[0]), float64(sp.P1[1]-sp.P0[1])))
+		sagitta := float32(math.Hypot(float64(apex[0]-midChord[0]), float64(apex[1]-midChord[1])))
+		if chord >= 200 && sagitta > chord*0.16 {
+			t.Fatalf("arc %d sagitta %.1fpx is too curved for chord %.1fpx (ratio %.2f > 0.16)", i, sagitta, chord, sagitta/chord)
+		}
+		if sagitta > 45 {
+			t.Fatalf("arc %d sagitta %.1fpx exceeds restrained panoramic ceiling (45px) for chord %.1fpx", i, sagitta, chord)
+		}
+	}
+	for i := 0; i < len(placed); i++ {
+		for j := i + 1; j < len(placed); j++ {
+			if crossings, _ := quadArcsCrossingsAndGap(placed[i], placed[j]); crossings > 0 {
+				t.Fatalf("expected zero crossings between panoramic arcs %d and %d, got %d", i, j, crossings)
+			}
+		}
+	}
+}
+
+// Regression: local origin label previously used a fixed (ox-20, oy+9) offset that overlapped the bullseye dot (especially for city names like Shanghai); it must use the same horizontal/baseline offset pattern as other nodes and flip cleanly when a neighbor dot sits to its right.
+func TestDashboardMap_OriginLabelUsesStandardOffsetAndClearsBullseye(t *testing.T) {
+	bounds := ui.Rect{X: 0, Y: 0, W: 640, H: 420}
+	ox, oy := float32(240), float32(200)
+	measure := func(text string, size float32) float32 {
+		return float32(len([]rune(text))) * size * 0.6
+	}
+
+	// 1. Unobstructed origin city label ("Shanghai") sits to the right at baseline oy+4, clearing the bullseye ring (r=6.4).
+	lblCity := originMapLabel(ox, oy, "Shanghai", pal.textMuted, true)
+	placedCity := layoutMapLabels([]mapTextLabel{lblCity}, [][2]float32{{ox, oy}}, bounds, true, measure)
+	if len(placedCity) != 1 {
+		t.Fatalf("expected 1 placed origin label, got %d", len(placedCity))
+	}
+	got := placedCity[0]
+	if got.y != oy+4 {
+		t.Fatalf("expected origin label baseline aligned with other nodes at oy+4 (%.1f), got %.1f", oy+4, got.y)
+	}
+	if got.x < ox+7.5 {
+		t.Fatalf("expected origin city label left edge (%.1f) to clear bullseye ring (>= %.1f)", got.x, ox+7.5)
+	}
+
+	// 2. When a nearby eastern dot (e.g. Tokyo on a compact global map) occupies ox+18, origin label flips cleanly left without touching the bullseye.
+	lblCN := originMapLabel(ox, oy, "CN", pal.textMuted, false)
+	anchors := [][2]float32{{ox, oy}, {ox + 18, oy - 4}}
+	placedCompact := layoutMapLabels([]mapTextLabel{lblCN}, anchors, bounds, false, measure)
+	if len(placedCompact) != 1 {
+		t.Fatalf("expected 1 placed compact origin label, got %d", len(placedCompact))
+	}
+	gotLeft := placedCompact[0]
+	textW := max(float32(14), measure("CN", 9.5))
+	if gotLeft.y != oy+4 {
+		t.Fatalf("expected flipped compact origin label to stay baseline-aligned at oy+4 (%.1f), got %.1f", oy+4, gotLeft.y)
+	}
+	if gotLeft.x+textW > ox-7.5 {
+		t.Fatalf("expected left-flipped origin label right edge (%.1f) to clear bullseye ring (<= %.1f)", gotLeft.x+textW, ox-7.5)
+	}
+}
+
 // Trajectory flow direction defaults to inbound download, applies 1.25x hysteresis before flipping to upload, and enables a quiet reverse pulse only during substantial full-duplex traffic.
 func TestMapArcFlowMode_DirectionHysteresisAndDuplex(t *testing.T) {
 	// Download-dominant: inbound (PrimaryUpload=false), no reverse clutter when upload is small.

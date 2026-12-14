@@ -635,10 +635,23 @@ func mapCachedBasemapDestRect(bounds, cachedVP ui.Rect, cachedWin mapGeoWindow, 
 	}
 }
 
+const mapArcDefaultLiftFrac float32 = 0.16
+
+// effectiveMapArcSpan gently tapers very long screen-space chords (such as panoramic or zoomed
+// trans-oceanic routes) so arcs stay sleek and refined instead of ballooning proportionally
+// with viewport width.
+func effectiveMapArcSpan(dist float32) float32 {
+	const knee float32 = 140.0
+	if dist <= knee {
+		return dist
+	}
+	return knee + (dist-knee)/(1.0+(dist-knee)/320.0)
+}
+
 // mapArcControlPoint computes a gentle perpendicular quadratic Bézier control point
 // connecting two projected map points so arcs read clearly without overlapping straight lines.
 func mapArcControlPoint(p0, p1 [2]float32, curveDir float32) [2]float32 {
-	return mapArcControlPointScaled(p0, p1, curveDir, 0.22)
+	return mapArcControlPointScaled(p0, p1, curveDir, mapArcDefaultLiftFrac)
 }
 
 func mapArcControlPointScaled(p0, p1 [2]float32, curveDir, liftFrac float32) [2]float32 {
@@ -646,19 +659,15 @@ func mapArcControlPointScaled(p0, p1 [2]float32, curveDir, liftFrac float32) [2]
 }
 
 func mapArcMaxLiftForBounds(dist float32, bounds ui.Rect) float32 {
-	maxLift := dist * 0.62
+	maxLift := effectiveMapArcSpan(dist) * 0.46
 	if bounds.H > 12 {
-		byBounds := bounds.H * 0.65
-		if byBounds > maxLift {
-			byBounds = maxLift
+		byBounds := bounds.H * 0.34
+		if byBounds < maxLift {
+			maxLift = byBounds
 		}
-		if byBounds < 78 {
-			byBounds = 78
-		}
-		return byBounds
 	}
-	if maxLift < 78 {
-		return 78
+	if maxLift < 68 {
+		return 68
 	}
 	return maxLift
 }
@@ -678,7 +687,7 @@ func mapArcControlPointBounded(p0, p1 [2]float32, curveDir, liftFrac, maxLift fl
 	if ny > 0 || (ny == 0 && nx < 0) {
 		nx, ny = -nx, -ny
 	}
-	lift := dist * liftFrac
+	lift := effectiveMapArcSpan(dist) * liftFrac
 	minLift := float32(4.0)
 	if dist < 12 {
 		minLift = dist * 0.25
@@ -879,9 +888,8 @@ func evaluateArcAgainstPlaced(cand mapPlacedArc, placed []mapPlacedArc) (int, fl
 
 func chooseMapArcControlPoint(p0, p1 [2]float32, defaultDir float32, obstacles [][2]float32, placed []mapPlacedArc, bounds ui.Rect) ([2]float32, int, float32) {
 	const (
-		safeClearance    float32 = 18.0
-		maxClearanceGain float32 = 26.0
-		safeArcGap       float32 = 10.0
+		safeClearance float32 = 18.0
+		safeArcGap    float32 = 10.0
 	)
 	dist := float32(math.Hypot(float64(p1[0]-p0[0]), float64(p1[1]-p0[1])))
 	maxLift := mapArcMaxLiftForBounds(dist, bounds)
@@ -892,21 +900,21 @@ func chooseMapArcControlPoint(p0, p1 [2]float32, defaultDir float32, obstacles [
 		penalty  float32
 	}
 	candidates := []arcCandidate{
-		{defaultDir, 0.22, 0.0},
-		{defaultDir, 0.14, 0.8},
-		{defaultDir, 0.34, 1.4},
-		{-defaultDir, 0.22, 1.8},
-		{defaultDir, 0.46, 2.6},
-		{-defaultDir, 0.14, 2.8},
-		{-defaultDir, 0.34, 3.2},
-		{defaultDir, 0.07, 3.4},
-		{-defaultDir, 0.07, 4.0},
-		{-defaultDir, 0.46, 4.2},
-		{defaultDir, 0.58, 5.0},
-		{-defaultDir, 0.58, 5.6},
+		{defaultDir, mapArcDefaultLiftFrac, 0.0},
+		{defaultDir, 0.10, 0.8},
+		{-defaultDir, mapArcDefaultLiftFrac, 1.3},
+		{defaultDir, 0.24, 1.8},
+		{-defaultDir, 0.10, 2.2},
+		{-defaultDir, 0.24, 2.8},
+		{defaultDir, 0.05, 3.2},
+		{-defaultDir, 0.05, 3.6},
+		{defaultDir, 0.33, 4.4},
+		{-defaultDir, 0.33, 5.0},
+		{defaultDir, 0.42, 6.8},
+		{-defaultDir, 0.42, 7.4},
 	}
 
-	bestCP := mapArcControlPointBounded(p0, p1, defaultDir, 0.22, maxLift)
+	bestCP := mapArcControlPointBounded(p0, p1, defaultDir, mapArcDefaultLiftFrac, maxLift)
 	bestCross := 1 << 20
 	bestScore := float32(-1e9)
 
@@ -921,13 +929,16 @@ func chooseMapArcControlPoint(p0, p1 [2]float32, defaultDir float32, obstacles [
 			crossings, minGap = evaluateArcAgainstPlaced(newMapPlacedArc(p0, cp, p1), placed)
 		}
 
-		cappedClear := clear
-		if cappedClear > maxClearanceGain {
-			cappedClear = maxClearanceGain
-		}
-		score := cappedClear - cand.penalty
+		score := -cand.penalty
 		if clear < safeClearance {
-			score -= (safeClearance - clear) * 1.5
+			score -= (safeClearance - clear) * 2.5
+		} else {
+			// Gentle tie-breaker for extra node clearance without ever outweighing curvature penalties.
+			extra := clear - safeClearance
+			if extra > 8 {
+				extra = 8
+			}
+			score += extra * 0.04
 		}
 		if crossings > 0 {
 			score -= float32(crossings) * 140.0

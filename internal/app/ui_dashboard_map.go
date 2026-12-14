@@ -1045,6 +1045,186 @@ func drawDirectionalTwoHopLightDot(
 	pt.FillPath(new(ui.Path).Circle(pos[0], pos[1], dotR), col.Alpha(alpha))
 }
 
+const (
+	dashboardMapNodeLabelPadX   float32 = 6
+	dashboardMapOriginLabelPadX float32 = 9
+)
+
+type mapTextLabel struct {
+	priority int
+	ax, ay   float32
+	lx, ly   float32
+	padX     float32
+	text     string
+	size     float32
+	col      s.Color
+	mustShow bool
+}
+
+type placedMapLabel struct {
+	label mapTextLabel
+	x, y  float32
+	rect  ui.Rect
+}
+
+// originMapLabel builds the local origin anchor label using the same baseline alignment
+// and horizontal clearance pattern as remote node labels (adjusted for the wider bullseye ring).
+func originMapLabel(ox, oy float32, text string, col s.Color, mustShow bool) mapTextLabel {
+	return mapTextLabel{
+		priority: 35,
+		ax:       ox,
+		ay:       oy,
+		lx:       ox + dashboardMapOriginLabelPadX,
+		ly:       oy + 4,
+		padX:     dashboardMapOriginLabelPadX,
+		text:     text,
+		size:     9.5,
+		col:      col,
+		mustShow: mustShow,
+	}
+}
+
+// layoutMapLabels places pending map labels in priority order while avoiding label-label
+// overlaps and neighboring node markers.
+func layoutMapLabels(
+	pending []mapTextLabel,
+	allAnchors [][2]float32,
+	bounds ui.Rect,
+	zoomedForCities bool,
+	measureWidth func(text string, size float32) float32,
+) []placedMapLabel {
+	ordered := make([]mapTextLabel, len(pending))
+	copy(ordered, pending)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].priority > ordered[j].priority
+	})
+
+	placedLabels := make([]placedMapLabel, 0, len(ordered))
+	rectsOverlap := func(a, b ui.Rect) bool {
+		return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
+	}
+	collidesAny := func(r ui.Rect) bool {
+		for _, prev := range placedLabels {
+			if rectsOverlap(r, prev.rect) {
+				return true
+			}
+		}
+		return false
+	}
+	sharesAnchorWithPlaced := func(ax, ay float32) bool {
+		for _, prev := range placedLabels {
+			if math.Hypot(float64(ax-prev.label.ax), float64(ay-prev.label.ay)) < 10 {
+				return true
+			}
+		}
+		return false
+	}
+	collidesOtherAnchor := func(x, y, w, h, ownAX, ownAY float32) bool {
+		glyphRect := ui.Rect{X: x, Y: y - h + 1, W: w, H: h}
+		for i, anc := range allAnchors {
+			if math.Hypot(float64(anc[0]-ownAX), float64(anc[1]-ownAY)) < 10 {
+				continue
+			}
+			dotPad := float32(4.5)
+			if i == 0 {
+				dotPad = 7.0 // Origin bullseye has a wider outer ring
+			}
+			dotRect := ui.Rect{X: anc[0] - dotPad, Y: anc[1] - dotPad, W: dotPad * 2, H: dotPad * 2}
+			if rectsOverlap(glyphRect, dotRect) {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, lbl := range ordered {
+		if lbl.ax < bounds.X-6 || lbl.ax > bounds.X+bounds.W+6 || lbl.ay < bounds.Y-6 || lbl.ay > bounds.Y+bounds.H+6 {
+			continue
+		}
+		estW := float32(len([]rune(lbl.text))) * lbl.size * 0.62
+		if measureWidth != nil {
+			if w := measureWidth(lbl.text, lbl.size); w > 0 {
+				estW = w
+			}
+		}
+		if estW < 14 {
+			estW = 14
+		}
+		estH := lbl.size + 3.5
+		padX := lbl.padX
+		if padX <= 0 {
+			padX = dashboardMapNodeLabelPadX
+		}
+		clampPos := func(x, y float32) (float32, float32) {
+			if x+estW > bounds.X+bounds.W-6 {
+				x = lbl.ax - estW - padX
+			}
+			if x < bounds.X+4 {
+				x = bounds.X + 4
+			}
+			if y < bounds.Y+estH {
+				y = bounds.Y + estH
+			}
+			if y > bounds.Y+bounds.H-4 {
+				y = bounds.Y + bounds.H - 4
+			}
+			return x, y
+		}
+		makeRect := func(x, y float32) ui.Rect {
+			return ui.Rect{X: x - 2, Y: y - lbl.size - 1, W: estW + 4, H: estH}
+		}
+
+		if !lbl.mustShow && sharesAnchorWithPlaced(lbl.ax, lbl.ay) {
+			continue
+		}
+
+		fx, fy := clampPos(lbl.lx, lbl.ly)
+		r := makeRect(fx, fy)
+		hitLabel := collidesAny(r)
+		hitAnchor := collidesOtherAnchor(fx, fy, estW, lbl.size, lbl.ax, lbl.ay)
+		if hitLabel || hitAnchor {
+			if hitLabel && !lbl.mustShow && !zoomedForCities {
+				continue
+			}
+			alts := [][2]float32{
+				{lbl.ax - estW - padX, lbl.ay + 4},
+				{lbl.ax + padX, lbl.ay + 4},
+				{lbl.ax + padX, lbl.ay - 11},
+				{lbl.ax - estW - padX, lbl.ay - 11},
+				{lbl.ax + padX, lbl.ay + 14},
+			}
+			placed := false
+			hasLabelFreeFallback := !hitLabel
+			fbX, fbY, fbR := fx, fy, r
+			for _, alt := range alts {
+				ax, ay := clampPos(alt[0], alt[1])
+				ar := makeRect(ax, ay)
+				if collidesAny(ar) {
+					continue
+				}
+				if !hasLabelFreeFallback {
+					hasLabelFreeFallback = true
+					fbX, fbY, fbR = ax, ay, ar
+				}
+				if !collidesOtherAnchor(ax, ay, estW, lbl.size, lbl.ax, lbl.ay) {
+					fx, fy, r = ax, ay, ar
+					placed = true
+					break
+				}
+			}
+			if !placed {
+				if hasLabelFreeFallback {
+					fx, fy, r = fbX, fbY, fbR
+				} else if !lbl.mustShow || lbl.priority < 45 {
+					continue
+				}
+			}
+		}
+		placedLabels = append(placedLabels, placedMapLabel{label: lbl, x: fx, y: fy, rect: r})
+	}
+	return placedLabels
+}
+
 // drawRelayDiamond draws a crisp hollow diamond marker (◇) for intermediate entry/relay hops.
 func drawRelayDiamond(pt *ui.Painter, x, y, r float32, knockout, fill, stroke s.Color) {
 	ko := new(ui.Path)
@@ -1542,16 +1722,6 @@ func (a *app) renderDashboardTrajectoryMap(
 			// Semantic zoom LOD: show city names automatically when zoomed in enough (>= 3 DIP/deg),
 			// and stay on concise country codes at global overview unless selected or hovered.
 			zoomedForCities := vp.W/max(1, win.spanLon()) >= 3.0
-
-			type mapTextLabel struct {
-				priority int
-				ax, ay   float32
-				lx, ly   float32
-				text     string
-				size     float32
-				col      s.Color
-				mustShow bool
-			}
 			pendingLabels := make([]mapTextLabel, 0, len(localScene.Clusters)*2+1)
 
 			// Helper to draw an intermediate entry/relay diamond marker (◇) for a 2-hop trajectory.
@@ -1640,6 +1810,7 @@ func (a *app) renderDashboardTrajectoryMap(
 							ay:       ry,
 							lx:       rx + 6,
 							ly:       ry + 4,
+							padX:     6,
 							text:     rLbl,
 							size:     9.0,
 							col:      lblCol,
@@ -1769,6 +1940,7 @@ func (a *app) renderDashboardTrajectoryMap(
 							ay:       ty,
 							lx:       lx,
 							ly:       ly,
+							padX:     6,
 							text:     lbl,
 							size:     9.5,
 							col:      lblCol,
@@ -1884,21 +2056,7 @@ func (a *app) renderDashboardTrajectoryMap(
 						lblCol = pal.accentText
 					}
 				}
-				lx := ox - 20
-				if lx < bounds.X+6 {
-					lx = ox + 8
-				}
-				pendingLabels = append(pendingLabels, mapTextLabel{
-					priority: 35,
-					ax:       ox,
-					ay:       oy,
-					lx:       lx,
-					ly:       oy + 9,
-					text:     originLabel,
-					size:     9.5,
-					col:      lblCol,
-					mustShow: origSel || origHov,
-				})
+				pendingLabels = append(pendingLabels, originMapLabel(ox, oy, originLabel, lblCol, origSel || origHov))
 			}
 
 			// Layer 5: Promoted route markers (selected, then hovered).
@@ -1920,98 +2078,19 @@ func (a *app) renderDashboardTrajectoryMap(
 			}
 
 			// Layer 6: Priority collision-free label pass.
-			sort.SliceStable(pendingLabels, func(i, j int) bool {
-				return pendingLabels[i].priority > pendingLabels[j].priority
+			placedLabels := layoutMapLabels(pendingLabels, allAnchors, bounds, zoomedForCities, func(text string, size float32) float32 {
+				if lay := pt.ShapeText(text, s.FontSize(size), 0); lay != nil && lay.Width > 0 {
+					return lay.Width
+				}
+				return 0
 			})
-			type placedLabel struct {
-				rect   ui.Rect
-				ax, ay float32
-			}
-			placedLabels := make([]placedLabel, 0, len(pendingLabels))
-			rectsOverlap := func(a, b ui.Rect) bool {
-				return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
-			}
-			collidesAny := func(r ui.Rect) bool {
-				for _, prev := range placedLabels {
-					if rectsOverlap(r, prev.rect) {
-						return true
-					}
-				}
-				return false
-			}
-			sharesAnchorWithPlaced := func(ax, ay float32) bool {
-				for _, prev := range placedLabels {
-					if math.Hypot(float64(ax-prev.ax), float64(ay-prev.ay)) < 10 {
-						return true
-					}
-				}
-				return false
-			}
-			for _, lbl := range pendingLabels {
-				if lbl.ax < bounds.X-6 || lbl.ax > bounds.X+bounds.W+6 || lbl.ay < bounds.Y-6 || lbl.ay > bounds.Y+bounds.H+6 {
-					continue
-				}
-				estW := float32(len([]rune(lbl.text))) * lbl.size * 0.62
-				if estW < 14 {
-					estW = 14
-				}
-				estH := lbl.size + 3.5
-				clampPos := func(x, y float32) (float32, float32) {
-					if x+estW > bounds.X+bounds.W-6 {
-						x = lbl.ax - estW - 6
-					}
-					if x < bounds.X+4 {
-						x = bounds.X + 4
-					}
-					if y < bounds.Y+estH {
-						y = bounds.Y + estH
-					}
-					if y > bounds.Y+bounds.H-4 {
-						y = bounds.Y + bounds.H - 4
-					}
-					return x, y
-				}
-				makeRect := func(x, y float32) ui.Rect {
-					return ui.Rect{X: x - 2, Y: y - lbl.size - 1, W: estW + 4, H: estH}
-				}
-
-				if !lbl.mustShow && sharesAnchorWithPlaced(lbl.ax, lbl.ay) {
-					continue
-				}
-
-				fx, fy := clampPos(lbl.lx, lbl.ly)
-				r := makeRect(fx, fy)
-				if collidesAny(r) {
-					if !lbl.mustShow && !zoomedForCities {
-						continue
-					}
-					alts := [][2]float32{
-						{lbl.ax - estW - 7, lbl.ay + 4},
-						{lbl.ax + 6, lbl.ay - 12},
-						{lbl.ax - estW - 7, lbl.ay - 12},
-						{lbl.ax + 6, lbl.ay + 14},
-					}
-					placed := false
-					for _, alt := range alts {
-						ax, ay := clampPos(alt[0], alt[1])
-						ar := makeRect(ax, ay)
-						if !collidesAny(ar) {
-							fx, fy, r = ax, ay, ar
-							placed = true
-							break
-						}
-					}
-					if !placed && (!lbl.mustShow || lbl.priority < 45) {
-						continue
-					}
-				}
-				lay := pt.ShapeText(lbl.text, s.FontSize(lbl.size), 0)
-				baseline := lbl.size
+			for _, pl := range placedLabels {
+				lay := pt.ShapeText(pl.label.text, s.FontSize(pl.label.size), 0)
+				baseline := pl.label.size
 				if lay != nil && len(lay.Lines) > 0 {
 					baseline = lay.Lines[0].Baseline
 				}
-				pt.Text(lay, fx, fy-baseline, lbl.col)
-				placedLabels = append(placedLabels, placedLabel{rect: r, ax: lbl.ax, ay: lbl.ay})
+				pt.Text(lay, pl.x, pl.y-baseline, pl.label.col)
 			}
 		})
 	})
