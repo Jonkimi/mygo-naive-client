@@ -2057,3 +2057,99 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	}
 	assertGraphHealthy(t, tt)
 }
+
+// Verifies that editing Name, Tags, AutoStart, IPv6Mode, or EnableWARP/WARPConfig on a running
+// proxy sidecar does not restart the sidecar process itself, while changing Proxies does restart it.
+func TestEditor_SelectiveRestartSkipsSidecarOnMetadataOrWarpToggle(t *testing.T) {
+	parentSvc := config.Service{
+		ID:         "naive-no-restart-01",
+		Name:       "JP-Naive",
+		Protocol:   config.ProtoNaive,
+		Engine:     config.EngineSidecar,
+		Listens:    []string{"socks://127.0.0.1:0"},
+		Proxies:    []string{"https://user:pass@example.com:443"},
+		EnableWARP: false,
+	}
+	a, tt, _ := newTestApp(t, []config.Service{parentSvc})
+	a.warpRegistering = true
+	a.state.GatewayPort = freeLocalPort(t)
+	a.state.GatewayEnabled = true
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("startGateway failed: %v", err)
+	}
+	defer a.stopGateway()
+
+	if err := a.mgr.Start(parentSvc); err != nil {
+		t.Fatalf("mgr.Start failed: %v", err)
+	}
+	defer a.mgr.StopAll()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.mgr.StatusOf(parentSvc.ID).State == runner.StateRunning {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	initialSt := a.mgr.StatusOf(parentSvc.ID)
+	if initialSt.State != runner.StateRunning || initialSt.AllocatedPort <= 0 {
+		t.Fatalf("expected running sidecar with allocated port, got %+v", initialSt)
+	}
+
+	// 1. Edit Name, Tags, AutoStart, IPv6Mode, and EnableWARP=true -> parent sidecar must NOT restart,
+	// while companion WARP node starts automatically.
+	tt.Resize(960, 900)
+	cur, _ := a.findService(parentSvc.ID)
+	a.openEditServiceDialog(cur)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	a.editor.name.Set("JP-Naive-Renamed")
+	a.editor.tags.Set([]string{"jp"})
+	a.editor.autoStart.Set(true)
+	a.editor.ipv6ModeIndex.Set(1)
+	a.editor.enableWARP.Set(true)
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	compID := config.WarpCompanionID(parentSvc.ID)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.mgr.StatusOf(compID).State == runner.StateRunning {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	afterMetaSt := a.mgr.StatusOf(parentSvc.ID)
+	if !afterMetaSt.StartedAt.Equal(initialSt.StartedAt) || afterMetaSt.AllocatedPort != initialSt.AllocatedPort {
+		t.Fatalf("expected sidecar not to restart on metadata/WARP toggle; before=%+v after=%+v", initialSt, afterMetaSt)
+	}
+	if a.mgr.StatusOf(compID).State != runner.StateRunning {
+		t.Fatalf("expected companion WARP node %s to start when enabling WARP on running parent", compID)
+	}
+
+	// 2. Edit Proxies -> parent sidecar MUST restart (new StartedAt).
+	time.Sleep(5 * time.Millisecond)
+	cur, _ = a.findService(parentSvc.ID)
+	a.openEditServiceDialog(cur)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	a.editor.proxyInput.Set("https://user:pass@other.example.com:443")
+	a.saveEditorService()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		st := a.mgr.StatusOf(parentSvc.ID)
+		if st.State == runner.StateRunning && st.StartedAt.After(initialSt.StartedAt) {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	afterProxySt := a.mgr.StatusOf(parentSvc.ID)
+	if !afterProxySt.StartedAt.After(initialSt.StartedAt) {
+		t.Fatalf("expected sidecar to restart when Proxies changed; initial=%v after=%v", initialSt.StartedAt, afterProxySt.StartedAt)
+	}
+	assertGraphHealthy(t, tt)
+}

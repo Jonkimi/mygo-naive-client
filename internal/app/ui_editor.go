@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -1423,6 +1424,53 @@ func (a *app) renderEditorPreviewTab() {
 	})
 }
 
+func normalizeSliceForCompare(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	return in
+}
+
+func normalizeWarpConfigForCompare(wc *config.WarpNodeConfig) *config.WarpNodeConfig {
+	cp := config.CloneWarpNodeConfig(wc)
+	if cp != nil && len(cp.Reserved) == 0 {
+		cp.Reserved = nil
+	}
+	return cp
+}
+
+// serviceRuntimeConfigEqual reports whether edits between prev and next preserve the node's own
+// runtime process / outbound configuration so a running node does not need to restart.
+func serviceRuntimeConfigEqual(prev, next config.Service) bool {
+	strip := func(s config.Service) config.Service {
+		s.Kind = s.EffectiveKind()
+		s.Protocol = s.EffectiveProtocol()
+		s.Engine = s.EffectiveEngine()
+		s.Name = ""
+		s.AutoStart = false
+		s.Pinned = false
+		s.Tags = nil
+		s.IPv6Mode = ""
+		s.UDPMode = ""
+		if s.Engine == config.EngineSingBox {
+			s.Listens = nil
+		} else {
+			s.Listens = normalizeSliceForCompare(s.Listens)
+		}
+		s.Proxies = normalizeSliceForCompare(s.Proxies)
+		s.ALPN = normalizeSliceForCompare(s.ALPN)
+		s.ExtraHeaders = strings.ReplaceAll(strings.TrimSpace(s.ExtraHeaders), "\r\n", "\n")
+		if !s.IsCompanionWarp() && s.Protocol != config.ProtoWARP {
+			s.EnableWARP = false
+			s.WARPConfig = nil
+		} else {
+			s.WARPConfig = normalizeWarpConfigForCompare(s.WARPConfig)
+		}
+		return s
+	}
+	return reflect.DeepEqual(strip(prev), strip(next))
+}
+
 func (a *app) saveEditorService() {
 	svc, err := a.buildServiceFromEditor()
 	if err != nil {
@@ -1430,18 +1478,30 @@ func (a *app) saveEditorService() {
 		return
 	}
 	meta := a.editor.meta.Peek()
-	var shouldRestart bool
+	var (
+		shouldRestart       bool
+		shouldStartComp     bool
+		compChangedOnParent bool
+	)
 	if meta.IsNew {
 		a.insertNewServices(svc)
 		a.toast(a.catalog().ToastServiceCreated(svc.Name))
 	} else {
-		var prevIPv6Mode, prevUDPMode, prevName string
+		var (
+			prevSvc  config.Service
+			hasPrev  bool
+			prevIPv6 string
+			prevUDP  string
+			prevName string
+		)
 		for i := range a.state.Services {
 			if a.state.Services[i].ID == svc.ID {
-				prevIPv6Mode = a.state.Services[i].EffectiveIPv6Mode()
-				prevUDPMode = a.state.Services[i].EffectiveUDPMode()
-				prevName = a.state.Services[i].Name
-				svc.Pinned = a.state.Services[i].Pinned
+				prevSvc = a.state.Services[i]
+				hasPrev = true
+				prevIPv6 = prevSvc.EffectiveIPv6Mode()
+				prevUDP = prevSvc.EffectiveUDPMode()
+				prevName = prevSvc.Name
+				svc.Pinned = prevSvc.Pinned
 				a.state.Services[i] = svc
 				break
 			}
@@ -1472,20 +1532,34 @@ func (a *app) saveEditorService() {
 				}
 			}
 		}
-		if prevIPv6Mode != svc.EffectiveIPv6Mode() && a.tracker != nil {
+		if prevIPv6 != svc.EffectiveIPv6Mode() && a.tracker != nil {
 			a.tracker.SetIPv6Capability(svc.ID, telemetry.IPv6Unknown)
 		}
-		if prevUDPMode != svc.EffectiveUDPMode() && a.tracker != nil {
+		if prevUDP != svc.EffectiveUDPMode() && a.tracker != nil {
 			a.tracker.SetUDPCapability(svc.ID, telemetry.UDPUnknown)
 		}
 		a.syncCompanionWarpServices()
 		a.refreshServicesSnapshot()
 		st := a.mgr.StatusOf(svc.ID).State
-		if st == runner.StateRunning || st == runner.StateStarting {
-			shouldRestart = true
-			a.toast(a.catalog().ToastServiceUpdatedRestarted(svc.Name))
+		isActive := st == runner.StateRunning || st == runner.StateStarting
+		if isActive {
+			if !hasPrev || !serviceRuntimeConfigEqual(prevSvc, svc) {
+				shouldRestart = true
+				a.toast(a.catalog().ToastServiceUpdatedRestarted(svc.Name))
+			} else {
+				a.mgr.UpdateService(svc)
+				a.toast(a.catalog().ToastServiceUpdated(svc.Name))
+			}
 		} else {
 			a.toast(a.catalog().ToastServiceUpdated(svc.Name))
+		}
+		if !svc.IsCompanionWarp() && svc.EnableWARP && isActive && a.isGatewayEnabled() {
+			compID := config.WarpCompanionID(svc.ID)
+			if !hasPrev || !prevSvc.EnableWARP {
+				shouldStartComp = true
+			} else if !reflect.DeepEqual(normalizeWarpConfigForCompare(prevSvc.WARPConfig), normalizeWarpConfigForCompare(svc.WARPConfig)) && a.isServiceActive(compID) {
+				compChangedOnParent = true
+			}
 		}
 	}
 	a.saveState()
@@ -1497,7 +1571,7 @@ func (a *app) saveEditorService() {
 				}
 			}
 		}(svc)
-	} else if !svc.IsCompanionWarp() && svc.EnableWARP && a.isGatewayEnabled() && a.isServiceActive(svc.ID) {
+	} else if shouldStartComp || compChangedOnParent {
 		if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok {
 			go func(c config.Service) {
 				_ = a.mgr.Start(c)

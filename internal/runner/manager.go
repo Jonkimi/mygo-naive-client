@@ -313,6 +313,22 @@ func (m *Manager) AllocatedPorts() map[string]int {
 	return ports
 }
 
+// UpdateService updates the stored service metadata on a running instance without restarting it.
+func (m *Manager) UpdateService(svc config.Service) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if inst, ok := m.instances[svc.ID]; ok {
+		prevListens := inst.svc.Listens
+		inst.svc = svc
+		if inst.status.AllocatedPort > 0 && len(prevListens) > 0 {
+			inst.svc.Listens = prevListens
+		}
+	}
+}
+
 // RunningServices returns the service configurations of all currently running services.
 func (m *Manager) RunningServices() []config.Service {
 	m.mu.RLock()
