@@ -295,6 +295,7 @@ func (a *app) findService(id string) (config.Service, bool) {
 // Run launches the NaiveClient desktop application.
 func Run() error {
 	a := newApp("")
+	a.setUIQueueEnabled(true)
 	a.initClientUpdater()
 	if !mygo.App.RequestSingleInstanceLock() {
 		mygo.App.Quit()
@@ -394,7 +395,7 @@ func Run() error {
 		a.initSubsystems()
 		a.syncClientUpdaterState()
 
-		a.win = mygo.NewWindow(mygo.WindowOptions{
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "NaiveClient",
 			Width:           900,
 			Height:          660,
@@ -404,6 +405,9 @@ func Run() error {
 			BackgroundColor: "#0f1117",
 			Content:         ui.View(a.view),
 		})
+		a.uiQueueMu.Lock()
+		a.win = win
+		a.uiQueueMu.Unlock()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if a.quitting {
 				return
@@ -567,7 +571,7 @@ func (a *app) initSubsystems() {
 		if svc.EffectiveEngine() == config.EngineSingBox {
 			if a.getGateway() == nil {
 				if a.isGatewayEnabled() {
-					if err := a.startGatewayWithFallback(); err != nil {
+					if err := a.startGatewayWithFallbackAsync(); err != nil {
 						return fmt.Errorf("网关内核启动失败: %w", err)
 					}
 				} else {
@@ -790,30 +794,33 @@ func (a *app) boot() {
 	if sp := a.sysproxy; sp != nil {
 		a.runSysproxyOpSync(func() { _ = sp.RecoverIfDirty() })
 	}
-	neededParents := a.autoStartParentIDs()
-	if a.localVersion != "" {
-		for _, svc := range a.state.Services {
+	services := a.snapshotServices()
+	neededParents := autoStartParentIDsFor(services)
+	hasLocalNaive := a.localVersion != ""
+	if hasLocalNaive {
+		for _, svc := range services {
 			if (svc.AutoStart || neededParents[svc.ID]) && svc.EffectiveEngine() != config.EngineSingBox {
 				_ = a.mgr.Start(svc)
 			}
 		}
 	}
-	if a.state.GatewayEnabled {
-		if err := a.startGatewayWithFallback(); err != nil && a.tailnetMgr != nil {
+	if a.isGatewayEnabled() {
+		if err := a.startGatewayWithFallbackAsync(); err != nil && a.tailnetMgr != nil {
 			a.tailnetMgr.SetError(err.Error())
 		}
 	}
-	a.startAutoStartServices()
+	a.startAutoStartServicesList(services, hasLocalNaive)
 
-	a.dispatchUI(a.syncRuntimeSignals)
-
-	if a.state.AutoCheckUpdate {
-		a.triggerCheckUpdate(false)
-	}
-	if a.state.AutoCheckXray {
-		a.triggerCheckXrayUpdate(false)
-	}
-	a.triggerCheckGeodataUpdate(false)
+	a.dispatchUI(func() {
+		a.syncRuntimeSignals()
+		if a.state.AutoCheckUpdate {
+			a.triggerCheckUpdate(false)
+		}
+		if a.state.AutoCheckXray {
+			a.triggerCheckXrayUpdate(false)
+		}
+		a.triggerCheckGeodataUpdate(false)
+	})
 
 	go a.startPeriodicUpdateCheck()
 	go a.startPeriodicProbe()
@@ -822,9 +829,9 @@ func (a *app) boot() {
 	go a.refreshOriginTraceRegion()
 }
 
-func (a *app) autoStartParentIDs() map[string]bool {
+func autoStartParentIDsFor(services []config.Service) map[string]bool {
 	needed := make(map[string]bool)
-	for _, svc := range a.state.Services {
+	for _, svc := range services {
 		if svc.IsCompanionWarp() && svc.AutoStart && svc.DetourServiceID != "" {
 			needed[svc.DetourServiceID] = true
 		}
@@ -832,17 +839,25 @@ func (a *app) autoStartParentIDs() map[string]bool {
 	return needed
 }
 
+func (a *app) autoStartParentIDs() map[string]bool {
+	return autoStartParentIDsFor(a.state.Services)
+}
+
 func (a *app) startAutoStartServices() {
-	neededParents := a.autoStartParentIDs()
+	a.startAutoStartServicesList(a.state.Services, a.localVersion != "")
+}
+
+func (a *app) startAutoStartServicesList(services []config.Service, hasLocalNaive bool) {
+	neededParents := autoStartParentIDsFor(services)
 	// Start standalone/parent nodes before companion WARP nodes even if companions were reordered/pinned ahead.
 	for _, passCompanion := range []bool{false, true} {
-		for _, svc := range a.state.Services {
+		for _, svc := range services {
 			if svc.IsCompanionWarp() != passCompanion {
 				continue
 			}
 			shouldStart := svc.AutoStart || (!svc.IsCompanionWarp() && neededParents[svc.ID])
 			if shouldStart && !a.isServiceActive(svc.ID) {
-				if svc.EffectiveEngine() == config.EngineSingBox || a.localVersion != "" {
+				if svc.EffectiveEngine() == config.EngineSingBox || hasLocalNaive {
 					_ = a.mgr.Start(svc)
 				}
 			}
@@ -1015,34 +1030,30 @@ func (a *app) drainUI() {
 }
 
 func (a *app) dispatchUI(fn func()) {
+	if fn == nil {
+		return
+	}
 	a.uiQueueMu.Lock()
 	ctx := a.uiCtx
+	win := a.win
 	queued := a.uiQueueEnabled
-	if ctx == nil && queued && fn != nil {
+	if ctx == nil && win == nil && queued {
 		a.uiQueue = append(a.uiQueue, fn)
 	}
 	a.uiQueueMu.Unlock()
 
 	if ctx != nil {
-		if fn != nil {
-			ctx.Post(fn)
-		}
+		ctx.Post(fn)
 		return
 	}
-	if a.win != nil {
-		a.win.Update(func() {
-			if fn != nil {
-				fn()
-			}
-		})
+	if win != nil {
+		win.Update(fn)
 		return
 	}
 	if queued {
 		return
 	}
-	if fn != nil {
-		fn()
-	}
+	fn()
 }
 
 func (a *app) toast(msg string) {

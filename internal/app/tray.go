@@ -90,11 +90,13 @@ func (a *app) buildTrayMenu() *mygo.Menu {
 		Label: verLabel,
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.showMainWindow()
-			if a.hasUpdate || a.localVersion == "" {
-				a.triggerSeamlessUpdate()
-			} else {
-				a.triggerCheckUpdate(true)
-			}
+			a.dispatchUI(func() {
+				if a.hasUpdate || a.localVersion == "" {
+					a.triggerSeamlessUpdate()
+				} else {
+					a.triggerCheckUpdate(true)
+				}
+			})
 		},
 	})
 	items = append(items, mygo.Separator())
@@ -162,7 +164,7 @@ func (a *app) buildTrayMenu() *mygo.Menu {
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.showMainWindow()
 			a.dispatchUI(func() {
-				a.activeTab = TabSettings
+				a.setActiveTab(TabSettings)
 			})
 		},
 	})

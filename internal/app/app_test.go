@@ -1076,6 +1076,152 @@ func TestHeadlessDispatchUI_QueuesUntilFrameAndDrainsNested(t *testing.T) {
 	}
 }
 
+// Regression: boot() previously called triggerCheckUpdate, triggerCheckXrayUpdate,
+// and triggerCheckGeodataUpdate directly from its background goroutine, writing
+// coreVersionsRev off the UI thread and racing with MyGo's reactive queue (OwnedWrite
+// warning at signals.go:73 followed by reactive.dequeue index-out-of-range panic).
+func TestBoot_DispatchesUpdateChecksAndSignalsOnUIThread(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"tag_name":"v1.2.3","assets":[]}`)
+	}))
+	defer srv.Close()
+
+	a, tt, _ := newTestApp(t, nil)
+	t.Cleanup(func() {
+		select {
+		case <-a.quitCh:
+		default:
+			close(a.quitCh)
+		}
+	})
+	a.state.GatewayEnabled = false
+	a.state.AutoCheckUpdate = true
+	a.state.AutoCheckXray = true
+	a.naiveReleaseAPI = srv.URL
+	a.xrayReleaseAPI = srv.URL
+	a.geodataReleaseAPI = srv.URL
+	a.refreshGatewaySnapshot()
+
+	coreRevBefore := a.sig.coreVersionsRev.Peek()
+	svcRevBefore := a.sig.serviceStatusRev.Peek()
+
+	bootDone := make(chan struct{})
+	go func() {
+		defer close(bootDone)
+		a.boot()
+	}()
+	<-bootDone
+
+	if got := a.sig.coreVersionsRev.Peek(); got != coreRevBefore {
+		t.Fatalf("expected boot() not to mutate coreVersionsRev off UI thread: before=%d after=%d", coreRevBefore, got)
+	}
+	if got := a.sig.serviceStatusRev.Peek(); got != svcRevBefore {
+		t.Fatalf("expected boot() not to mutate serviceStatusRev off UI thread: before=%d after=%d", svcRevBefore, got)
+	}
+
+	if !waitForUI(t, a, tt, 3*time.Second, func() bool {
+		return a.latestRelease != nil &&
+			a.latestXrayRelease != nil &&
+			a.latestGeodataRelease != nil &&
+			!a.checkingUpdate &&
+			!a.checkingXrayUpdate &&
+			!a.checkingGeodataUpdate
+	}) {
+		t.Fatalf("timed out waiting for boot update checks to complete on UI thread")
+	}
+	if a.sig.coreVersionsRev.Peek() <= coreRevBefore {
+		t.Fatalf("expected coreVersionsRev to advance on UI thread after boot update checks")
+	}
+	assertGraphHealthy(t, tt)
+}
+
+// Regression: startGatewayWithFallback previously wrote trafficMode and called
+// saveState/syncRoutingSignals directly on the caller's goroutine when TUN startup
+// failed during boot or PreStartChecker; the async variant must dispatch those
+// signal writes onto the UI thread.
+func TestBoot_TunFallbackDispatchesSignalUpdatesOnUIThread(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	a.state.GatewayEnabled = true
+	a.state.GatewayPort = freeLocalPort(t)
+	a.state.TrafficMode = "tun"
+	a.sig.trafficMode.Set("tun")
+	a.refreshGatewaySnapshot()
+	a.tun = &fakeTunBackend{
+		request: func() (*tunhelper.ReceivedDevice, error) {
+			return nil, errors.New("simulated boot tun timeout")
+		},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- a.startGatewayWithFallbackAsync()
+	}()
+	if err := <-done; err == nil {
+		t.Fatalf("expected error from startGatewayWithFallbackAsync when TUN fails")
+	}
+
+	if got := a.sig.trafficMode.Peek(); got != "tun" {
+		t.Fatalf("expected trafficMode signal to remain unchanged off UI thread before frame drain, got %q", got)
+	}
+	tt.Frame()
+	if got := a.sig.trafficMode.Peek(); got != "port" {
+		t.Fatalf("expected trafficMode signal to fall back to 'port' after UI frame drain, got %q", got)
+	}
+	if a.state.TrafficMode != "port" {
+		t.Fatalf("expected persisted TrafficMode to fall back to 'port', got %q", a.state.TrafficMode)
+	}
+	if a.getGateway() == nil {
+		t.Fatalf("expected fallback port gateway to be running")
+	}
+	assertGraphHealthy(t, tt)
+}
+
+// Regression: in production Run(), background callbacks firing before the window
+// attached previously fell through dispatchUI and executed off-thread; enabling
+// the UI queue before mount defers them until bindUIContext drains on the UI thread.
+func TestDispatchUI_QueuesBeforeWindowBindAndDrainsOnMount(t *testing.T) {
+	a := newApp(t.TempDir())
+	a.shell = newFakeDesktopShell()
+	a.setUIQueueEnabled(true)
+
+	revBefore := a.sig.tailnetRev.Peek()
+	var ran atomic.Int32
+	posted := make(chan struct{})
+	go func() {
+		a.dispatchUI(func() {
+			ran.Add(1)
+			bumpRev(a.sig.tailnetRev)
+		})
+		close(posted)
+	}()
+	<-posted
+
+	if got := ran.Load(); got != 0 {
+		t.Fatalf("expected dispatchUI before window mount to queue instead of running off-thread, ran=%d", got)
+	}
+	if got := a.sig.tailnetRev.Peek(); got != revBefore {
+		t.Fatalf("expected tailnetRev unchanged before window mount, before=%d after=%d", revBefore, got)
+	}
+
+	tt := ui.NewTester(a.view, 900, 660)
+	t.Cleanup(func() {
+		tt.Close()
+		if a.tailnetMgr != nil {
+			a.tailnetMgr.Close()
+		}
+	})
+	tt.Frame()
+
+	if got := ran.Load(); got != 1 {
+		t.Fatalf("expected queued pre-mount callback to run exactly once after mount, ran=%d", got)
+	}
+	if got := a.sig.tailnetRev.Peek(); got != revBefore+1 {
+		t.Fatalf("expected tailnetRev to increment once after mount, before=%d after=%d", revBefore, got)
+	}
+	assertGraphHealthy(t, tt)
+}
+
 // Regression: canceling a batch speed test and immediately starting a new run
 // previously allowed the canceled goroutine's deferred dispatchUI cleanup to
 // overwrite the active run's batchTesting, batchStage, and batchCancel.

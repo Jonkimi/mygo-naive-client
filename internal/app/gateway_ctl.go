@@ -1427,6 +1427,28 @@ func (a *app) startGatewayWithFallback() error {
 	return err
 }
 
+// startGatewayWithFallbackAsync starts the gateway from a background goroutine
+// (such as boot or PreStartChecker), dispatching TUN fallback state/signal
+// mutations and toasts onto the UI thread instead of writing signals off-thread.
+func (a *app) startGatewayWithFallbackAsync() error {
+	a.gatewayLifecycleMu.Lock()
+	a.refreshGatewaySnapshot()
+	needSave, toastMsg, err := a.startGatewayWithFallbackLocked()
+	a.gatewayLifecycleMu.Unlock()
+	if needSave || toastMsg != "" {
+		a.dispatchUI(func() {
+			if toastMsg != "" {
+				a.toast(toastMsg)
+			}
+			if needSave {
+				a.setTrafficModeState("port")
+				a.saveState()
+			}
+		})
+	}
+	return err
+}
+
 func (a *app) startGatewayWithFallbackLocked() (bool, string, error) {
 	err := a.startGatewayLocked()
 	if err == nil {
