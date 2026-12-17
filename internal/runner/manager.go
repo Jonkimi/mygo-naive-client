@@ -434,46 +434,6 @@ func (m *Manager) Start(svc config.Service) error {
 		return nil
 	}
 
-	allocatedPort := 0
-	listens := make([]string, len(svc.Listens))
-	copy(listens, svc.Listens)
-
-	if len(listens) == 0 {
-		p, err := AllocateFreePort()
-		if err != nil {
-			m.setError(svc.ID, fmt.Sprintf("无法分配空闲端口: %v", err))
-			return err
-		}
-		allocatedPort = p
-		listens = []string{fmt.Sprintf("socks://127.0.0.1:%d", allocatedPort)}
-	} else {
-		for i, raw := range listens {
-			ep, err := config.ParseListenURI(raw)
-			if err == nil {
-				if ep.Port == 0 {
-					if allocatedPort == 0 {
-						p, err := AllocateFreePort()
-						if err != nil {
-							m.setError(svc.ID, fmt.Sprintf("无法分配空闲端口: %v", err))
-							return err
-						}
-						allocatedPort = p
-					}
-					host := strings.Trim(ep.Addr, "[]")
-					if host == "" || host == "0.0.0.0" {
-						host = "127.0.0.1"
-					} else if host == "::" {
-						host = "::1"
-					}
-					listens[i] = fmt.Sprintf("%s://%s", ep.Proto, net.JoinHostPort(host, strconv.Itoa(allocatedPort)))
-				} else if allocatedPort == 0 {
-					allocatedPort = ep.Port
-				}
-			}
-		}
-	}
-	svc.Listens = listens
-
 	m.mu.Lock()
 	workDir := m.workDir
 	naiveBin := m.binPath
@@ -484,6 +444,8 @@ func (m *Manager) Start(svc config.Service) error {
 
 	isXray := svc.EffectiveProtocol() != config.ProtoNaive
 	var bin string
+	var cfgPath string
+	var cmdArgs []string
 	if isXray {
 		bin = xrayBin
 		if bin == "" {
@@ -496,6 +458,8 @@ func (m *Manager) Start(svc config.Service) error {
 			m.setError(svc.ID, err.Error())
 			return err
 		}
+		cfgPath = filepath.Join(workDir, fmt.Sprintf("service-%s-xray.json", svc.ID))
+		cmdArgs = []string{"run", "-c", cfgPath}
 	} else {
 		bin = naiveBin
 		if bin == "" {
@@ -508,12 +472,78 @@ func (m *Manager) Start(svc config.Service) error {
 			m.setError(svc.ID, err.Error())
 			return err
 		}
+		cfgPath = filepath.Join(workDir, fmt.Sprintf("service-%s.json", svc.ID))
+		cmdArgs = []string{cfgPath}
+	}
+
+	spawner.CleanupOrphansForConfig(cfgPath)
+
+	origListens := svc.Listens
+	hasDynamicPort := len(origListens) == 0
+	for _, raw := range origListens {
+		if ep, err := config.ParseListenURI(raw); err == nil && ep.Port == 0 {
+			hasDynamicPort = true
+			break
+		}
+	}
+
+	maxPortAttempts := 1
+	if hasDynamicPort {
+		maxPortAttempts = 5
+	}
+	var allocatedPort int
+	var lastPortErr error
+	for attempt := 0; attempt < maxPortAttempts; attempt++ {
+		allocatedPort = 0
+		listens := make([]string, len(origListens))
+		copy(listens, origListens)
+
+		if len(listens) == 0 {
+			p, err := AllocateFreePort()
+			if err != nil {
+				m.setError(svc.ID, fmt.Sprintf("无法分配空闲端口: %v", err))
+				return err
+			}
+			allocatedPort = p
+			listens = []string{fmt.Sprintf("socks://127.0.0.1:%d", allocatedPort)}
+		} else {
+			for i, raw := range listens {
+				ep, err := config.ParseListenURI(raw)
+				if err == nil {
+					if ep.Port == 0 {
+						if allocatedPort == 0 {
+							p, err := AllocateFreePort()
+							if err != nil {
+								m.setError(svc.ID, fmt.Sprintf("无法分配空闲端口: %v", err))
+								return err
+							}
+							allocatedPort = p
+						}
+						host := strings.Trim(ep.Addr, "[]")
+						if host == "" || host == "0.0.0.0" {
+							host = "127.0.0.1"
+						} else if host == "::" {
+							host = "::1"
+						}
+						listens[i] = fmt.Sprintf("%s://%s", ep.Proto, net.JoinHostPort(host, strconv.Itoa(allocatedPort)))
+					} else if allocatedPort == 0 {
+						allocatedPort = ep.Port
+					}
+				}
+			}
+		}
+		svc.Listens = listens
+		lastPortErr = checkPortsAvailableWith(svc, spawner.ReclaimPort)
+		if lastPortErr == nil {
+			break
+		}
+	}
+	if lastPortErr != nil {
+		m.setError(svc.ID, lastPortErr.Error())
+		return lastPortErr
 	}
 
 	var cfgBytes []byte
-	var cfgPath string
-	var cmdArgs []string
-
 	if isXray {
 		var err error
 		cfgBytes, err = GenerateXrayConfigWithOptions(svc, allocatedPort, logLevel, dnsStrategy)
@@ -521,8 +551,6 @@ func (m *Manager) Start(svc config.Service) error {
 			m.setError(svc.ID, err.Error())
 			return err
 		}
-		cfgPath = filepath.Join(workDir, fmt.Sprintf("service-%s-xray.json", svc.ID))
-		cmdArgs = []string{"run", "-c", cfgPath}
 	} else {
 		var err error
 		cfgBytes, err = svc.ToConfigJSON()
@@ -530,15 +558,6 @@ func (m *Manager) Start(svc config.Service) error {
 			m.setError(svc.ID, err.Error())
 			return err
 		}
-		cfgPath = filepath.Join(workDir, fmt.Sprintf("service-%s.json", svc.ID))
-		cmdArgs = []string{cfgPath}
-	}
-
-	spawner.CleanupOrphansForConfig(cfgPath)
-
-	if err := checkPortsAvailableWith(svc, spawner.ReclaimPort); err != nil {
-		m.setError(svc.ID, err.Error())
-		return err
 	}
 
 	if err := os.MkdirAll(workDir, 0o700); err != nil {

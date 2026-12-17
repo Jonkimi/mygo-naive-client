@@ -53,11 +53,10 @@ func TestManagerConcurrentStartAndStopAll(t *testing.T) {
 	bin := writeFakeNaiveScript(t, dir, false)
 
 	mgr := NewManager(bin, dir, nil)
-	p1 := freePort(t)
-	p2 := freePort(t)
-
-	svc1 := config.DefaultService("s1", p1)
-	svc2 := config.DefaultService("s2", p2)
+	svc1 := config.DefaultService("s1", 1080)
+	svc1.Listens = []string{"socks://127.0.0.1:0"}
+	svc2 := config.DefaultService("s2", 1081)
+	svc2.Listens = []string{"socks://127.0.0.1:0"}
 
 	if err := mgr.Start(svc1); err != nil {
 		t.Fatalf("Start svc1 failed: %v", err)
@@ -131,14 +130,13 @@ func TestManagerCrashBackoffAndPortCheck(t *testing.T) {
 	mgr := NewManager(bin, dir, nil)
 	mgr.BackoffMin = 10 * time.Millisecond
 
-	port := freePort(t)
-	svc := config.DefaultService("crash-svc", port)
-
 	// Occupy port first to test pre-check
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen failed: %v", err)
 	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	svc := config.DefaultService("crash-svc", port)
 	if err := mgr.Start(svc); err == nil {
 		_ = ln.Close()
 		t.Fatal("expected Start to fail when port is already occupied")
@@ -146,6 +144,7 @@ func TestManagerCrashBackoffAndPortCheck(t *testing.T) {
 	_ = ln.Close()
 
 	// Now start crashing service and verify it transitions to StateError after maxCrashRestarts
+	svc.Listens = []string{"socks://127.0.0.1:0"}
 	if err := mgr.Start(svc); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
@@ -174,8 +173,8 @@ func TestManagerProbeAndDownloadCancel(t *testing.T) {
 	bin := writeFakeNaiveScript(t, dir, false)
 
 	mgr := NewManager(bin, dir, nil)
-	p := freePort(t)
-	svc := config.DefaultService("cancel-svc", p)
+	svc := config.DefaultService("cancel-svc", 1080)
+	svc.Listens = []string{"socks://127.0.0.1:0"}
 
 	if err := mgr.Start(svc); err != nil {
 		t.Fatalf("Start failed: %v", err)
