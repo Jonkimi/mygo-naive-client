@@ -2860,3 +2860,49 @@ func TestEngine_DNSChainFormattingResolvesOutboundTargets(t *testing.T) {
 		}
 	}
 }
+
+// Regression: ClearDNSCache previously read e.box/e.boxCtx and purged sing-box's
+// DNS cache without waiting for Start() or guarding against Close(), racing with
+// dns.(*Client).initializeMemoryCache when blocker rules updated during startup.
+func TestEngine_ClearDNSCacheConcurrentWithStartAndClose(t *testing.T) {
+	for i := 0; i < 4; i++ {
+		bl := blocker.NewEngine(blocker.Options{})
+		eng, err := New(EngineOptions{
+			ListenAddr: "127.0.0.1:0",
+			Blocker:    bl,
+		})
+		if err != nil {
+			t.Fatalf("New Engine failed: %v", err)
+		}
+
+		stopHammer := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stopHammer:
+					return
+				default:
+					eng.ClearDNSCache()
+					bl.SwapRuleset(blocker.NewParsedRules())
+				}
+			}
+		}()
+
+		if err := eng.Start(); err != nil {
+			close(stopHammer)
+			<-done
+			_ = eng.Close()
+			t.Fatalf("Start failed: %v", err)
+		}
+		eng.ClearDNSCache()
+		if err := eng.Close(); err != nil {
+			close(stopHammer)
+			<-done
+			t.Fatalf("Close failed: %v", err)
+		}
+		close(stopHammer)
+		<-done
+	}
+}

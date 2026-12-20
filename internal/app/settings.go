@@ -623,6 +623,7 @@ func (a *app) loadState() {
 	a.gatewayMu.Lock()
 	a.state = st
 	a.gatewayMu.Unlock()
+	a.publishStateSnapshot()
 	a.refreshUpdateNetConfig()
 	if a.cloudflareUI != nil {
 		a.cloudflareUI.warpCleanEndpointInput.Set(formatWarpCleanEndpoint(st.Cloudflare))
@@ -675,17 +676,44 @@ func normalizeUserDomainList(raw []string) ([]string, bool) {
 	return out, changed
 }
 
+func clonePersistedState(st PersistedState) PersistedState {
+	snap := st
+	snap.Cloudflare.Account = st.Cloudflare.Account.Clone()
+	snap.Services = cloneServices(st.Services)
+	snap.RoutingRules = cloneRoutingRules(st.RoutingRules)
+	snap.RoutingFinal = cloneRouteAction(st.RoutingFinal)
+	snap.SystemProxyBypass = append([]string(nil), st.SystemProxyBypass...)
+	snap.BlockerAllowlist = append([]string(nil), st.BlockerAllowlist...)
+	snap.BlockerDenylist = append([]string(nil), st.BlockerDenylist...)
+	snap.BlockerSubscriptions = append([]string(nil), st.BlockerSubscriptions...)
+	snap.TailnetAdvertiseRoutes = append([]string(nil), st.TailnetAdvertiseRoutes...)
+	return snap
+}
+
+// publishStateSnapshot publishes a deep-cloned, read-only PersistedState snapshot
+// for lock-free reads from background goroutines. Call on the UI thread (or before
+// starting background goroutines) after mutating a.state.
+func (a *app) publishStateSnapshot() {
+	snap := clonePersistedState(a.state)
+	a.stateSnap.Store(&snap)
+}
+
+// snapshotState returns the latest immutable PersistedState snapshot safe for
+// lock-free reading from any goroutine. Callers must treat the returned value as
+// read-only.
+func (a *app) snapshotState() *PersistedState {
+	if p := a.stateSnap.Load(); p != nil {
+		return p
+	}
+	snap := clonePersistedState(a.state)
+	return &snap
+}
+
 func (a *app) snapshotPersistedStateLocked() (PersistedState, uint64) {
 	a.stateRev++
-	snap := a.state
-	snap.Cloudflare.Account = a.state.Cloudflare.Account.Clone()
-	snap.Services = cloneServices(a.state.Services)
-	snap.RoutingRules = cloneRoutingRules(a.state.RoutingRules)
-	snap.RoutingFinal = cloneRouteAction(a.state.RoutingFinal)
-	snap.SystemProxyBypass = append([]string(nil), a.state.SystemProxyBypass...)
-	snap.BlockerAllowlist = append([]string(nil), a.state.BlockerAllowlist...)
-	snap.BlockerDenylist = append([]string(nil), a.state.BlockerDenylist...)
-	snap.BlockerSubscriptions = append([]string(nil), a.state.BlockerSubscriptions...)
+	snap := clonePersistedState(a.state)
+	snapCopy := clonePersistedState(snap)
+	a.stateSnap.Store(&snapCopy)
 	return snap, a.stateRev
 }
 
@@ -733,9 +761,11 @@ func (a *app) persistStateFiles(st PersistedState, rev uint64) {
 
 func (a *app) saveState() {
 	if !a.stateLoaded {
+		a.publishStateSnapshot()
 		a.syncRoutingSignals()
 		return
 	}
+	a.publishStateSnapshot()
 	a.syncBuiltinWarpService()
 	a.syncRouter()
 	a.syncRoutingSignals()

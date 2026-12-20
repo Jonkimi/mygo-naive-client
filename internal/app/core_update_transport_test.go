@@ -106,6 +106,7 @@ func TestBuildUpdaterHTTPOptions_IncludesHealthyNodesAndSkipsBroken(t *testing.T
 	a.state.UseRunningServiceForUpd = true
 	a.state.GatewayEnabled = true
 	a.state.GatewayPort = freeLocalPort(t)
+	a.refreshGatewaySnapshot()
 	a.refreshUpdateNetConfig()
 
 	for _, s := range svcs {
@@ -185,6 +186,7 @@ func TestUpdater_BypassGatewayPresetGFWIsolationViaNodeDialer(t *testing.T) {
 	a.state.UseRunningServiceForUpd = true
 	a.state.GatewayEnabled = true
 	a.state.GatewayPort = freeLocalPort(t)
+	a.refreshGatewaySnapshot()
 	a.refreshUpdateNetConfig()
 
 	// Configure preset-gfw to match github.com while only HK-tagged node exists (0 GFW nodes -> gateway rejects).

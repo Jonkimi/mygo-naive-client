@@ -1596,13 +1596,12 @@ func (a *app) saveEditorService() {
 	}
 	a.saveState()
 	if shouldRestart {
-		go func(sv config.Service) {
-			if err := a.mgr.Start(sv); err == nil && sv.HasSplitCompanionWARP() && a.isGatewayEnabled() {
-				if comp, ok := a.findService(config.WarpCompanionID(sv.ID)); ok {
-					_ = a.mgr.Start(comp)
-				}
+		comp, hasComp := a.findService(config.WarpCompanionID(svc.ID))
+		go func(sv config.Service, compSvc config.Service, hasCompSvc bool) {
+			if err := a.mgr.Start(sv); err == nil && sv.HasSplitCompanionWARP() && a.isGatewayEnabled() && hasCompSvc {
+				_ = a.mgr.Start(compSvc)
 			}
-		}(svc)
+		}(svc, comp, hasComp)
 	} else if shouldStartComp || compChangedOnParent {
 		if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok {
 			go func(c config.Service) {
@@ -1610,12 +1609,13 @@ func (a *app) saveEditorService() {
 			}(comp)
 		}
 	} else if shouldRefreshInline {
+		autoProbeOnStart := a.state.AutoProbeOnStart
 		go func(sv config.Service) {
 			if a.isGatewayEnabled() {
 				_ = a.ensureGatewaySynced()
 			}
 			if a.desktop().BackgroundEnabled() && a.mgr != nil && a.mgr.StatusOf(sv.ID).State == runner.StateRunning {
-				if a.state.AutoProbeOnStart {
+				if autoProbeOnStart {
 					probeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 					_, _ = a.mgr.ProbeServiceAutoCtx(probeCtx, sv, a.probeURLForService(sv))
 					cancel()

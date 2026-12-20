@@ -201,6 +201,7 @@ func (a *app) setOpenBatchMenu(open bool) {
 }
 
 func (a *app) syncRoutingSignals() {
+	a.publishStateSnapshot()
 	if a.sig.routingRules == nil {
 		return
 	}

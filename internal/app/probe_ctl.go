@@ -195,13 +195,14 @@ func (a *app) startPeriodicProbe() {
 			return
 		case <-ticker.C:
 			bg := a.desktop().BackgroundEnabled()
+			st := a.snapshotState()
 			if a.tracker != nil {
-				a.tracker.SetActiveRecoveryProbe(bg && a.state.AutoProbePeriodic)
+				a.tracker.SetActiveRecoveryProbe(bg && st.AutoProbePeriodic)
 			}
-			if !bg || !a.state.AutoProbePeriodic {
+			if !bg || !st.AutoProbePeriodic {
 				continue
 			}
-			intervalMin := a.state.AutoProbeInterval
+			intervalMin := st.AutoProbeInterval
 			if intervalMin <= 0 {
 				intervalMin = 5
 			}
@@ -738,14 +739,15 @@ func (a *app) maybeProbeServiceGeo(svcID string, force bool) {
 }
 
 func (a *app) probeURLForService(svc config.Service) string {
+	st := a.snapshotState()
 	if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
-		if strings.TrimSpace(a.state.Cloudflare.ProbeURL) != "" {
-			return strings.TrimSpace(a.state.Cloudflare.ProbeURL)
+		if strings.TrimSpace(st.Cloudflare.ProbeURL) != "" {
+			return strings.TrimSpace(st.Cloudflare.ProbeURL)
 		}
 		return defaultWarpProbeURL
 	}
-	if strings.TrimSpace(a.state.ProbeURL) != "" {
-		return a.state.ProbeURL
+	if strings.TrimSpace(st.ProbeURL) != "" {
+		return st.ProbeURL
 	}
 	return defaultProbeURL
 }

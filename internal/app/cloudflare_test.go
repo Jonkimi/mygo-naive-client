@@ -247,6 +247,7 @@ func TestDirectWARP_DefaultProbeURL(t *testing.T) {
 
 	// 3. Cloudflare custom probe URL override
 	a.state.Cloudflare.ProbeURL = "http://www.qualcomm.cn/generate_204"
+	a.publishStateSnapshot()
 	warpCustomProbe := a.probeURLForService(warpSvc)
 	if warpCustomProbe != "http://www.qualcomm.cn/generate_204" {
 		t.Errorf("expected custom probe URL, got %s", warpCustomProbe)

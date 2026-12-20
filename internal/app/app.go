@@ -67,6 +67,7 @@ type app struct {
 	lastGatewayErr       error
 	lastGatewaySig       string
 	gwSnap               gatewayConfigSnapshot
+	stateSnap            atomic.Pointer[PersistedState]
 	stateRev             uint64
 	persistedRev         uint64
 	sysproxyMu           sync.Mutex    // serializes access to sysproxyOps and worker lifecycle
@@ -500,6 +501,7 @@ func newApp(dataDir string) *app {
 	}
 	a.refreshGeoDataStatus()
 	a.refreshGatewaySnapshot()
+	a.publishStateSnapshot()
 	a.initSignals()
 	return a
 }
@@ -580,8 +582,13 @@ func (a *app) initSubsystems() {
 			}
 			if svc.IsCompanionWarp() && !a.isServiceActive(svc.DetourServiceID) {
 				parentName := svc.DetourServiceID
-				if parent, ok := a.findService(svc.DetourServiceID); ok && parent.Name != "" {
-					parentName = parent.Name
+				for _, parent := range a.snapshotServices() {
+					if parent.ID == svc.DetourServiceID {
+						if parent.Name != "" {
+							parentName = parent.Name
+						}
+						break
+					}
 				}
 				return fmt.Errorf("请先启动前置节点 %s", parentName)
 			}
@@ -690,7 +697,7 @@ func (a *app) initSubsystems() {
 		if !a.desktop().BackgroundEnabled() {
 			return
 		}
-		if !a.state.AutoProbeOnStart {
+		if !a.snapshotState().AutoProbeOnStart {
 			// Even without startup latency auto-probe, resolve the node's real egress city once in the background.
 			go func() {
 				if svc.EffectiveEngine() != config.EngineSingBox {
@@ -773,7 +780,8 @@ func (a *app) initSubsystems() {
 			if st.ActiveMode != tailnet.ModeHost || st.BackendState != "Running" {
 				return
 			}
-			if a.state.TailnetMode == string(tailnet.ModeOff) || a.state.TailnetMode == string(tailnet.ModeEmbedded) {
+			tnMode := a.snapshotState().TailnetMode
+			if tnMode == string(tailnet.ModeOff) || tnMode == string(tailnet.ModeEmbedded) {
 				return
 			}
 			a.scheduleTailnetGatewaySync()

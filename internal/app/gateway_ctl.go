@@ -111,6 +111,7 @@ func (a *app) syncTrafficLaneNames() {
 }
 
 func (a *app) refreshGatewaySnapshot() {
+	a.publishStateSnapshot()
 	a.syncTrafficLaneNames()
 	snap := a.buildGatewaySnapshotFromUI()
 	a.gatewayMu.Lock()
@@ -197,7 +198,8 @@ func (a *app) collectNodeServerIPs() []string {
 		}
 	}
 
-	for _, svc := range a.state.Services {
+	st := a.snapshotState()
+	for _, svc := range st.Services {
 		if svc.Server != "" {
 			addHost(svc.Server)
 		}
@@ -213,13 +215,13 @@ func (a *app) collectNodeServerIPs() []string {
 		}
 	}
 	// Exclude bootstrap DNS & domestic DoH IPs from TUN routing to prevent routing deadlocks
-	for _, b := range parseDNSList(a.state.BootstrapDNS, effectiveDefaultDNSList(boxengine.DefaultBootstrapDNS, boxengine.DefaultBootstrapDNSV6)) {
+	for _, b := range parseDNSList(st.BootstrapDNS, effectiveDefaultDNSList(boxengine.DefaultBootstrapDNS, boxengine.DefaultBootstrapDNSV6)) {
 		if host, _, err := net.SplitHostPort(b); err == nil {
 			b = host
 		}
 		addHost(b)
 	}
-	for _, d := range parseDNSList(a.effectiveDomesticDNS(), effectiveDefaultDNSList(boxengine.DefaultDomesticDoH, boxengine.DefaultDomesticDoHV6)) {
+	for _, d := range parseDNSList(effectiveDomesticDNSFor(st), effectiveDefaultDNSList(boxengine.DefaultDomesticDoH, boxengine.DefaultDomesticDoHV6)) {
 		if u, err := url.Parse(d); err == nil && u.Hostname() != "" {
 			addHost(u.Hostname())
 		} else {
@@ -236,10 +238,10 @@ func (a *app) collectNodeServerIPs() []string {
 			ips = append(ips, warpCIDR)
 		}
 	}
-	if a.state.Cloudflare.CleanIP != "" {
-		addHost(a.state.Cloudflare.CleanIP)
+	if st.Cloudflare.CleanIP != "" {
+		addHost(st.Cloudflare.CleanIP)
 	}
-	for _, svc := range a.state.Services {
+	for _, svc := range st.Services {
 		if svc.WARPConfig != nil && svc.WARPConfig.Endpoint != "" {
 			addHost(svc.WARPConfig.Endpoint)
 		}
@@ -485,6 +487,7 @@ func (a *app) setTrafficModeState(mode string) {
 		a.gwSnap.TrafficMode = mode
 	}
 	a.gatewayMu.Unlock()
+	a.publishStateSnapshot()
 	if a.sig.trafficMode != nil {
 		a.sig.trafficMode.Set(mode)
 	}
@@ -781,10 +784,10 @@ func (a *app) startGatewayLocked() error {
 	return nil
 }
 
-func (a *app) effectiveDomesticDNS() string {
-	dns := a.state.DomesticDNS
+func effectiveDomesticDNSFor(st *PersistedState) string {
+	dns := st.DomesticDNS
 	if dns == "" {
-		dns = a.state.BootstrapDoH
+		dns = st.BootstrapDoH
 	}
 	// If 100.100.100.100 was set in domestic DNS to work around Tailscale,
 	// fall back to default public domestic DoH so domestic domains don't flood MagicDNS.
@@ -792,6 +795,10 @@ func (a *app) effectiveDomesticDNS() string {
 		return ""
 	}
 	return dns
+}
+
+func (a *app) effectiveDomesticDNS() string {
+	return effectiveDomesticDNSFor(&a.state)
 }
 
 func (a *app) effectiveRemoteDNS() string {
@@ -1104,7 +1111,7 @@ func (a *app) stopGateway() {
 	}
 	a.closeTun()
 	a.gatewayLifecycleMu.Unlock()
-	if a.tailnetMgr != nil && a.state.TailnetMode != string(tailnet.ModeEmbedded) {
+	if a.tailnetMgr != nil && a.snapshotState().TailnetMode != string(tailnet.ModeEmbedded) {
 		a.tailnetMgr.BindEmbeddedEndpoint(nil)
 	}
 	a.dispatchUI(func() {
@@ -1293,8 +1300,10 @@ func (a *app) scheduleTailnetGatewaySync() {
 		if !a.isGatewayEnabled() || !a.isGatewayActiveOrStarting() {
 			return
 		}
-		a.refreshGatewaySnapshot()
-		_ = a.ensureGatewaySynced()
+		a.dispatchUI(func() {
+			a.refreshGatewaySnapshot()
+			a.scheduleGatewaySync()
+		})
 	})
 	a.tailnetSyncMu.Unlock()
 }
@@ -1432,7 +1441,9 @@ func (a *app) startGatewayWithFallback() error {
 // mutations and toasts onto the UI thread instead of writing signals off-thread.
 func (a *app) startGatewayWithFallbackAsync() error {
 	a.gatewayLifecycleMu.Lock()
-	a.refreshGatewaySnapshot()
+	if !a.getGatewaySnapshot().Initialized {
+		a.refreshGatewaySnapshot()
+	}
 	needSave, toastMsg, err := a.startGatewayWithFallbackLocked()
 	a.gatewayLifecycleMu.Unlock()
 	if needSave || toastMsg != "" {

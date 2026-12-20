@@ -1222,6 +1222,54 @@ func TestDispatchUI_QueuesBeforeWindowBindAndDrainsOnMount(t *testing.T) {
 	assertGraphHealthy(t, tt)
 }
 
+// Regression: background goroutines (probeURLForService, collectNodeServerIPs,
+// periodic probes) previously read a.state.* directly without synchronization;
+// reading from the published atomic PersistedState snapshot stays race-free
+// while the UI thread mutates a.state and saves concurrently.
+func TestSnapshotState_ConcurrentBackgroundReadsRaceFree(t *testing.T) {
+	svc := config.Service{
+		ID:         "svc-snap-race",
+		Name:       "Snap-Race",
+		Protocol:   config.ProtoVLESS,
+		Engine:     config.EngineSingBox,
+		Server:     "198.51.100.10",
+		ServerPort: 443,
+	}
+	a, tt, _ := newTestApp(t, []config.Service{svc})
+	a.lookupHostIPs = func(string) []net.IP { return nil }
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = a.probeURLForService(svc)
+				_ = a.collectNodeServerIPs()
+				st := a.snapshotState()
+				_ = st.AutoProbePeriodic
+				_ = st.AutoProbeInterval
+				_ = st.TailnetMode
+			}
+		}
+	}()
+
+	for i := 0; i < 40; i++ {
+		a.state.ProbeURL = fmt.Sprintf("https://probe-%d.example/204", i)
+		a.state.AutoProbePeriodic = i%2 == 0
+		a.state.AutoProbeInterval = 1 + (i % 10)
+		a.state.Cloudflare.CleanIP = fmt.Sprintf("162.159.192.%d", 1+(i%10))
+		a.saveState()
+	}
+	close(stop)
+	<-done
+	tt.Frame()
+	assertGraphHealthy(t, tt)
+}
+
 // Regression: canceling a batch speed test and immediately starting a new run
 // previously allowed the canceled goroutine's deferred dispatchUI cleanup to
 // overwrite the active run's batchTesting, batchStage, and batchCancel.
@@ -4246,6 +4294,7 @@ func TestNodeHealth_HalfOpenExpeditedProbeRecovery(t *testing.T) {
 	a, _, _ := newTestApp(t, []config.Service{svc})
 	a.halfOpenProbeGap = 10 * time.Millisecond
 	a.state.ProbeURL = fmt.Sprintf("http://%s/generate_204", probeLn.Addr().String())
+	a.publishStateSnapshot()
 
 	var nowMu sync.Mutex
 	now := time.Unix(1700000000, 0)

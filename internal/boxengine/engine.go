@@ -168,6 +168,7 @@ type Engine struct {
 	lifecycleMu               sync.Mutex
 	mu                        sync.RWMutex
 	box                       *box.Box
+	started                   bool
 	port                      int
 	addr                      string
 	dualStackLoopback         bool
@@ -522,7 +523,15 @@ func (e *Engine) Start() error {
 	if b == nil {
 		return errors.New("engine is closed")
 	}
-	return b.Start()
+	if err := b.Start(); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	if e.box == b {
+		e.started = true
+	}
+	e.mu.Unlock()
+	return nil
 }
 
 // Close gracefully closes the embedded engine.
@@ -541,6 +550,7 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	b := e.box
 	e.box = nil
+	e.started = false
 	e.mu.Unlock()
 
 	var err error
@@ -2937,12 +2947,21 @@ func (e *Engine) TailscaleEndpoint() adapter.TailscaleEndpoint {
 }
 
 // ClearDNSCache clears sing-box internal DNS cache (memory LRU and persistent store).
+// It skips clearing while Start or Close is in progress (an unstarted engine has an
+// empty cache and a closing engine is tearing down its cache), avoiding both UI-thread
+// blocking and lifecycle races with sing-box DNS cache initialization/teardown.
 func (e *Engine) ClearDNSCache() {
+	if !e.lifecycleMu.TryLock() {
+		return
+	}
+	defer e.lifecycleMu.Unlock()
+
 	e.mu.RLock()
 	b := e.box
 	boxCtx := e.boxCtx
+	started := e.started
 	e.mu.RUnlock()
-	if b == nil || boxCtx == nil {
+	if !started || b == nil || boxCtx == nil {
 		return
 	}
 	dnsRouter := service.FromContext[adapter.DNSRouter](boxCtx)

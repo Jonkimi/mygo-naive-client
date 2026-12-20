@@ -306,11 +306,12 @@ func (a *app) triggerUpdateGeoData() {
 	if rel != nil {
 		targetTag = rel.TagName
 	}
+	gitHubMirror := a.state.GitHubMirror
 	go func() {
 		httpOpts := a.buildUpdaterHTTPOptions(60 * time.Second)
 		opts := geodata.UpdateOptions{
 			DestDir:      a.geodataDir(),
-			GitHubMirror: a.state.GitHubMirror,
+			GitHubMirror: gitHubMirror,
 			ProxyURL:     httpOpts.ProxyURL,
 			ProxyEP:      httpOpts.LocalEndpoint,
 			HTTPOptions:  &httpOpts,
