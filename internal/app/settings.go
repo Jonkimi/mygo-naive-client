@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/blocker"
 	"naive-client/internal/config"
@@ -269,7 +270,7 @@ func (a *app) defaultBinaryPath() string {
 }
 
 func (a *app) resolveBinaryPath() string {
-	if p := strings.TrimSpace(a.state.CustomNaiveBinaryPath); p != "" {
+	if p := strings.TrimSpace(a.customNaiveBinaryPath()); p != "" {
 		return p
 	}
 	return a.defaultBinaryPath()
@@ -280,7 +281,7 @@ func (a *app) defaultXrayBinaryPath() string {
 }
 
 func (a *app) resolveXrayBinaryPath() string {
-	if p := strings.TrimSpace(a.state.CustomXrayBinaryPath); p != "" {
+	if p := strings.TrimSpace(a.customXrayBinaryPath()); p != "" {
 		return p
 	}
 	return a.defaultXrayBinaryPath()
@@ -393,6 +394,16 @@ func (a *app) loadState() {
 	if err == nil && len(raw) > 0 {
 		st.DNSStrategy = ""
 		_ = json.Unmarshal(raw, &st)
+	}
+	if strings.TrimSpace(st.DomesticDNS) == "" && strings.TrimSpace(st.BootstrapDoH) != "" {
+		st.DomesticDNS = st.BootstrapDoH
+		st.BootstrapDoH = ""
+		needsResave = true
+	}
+	if strings.TrimSpace(st.RemoteDNS) == "" && strings.TrimSpace(st.RemoteDoH) != "" {
+		st.RemoteDNS = st.RemoteDoH
+		st.RemoteDoH = ""
+		needsResave = true
 	}
 	st.DNSStrategy = normalizeDNSStrategy(st.DNSStrategy, st.PreferIPv4)
 	st.DirectDNSStrategy = normalizeOptionalDNSStrategy(st.DirectDNSStrategy)
@@ -620,20 +631,15 @@ func (a *app) loadState() {
 		st.BlockerDenylist = normDeny
 		needsResave = true
 	}
-	a.gatewayMu.Lock()
-	a.state = st
-	a.gatewayMu.Unlock()
+	a.hydrateStateToSignals(st)
 	a.publishStateSnapshot()
 	a.refreshUpdateNetConfig()
-	if a.cloudflareUI != nil {
-		a.cloudflareUI.warpCleanEndpointInput.Set(formatWarpCleanEndpoint(st.Cloudflare))
-	}
 	a.refreshGatewaySnapshot()
 	a.syncBuiltinWarpService()
 	a.syncCompanionWarpServices()
 	a.syncRouter()
 	a.syncBlocker()
-	a.syncRoutingSignals()
+	a.bumpConfigViewRevs()
 	a.syncRuntimeSignals()
 	if a.mgr != nil {
 		effProxy := st.ProxyDNSStrategy
@@ -690,11 +696,292 @@ func clonePersistedState(st PersistedState) PersistedState {
 	return snap
 }
 
+// exportPersistedStateLocked builds a deep-cloned PersistedState DTO solely
+// from canonical domain Signals and Stores via .Peek(), falling back to
+// defaultPersistedState() for any uninitialized domain on minimal &app{} tests.
+func (a *app) exportPersistedStateLocked() PersistedState {
+	snap := defaultPersistedState()
+
+	// UI Preferences & Global Settings (8 fields)
+	if a.sig.appearance != nil {
+		snap.Appearance = a.sig.appearance.Peek()
+	}
+	if a.sig.appIcon != nil {
+		snap.AppIcon = a.sig.appIcon.Peek()
+	}
+	if a.sig.language != nil {
+		snap.Language = a.sig.language.Peek()
+	}
+	if a.sig.sidebarCollapsed != nil {
+		snap.SidebarCollapsed = a.sig.sidebarCollapsed.Peek()
+	}
+	if a.sig.nodeSortMode != nil {
+		snap.NodeSortMode = normalizeNodeSortMode(a.sig.nodeSortMode.Peek())
+	}
+	if a.dashboard != nil {
+		if a.dashboard.topologyView != nil {
+			snap.DashboardTopologyView = a.dashboard.topologyView.Peek()
+		}
+		if a.dashboard.mapProjection != nil {
+			snap.DashboardMapProjection = a.dashboard.mapProjection.Peek()
+		}
+	}
+	if a.logs != nil && a.logs.engineLevel != nil {
+		snap.LogLevel = normalizeLogLevel(a.logs.engineLevel.Peek())
+	}
+
+	// Blocker / Insights (5 fields)
+	if a.insights != nil {
+		if a.insights.blockerEnabled != nil {
+			snap.BlockerEnabled = a.insights.blockerEnabled.Peek()
+		}
+		if a.insights.blockerBlockAds != nil {
+			snap.BlockerBlockAds = a.insights.blockerBlockAds.Peek()
+		}
+		if a.insights.blockerSubscriptions != nil {
+			snap.BlockerSubscriptions = append([]string(nil), a.insights.blockerSubscriptions.Peek()...)
+		}
+		if a.insights.blockerAllowlist != nil {
+			snap.BlockerAllowlist = append([]string(nil), a.insights.blockerAllowlist.Peek()...)
+		}
+		if a.insights.blockerDenylist != nil {
+			snap.BlockerDenylist = append([]string(nil), a.insights.blockerDenylist.Peek()...)
+		}
+	}
+
+	// Tailnet (10 fields)
+	if a.tailnetUI != nil {
+		if a.tailnetUI.enabled != nil {
+			snap.TailnetEnabled = a.tailnetUI.enabled.Peek()
+		}
+		if a.tailnetUI.mode != nil {
+			snap.TailnetMode = a.tailnetUI.mode.Peek()
+		}
+		if a.tailnetUI.controlURL != nil {
+			snap.TailnetControlURL = a.tailnetUI.controlURL.Peek()
+		}
+		if a.tailnetUI.authKey != nil {
+			snap.TailnetAuthKey = a.tailnetUI.authKey.Peek()
+		}
+		if a.tailnetUI.hostname != nil {
+			snap.TailnetHostname = a.tailnetUI.hostname.Peek()
+		}
+		if a.tailnetUI.acceptRoutes != nil {
+			snap.TailnetAcceptRoutes = a.tailnetUI.acceptRoutes.Peek()
+		}
+		if a.tailnetUI.exitNode != nil {
+			snap.TailnetExitNode = a.tailnetUI.exitNode.Peek()
+		}
+		if a.tailnetUI.exposeMixed != nil {
+			snap.TailnetExposeMixedPort = a.tailnetUI.exposeMixed.Peek()
+		}
+		if a.tailnetUI.advertiseExit != nil {
+			snap.TailnetAdvertiseExit = a.tailnetUI.advertiseExit.Peek()
+		}
+		if a.tailnetUI.advertiseRoutes != nil {
+			snap.TailnetAdvertiseRoutes = append([]string(nil), a.tailnetUI.advertiseRoutes.Peek()...)
+		}
+	}
+
+	// Cloudflare / WARP / Tunnel (warp.Config, deep-cloned)
+	if a.cloudflareUI != nil {
+		snap.Cloudflare = a.cloudflareUI.exportConfig()
+	}
+
+	// Updates, Probing, Binary Paths & Version Metadata (22 fields)
+	if a.settingsUI != nil {
+		if a.settingsUI.autoCheckUpdate != nil {
+			snap.AutoCheckUpdate = a.settingsUI.autoCheckUpdate.Peek()
+		}
+		if a.settingsUI.autoCheckXray != nil {
+			snap.AutoCheckXray = a.settingsUI.autoCheckXray.Peek()
+		}
+		if a.settingsUI.autoUpdateCore != nil {
+			snap.AutoUpdateCore = a.settingsUI.autoUpdateCore.Peek()
+		}
+		if a.settingsUI.autoUpdateXray != nil {
+			snap.AutoUpdateXray = a.settingsUI.autoUpdateXray.Peek()
+		}
+		if a.settingsUI.useRunningServiceForUpd != nil {
+			snap.UseRunningServiceForUpd = a.settingsUI.useRunningServiceForUpd.Peek()
+		}
+		if a.settingsUI.autoProbeOnStart != nil {
+			snap.AutoProbeOnStart = a.settingsUI.autoProbeOnStart.Peek()
+		}
+		if a.settingsUI.autoProbePeriodic != nil {
+			snap.AutoProbePeriodic = a.settingsUI.autoProbePeriodic.Peek()
+		}
+		if a.settingsUI.autoProbeInterval != nil {
+			snap.AutoProbeInterval = a.settingsUI.autoProbeInterval.Peek()
+		}
+		if a.settingsUI.githubMirror != nil {
+			snap.GitHubMirror = a.settingsUI.githubMirror.Peek()
+		}
+		if a.settingsUI.updateProxy != nil {
+			snap.UpdateProxy = a.settingsUI.updateProxy.Peek()
+		}
+		if a.settingsUI.probeURL != nil {
+			snap.ProbeURL = a.settingsUI.probeURL.Peek()
+		}
+		if a.settingsUI.downloadTestURL != nil {
+			snap.DownloadTestURL = a.settingsUI.downloadTestURL.Peek()
+		}
+		if a.settingsUI.customNaiveBinaryPath != nil {
+			snap.CustomNaiveBinaryPath = a.settingsUI.customNaiveBinaryPath.Peek()
+		}
+		if a.settingsUI.customXrayBinaryPath != nil {
+			snap.CustomXrayBinaryPath = a.settingsUI.customXrayBinaryPath.Peek()
+		}
+		if a.settingsUI.coreVersions != nil {
+			meta := a.settingsUI.coreVersions.Peek()
+			snap.LastKnownRemoteTag = meta.LastKnownRemoteTag
+			snap.InstalledNaiveTag = meta.InstalledNaiveTag
+			snap.InstalledNaiveSHA256 = meta.InstalledNaiveSHA256
+			snap.LastKnownRemoteXrayTag = meta.LastKnownRemoteXrayTag
+			snap.InstalledXrayTag = meta.InstalledXrayTag
+			snap.InstalledXraySHA256 = meta.InstalledXraySHA256
+			snap.LastKnownRemoteGeodataTag = meta.LastKnownRemoteGeodataTag
+			snap.InstalledGeodataTag = meta.InstalledGeodataTag
+		}
+	}
+
+	// Nodes & Routing (3 fields)
+	if a.sig.services != nil {
+		snap.Services = cloneServices(a.sig.services.Peek())
+	}
+	if a.sig.routingRules != nil {
+		snap.RoutingRules = cloneRoutingRules(a.sig.routingRules.Peek())
+	}
+	if a.sig.routingFinal != nil {
+		snap.RoutingFinal = cloneRouteAction(a.sig.routingFinal.Peek())
+	}
+
+	// Gateway, DNS & Traffic Takeover (13 fields)
+	if a.sig.trafficMode != nil {
+		snap.TrafficMode = a.sig.trafficMode.Peek()
+	}
+	if a.settingsUI != nil {
+		if a.settingsUI.gatewayEnabled != nil {
+			snap.GatewayEnabled = a.settingsUI.gatewayEnabled.Peek()
+		}
+		if a.settingsUI.gatewayPort != nil {
+			snap.GatewayPort = a.settingsUI.gatewayPort.Peek()
+		}
+		if a.settingsUI.gatewayAllowLAN != nil {
+			snap.GatewayAllowLAN = a.settingsUI.gatewayAllowLAN.Peek()
+		}
+		if a.settingsUI.domesticDNS != nil {
+			snap.DomesticDNS = a.settingsUI.domesticDNS.Peek()
+			snap.BootstrapDoH = ""
+		}
+		if a.settingsUI.remoteDNS != nil {
+			snap.RemoteDNS = a.settingsUI.remoteDNS.Peek()
+			snap.RemoteDoH = ""
+		}
+		if a.settingsUI.bootstrapDNS != nil {
+			snap.BootstrapDNS = a.settingsUI.bootstrapDNS.Peek()
+		}
+		if a.settingsUI.dnsStrategy != nil {
+			snap.DNSStrategy = normalizeDNSStrategy(a.settingsUI.dnsStrategy.Peek(), snap.PreferIPv4)
+			snap.PreferIPv4 = snap.DNSStrategy == "ipv4_only" || snap.DNSStrategy == "prefer_ipv4"
+		}
+		if a.settingsUI.directDNSStrategy != nil {
+			snap.DirectDNSStrategy = normalizeOptionalDNSStrategy(a.settingsUI.directDNSStrategy.Peek())
+		}
+		if a.settingsUI.proxyDNSStrategy != nil {
+			snap.ProxyDNSStrategy = normalizeOptionalDNSStrategy(a.settingsUI.proxyDNSStrategy.Peek())
+		}
+		if a.settingsUI.dnsOptimisticCache != nil {
+			snap.DNSOptimisticCache = a.settingsUI.dnsOptimisticCache.Peek()
+		}
+		if a.settingsUI.systemProxyBypass != nil {
+			snap.SystemProxyBypass = append([]string(nil), a.settingsUI.systemProxyBypass.Peek()...)
+		}
+	}
+
+	return snap
+}
+
+// exportPersistedState constructs a deep-cloned, immutable PersistedState DTO
+// on the UI thread. Both publishStateSnapshot and state persistence share this
+// single export path so background snapshots and async disk serialization never
+// share mutable slices with UI state.
+func (a *app) exportPersistedState() PersistedState {
+	a.gatewayMu.Lock()
+	snap := a.exportPersistedStateLocked()
+	a.gatewayMu.Unlock()
+	return snap
+}
+
+// hydrateStateToSignals ensures all canonical domain signals and stores exist
+// and hydrates them from a loaded or replaced PersistedState DTO. Safe on
+// minimal &app{} instances in unit tests.
+func (a *app) hydrateStateToSignals(st PersistedState) {
+	a.ensureStateSignals(st)
+	a.gatewayMu.Lock()
+	a.gwRuntime.TrafficModeOverride = ""
+	a.gatewayMu.Unlock()
+	if a.sig.appearance != nil {
+		a.sig.appearance.Set(st.Appearance)
+	}
+	if a.sig.appIcon != nil {
+		icon := st.AppIcon
+		if icon == "" {
+			icon = appIconBoth
+		}
+		a.sig.appIcon.Set(icon)
+	}
+	if a.sig.language != nil {
+		a.sig.language.Set(st.Language)
+	}
+	if a.sig.sidebarCollapsed != nil {
+		a.sig.sidebarCollapsed.Set(st.SidebarCollapsed)
+	}
+	if a.sig.trafficMode != nil {
+		a.sig.trafficMode.Set(st.TrafficMode)
+	}
+	if a.sig.nodeSortMode != nil {
+		a.sig.nodeSortMode.Set(normalizeNodeSortMode(st.NodeSortMode))
+	}
+	if a.sig.routingRules != nil {
+		a.sig.routingRules.Update(func(dst *[]routing.Rule) {
+			ui.Reconcile(dst, cloneRoutingRules(st.RoutingRules), func(r routing.Rule) string { return r.ID })
+		})
+	}
+	if a.sig.routingFinal != nil {
+		a.sig.routingFinal.Set(cloneRouteAction(st.RoutingFinal))
+	}
+	if a.sig.services != nil {
+		a.sig.services.Update(func(dst *[]config.Service) {
+			ui.Reconcile(dst, cloneServices(st.Services), func(s config.Service) string { return s.ID })
+		})
+	}
+	if a.logs != nil {
+		a.logs.engineLevel.Set(normalizeLogLevel(st.LogLevel))
+	}
+	if a.dashboard != nil {
+		a.dashboard.topologyView.Set(st.DashboardTopologyView)
+		a.dashboard.mapProjection.Set(string(normalizeMapProjection(st.DashboardMapProjection)))
+	}
+	if a.insights != nil {
+		a.insights.syncBlockerFromState(st)
+	}
+	if a.settingsUI != nil {
+		a.settingsUI.hydrateFromState(st)
+	}
+	if a.tailnetUI != nil {
+		a.tailnetUI.syncFromState(st)
+	}
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.hydrate(st.Cloudflare)
+	}
+}
+
 // publishStateSnapshot publishes a deep-cloned, read-only PersistedState snapshot
 // for lock-free reads from background goroutines. Call on the UI thread (or before
-// starting background goroutines) after mutating a.state.
+// starting background goroutines) after mutating persisted UI state.
 func (a *app) publishStateSnapshot() {
-	snap := clonePersistedState(a.state)
+	snap := a.exportPersistedState()
 	a.stateSnap.Store(&snap)
 }
 
@@ -705,16 +992,37 @@ func (a *app) snapshotState() *PersistedState {
 	if p := a.stateSnap.Load(); p != nil {
 		return p
 	}
-	snap := clonePersistedState(a.state)
+	snap := a.exportPersistedState()
+	return &snap
+}
+
+// snapshotStateLocked returns the latest immutable PersistedState snapshot when
+// the caller already holds a.gatewayMu.
+func (a *app) snapshotStateLocked() *PersistedState {
+	if p := a.stateSnap.Load(); p != nil {
+		return p
+	}
+	snap := a.exportPersistedStateLocked()
 	return &snap
 }
 
 func (a *app) snapshotPersistedStateLocked() (PersistedState, uint64) {
 	a.stateRev++
-	snap := clonePersistedState(a.state)
+	snap := a.exportPersistedStateLocked()
 	snapCopy := clonePersistedState(snap)
 	a.stateSnap.Store(&snapCopy)
 	return snap, a.stateRev
+}
+
+func (a *app) persistExportedState() {
+	if !a.stateLoaded {
+		a.publishStateSnapshot()
+		return
+	}
+	a.gatewayMu.Lock()
+	snap, rev := a.snapshotPersistedStateLocked()
+	a.gatewayMu.Unlock()
+	a.persistStateFiles(snap, rev)
 }
 
 func (a *app) persistStateFiles(st PersistedState, rev uint64) {
@@ -759,26 +1067,152 @@ func (a *app) persistStateFiles(st PersistedState, rev uint64) {
 	}
 }
 
-func (a *app) saveState() {
+// commitUIPref publishes the immutable state snapshot and persists state.json
+// for pure UI preference changes (appearance, app icon, language, sidebar,
+// dashboard topology/projection, node sort mode, log level) without triggering
+// router, WARP, blocker, gateway, tailnet, or updater side effects.
+func (a *app) commitUIPref() {
+	a.persistExportedState()
+}
+
+// commitRouting synchronizes the built-in WARP service, routing engine/geodata,
+// gateway snapshot & restart check, and routing/service signals, then publishes
+// the immutable state snapshot and persists state.json.
+func (a *app) commitRouting() {
 	if !a.stateLoaded {
 		a.publishStateSnapshot()
-		a.syncRoutingSignals()
+		a.bumpConfigViewRevs()
 		return
 	}
 	a.publishStateSnapshot()
 	a.syncBuiltinWarpService()
 	a.syncRouter()
-	a.syncRoutingSignals()
+	a.bumpConfigViewRevs()
+	a.persistExportedState()
+}
+
+// commitGateway refreshes the gateway snapshot & schedules gateway sync if the
+// running gateway configuration signature changed, bumps gateway/settings UI
+// signals, publishes the immutable state snapshot, and persists state.json.
+func (a *app) commitGateway() {
+	if !a.stateLoaded {
+		a.refreshGatewaySnapshot()
+		bumpRev(a.sig.gatewayStatusRev)
+		if a.settingsUI != nil {
+			a.settingsUI.bumpRev()
+		}
+		return
+	}
+	a.publishStateSnapshot()
+	a.syncRouter()
+	bumpRev(a.sig.gatewayStatusRev)
+	if a.settingsUI != nil {
+		a.settingsUI.bumpRev()
+	}
+	a.persistExportedState()
+}
+
+// commitBlocker synchronizes the router/geodata ad-block rules and blocker
+// engine, updates Insights UI signals, publishes the immutable state
+// snapshot, and persists state.json.
+func (a *app) commitBlocker() {
+	if !a.stateLoaded {
+		a.publishStateSnapshot()
+		if a.insights != nil {
+			a.insights.bumpRev()
+		}
+		return
+	}
+	a.publishStateSnapshot()
+	a.syncRouter()
+	a.syncBlocker()
+	if a.insights != nil {
+		a.insights.bumpRev()
+	}
+	a.persistExportedState()
+}
+
+// commitTailnet refreshes the gateway snapshot/router, pushes the updated
+// Tailnet config asynchronously to tailnetMgr, bumps Tailnet/gateway UI
+// signals, publishes the immutable state snapshot, and persists state.json.
+func (a *app) commitTailnet() {
+	if !a.stateLoaded {
+		a.publishStateSnapshot()
+		bumpRev(a.sig.tailnetRev)
+		return
+	}
+	a.publishStateSnapshot()
+	a.syncRouter()
+	bumpRev(a.sig.tailnetRev)
+	bumpRev(a.sig.gatewayStatusRev)
+	if a.tailnetMgr != nil {
+		snap := a.exportPersistedState()
+		a.tailnetMgr.UpdateConfigAsync(snap.tailnetConfig())
+	}
+	a.persistExportedState()
+}
+
+// commitCloudflare synchronizes the built-in WARP service configuration and
+// gateway snapshot/router, reconciles service & Cloudflare UI signals,
+// publishes the immutable state snapshot, and persists state.json.
+func (a *app) commitCloudflare() {
+	if !a.stateLoaded {
+		a.publishStateSnapshot()
+		if a.cloudflareUI != nil {
+			a.cloudflareUI.bumpRev()
+		}
+		return
+	}
+	a.publishStateSnapshot()
+	a.syncBuiltinWarpService()
+	a.syncRouter()
+	bumpRev(a.sig.gatewayStatusRev)
+	if a.cloudflareUI != nil {
+		a.cloudflareUI.bumpRev()
+	}
+	a.persistExportedState()
+}
+
+// commitUpdateSettings refreshes update transport settings (triggering pending
+// update check retries when proxy/mirror changed), bumps Settings & core
+// version signals, publishes the immutable state snapshot, and persists state.json.
+func (a *app) commitUpdateSettings() {
+	if !a.stateLoaded {
+		a.publishStateSnapshot()
+		if a.settingsUI != nil {
+			a.settingsUI.bumpRev()
+		}
+		return
+	}
+	a.publishStateSnapshot()
+	if a.refreshUpdateNetConfig() {
+		a.schedulePendingUpdateRetry()
+	}
+	if a.settingsUI != nil {
+		a.settingsUI.bumpRev()
+	}
+	bumpRev(a.sig.coreVersionsRev)
+	a.persistExportedState()
+}
+
+func (a *app) saveState() {
+	if !a.stateLoaded {
+		a.publishStateSnapshot()
+		a.bumpConfigViewRevs()
+		return
+	}
+	a.publishStateSnapshot()
+	a.syncBuiltinWarpService()
+	a.syncRouter()
+	a.bumpConfigViewRevs()
 	if a.refreshUpdateNetConfig() {
 		a.schedulePendingUpdateRetry()
 	}
 	if a.tailnetMgr != nil {
-		a.tailnetMgr.UpdateConfigAsync(a.state.tailnetConfig())
+		snap := a.exportPersistedState()
+		a.tailnetMgr.UpdateConfigAsync(snap.tailnetConfig())
 	}
-	a.gatewayMu.Lock()
-	snap, rev := a.snapshotPersistedStateLocked()
-	a.gatewayMu.Unlock()
-	a.persistStateFiles(snap, rev)
+	a.persistExportedState()
 }
 
 func (a *app) recoverServicesFromConfigs() []config.Service {
@@ -847,7 +1281,7 @@ func (a *app) recoverServicesFromConfigs() []config.Service {
 
 func (a *app) nextAvailableListenPort() int {
 	used := make(map[int]bool)
-	for _, svc := range a.state.Services {
+	for _, svc := range a.servicesSnapshot() {
 		for _, l := range svc.Listens {
 			if p, err := config.ParseListenURI(l); err == nil && p.Port > 0 {
 				used[p.Port] = true

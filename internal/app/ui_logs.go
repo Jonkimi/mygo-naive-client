@@ -561,7 +561,8 @@ func (a *app) renderNodeLogSelect(effectiveNodeID *ui.Memo[string]) {
 }
 
 func (a *app) ensureSelectedLogNode() {
-	if len(a.state.Services) == 0 {
+	svcs := a.servicesSnapshot()
+	if len(svcs) == 0 {
 		a.setLogsSelectedNodeID("")
 		return
 	}
@@ -571,7 +572,7 @@ func (a *app) ensureSelectedLogNode() {
 		}
 	}
 	if a.mgr != nil {
-		for _, svc := range a.state.Services {
+		for _, svc := range svcs {
 			st := a.mgr.StatusOf(svc.ID)
 			if st.State == runner.StateRunning || st.State == runner.StateStarting {
 				a.setLogsSelectedNodeID(svc.ID)
@@ -579,7 +580,7 @@ func (a *app) ensureSelectedLogNode() {
 			}
 		}
 	}
-	a.setLogsSelectedNodeID(a.state.Services[0].ID)
+	a.setLogsSelectedNodeID(svcs[0].ID)
 }
 
 func (a *app) currentLogBuffer() *runner.LogBuffer {

@@ -428,16 +428,23 @@ func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
 	missingCore := (needsNaive && a.localVersion == "") || (needsXray && a.localXrayVersion == "")
 	hasAnyUpdate := a.hasUpdate || a.hasXrayUpdate
 
-	gwPort := a.state.GatewayPort
+	gwPort := 10809
+	gwAllowLAN := false
+	gwEnabled := false
+	if a.settingsUI != nil {
+		gwPort = a.settingsUI.gatewayPort.Get()
+		gwAllowLAN = a.settingsUI.gatewayAllowLAN.Get()
+		gwEnabled = a.settingsUI.gatewayEnabled.Get()
+	}
 	if gwPort <= 0 {
 		gwPort = 10809
 	}
 	gwAddr := fmt.Sprintf("127.0.0.1:%d", gwPort)
-	if a.state.GatewayAllowLAN {
+	if gwAllowLAN {
 		gwAddr = fmt.Sprintf("LAN :%d", gwPort)
 	}
 
-	gwRunning := a.state.GatewayEnabled && a.getGateway() != nil
+	gwRunning := gwEnabled && a.getGateway() != nil
 	gwErr := a.getLastGatewayErr()
 	gwDotColor := pal.textDim
 	gwBadgeText := ""
@@ -445,7 +452,7 @@ func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
 	gwBadgeBg := pal.elevated
 
 	if !gwRunning {
-		if a.state.GatewayEnabled && gwErr != nil {
+		if gwEnabled && gwErr != nil {
 			gwDotColor = pal.red
 			gwBadgeText = cat.StatusError()
 			gwBadgeFg = pal.redText
@@ -489,12 +496,24 @@ func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
 	tsBadgeBg := pal.elevated
 	var tsModeName string
 
+	tnEnabled := a.tailnetEnabled()
+	tnMode := a.tailnetMode()
+	if a.tailnetUI != nil {
+		if a.tailnetUI.enabled != nil {
+			tnEnabled = a.tailnetUI.enabled.Get()
+		}
+		if a.tailnetUI.mode != nil {
+			tnMode = a.tailnetUI.mode.Get()
+		}
+	}
+	tnActive := tnEnabled && tnMode != string(tailnet.ModeOff)
+
 	tsIP := ""
-	if a.state.TailnetEnabled && a.state.TailnetMode != string(tailnet.ModeOff) && len(ts.Self.IPs) > 0 {
+	if tnActive && len(ts.Self.IPs) > 0 {
 		tsIP = ts.Self.IPs[0]
 	}
 
-	if a.state.TailnetEnabled && a.state.TailnetMode != string(tailnet.ModeOff) {
+	if tnActive {
 		if ts.ActiveMode == tailnet.ModeHost {
 			tsModeName = cat.TailnetModeHost()
 		} else {
@@ -536,7 +555,7 @@ func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
 	}
 
 	tsTipColor := tp.textMuted
-	if a.state.TailnetEnabled && a.state.TailnetMode != string(tailnet.ModeOff) {
+	if tnActive {
 		switch ts.BackendState {
 		case "Running":
 			tsTipColor = tp.greenText
@@ -585,7 +604,7 @@ func (a *app) sidebarEngineStatusSnapshot() sidebarEngineStatusSnapshot {
 		tsIP:            tsIP,
 		tsDetail:        tsDetail,
 		tsTipColor:      tsTipColor,
-		tsShowMode:      a.state.TailnetEnabled && a.state.TailnetMode != string(tailnet.ModeOff) && ts.BackendState == "Running" && tsModeName != "",
+		tsShowMode:      tnActive && ts.BackendState == "Running" && tsModeName != "",
 		activeMode:      activeMode,
 		activeModeLabel: activeModeLabel,
 		naiveText:       naiveText,

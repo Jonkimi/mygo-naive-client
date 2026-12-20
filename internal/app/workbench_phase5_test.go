@@ -78,10 +78,11 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	if a.editor.open.Peek() {
 		t.Fatalf("expected editor dialog to close on save, errText=%q", a.editor.errText.Peek())
 	}
-	if len(a.state.Services) != 1 {
-		t.Fatalf("expected 1 service in state, got %d", len(a.state.Services))
+	svcs := a.servicesSnapshot()
+	if len(svcs) != 1 {
+		t.Fatalf("expected 1 service in state, got %d", len(svcs))
 	}
-	saved := a.state.Services[0]
+	saved := svcs[0]
 	if saved.Name != "US-VLESS-Node" || saved.EffectiveProtocol() != config.ProtoVLESS || saved.EffectiveEngine() != config.EngineSidecar {
 		t.Fatalf("saved service mismatch: %+v", saved)
 	}
@@ -111,8 +112,8 @@ func TestEditor_MultiProtocolCreationAndEngineSwitch(t *testing.T) {
 	a.saveEditorService()
 	tt.Frame()
 
-	if a.state.Services[0].EffectiveEngine() != config.EngineSingBox {
-		t.Fatalf("expected updated EngineSingBox, got %v", a.state.Services[0].EffectiveEngine())
+	if got := a.servicesSnapshot()[0].EffectiveEngine(); got != config.EngineSingBox {
+		t.Fatalf("expected updated EngineSingBox, got %v", got)
 	}
 }
 
@@ -203,7 +204,8 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 	}
 	var saved config.Service
 	found := false
-	for _, s := range a.state.Services {
+	svcs := a.servicesSnapshot()
+	for _, s := range svcs {
 		if s.Name == "JP-Node" {
 			saved = s
 			found = true
@@ -211,7 +213,7 @@ func TestEditor_ChipsTagInput(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("expected saved service 'JP-Node' in state, got %+v", a.state.Services)
+		t.Fatalf("expected saved service 'JP-Node' in state, got %+v", svcs)
 	}
 	if !slices.Equal(saved.Tags, []string{"AI", "jp"}) {
 		t.Fatalf("expected saved tags [AI jp], got %v", saved.Tags)
@@ -245,8 +247,8 @@ func TestSidebar_EngineStatusPillAndNavigation(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected clicking gateway status row to navigate to TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected clicking gateway status row to navigate to TabSettings, got %v", a.activeTabID())
 	}
 }
 
@@ -274,8 +276,10 @@ exit 0
 	tt.Frame()
 
 	// Set custom Xray path
-	a.state.CustomXrayBinaryPath = xrayBin
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.CustomXrayBinaryPath = xrayBin
+	})
+	a.commitUpdateSettings()
 	a.syncXrayBinaryPathAndVersion()
 	tt.Frame()
 
@@ -585,10 +589,11 @@ func TestEditor_VMessSecurityNetworkAndProtocolSwitch(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if len(a.state.Services) != 1 {
-		t.Fatalf("expected 1 saved service, got %d (err=%q)", len(a.state.Services), a.editor.errText.Peek())
+	svcs := a.servicesSnapshot()
+	if len(svcs) != 1 {
+		t.Fatalf("expected 1 saved service, got %d (err=%q)", len(svcs), a.editor.errText.Peek())
 	}
-	saved := a.state.Services[0]
+	saved := svcs[0]
 	if saved.EffectiveProtocol() != config.ProtoVMess || saved.Security != "tls" || saved.Network != "ws" || saved.Host != "cdn.example.com" {
 		t.Fatalf("unexpected saved VMess service: %+v", saved)
 	}
@@ -703,7 +708,7 @@ func TestEditor_ALPNComboboxCandidates(t *testing.T) {
 		Network:    "ws",
 		Path:       "/ws",
 	}
-	a.state.Services = []config.Service{vmessSvc}
+	a.setServices([]config.Service{vmessSvc})
 	a.openEditServiceDialog(vmessSvc)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -798,7 +803,7 @@ func TestEditor_VMessCipherSelectionAndSave(t *testing.T) {
 		Network:    "ws",
 		Path:       "/ws",
 	}
-	a.state.Services = []config.Service{vmessSvc}
+	a.setServices([]config.Service{vmessSvc})
 
 	// 1. Opening VMess node with empty Method shows "auto"
 	a.openEditServiceDialog(vmessSvc)
@@ -827,7 +832,7 @@ func TestEditor_VMessCipherSelectionAndSave(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	saved := a.state.Services[0]
+	saved := a.servicesSnapshot()[0]
 	if saved.Method != "aes-128-gcm" {
 		t.Fatalf("expected saved.Method='aes-128-gcm', got %q", saved.Method)
 	}
@@ -847,16 +852,25 @@ func TestEditor_VMessCipherSelectionAndSave(t *testing.T) {
 	// gatewayConfigSignature() so syncRouter() restarts the embedded sing-box gateway, while renaming
 	// the node must keep the signature stable.
 	sigBase := a.gatewayConfigSignature()
-	a.state.Services[0].Name = "VMess-Renamed"
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		svcs[0].Name = "VMess-Renamed"
+		return svcs
+	})
 	if a.gatewayConfigSignature() != sigBase {
 		t.Fatalf("expected renaming node not to change gatewayConfigSignature")
 	}
-	a.state.Services[0].Method = "chacha20-poly1305"
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		svcs[0].Method = "chacha20-poly1305"
+		return svcs
+	})
 	if a.gatewayConfigSignature() == sigBase {
 		t.Fatalf("expected changing VMess Method to change gatewayConfigSignature")
 	}
 	sigAfterMethod := a.gatewayConfigSignature()
-	a.state.Services[0].Host = "cdn2.example.com"
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		svcs[0].Host = "cdn2.example.com"
+		return svcs
+	})
 	if a.gatewayConfigSignature() == sigAfterMethod {
 		t.Fatalf("expected changing WS Host to change gatewayConfigSignature")
 	}
@@ -878,7 +892,7 @@ func TestEditor_FingerprintComboboxCandidates(t *testing.T) {
 		Network:     "ws",
 		Path:        "/ws",
 	}
-	a.state.Services = []config.Service{vmessSvc}
+	a.setServices([]config.Service{vmessSvc})
 	a.openEditServiceDialog(vmessSvc)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -910,11 +924,11 @@ func TestEditor_FingerprintComboboxCandidates(t *testing.T) {
 		t.Fatalf("save selected fingerprint: %v", err)
 	}
 	tt.Frame()
-	if a.state.Services[0].Fingerprint != "firefox" {
-		t.Fatalf("expected saved Fingerprint='firefox', got %q", a.state.Services[0].Fingerprint)
+	if cur := a.servicesSnapshot()[0]; cur.Fingerprint != "firefox" {
+		t.Fatalf("expected saved Fingerprint='firefox', got %q", cur.Fingerprint)
 	}
 
-	a.openEditServiceDialog(a.state.Services[0])
+	a.openEditServiceDialog(a.servicesSnapshot()[0])
 	tt.Frame()
 	if a.editor.fingerprint.Peek() != "firefox" {
 		t.Fatalf("expected reopened Fingerprint='firefox', got %q", a.editor.fingerprint.Peek())
@@ -936,7 +950,7 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 		SNI:                  "hy2.example.com",
 		CongestionController: "bbr",
 	}
-	a.state.Services = []config.Service{hy2Svc}
+	a.setServices([]config.Service{hy2Svc})
 	a.openEditServiceDialog(hy2Svc)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -992,8 +1006,8 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	if !a.editor.open.Peek() || a.editor.errText.Peek() == "" {
 		t.Fatalf("expected invalid up_mbps to keep editor open with error banner")
 	}
-	if a.state.Services[0].UpMbps != 0 {
-		t.Fatalf("expected failed validation not to mutate saved UpMbps, got %d", a.state.Services[0].UpMbps)
+	if cur := a.servicesSnapshot()[0]; cur.UpMbps != 0 {
+		t.Fatalf("expected failed validation not to mutate saved UpMbps, got %d", cur.UpMbps)
 	}
 
 	// Fix up_mbps and save cleanly.
@@ -1006,7 +1020,7 @@ func TestEditor_Hysteria2BandwidthUpDownMbps(t *testing.T) {
 	if a.editor.open.Peek() {
 		t.Fatalf("expected valid edit to close editor, errText=%q", a.editor.errText.Peek())
 	}
-	saved := a.state.Services[0]
+	saved := a.servicesSnapshot()[0]
 	if saved.UpMbps != 50 || saved.DownMbps != 200 {
 		t.Fatalf("expected saved UpMbps=50 DownMbps=200, got UpMbps=%d DownMbps=%d", saved.UpMbps, saved.DownMbps)
 	}

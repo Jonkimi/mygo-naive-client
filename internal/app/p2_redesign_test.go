@@ -18,22 +18,22 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 	}
 	tt.Frame()
 
-	initBlocker := a.state.BlockerEnabled
-	initAds := a.state.BlockerBlockAds
+	initBlocker := a.blockerEnabled()
+	initAds := a.blockerBlockAds()
 
 	// Header Switch toggles
 	if err := tt.Click("btn-toggle-blocker"); err != nil {
 		t.Fatalf("click btn-toggle-blocker: %v", err)
 	}
 	tt.Frame()
-	if a.state.BlockerEnabled == initBlocker {
+	if a.blockerEnabled() == initBlocker {
 		t.Fatalf("expected BlockerEnabled to toggle from %v", initBlocker)
 	}
 	if err := tt.Click("btn-toggle-blocker"); err != nil {
 		t.Fatalf("restore btn-toggle-blocker: %v", err)
 	}
 	tt.Frame()
-	if a.state.BlockerEnabled != initBlocker {
+	if a.blockerEnabled() != initBlocker {
 		t.Fatalf("expected BlockerEnabled restored to %v", initBlocker)
 	}
 
@@ -41,7 +41,7 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 		t.Fatalf("click btn-toggle-ads: %v", err)
 	}
 	tt.Frame()
-	if a.state.BlockerBlockAds == initAds {
+	if a.blockerBlockAds() == initAds {
 		t.Fatalf("expected BlockerBlockAds to toggle from %v", initAds)
 	}
 
@@ -80,15 +80,15 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 		t.Fatalf("click btn-add-denylist: %v", err)
 	}
 	tt.Frame()
-	if len(a.state.BlockerDenylist) != 1 || a.state.BlockerDenylist[0] != "ads.bad.example" {
-		t.Fatalf("expected denylist to contain ads.bad.example, got %v", a.state.BlockerDenylist)
+	if got := a.blockerDenylist(); len(got) != 1 || got[0] != "ads.bad.example" {
+		t.Fatalf("expected denylist to contain ads.bad.example, got %v", got)
 	}
 	if err := tt.Click("btn-del-denylist-ads.bad.example"); err != nil {
 		t.Fatalf("click btn-del-denylist: %v", err)
 	}
 	tt.Frame()
-	if len(a.state.BlockerDenylist) != 0 {
-		t.Fatalf("expected denylist empty after delete, got %v", a.state.BlockerDenylist)
+	if got := a.blockerDenylist(); len(got) != 0 {
+		t.Fatalf("expected denylist empty after delete, got %v", got)
 	}
 
 	subURL := "https://example.com/blocklist.txt"
@@ -98,15 +98,15 @@ func TestP2Redesign_InsightsSwitchesAndBlockerDrawer(t *testing.T) {
 		t.Fatalf("click btn-add-sub: %v", err)
 	}
 	tt.Frame()
-	if len(a.state.BlockerSubscriptions) != 1 || a.state.BlockerSubscriptions[0] != subURL {
-		t.Fatalf("expected subscription added, got %v", a.state.BlockerSubscriptions)
+	if got := a.blockerSubscriptions(); len(got) != 1 || got[0] != subURL {
+		t.Fatalf("expected subscription added, got %v", got)
 	}
 	if err := tt.Click("btn-del-sub-" + subURL); err != nil {
 		t.Fatalf("click btn-del-sub: %v", err)
 	}
 	tt.Frame()
-	if len(a.state.BlockerSubscriptions) != 0 {
-		t.Fatalf("expected subscriptions empty after delete, got %v", a.state.BlockerSubscriptions)
+	if got := a.blockerSubscriptions(); len(got) != 0 {
+		t.Fatalf("expected subscriptions empty after delete, got %v", got)
 	}
 
 	// Close via btn-close-rules
@@ -171,8 +171,8 @@ func TestP2Redesign_LogsSelectsAndPauseReset(t *testing.T) {
 		t.Fatalf("click btn-engine-level-warn: %v", err)
 	}
 	tt.Frame()
-	if a.state.LogLevel != "warn" || a.logs.engineLevel.Peek() != "warn" {
-		t.Fatalf("expected warn level persisted and synced, got state=%q select=%q", a.state.LogLevel, a.logs.engineLevel.Peek())
+	if a.snapshotState().LogLevel != "warn" || a.logs.engineLevel.Peek() != "warn" {
+		t.Fatalf("expected warn level persisted and synced, got snap=%q select=%q", a.snapshotState().LogLevel, a.logs.engineLevel.Peek())
 	}
 
 	// Switching sub-tab to Nodes resets pause

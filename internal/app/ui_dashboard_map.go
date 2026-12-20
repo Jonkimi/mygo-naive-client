@@ -296,30 +296,25 @@ func (a *app) dashboardMapProjection() mapProjection {
 	if a.dashboard != nil && a.dashboard.mapProjection != nil {
 		return normalizeMapProjection(a.dashboard.mapProjection.Peek())
 	}
-	return normalizeMapProjection(a.state.DashboardMapProjection)
+	return mapProjectionEqualEarth
 }
 
 func (a *app) setDashboardMapProjection(proj mapProjection) {
 	proj = normalizeMapProjection(string(proj))
-	curState := normalizeMapProjection(a.state.DashboardMapProjection)
-	curSig := proj
-	if a.dashboard != nil && a.dashboard.mapProjection != nil {
-		curSig = normalizeMapProjection(a.dashboard.mapProjection.Peek())
-	}
-	if a.state.DashboardMapProjection == string(proj) && curState == proj && curSig == proj {
+	if a.dashboard == nil {
+		a.dashboard = newDashboardUIState(dashboardTopologyViewLanes, string(proj))
+	} else if a.dashboard.mapProjection != nil && a.dashboard.mapProjection.Peek() == string(proj) {
 		return
-	}
-	a.state.DashboardMapProjection = string(proj)
-	if a.dashboard != nil && a.dashboard.mapProjection != nil {
+	} else if a.dashboard.mapProjection != nil {
 		a.dashboard.mapProjection.Set(string(proj))
+	} else {
+		a.dashboard.mapProjection = ui.NewSignal(string(proj))
 	}
 	a.dashboardMapCam.reset()
 	a.dashboardExpandedMapCam.reset()
-	if a.dashboard != nil {
-		a.dashboard.bumpMapCam()
-		a.dashboard.bumpExpandedMapCam()
-	}
-	a.saveState()
+	a.dashboard.bumpMapCam()
+	a.dashboard.bumpExpandedMapCam()
+	a.commitUIPref()
 }
 
 func (a *app) cycleDashboardMapProjection() {
@@ -338,7 +333,7 @@ func mapProjectionLabel(proj mapProjection, cat locales.Messages) string {
 }
 
 func (a *app) dashboardTopologyView() string {
-	if a.state.DashboardTopologyView == dashboardTopologyViewMap {
+	if a.dashboard != nil && a.dashboard.topologyView != nil && a.dashboard.topologyView.Peek() == dashboardTopologyViewMap {
 		return dashboardTopologyViewMap
 	}
 	return dashboardTopologyViewLanes
@@ -348,26 +343,26 @@ func (a *app) setDashboardTopologyView(view string) {
 	if view != dashboardTopologyViewMap {
 		view = dashboardTopologyViewLanes
 	}
-	if a.state.DashboardTopologyView == view {
+	if a.dashboard == nil {
+		a.dashboard = newDashboardUIState(view, string(mapProjectionEqualEarth))
+	} else if a.dashboard.topologyView != nil && a.dashboard.topologyView.Peek() == view {
 		return
-	}
-	a.state.DashboardTopologyView = view
-	if a.dashboard != nil {
+	} else if a.dashboard.topologyView != nil {
 		a.dashboard.topologyView.Set(view)
+	} else {
+		a.dashboard.topologyView = ui.NewSignal(view)
 	}
 	if view == dashboardTopologyViewLanes {
 		a.setDashboardSelectedMap("", "")
 		a.setDashboardHoveredMap("", "")
 		a.setDashboardMapExpanded(false)
 		a.dashboardMapCam.reset()
-		if a.dashboard != nil {
-			a.dashboard.bumpMapCam()
-		}
+		a.dashboard.bumpMapCam()
 	} else {
 		a.setDashboardSelectedLane("")
 		a.setDashboardLanesExpanded(false)
 	}
-	a.saveState()
+	a.commitUIPref()
 }
 
 // isWarpRoutedLane reports whether a dashboard routing lane exits via standalone built-in WARP
@@ -386,9 +381,10 @@ func (a *app) buildDashboardMapScene(
 	lanes []dashboardLaneItem,
 	outboundStats map[string]telemetry.OutboundTrafficStats,
 ) dashboardMapScene {
-	origin := telemetry.DefaultOriginGeo(a.state.Language)
+	lang := a.language()
+	origin := telemetry.DefaultOriginGeo(lang)
 	if a.regions != nil {
-		origin = a.regions.OriginGeo(a.state.Language)
+		origin = a.regions.OriginGeo(lang)
 	}
 
 	scene := dashboardMapScene{
@@ -440,8 +436,9 @@ func (a *app) buildDashboardMapScene(
 
 	// Map each service ID to its configured list index so the Active Exits panel stays
 	// anchored to stable config order rather than fluctuating with EWMA score or live speed.
-	serviceOrder := make(map[string]int, len(a.state.Services))
-	for i, svc := range a.state.Services {
+	allServices := a.servicesSnapshot()
+	serviceOrder := make(map[string]int, len(allServices))
+	for i, svc := range allServices {
 		serviceOrder[svc.ID] = i
 	}
 
@@ -451,7 +448,7 @@ func (a *app) buildDashboardMapScene(
 	for _, n := range poolNodes {
 		inPoolNodes[n.Service.ID] = true
 	}
-	for _, svc := range a.state.Services {
+	for _, svc := range allServices {
 		if !svc.IsCompanionWarp() || inPoolNodes[svc.ID] {
 			continue
 		}
@@ -543,7 +540,7 @@ func (a *app) buildDashboardMapScene(
 		nodeLanes = append(nodeLanes, lanesByNode[svc.ID]...)
 		cfgOrd, ok := serviceOrder[svc.ID]
 		if !ok {
-			cfgOrd = len(a.state.Services)
+			cfgOrd = len(allServices)
 		}
 		exitNode := dashboardMapExitNode{
 			NodeID:      svc.ID,
@@ -686,7 +683,7 @@ func (a *app) buildDashboardMapScene(
 			Running:     true,
 			IsBroken:    warpBroken,
 			IsWarp:      true,
-			ConfigOrder: len(a.state.Services) + 1,
+			ConfigOrder: len(allServices) + 1,
 			LaneIDs:     dedupeSortedStrings(warpLanes),
 		}
 		// Only plot standalone WARP on the geographic map once its real egress coordinates are known;

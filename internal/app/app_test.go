@@ -64,7 +64,9 @@ func TestMainPanel_MultiServiceStartStopAndExportV2rayN(t *testing.T) {
 	a, tt, _ := newTestApp(t, svcs)
 
 	// Verify initial state detects core version from the binary when InstalledNaiveTag is unset
-	a.state.InstalledNaiveTag = ""
+	a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+		m.InstalledNaiveTag = ""
+	})
 	a.syncBinaryPathAndVersion()
 	if a.localVersion != "v143.0.7499.109-2" {
 		t.Fatalf("expected detected local version v143.0.7499.109-2, got %q", a.localVersion)
@@ -231,13 +233,14 @@ func TestImportDialog_FromNaiveShareLink(t *testing.T) {
 	}
 	tt.Frame()
 
-	if len(a.state.Services) != 2 {
-		t.Fatalf("expected 2 imported services, got %d", len(a.state.Services))
+	importedSvcs := a.servicesSnapshot()
+	if len(importedSvcs) != 2 {
+		t.Fatalf("expected 2 imported services, got %d", len(importedSvcs))
 	}
-	if a.state.Services[0].Name != "HK-Direct" || a.state.Services[0].PrimaryProxy() != "https://alice:pass@hk.example.com" {
-		t.Fatalf("unexpected first imported service: %+v", a.state.Services[0])
+	if importedSvcs[0].Name != "HK-Direct" || importedSvcs[0].PrimaryProxy() != "https://alice:pass@hk.example.com" {
+		t.Fatalf("unexpected first imported service: %+v", importedSvcs[0])
 	}
-	imported := a.state.Services[1]
+	imported := importedSvcs[1]
 	if imported.Name != "US-West" || imported.InsecureConcurrency != 3 {
 		t.Fatalf("unexpected second imported service: %+v", imported)
 	}
@@ -377,11 +380,11 @@ done
 	if newPID == 0 || newPID == oldPID {
 		t.Fatalf("expected service restarted with new PID after hot-swap (old=%d, new=%d)", oldPID, newPID)
 	}
-	if a.state.InstalledNaiveTag != "v154.0.8037.49-5" {
-		t.Fatalf("expected state.InstalledNaiveTag = %q, got %q", "v154.0.8037.49-5", a.state.InstalledNaiveTag)
+	if meta := a.coreVersionMeta(); meta.InstalledNaiveTag != "v154.0.8037.49-5" {
+		t.Fatalf("expected InstalledNaiveTag = %q, got %q", "v154.0.8037.49-5", meta.InstalledNaiveTag)
 	}
-	if a.state.InstalledNaiveSHA256 == "" {
-		t.Fatalf("expected state.InstalledNaiveSHA256 to be populated")
+	if a.coreVersionMeta().InstalledNaiveSHA256 == "" {
+		t.Fatalf("expected InstalledNaiveSHA256 to be populated")
 	}
 }
 
@@ -411,8 +414,8 @@ func TestSettingsPage_SidebarNavigationAndTheme(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTabID())
 	}
 
 	if _, ok := tt.Find(a.catalog().SettingsTitle()); !ok {
@@ -427,8 +430,8 @@ func TestSettingsPage_SidebarNavigationAndTheme(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.Appearance != appearanceDark {
-		t.Fatalf("expected state.Appearance = %q, got %q", appearanceDark, a.state.Appearance)
+	if a.appearance() != appearanceDark || a.snapshotState().Appearance != appearanceDark {
+		t.Fatalf("expected appearance = %q, got sig=%q snap=%q", appearanceDark, a.appearance(), a.snapshotState().Appearance)
 	}
 
 	if err := tt.Click(a.catalog().SettingsTabCore()); err != nil {
@@ -455,46 +458,46 @@ func TestSettingsPage_WorkbenchNavigationAndI18n(t *testing.T) {
 	// Switch to Dashboard tab via Cmd+1
 	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
-	if a.activeTab != TabDashboard {
-		t.Fatalf("expected activeTab = TabDashboard after Cmd+1, got %v", a.activeTab)
+	if a.activeTabID() != TabDashboard {
+		t.Fatalf("expected activeTab = TabDashboard after Cmd+1, got %v", a.activeTabID())
 	}
 
 	// Switch to Cloudflare tab via Cmd+6
 	tt.Key(ui.Cmd, ui.Key6)
 	tt.Frame()
 
-	if a.activeTab != TabCloudflare {
-		t.Fatalf("expected activeTab = TabCloudflare after Cmd+6, got %v", a.activeTab)
+	if a.activeTabID() != TabCloudflare {
+		t.Fatalf("expected activeTab = TabCloudflare after Cmd+6, got %v", a.activeTabID())
 	}
 
 	// Switch to Logs tab via Cmd+7
 	tt.Key(ui.Cmd, ui.Key7)
 	tt.Frame()
 
-	if a.activeTab != TabLogs {
-		t.Fatalf("expected activeTab = TabLogs after Cmd+7, got %v", a.activeTab)
+	if a.activeTabID() != TabLogs {
+		t.Fatalf("expected activeTab = TabLogs after Cmd+7, got %v", a.activeTabID())
 	}
 
 	// Switch to Settings tab via Cmd+8
 	tt.Key(ui.Cmd, ui.Key8)
 	tt.Frame()
 
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTabID())
 	}
 
 	// Switch back to Nodes via Cmd+2
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected activeTab = TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected activeTab = TabNodes, got %v", a.activeTabID())
 	}
 
 	// Test industry-standard Cmd+, shortcut to navigate to Settings
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected activeTab = TabSettings after Cmd+Comma, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected activeTab = TabSettings after Cmd+Comma, got %v", a.activeTabID())
 	}
 
 	// Switch to English on settings workbench page
@@ -503,16 +506,16 @@ func TestSettingsPage_WorkbenchNavigationAndI18n(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.Language != locales.LangEn {
-		t.Fatalf("expected state.Language = LangEn, got %v", a.state.Language)
+	if a.language() != locales.LangEn || a.snapshotState().Language != locales.LangEn {
+		t.Fatalf("expected language = LangEn, got sig=%q snap=%q", a.language(), a.snapshotState().Language)
 	}
 
 	// Switch back to Nodes tab via Cmd+2
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected activeTab = TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected activeTab = TabNodes, got %v", a.activeTabID())
 	}
 
 	// In English, toolbar button must show English "New Node"
@@ -649,8 +652,10 @@ func TestAutoCoreUpdateSilentHotSwap(t *testing.T) {
 	}
 
 	a, tt, binPath := newTestApp(t, []config.Service{svc})
-	a.state.InstalledNaiveTag = "v154.0.8037.49-1"
-	a.state.AutoUpdateCore = true
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.InstalledNaiveTag = "v154.0.8037.49-1"
+		st.AutoUpdateCore = true
+	})
 	a.syncBinaryPathAndVersion()
 
 	// Initial version display should match installed release tag
@@ -712,11 +717,12 @@ func TestAutoCoreUpdateSilentHotSwap(t *testing.T) {
 	if a.localVersion != "v154.0.8037.49-2" {
 		t.Fatalf("localVersion after auto update = %q, want v154.0.8037.49-2 (err=%s)", a.localVersion, a.updateError)
 	}
-	if a.state.InstalledNaiveTag != "v154.0.8037.49-2" {
-		t.Fatalf("expected state.InstalledNaiveTag = %q, got %q", "v154.0.8037.49-2", a.state.InstalledNaiveTag)
+	meta := a.coreVersionMeta()
+	if meta.InstalledNaiveTag != "v154.0.8037.49-2" {
+		t.Fatalf("expected InstalledNaiveTag = %q, got %q", "v154.0.8037.49-2", meta.InstalledNaiveTag)
 	}
-	if a.state.InstalledNaiveSHA256 == "" {
-		t.Fatalf("expected state.InstalledNaiveSHA256 to be populated")
+	if meta.InstalledNaiveSHA256 == "" {
+		t.Fatalf("expected InstalledNaiveSHA256 to be populated")
 	}
 
 	// Verify binary was actually updated on disk
@@ -724,8 +730,8 @@ func TestAutoCoreUpdateSilentHotSwap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FileSHA256 error: %v", err)
 	}
-	if binSum != a.state.InstalledNaiveSHA256 {
-		t.Fatalf("persisted SHA256 %s does not match binary on disk %s", a.state.InstalledNaiveSHA256, binSum)
+	if binSum != meta.InstalledNaiveSHA256 {
+		t.Fatalf("persisted SHA256 %s does not match binary on disk %s", meta.InstalledNaiveSHA256, binSum)
 	}
 }
 
@@ -736,12 +742,13 @@ func TestSettings_CoreEnginesAndGeodataProximity(t *testing.T) {
 	_ = os.MkdirAll(a.geodataDir(), 0o755)
 	_ = os.WriteFile(filepath.Join(a.geodataDir(), "geoip.dat"), []byte("mock-geoip"), 0o644)
 	_ = os.WriteFile(filepath.Join(a.geodataDir(), "geosite.dat"), []byte("mock-geosite"), 0o644)
-	a.state.InstalledGeodataTag = "202611062204"
-	a.state.AutoCheckUpdate = true
-	a.state.AutoCheckXray = true
-	a.state.AutoUpdateCore = true
-	a.state.AutoUpdateXray = true
-	a.syncSettingsStateSignals()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.InstalledGeodataTag = "202611062204"
+		st.AutoCheckUpdate = true
+		st.AutoCheckXray = true
+		st.AutoUpdateCore = true
+		st.AutoUpdateXray = true
+	})
 	a.refreshGeoDataStatus()
 
 	// Navigate to settings workbench and select Core Engines tab
@@ -775,8 +782,8 @@ func TestSettings_CoreEnginesAndGeodataProximity(t *testing.T) {
 		t.Fatalf("click CoreAutoCheckLabel: %v", err)
 	}
 	tt.Frame()
-	if a.state.AutoCheckUpdate != false {
-		t.Fatalf("expected AutoCheckUpdate to be false after toggle, got %v", a.state.AutoCheckUpdate)
+	if a.autoCheckUpdate() != false {
+		t.Fatalf("expected AutoCheckUpdate to be false after toggle, got %v", a.autoCheckUpdate())
 	}
 
 	// Toggle Naive auto update switch
@@ -784,8 +791,8 @@ func TestSettings_CoreEnginesAndGeodataProximity(t *testing.T) {
 		t.Fatalf("click CoreAutoUpdateLabel: %v", err)
 	}
 	tt.Frame()
-	if a.state.AutoUpdateCore != false {
-		t.Fatalf("expected AutoUpdateCore to be false after toggle, got %v", a.state.AutoUpdateCore)
+	if a.autoUpdateCore() != false {
+		t.Fatalf("expected AutoUpdateCore to be false after toggle, got %v", a.autoUpdateCore())
 	}
 
 	// Expand Xray advanced options and toggle auto check / auto update switches
@@ -797,8 +804,8 @@ func TestSettings_CoreEnginesAndGeodataProximity(t *testing.T) {
 		t.Fatalf("click XrayAutoCheckLabel: %v", err)
 	}
 	tt.Frame()
-	if a.state.AutoCheckXray != false {
-		t.Fatalf("expected AutoCheckXray to be false after toggle, got %v", a.state.AutoCheckXray)
+	if a.autoCheckXray() != false {
+		t.Fatalf("expected AutoCheckXray to be false after toggle, got %v", a.autoCheckXray())
 	}
 
 	// Toggle Xray auto update switch
@@ -806,17 +813,19 @@ func TestSettings_CoreEnginesAndGeodataProximity(t *testing.T) {
 		t.Fatalf("click XrayAutoUpdateLabel: %v", err)
 	}
 	tt.Frame()
-	if a.state.AutoUpdateXray != false {
-		t.Fatalf("expected AutoUpdateXray to be false after toggle, got %v", a.state.AutoUpdateXray)
+	if a.autoUpdateXray() != false {
+		t.Fatalf("expected AutoUpdateXray to be false after toggle, got %v", a.autoUpdateXray())
 	}
 }
 
 // Tests that update downloads and ruleset downloads route through the unified gateway when running.
 func TestUpdater_DownloadThroughGateway(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
-	a.state.UseRunningServiceForUpd = true
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = freeLocalPort(t)
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UseRunningServiceForUpd = true
+		st.GatewayEnabled = true
+		st.GatewayPort = freeLocalPort(t)
+	})
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
@@ -840,8 +849,10 @@ func TestAutoXrayUpdateSilentHotSwap(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, nil)
-	a.state.InstalledXrayTag = "v24.11.30"
-	a.state.AutoUpdateXray = true
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.InstalledXrayTag = "v24.11.30"
+		st.AutoUpdateXray = true
+	})
 	a.syncXrayBinaryPathAndVersion()
 
 	if a.localXrayVersion != "v24.11.30" {
@@ -914,8 +925,8 @@ func TestAutoXrayUpdateSilentHotSwap(t *testing.T) {
 	if a.localXrayVersion != "v25.1.30" {
 		t.Fatalf("localXrayVersion after auto update = %q, want v25.1.30 (err=%s)", a.localXrayVersion, a.updateXrayError)
 	}
-	if a.state.InstalledXrayTag != "v25.1.30" {
-		t.Fatalf("expected state.InstalledXrayTag = %q, got %q", "v25.1.30", a.state.InstalledXrayTag)
+	if got := a.coreVersionMeta().InstalledXrayTag; got != "v25.1.30" {
+		t.Fatalf("expected InstalledXrayTag = %q, got %q", "v25.1.30", got)
 	}
 }
 
@@ -1095,13 +1106,14 @@ func TestBoot_DispatchesUpdateChecksAndSignalsOnUIThread(t *testing.T) {
 			close(a.quitCh)
 		}
 	})
-	a.state.GatewayEnabled = false
-	a.state.AutoCheckUpdate = true
-	a.state.AutoCheckXray = true
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.GatewayEnabled = false
+		st.AutoCheckUpdate = true
+		st.AutoCheckXray = true
+	})
 	a.naiveReleaseAPI = srv.URL
 	a.xrayReleaseAPI = srv.URL
 	a.geodataReleaseAPI = srv.URL
-	a.refreshGatewaySnapshot()
 
 	coreRevBefore := a.sig.coreVersionsRev.Peek()
 	svcRevBefore := a.sig.serviceStatusRev.Peek()
@@ -1142,10 +1154,9 @@ func TestBoot_DispatchesUpdateChecksAndSignalsOnUIThread(t *testing.T) {
 // signal writes onto the UI thread.
 func TestBoot_TunFallbackDispatchesSignalUpdatesOnUIThread(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.TrafficMode = "tun"
-	a.sig.trafficMode.Set("tun")
+	a.setGatewayEnabled(true)
+	a.setGatewayPort(freeLocalPort(t))
+	a.setTrafficModeState("tun")
 	a.refreshGatewaySnapshot()
 	a.tun = &fakeTunBackend{
 		request: func() (*tunhelper.ReceivedDevice, error) {
@@ -1168,8 +1179,8 @@ func TestBoot_TunFallbackDispatchesSignalUpdatesOnUIThread(t *testing.T) {
 	if got := a.sig.trafficMode.Peek(); got != "port" {
 		t.Fatalf("expected trafficMode signal to fall back to 'port' after UI frame drain, got %q", got)
 	}
-	if a.state.TrafficMode != "port" {
-		t.Fatalf("expected persisted TrafficMode to fall back to 'port', got %q", a.state.TrafficMode)
+	if got := a.snapshotState().TrafficMode; got != "port" {
+		t.Fatalf("expected persisted TrafficMode to fall back to 'port', got %q", got)
 	}
 	if a.getGateway() == nil {
 		t.Fatalf("expected fallback port gateway to be running")
@@ -1258,10 +1269,10 @@ func TestSnapshotState_ConcurrentBackgroundReadsRaceFree(t *testing.T) {
 	}()
 
 	for i := 0; i < 40; i++ {
-		a.state.ProbeURL = fmt.Sprintf("https://probe-%d.example/204", i)
-		a.state.AutoProbePeriodic = i%2 == 0
-		a.state.AutoProbeInterval = 1 + (i % 10)
-		a.state.Cloudflare.CleanIP = fmt.Sprintf("162.159.192.%d", 1+(i%10))
+		a.settingsUI.probeURL.Set(fmt.Sprintf("https://probe-%d.example/204", i))
+		a.settingsUI.autoProbePeriodic.Set(i%2 == 0)
+		a.settingsUI.autoProbeInterval.Set(1 + (i % 10))
+		a.setCloudflareCleanEndpoint(fmt.Sprintf("162.159.192.%d", 1+(i%10)), 0, fmt.Sprintf("162.159.192.%d", 1+(i%10)))
 		a.saveState()
 	}
 	close(stop)
@@ -1380,8 +1391,8 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 	a, tt, _ := newTestApp(t, svcs)
 
 	// 1. Initial tab is TabNodes
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTabID())
 	}
 
 	// 2. Click Settings sidebar item
@@ -1389,8 +1400,8 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 		t.Fatalf("click 设置 failed: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected activeTab TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected activeTab TabSettings, got %v", a.activeTabID())
 	}
 
 	// Switch back to Nodes via click
@@ -1398,8 +1409,8 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 		t.Fatalf("click 节点 failed: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected activeTab TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected activeTab TabNodes, got %v", a.activeTabID())
 	}
 
 	// Click Routing sidebar item to verify it is enabled and navigable
@@ -1407,8 +1418,8 @@ func TestWorkbenchSidebarNavigationAndLogDrawer(t *testing.T) {
 		t.Fatalf("click %s failed: %v", a.catalog().NavRouting(), err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting {
-		t.Fatalf("expected activeTab TabRouting, got %v", a.activeTab)
+	if a.activeTabID() != TabRouting {
+		t.Fatalf("expected activeTab TabRouting, got %v", a.activeTabID())
 	}
 
 	// Verify platform-appropriate shortcut is rendered for Routing in the enabled sidebar
@@ -1459,7 +1470,7 @@ func TestSidebarCollapseToggle(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	tt.Frame()
 
-	if a.state.SidebarCollapsed {
+	if a.sidebarCollapsed() {
 		t.Fatalf("expected sidebar to be expanded initially")
 	}
 
@@ -1469,7 +1480,7 @@ func TestSidebarCollapseToggle(t *testing.T) {
 	}
 	tt.Frame()
 
-	if !a.state.SidebarCollapsed {
+	if !a.sidebarCollapsed() {
 		t.Fatalf("expected sidebar to be collapsed after clicking toggle button")
 	}
 
@@ -1478,15 +1489,15 @@ func TestSidebarCollapseToggle(t *testing.T) {
 		t.Fatalf("click nav item in collapsed sidebar: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected activeTab = TabSettings, got %v", a.activeTabID())
 	}
 
 	// 3. Press Cmd+B shortcut to expand sidebar back
 	tt.Key(ui.Cmd, ui.KeyB)
 	tt.Frame()
 
-	if a.state.SidebarCollapsed {
+	if a.sidebarCollapsed() {
 		t.Fatalf("expected sidebar to be expanded after Cmd+B shortcut")
 	}
 
@@ -1494,7 +1505,7 @@ func TestSidebarCollapseToggle(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyB)
 	tt.Frame()
 
-	if !a.state.SidebarCollapsed {
+	if !a.sidebarCollapsed() {
 		t.Fatalf("expected sidebar to be collapsed after second Cmd+B shortcut")
 	}
 
@@ -1504,7 +1515,7 @@ func TestSidebarCollapseToggle(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.SidebarCollapsed {
+	if a.sidebarCollapsed() {
 		t.Fatalf("expected sidebar to be expanded after clicking expand button")
 	}
 }
@@ -1567,15 +1578,16 @@ func TestSidebarGatewayCardAndCompactCardUX(t *testing.T) {
 		t.Fatalf("expected compact remote endpoint 'proxy.example.com:443' on card, got: %v", tt.Texts())
 	}
 
-	a.state.GatewayPort = freeLocalPort(t)
+	a.setGatewayPort(freeLocalPort(t))
+	a.commitGateway()
 
 	// 4. Clicking ModeTun switches to TUN
 	if err := tt.Click(a.catalog().ModeTun()); err != nil {
 		t.Fatalf("click ModeTun: %v", err)
 	}
 	tt.Frame()
-	if a.state.TrafficMode != "tun" {
-		t.Fatalf("expected traffic mode 'tun', got %q", a.state.TrafficMode)
+	if a.trafficMode() != "tun" {
+		t.Fatalf("expected traffic mode 'tun', got %q", a.trafficMode())
 	}
 
 	// Switch back to PortOnly for remaining test steps
@@ -1589,8 +1601,8 @@ func TestSidebarGatewayCardAndCompactCardUX(t *testing.T) {
 		t.Fatalf("click sidebar gateway row: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected clicking gateway row to switch to TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected clicking gateway row to switch to TabSettings, got %v", a.activeTabID())
 	}
 
 	// 6. Switch back to Nodes and verify disabled test button tooltip & click toast guidance
@@ -1635,8 +1647,9 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway: %v", err)
 	}
@@ -1645,8 +1658,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	tt.Frame()
 
 	// Initial mode should be "port"
-	if a.state.TrafficMode != "port" {
-		t.Fatalf("expected initial traffic mode 'port', got %q", a.state.TrafficMode)
+	if a.trafficMode() != "port" {
+		t.Fatalf("expected initial traffic mode 'port', got %q", a.trafficMode())
 	}
 
 	// Open mode dropdown and choose "系统代理"
@@ -1660,8 +1673,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	tt.Frame()
 	a.runSysproxyOpSync(nil)
 
-	if a.state.TrafficMode != "sysproxy" {
-		t.Fatalf("expected trafficMode 'sysproxy' after click, got %q", a.state.TrafficMode)
+	if a.trafficMode() != "sysproxy" {
+		t.Fatalf("expected trafficMode 'sysproxy' after click, got %q", a.trafficMode())
 	}
 	if a.sysproxy == nil || !a.sysproxy.IsActive() {
 		t.Fatalf("expected sysproxy active after clicking ModeSysProxy")
@@ -1677,8 +1690,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.TrafficMode != "tun" {
-		t.Fatalf("expected trafficMode 'tun' after click, got %q", a.state.TrafficMode)
+	if a.trafficMode() != "tun" {
+		t.Fatalf("expected trafficMode 'tun' after click, got %q", a.trafficMode())
 	}
 	if !a.hasActiveTun() {
 		t.Fatalf("expected TUN backend to be active in TUN mode")
@@ -1695,8 +1708,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	tt.Frame()
 	a.runSysproxyOpSync(nil)
 
-	if a.state.TrafficMode != "port" {
-		t.Fatalf("expected trafficMode 'port' after click, got %q", a.state.TrafficMode)
+	if a.trafficMode() != "port" {
+		t.Fatalf("expected trafficMode 'port' after click, got %q", a.trafficMode())
 	}
 	if a.hasActiveTun() {
 		t.Fatalf("expected TUN backend to be cleaned up after switching to port mode")
@@ -1706,7 +1719,7 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	}
 
 	// Collapse the sidebar and test direct switching from collapsed 3-bar mode capsule
-	a.state.SidebarCollapsed = true
+	a.setSidebarCollapsed(true)
 	tt.Frame()
 
 	// Direct click on TUN in collapsed mode should switch straight to TUN (not cycling to sysproxy)
@@ -1715,8 +1728,8 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.TrafficMode != "tun" {
-		t.Fatalf("expected trafficMode 'tun' after clicking ModeTun in collapsed sidebar, got %q", a.state.TrafficMode)
+	if a.trafficMode() != "tun" {
+		t.Fatalf("expected trafficMode 'tun' after clicking ModeTun in collapsed sidebar, got %q", a.trafficMode())
 	}
 	if !a.hasActiveTun() {
 		t.Fatalf("expected TUN backend to be active after clicking ModeTun in collapsed sidebar")
@@ -1728,8 +1741,9 @@ func TestTopBar_TrafficModeSwitching(t *testing.T) {
 // could block the UI on setTrafficMode("tun") or run out-of-order after Unset.
 func TestTrafficMode_SysproxyOpsSerializedInQueue(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 
 	setEntered := make(chan struct{})
 	releaseSet := make(chan struct{})
@@ -1952,8 +1966,9 @@ func TestGateway_EndToEndProxyAndTelemetry(t *testing.T) {
 
 	a, _, _ := newTestApp(t, []config.Service{svc})
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway: %v", err)
 	}
@@ -2081,17 +2096,20 @@ func TestGateway_RoutingRulesDispatching(t *testing.T) {
 
 	a, _, _ := newTestApp(t, []config.Service{svcA, svcB})
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
 	// Give rules test domain suffixes since preset rules no longer include hardcoded domains
-	for i := range a.state.RoutingRules {
-		switch a.state.RoutingRules[i].ID {
-		case "preset-ai-services":
-			a.state.RoutingRules[i].DomainSuffix = []string{"chatgpt.com"}
-		case "preset-block-ads":
-			a.state.RoutingRules[i].DomainSuffix = []string{"doubleclick.net"}
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		for i := range rules {
+			switch rules[i].ID {
+			case "preset-ai-services":
+				rules[i].DomainSuffix = []string{"chatgpt.com"}
+			case "preset-block-ads":
+				rules[i].DomainSuffix = []string{"doubleclick.net"}
+			}
 		}
-	}
+		return rules
+	})
 	a.syncRouter()
 	_ = a.mgr.Start(svcA)
 	_ = a.mgr.Start(svcB)
@@ -2153,16 +2171,16 @@ func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 
 	// 1. Initial tab should be TabNodes
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTabID())
 	}
 
 	// 2. Press Cmd+3 to switch to TabRouting
 	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
-	if a.activeTab != TabRouting {
-		t.Fatalf("expected activeTab TabRouting after Cmd+3, got %v", a.activeTab)
+	if a.activeTabID() != TabRouting {
+		t.Fatalf("expected activeTab TabRouting after Cmd+3, got %v", a.activeTabID())
 	}
 
 	// 3. Verify Routing Page elements are present
@@ -2174,7 +2192,7 @@ func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 	}
 
 	// 4. Verify initial rule enabled state
-	if !a.state.RoutingRules[0].Enabled {
+	if !a.routingRulesSnapshot()[0].Enabled {
 		t.Fatalf("expected rule 0 enabled initially")
 	}
 
@@ -2186,7 +2204,7 @@ func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 
-	if a.state.RoutingRules[0].Enabled {
+	if a.routingRulesSnapshot()[0].Enabled {
 		t.Fatalf("expected rule 0 disabled after toggle click")
 	}
 
@@ -2197,16 +2215,16 @@ func TestRoutingWorkbench_NavigationAndToggle(t *testing.T) {
 	}
 
 	// Verify BlockerBlockAds is automatically synchronized
-	if a.state.BlockerBlockAds {
+	if a.blockerBlockAds() {
 		t.Fatalf("expected BlockerBlockAds synchronized to false after toggle click")
 	}
 
 	// Toggle back via toggleBlockerBlockAds to test bidirectional synchronization
 	a.toggleBlockerBlockAds()
-	if !a.state.BlockerBlockAds {
+	if !a.blockerBlockAds() {
 		t.Fatalf("expected BlockerBlockAds to be true")
 	}
-	if !a.state.RoutingRules[0].Enabled {
+	if !a.routingRulesSnapshot()[0].Enabled {
 		t.Fatalf("expected RoutingRules[0] preset-block-ads synchronized to true")
 	}
 }
@@ -2219,7 +2237,7 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
 
-	initialCount := len(a.state.RoutingRules)
+	initialCount := a.routingRulesLen()
 
 	// 1. Create a new custom rule
 	if err := tt.Click(a.catalog().NewRule()); err != nil {
@@ -2240,8 +2258,8 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	if a.ruleEditor.open.Peek() {
 		t.Fatalf("expected ruleEditor closed after save")
 	}
-	if len(a.state.RoutingRules) != initialCount+1 {
-		t.Fatalf("expected rules count %d, got %d", initialCount+1, len(a.state.RoutingRules))
+	if a.routingRulesLen() != initialCount+1 {
+		t.Fatalf("expected rules count %d, got %d", initialCount+1, a.routingRulesLen())
 	}
 
 	// Verify custom rule matches DIRECT
@@ -2251,7 +2269,8 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	}
 
 	// 2. Edit the custom rule
-	lastRule := a.state.RoutingRules[len(a.state.RoutingRules)-1]
+	rulesAfterCreate := a.routingRulesSnapshot()
+	lastRule := rulesAfterCreate[len(rulesAfterCreate)-1]
 	a.openEditRuleDialog(lastRule)
 	tt.Frame()
 
@@ -2268,15 +2287,15 @@ func TestRoutingWorkbench_RuleConfigurationCRUD(t *testing.T) {
 	a.deleteRule(lastRule.ID)
 	tt.Frame()
 
-	if len(a.state.RoutingRules) != initialCount {
-		t.Fatalf("expected rules count back to %d, got %d", initialCount, len(a.state.RoutingRules))
+	if a.routingRulesLen() != initialCount {
+		t.Fatalf("expected rules count back to %d, got %d", initialCount, a.routingRulesLen())
 	}
 
 	// 4. Reset presets
 	a.resetRoutingPresets()
 	tt.Frame()
-	if len(a.state.RoutingRules) != len(routing.DefaultPresets()) {
-		t.Fatalf("expected default presets count %d, got %d", len(routing.DefaultPresets()), len(a.state.RoutingRules))
+	if a.routingRulesLen() != len(routing.DefaultPresets()) {
+		t.Fatalf("expected default presets count %d, got %d", len(routing.DefaultPresets()), a.routingRulesLen())
 	}
 }
 
@@ -2327,14 +2346,17 @@ func TestGateway_StoppedRuleNodeNotAutoStartedByTraffic(t *testing.T) {
 
 	a, _, _ := newTestApp(t, []config.Service{svcA})
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
 	// Give AI preset rule a test domain suffix since presets no longer include hardcoded domains
-	for i := range a.state.RoutingRules {
-		if a.state.RoutingRules[i].ID == "preset-ai-services" {
-			a.state.RoutingRules[i].DomainSuffix = []string{"chatgpt.com"}
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		for i := range rules {
+			if rules[i].ID == "preset-ai-services" {
+				rules[i].DomainSuffix = []string{"chatgpt.com"}
+			}
 		}
-	}
+		return rules
+	})
 	a.syncRouter()
 	// Notice: svcA is NOT started!
 	if a.mgr.StatusOf("dormant-ai-node").State == runner.StateRunning {
@@ -2399,8 +2421,8 @@ func TestRuleDrawer_StartStoppedTargetNodes(t *testing.T) {
 		Tags:        []string{"AI"},
 	}
 	a, tt, _ := newTestApp(t, []config.Service{svcA})
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
 	a.refreshGatewaySnapshot()
 
 	tt.Key(ui.Cmd, ui.Key3)
@@ -2437,8 +2459,8 @@ func TestRuleDrawer_StartStoppedTargetNodes(t *testing.T) {
 func TestGateway_ProxyPoolEmptyRejectsWithoutSilentDirect(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
 	a.syncRouter()
 
 	if err := a.startGateway(); err != nil {
@@ -2495,13 +2517,16 @@ func TestGateway_ProxyTagEmptyRejectsWithoutFallback(t *testing.T) {
 
 	a, _, _ := newTestApp(t, []config.Service{svcHK})
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
-	for i := range a.state.RoutingRules {
-		if a.state.RoutingRules[i].ID == "preset-ai-services" {
-			a.state.RoutingRules[i].DomainSuffix = []string{"chatgpt.com"}
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		for i := range rules {
+			if rules[i].ID == "preset-ai-services" {
+				rules[i].DomainSuffix = []string{"chatgpt.com"}
+			}
 		}
-	}
+		return rules
+	})
 	a.syncRouter()
 	_ = a.mgr.Start(svcHK)
 
@@ -2647,7 +2672,8 @@ func TestGeoData_SettingsAndRoutingWorkbench(t *testing.T) {
 	tt.Frame()
 
 	// Verify rule was added with geosite/geoip
-	createdRule := a.state.RoutingRules[len(a.state.RoutingRules)-1]
+	rulesSnap := a.routingRulesSnapshot()
+	createdRule := rulesSnap[len(rulesSnap)-1]
 	if len(createdRule.GeoSite) != 1 || createdRule.GeoSite[0] != "cn" {
 		t.Fatalf("expected geosite:cn in created rule, got %v", createdRule.GeoSite)
 	}
@@ -2731,7 +2757,8 @@ func TestRouting_TargetTagsMultiChips(t *testing.T) {
 	a.saveRuleEditor()
 	tt.Frame()
 
-	createdRule := a.state.RoutingRules[len(a.state.RoutingRules)-1]
+	rulesSnap := a.routingRulesSnapshot()
+	createdRule := rulesSnap[len(rulesSnap)-1]
 	tags := createdRule.Action.GetTags()
 	if len(tags) != 2 || tags[0] != "AI" || tags[1] != "US" {
 		t.Fatalf("expected tags ['AI', 'US'], got %v", tags)
@@ -2751,7 +2778,8 @@ func TestRouting_TargetTagsMultiChips(t *testing.T) {
 	a.saveRuleEditor()
 	tt.Frame()
 
-	blankRule := a.state.RoutingRules[len(a.state.RoutingRules)-1]
+	rulesSnap = a.routingRulesSnapshot()
+	blankRule := rulesSnap[len(rulesSnap)-1]
 	if len(blankRule.Action.GetTags()) != 0 || len(blankRule.Action.NormalizedTargets()) != 0 {
 		t.Fatalf("expected 0 tags/targets on blank target rule, got %+v", blankRule.Action)
 	}
@@ -2791,8 +2819,8 @@ func TestRouting_FinalFallbackCardAndDialog(t *testing.T) {
 	if a.ruleEditor.open.Peek() {
 		t.Fatalf("expected rule editor to close after save")
 	}
-	if a.state.RoutingFinal.Type != routing.ActionDirect {
-		t.Fatalf("expected RoutingFinal.Type to be DIRECT, got %v", a.state.RoutingFinal.Type)
+	if gotFinal := a.routingFinal(); gotFinal.Type != routing.ActionDirect {
+		t.Fatalf("expected RoutingFinal.Type to be DIRECT, got %v", gotFinal.Type)
 	}
 
 	// 4. Re-open and set to Proxy with custom tag targets
@@ -2806,10 +2834,11 @@ func TestRouting_FinalFallbackCardAndDialog(t *testing.T) {
 	a.saveRuleEditor()
 	tt.Frame()
 
-	if a.state.RoutingFinal.Type != routing.ActionProxyPool {
-		t.Fatalf("expected RoutingFinal.Type to be PROXY_POOL with Targets, got %v", a.state.RoutingFinal.Type)
+	finalAct := a.routingFinal()
+	if finalAct.Type != routing.ActionProxyPool {
+		t.Fatalf("expected RoutingFinal.Type to be PROXY_POOL with Targets, got %v", finalAct.Type)
 	}
-	tags := a.state.RoutingFinal.GetTags()
+	tags := finalAct.GetTags()
 	if len(tags) != 2 || tags[0] != "HK" || tags[1] != "US" {
 		t.Fatalf("expected RoutingFinal tags ['HK', 'US'], got %v", tags)
 	}
@@ -2847,7 +2876,7 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 	a.ruleEditor.close()
 
 	// 3. Verify editing a preset defaults to tab 0 (GeoData)
-	a.openEditRuleDialog(a.state.RoutingRules[0])
+	a.openEditRuleDialog(a.routingRulesSnapshot()[0])
 	tt.Frame()
 	if a.ruleEditor.tab.Peek() != 0 {
 		t.Fatalf("expected edit preset dialog tab to be 0 (GeoData), got %d", a.ruleEditor.tab.Peek())
@@ -2855,8 +2884,11 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 	a.ruleEditor.close()
 
 	// 4. Verify custom domains and IP CIDRs do NOT render on rule cards (delegated to detail drawer)
-	a.state.RoutingRules[0].DomainSuffix = []string{"super-secret-domain-1.xyz", "super-secret-domain-2.xyz"}
-	a.state.RoutingRules[0].IPCidr = []string{"192.168.0.0/16", "10.0.0.0/8"}
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		rules[0].DomainSuffix = []string{"super-secret-domain-1.xyz", "super-secret-domain-2.xyz"}
+		rules[0].IPCidr = []string{"192.168.0.0/16", "10.0.0.0/8"}
+		return rules
+	})
 	tt.Frame()
 	if tt.HasText("super-secret-domain-1.xyz") || tt.HasText("super-secret-domain-2.xyz") {
 		t.Fatalf("concrete domain names should not be displayed on rule cards")
@@ -2870,7 +2902,7 @@ func TestRouting_PresetUXOptimizations(t *testing.T) {
 
 	// 5. Verify GFW 专线 preset exists with geosite:gfw
 	foundGFW := false
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == "preset-gfw" && r.Name == "GFW 专线" {
 			if len(r.GeoSite) == 1 && r.GeoSite[0] == "gfw" {
 				foundGFW = true
@@ -2898,7 +2930,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 
 	// 2. Setup preset-ai-services with criteria
 	aiRuleIdx := -1
-	for i, r := range a.state.RoutingRules {
+	for i, r := range a.routingRulesSnapshot() {
 		if r.ID == "preset-ai-services" {
 			aiRuleIdx = i
 			break
@@ -2907,7 +2939,10 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	if aiRuleIdx == -1 {
 		t.Fatalf("preset-ai-services not found")
 	}
-	a.state.RoutingRules[aiRuleIdx].GeoSite = []string{"category-ai-!cn", "openai", "claude"}
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		rules[aiRuleIdx].GeoSite = []string{"category-ai-!cn", "openai", "claude"}
+		return rules
+	})
 	tt.Frame()
 
 	// Criteria tags and +N are not shown on card
@@ -2934,7 +2969,7 @@ func TestRouting_RuleDrawerDetails(t *testing.T) {
 	}
 
 	// 4. In drawer, click edit button -> opens edit dialog and closes drawer
-	a.openEditRuleDialog(a.state.RoutingRules[aiRuleIdx])
+	a.openEditRuleDialog(a.routingRulesSnapshot()[aiRuleIdx])
 	a.setActiveRuleDrawerID("")
 	tt.Frame()
 
@@ -2974,9 +3009,9 @@ func TestRouting_PresetProtectionAndFallbackInPresetGroup(t *testing.T) {
 
 	// 2. Calling deleteRule on a preset rule should do nothing
 	presetID := "preset-block-ads"
-	prevRuleCount := len(a.state.RoutingRules)
+	prevRuleCount := a.routingRulesLen()
 	a.deleteRule(presetID)
-	if len(a.state.RoutingRules) != prevRuleCount {
+	if a.routingRulesLen() != prevRuleCount {
 		t.Fatalf("preset rule %q was deleted, but preset rules must be protected from deletion", presetID)
 	}
 
@@ -2986,21 +3021,26 @@ func TestRouting_PresetProtectionAndFallbackInPresetGroup(t *testing.T) {
 		t.Fatalf("expected switch toggle for preset rule %q", presetID)
 	}
 	// Toggle preset rule to false
-	a.state.RoutingRules[0].Enabled = false
-	a.saveState()
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		rules[0].Enabled = false
+		return rules
+	})
+	a.commitRouting()
 	tt.Frame()
-	if a.state.RoutingRules[0].Enabled {
+	if a.routingRulesSnapshot()[0].Enabled {
 		t.Fatalf("expected preset rule %q to be disabled", presetID)
 	}
 
 	// 4. Custom rule should have delete button and can be deleted
-	a.state.RoutingRules = append(a.state.RoutingRules, routing.Rule{
-		ID:      "custom-rule-1",
-		Name:    "自定义规则 1",
-		Enabled: true,
-		Action:  routing.RouteAction{Type: routing.ActionDirect},
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules, routing.Rule{
+			ID:      "custom-rule-1",
+			Name:    "自定义规则 1",
+			Enabled: true,
+			Action:  routing.RouteAction{Type: routing.ActionDirect},
+		})
 	})
-	a.syncRoutingSignals()
+	a.publishStateSnapshot()
 	tt.Frame()
 
 	if _, found := tt.Find(a.catalog().ActionDelete()); !found {
@@ -3008,7 +3048,7 @@ func TestRouting_PresetProtectionAndFallbackInPresetGroup(t *testing.T) {
 	}
 	a.deleteRule("custom-rule-1")
 	foundCustom := false
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == "custom-rule-1" {
 			foundCustom = true
 		}
@@ -3060,7 +3100,7 @@ func TestRouting_ProxyPoolActiveCountBadge(t *testing.T) {
 	}
 
 	// Start svc-1 -> 1 running -> "全局活跃代理池 (1 在线)"
-	if err := a.mgr.Start(a.state.Services[0]); err != nil {
+	if err := a.mgr.Start(a.servicesSnapshot()[0]); err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
 	tt.Frame()
@@ -3125,7 +3165,7 @@ func TestNodes_TagFilterBar(t *testing.T) {
 func TestRouting_PresetI18nLanguageSwitching(t *testing.T) {
 	// Preset rule names and descriptions dynamically follow the active language setting
 	a, tt, _ := newTestApp(t, nil)
-	a.state.Language = locales.LangZhHans
+	a.setLanguage(locales.LangZhHans)
 	a.setActiveTab(TabRouting)
 	tt.Frame()
 
@@ -3166,9 +3206,9 @@ func TestApp_CustomDoHConfiguration(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	a.initDNS()
 
-	a.state.BootstrapDNS = "119.29.29.29"
-	a.state.DomesticDNS = "https://custom-dns.mycorp.internal/dns-query"
-	a.state.RemoteDNS = "https://9.9.9.9/dns-query, https://dns.quad9.net/dns-query"
+	a.setBootstrapDNS("119.29.29.29")
+	a.setDomesticDNS("https://custom-dns.mycorp.internal/dns-query")
+	a.setRemoteDNS("https://9.9.9.9/dns-query, https://dns.quad9.net/dns-query")
 	a.initDNS()
 
 	domains := a.collectBootstrapDomains()
@@ -3209,8 +3249,8 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 		t.Fatalf("click NavLogs failed: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabLogs {
-		t.Fatalf("expected activeTab = TabLogs, got %v", a.activeTab)
+	if a.activeTabID() != TabLogs {
+		t.Fatalf("expected activeTab = TabLogs, got %v", a.activeTabID())
 	}
 
 	// 2. Append gateway and system logs and verify display in SubTab 0 (Gateway & System)
@@ -3301,8 +3341,8 @@ func TestLogsPage_GatewayAndNodeTabsFilteringAndActions(t *testing.T) {
 		t.Fatalf("click engine level debug: %v", err)
 	}
 	tt.Frame()
-	if a.state.LogLevel != "debug" {
-		t.Fatalf("expected state.LogLevel = 'debug', got %q", a.state.LogLevel)
+	if a.logLevel() != "debug" || a.snapshotState().LogLevel != "debug" {
+		t.Fatalf("expected logLevel = 'debug', got sig=%q snap=%q", a.logLevel(), a.snapshotState().LogLevel)
 	}
 
 	// 8. Clear gateway logs
@@ -3366,8 +3406,8 @@ func TestApp_DnsSelectDropdownUI(t *testing.T) {
 		t.Fatalf("select domestic option: %v", err)
 	}
 	tt.Frame()
-	if a.state.DomesticDNS != "https://dns.alidns.com/dns-query" {
-		t.Fatalf("expected DomesticDNS to be https://dns.alidns.com/dns-query, got %q", a.state.DomesticDNS)
+	if a.domesticDNS() != "https://dns.alidns.com/dns-query" {
+		t.Fatalf("expected DomesticDNS to be https://dns.alidns.com/dns-query, got %q", a.domesticDNS())
 	}
 
 	// 2. Select Remote DNS from preset
@@ -3379,8 +3419,8 @@ func TestApp_DnsSelectDropdownUI(t *testing.T) {
 		t.Fatalf("select remote option: %v", err)
 	}
 	tt.Frame()
-	if a.state.RemoteDNS != "https://dns.google/dns-query" {
-		t.Fatalf("expected RemoteDNS to be https://dns.google/dns-query, got %q", a.state.RemoteDNS)
+	if a.remoteDNS() != "https://dns.google/dns-query" {
+		t.Fatalf("expected RemoteDNS to be https://dns.google/dns-query, got %q", a.remoteDNS())
 	}
 
 	// 3. Select Bootstrap DNS from preset
@@ -3392,8 +3432,8 @@ func TestApp_DnsSelectDropdownUI(t *testing.T) {
 		t.Fatalf("select bootstrap option: %v", err)
 	}
 	tt.Frame()
-	if a.state.BootstrapDNS != "114.114.114.114" {
-		t.Fatalf("expected BootstrapDNS to be 114.114.114.114, got %q", a.state.BootstrapDNS)
+	if a.bootstrapDNS() != "114.114.114.114" {
+		t.Fatalf("expected BootstrapDNS to be 114.114.114.114, got %q", a.bootstrapDNS())
 	}
 }
 
@@ -3404,10 +3444,10 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 	a.setSettingsSubTab(1)
 	cat := a.catalog()
 
-	if a.state.DNSStrategy != "prefer_ipv4" || !a.state.PreferIPv4 {
-		t.Fatalf("expected default DNSStrategy=prefer_ipv4 and PreferIPv4=true, got %q / %v", a.state.DNSStrategy, a.state.PreferIPv4)
+	if a.dnsStrategy() != "prefer_ipv4" || !a.preferIPv4() {
+		t.Fatalf("expected default DNSStrategy=prefer_ipv4 and PreferIPv4=true, got %q / %v", a.dnsStrategy(), a.preferIPv4())
 	}
-	if !a.state.DNSOptimisticCache {
+	if !a.dnsOptimisticCache() {
 		t.Fatalf("expected DNSOptimisticCache to default to true")
 	}
 
@@ -3454,8 +3494,8 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.DNSStrategy != "as_is" || a.state.PreferIPv4 {
-		t.Fatalf("expected DNSStrategy=as_is and PreferIPv4=false, got %q / %v", a.state.DNSStrategy, a.state.PreferIPv4)
+	if a.dnsStrategy() != "as_is" || a.preferIPv4() {
+		t.Fatalf("expected DNSStrategy=as_is and PreferIPv4=false, got %q / %v", a.dnsStrategy(), a.preferIPv4())
 	}
 
 	// 4. Toggle Optimistic DNS cache off
@@ -3464,7 +3504,7 @@ func TestApp_PreferIPv4ToggleUI(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.DNSOptimisticCache {
+	if a.dnsOptimisticCache() {
 		t.Fatalf("expected state DNSOptimisticCache to be toggled to false")
 	}
 }
@@ -3638,14 +3678,14 @@ func TestPeriodicAutoProbeSettingsAndSilentProbe(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{svc})
 
 	// 1. Verify default periodic probe settings
-	if !a.state.AutoProbeOnStart {
+	if !a.autoProbeOnStart() {
 		t.Errorf("expected AutoProbeOnStart default true")
 	}
-	if !a.state.AutoProbePeriodic {
+	if !a.autoProbePeriodic() {
 		t.Errorf("expected AutoProbePeriodic default true")
 	}
-	if a.state.AutoProbeInterval != 5 {
-		t.Errorf("expected AutoProbeInterval default 5, got %d", a.state.AutoProbeInterval)
+	if a.autoProbeInterval() != 5 {
+		t.Errorf("expected AutoProbeInterval default 5, got %d", a.autoProbeInterval())
 	}
 
 	// 2. Start service and test probeAllRunningServicesSilent
@@ -3663,7 +3703,7 @@ func TestPeriodicAutoProbeSettingsAndSilentProbe(t *testing.T) {
 // evaluation order, DNS alignment, and Smart Proxy Pool details, and dismisses cleanly on Escape.
 func TestRouting_DnsAndSmartPoolCardsWithPopover(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.Language = locales.LangZhHans
+	a.setLanguage(locales.LangZhHans)
 	a.setActiveTab(TabRouting)
 	tt.Frame()
 
@@ -3717,8 +3757,9 @@ func TestGateway_SingBoxRealityNodeStartupAndDialer(t *testing.T) {
 	}
 
 	a, _, _ := newTestApp(t, []config.Service{svc})
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = freeLocalPort(t)
+	a.setGatewayEnabled(true)
+	a.setGatewayPort(freeLocalPort(t))
+	a.commitGateway()
 
 	// 1. Starting gateway with reality node should succeed when with_utls is enabled
 	if err := a.startGateway(); err != nil {
@@ -3738,7 +3779,7 @@ func TestGateway_SingBoxRealityNodeStartupAndDialer(t *testing.T) {
 
 	// 3. Stopping gateway and starting another service without gateway auto-recovery should fail
 	a.stopGateway()
-	a.state.GatewayEnabled = false
+	a.setGatewayEnabled(false)
 	a.refreshGatewaySnapshot()
 	svc2 := svc
 	svc2.ID = "svc-vless-reality-2"
@@ -3800,7 +3841,8 @@ func TestCollectNodeServerIPs_ResolvesDomains(t *testing.T) {
 // on port fallback and subsequent retries.
 func TestTunStartupFailure_CleansUpTunDeviceAndFallback(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.GatewayPort = freeLocalPort(t)
+	a.setGatewayPort(freeLocalPort(t))
+	a.commitGateway()
 
 	// Fake TUN backend whose creator intentionally fails to simulate TUN startup failure
 	devClosed := false
@@ -3835,8 +3877,8 @@ func TestTunStartupFailure_CleansUpTunDeviceAndFallback(t *testing.T) {
 	}
 
 	// 2. TrafficMode must be fallen back to port
-	if a.state.TrafficMode != "port" {
-		t.Fatalf("expected TrafficMode fallback to 'port', got %q", a.state.TrafficMode)
+	if a.trafficMode() != "port" {
+		t.Fatalf("expected TrafficMode fallback to 'port', got %q", a.trafficMode())
 	}
 
 	// 3. Fallback port gateway should be running cleanly
@@ -3871,9 +3913,10 @@ func TestTunRequestDeviceFailure_PreStartAndSettingsRefresh(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.TrafficMode = "tun"
+	a.setGatewayEnabled(true)
+	a.setGatewayPort(freeLocalPort(t))
+	a.setTrafficModeState("tun")
+	a.refreshGatewaySnapshot()
 
 	// Simulate "request TUN device: context deadline exceeded"
 	a.tun = &fakeTunBackend{
@@ -3908,8 +3951,8 @@ func TestTunRequestDeviceFailure_PreStartAndSettingsRefresh(t *testing.T) {
 	_ = a.mgr.Start(svc)
 	tt.Frame()
 
-	if a.state.TrafficMode != "port" {
-		t.Fatalf("expected TrafficMode to fall back to 'port' after TUN request timeout, got %q", a.state.TrafficMode)
+	if a.trafficMode() != "port" {
+		t.Fatalf("expected TrafficMode to fall back to 'port' after TUN request timeout, got %q", a.trafficMode())
 	}
 	if a.gateway == nil {
 		t.Fatalf("expected gateway to recover in fallback 'port' mode")
@@ -3917,7 +3960,7 @@ func TestTunRequestDeviceFailure_PreStartAndSettingsRefresh(t *testing.T) {
 	if a.lastGatewayErr != nil {
 		t.Fatalf("expected lastGatewayErr to be cleared once port fallback gateway is running, got %v", a.lastGatewayErr)
 	}
-	if !tt.HasText("Running :" + fmt.Sprint(a.state.GatewayPort)) {
+	if !tt.HasText("Running :" + fmt.Sprint(a.gatewayPort())) {
 		t.Fatalf("expected Settings page to refresh gateway status to Running, got texts: %v", tt.Texts())
 	}
 }
@@ -3992,7 +4035,8 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 	a.saveRuleEditor()
 	tt.Frame()
 
-	created := a.state.RoutingRules[len(a.state.RoutingRules)-1]
+	rulesSnap := a.routingRulesSnapshot()
+	created := rulesSnap[len(rulesSnap)-1]
 	if created.Action.EffectiveDispatchPolicy() != routing.DispatchOrder {
 		t.Fatalf("expected order dispatch policy, got %s", created.Action.EffectiveDispatchPolicy())
 	}
@@ -4017,14 +4061,16 @@ func TestRouting_UnifiedTargetPickerOrderAndMissingNodeWarning(t *testing.T) {
 	}
 
 	// 2. Delete svc-dedicated -> missing-node warning badge appears on card, drawer, and editor
-	var remaining []config.Service
-	for _, s := range a.state.Services {
-		if s.ID != "svc-dedicated" {
-			remaining = append(remaining, s)
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		var remaining []config.Service
+		for _, s := range svcs {
+			if s.ID != "svc-dedicated" {
+				remaining = append(remaining, s)
+			}
 		}
-	}
-	a.state.Services = remaining
-	a.saveState()
+		return remaining
+	})
+	a.commitRouting()
 	tt.Frame()
 
 	if !tt.HasText("svc-dedicated (" + cat.RuleTargetMissingNode() + ")") {
@@ -4051,7 +4097,7 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 	tt.Frame()
 
 	var cnRule, lanRule routing.Rule
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		switch r.ID {
 		case "preset-cn-direct":
 			cnRule = r
@@ -4096,7 +4142,7 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 	}
 
 	// 3. Re-opening preset-cn-direct shows Direct tab with directWarp=true and domestic DoH badge on card
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == "preset-cn-direct" {
 			cnRule = r
 			break
@@ -4113,25 +4159,27 @@ func TestRouting_DirectWarpToggleInRuleEditor(t *testing.T) {
 // causing uneven card heights compared to cards that have descriptions.
 func TestRouting_RuleCardDefaultDescription(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.RoutingRules = append(a.state.RoutingRules,
-		routing.Rule{
-			ID:           "cust-with-desc",
-			Name:         "RuleWithDesc",
-			Description:  "Custom rule description",
-			Enabled:      true,
-			DomainSuffix: []string{"with-desc.example"},
-			Action:       routing.RouteAction{Type: routing.ActionDirect},
-		},
-		routing.Rule{
-			ID:           "cust-no-desc",
-			Name:         "RuleWithoutDesc",
-			Description:  "",
-			Enabled:      true,
-			DomainSuffix: []string{"no-desc.example"},
-			Action:       routing.RouteAction{Type: routing.ActionBlock},
-		},
-	)
-	a.syncRoutingSignals()
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules,
+			routing.Rule{
+				ID:           "cust-with-desc",
+				Name:         "RuleWithDesc",
+				Description:  "Custom rule description",
+				Enabled:      true,
+				DomainSuffix: []string{"with-desc.example"},
+				Action:       routing.RouteAction{Type: routing.ActionDirect},
+			},
+			routing.Rule{
+				ID:           "cust-no-desc",
+				Name:         "RuleWithoutDesc",
+				Description:  "",
+				Enabled:      true,
+				DomainSuffix: []string{"no-desc.example"},
+				Action:       routing.RouteAction{Type: routing.ActionBlock},
+			},
+		)
+	})
+	a.publishStateSnapshot()
 	a.setActiveTab(TabRouting)
 	tt.Frame()
 
@@ -4154,7 +4202,8 @@ func TestRouting_RuleCardDefaultDescription(t *testing.T) {
 	}
 
 	// Opening the editor for a rule without a saved description should keep the form field empty.
-	a.openEditRuleDialog(a.state.RoutingRules[len(a.state.RoutingRules)-1])
+	rulesSnap := a.routingRulesSnapshot()
+	a.openEditRuleDialog(rulesSnap[len(rulesSnap)-1])
 	tt.Frame()
 	if a.ruleEditor.desc.Peek() != "" {
 		t.Fatalf("expected editor description to stay empty for rule without description, got %q", a.ruleEditor.desc.Peek())
@@ -4221,9 +4270,10 @@ func TestNodeHealth_WarpConfigChangeResetsUnhealthyState(t *testing.T) {
 	tt.Frame()
 
 	var warpSvc *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			warpSvc = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			warpSvc = &cp
 			break
 		}
 	}
@@ -4293,8 +4343,9 @@ func TestNodeHealth_HalfOpenExpeditedProbeRecovery(t *testing.T) {
 	}
 	a, _, _ := newTestApp(t, []config.Service{svc})
 	a.halfOpenProbeGap = 10 * time.Millisecond
-	a.state.ProbeURL = fmt.Sprintf("http://%s/generate_204", probeLn.Addr().String())
-	a.publishStateSnapshot()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.ProbeURL = fmt.Sprintf("http://%s/generate_204", probeLn.Addr().String())
+	})
 
 	var nowMu sync.Mutex
 	now := time.Unix(1700000000, 0)
@@ -4363,7 +4414,7 @@ func TestNodeHealth_HalfOpenExpeditedProbeRecovery(t *testing.T) {
 	nowMu.Lock()
 	now = now.Add(61 * time.Second)
 	nowMu.Unlock()
-	if _, err := a.mgr.ProbeServiceCtx(context.Background(), svc, a.state.ProbeURL); err != nil {
+	if _, err := a.mgr.ProbeServiceCtx(context.Background(), svc, a.probeURL()); err != nil {
 		t.Fatalf("manual ProbeServiceCtx failed: %v", err)
 	}
 	if scManual := a.tracker.GetScore(svc.ID); scManual.CircuitState != telemetry.CircuitClosed || a.isNodeUnhealthy(svc, a.mgr.StatusOf(svc.ID)) {
@@ -4379,15 +4430,18 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.warpRegistering = true
 	a.setCnDirectWarpEnabled(true)
-	a.state.AutoProbePeriodic = false
-	a.state.Cloudflare.ProbeURL = "https://custom-probe.example/204"
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.AutoProbePeriodic = false
+		st.Cloudflare.ProbeURL = "https://custom-probe.example/204"
+	})
 	a.saveState()
 	tt.Frame()
 
 	var warpSvc *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			warpSvc = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			warpSvc = &cp
 			break
 		}
 	}
@@ -4454,8 +4508,8 @@ func TestNodeHealth_WarmTrafficClearsWarpSpeedErrorAndCooldownUI(t *testing.T) {
 		t.Fatalf("click reset warp probe url: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.ProbeURL != "" {
-		t.Fatalf("expected ProbeURL reset to empty, got %q", a.state.Cloudflare.ProbeURL)
+	if got := a.cloudflareConfig().ProbeURL; got != "" {
+		t.Fatalf("expected ProbeURL reset to empty, got %q", got)
 	}
 	if a.isNodeUnhealthy(*warpSvc, a.mgr.StatusOf(warpSvc.ID)) {
 		t.Fatalf("expected WARP node healthy after ProbeURL reset")
@@ -4496,8 +4550,11 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 		UUID:       "23ad6b10-8d1a-40f7-8ad0-e3e35ff382a3",
 	}
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.state.AutoProbeOnStart = true
-	a.state.ProbeURL = fmt.Sprintf("http://%s/generate_204", probeLn.Addr().String())
+	probeURL := fmt.Sprintf("http://%s/generate_204", probeLn.Addr().String())
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.AutoProbeOnStart = true
+		st.ProbeURL = probeURL
+	})
 	a.saveState()
 
 	var dialMu sync.Mutex
@@ -4553,7 +4610,7 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 
 	autoDone := make(chan error, 1)
 	go func() {
-		_, err := a.mgr.ProbeServiceAutoCtx(context.Background(), svc, a.state.ProbeURL)
+		_, err := a.mgr.ProbeServiceAutoCtx(context.Background(), svc, probeURL)
 		autoDone <- err
 	}()
 	select {
@@ -4619,12 +4676,12 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 		t.Fatalf("click ProbeURL preset: %v", err)
 	}
 	tt.Frame()
-	if a.state.ProbeURL != "https://www.gstatic.com/generate_204" {
-		t.Fatalf("expected ProbeURL updated to gstatic preset, got %q", a.state.ProbeURL)
+	if got := a.probeURL(); got != "https://www.gstatic.com/generate_204" {
+		t.Fatalf("expected ProbeURL updated to gstatic preset, got %q", got)
 	}
 	a.loadState()
-	if a.state.ProbeURL != "https://www.gstatic.com/generate_204" {
-		t.Fatalf("expected preset ProbeURL persisted to disk, got %q", a.state.ProbeURL)
+	if got := a.probeURL(); got != "https://www.gstatic.com/generate_204" {
+		t.Fatalf("expected preset ProbeURL persisted to disk, got %q", got)
 	}
 
 	// Custom text input preserves and persists custom suffix after blurring.
@@ -4638,12 +4695,12 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if a.state.ProbeURL != "https://www.gstatic.com/generate_204/custom" {
-		t.Fatalf("expected custom ProbeURL preserved after edit, got %q", a.state.ProbeURL)
+	if got := a.probeURL(); got != "https://www.gstatic.com/generate_204/custom" {
+		t.Fatalf("expected custom ProbeURL preserved after edit, got %q", got)
 	}
 	a.loadState()
-	if a.state.ProbeURL != "https://www.gstatic.com/generate_204/custom" {
-		t.Fatalf("expected custom ProbeURL persisted to disk, got %q", a.state.ProbeURL)
+	if got := a.probeURL(); got != "https://www.gstatic.com/generate_204/custom" {
+		t.Fatalf("expected custom ProbeURL persisted to disk, got %q", got)
 	}
 
 	// 4. Cloudflare WARP ProbeURL combobox: selecting a preset updates & persists, and selecting default clears it.
@@ -4659,12 +4716,12 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 		t.Fatalf("click WARP ProbeURL preset: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.ProbeURL != "http://captive.apple.com/hotspot-detect.html" {
-		t.Fatalf("expected WARP ProbeURL updated to Apple preset, got %q", a.state.Cloudflare.ProbeURL)
+	if got := a.cloudflareConfig().ProbeURL; got != "http://captive.apple.com/hotspot-detect.html" {
+		t.Fatalf("expected WARP ProbeURL updated to Apple preset, got %q", got)
 	}
 	a.loadState()
-	if a.state.Cloudflare.ProbeURL != "http://captive.apple.com/hotspot-detect.html" {
-		t.Fatalf("expected WARP ProbeURL preset persisted, got %q", a.state.Cloudflare.ProbeURL)
+	if got := a.cloudflareConfig().ProbeURL; got != "http://captive.apple.com/hotspot-detect.html" {
+		t.Fatalf("expected WARP ProbeURL preset persisted, got %q", got)
 	}
 	if err := tt.Click(cat.ProbeURLDropdownLabel()); err != nil {
 		t.Fatalf("reopen WARP ProbeURL preset dropdown: %v", err)
@@ -4674,8 +4731,8 @@ func TestNodeHealth_StartupAutoProbeDistinguishedUIAndProbeURLPresets(t *testing
 		t.Fatalf("click WARP default ProbeURL preset: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.ProbeURL != "" {
-		t.Fatalf("expected WARP ProbeURL cleared by default preset option, got %q", a.state.Cloudflare.ProbeURL)
+	if got := a.cloudflareConfig().ProbeURL; got != "" {
+		t.Fatalf("expected WARP ProbeURL cleared by default preset option, got %q", got)
 	}
 }
 
@@ -4718,8 +4775,8 @@ func TestApp_SplitDNSStrategyUI(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.DirectDNSStrategy != "ipv4_only" || a.state.ProxyDNSStrategy != "prefer_ipv6" {
-		t.Fatalf("expected DirectDNSStrategy=ipv4_only and ProxyDNSStrategy=prefer_ipv6, got %q / %q", a.state.DirectDNSStrategy, a.state.ProxyDNSStrategy)
+	if a.directDNSStrategy() != "ipv4_only" || a.proxyDNSStrategy() != "prefer_ipv6" {
+		t.Fatalf("expected DirectDNSStrategy=ipv4_only and ProxyDNSStrategy=prefer_ipv6, got %q / %q", a.directDNSStrategy(), a.proxyDNSStrategy())
 	}
 
 	a.refreshGatewaySnapshot()
@@ -4730,8 +4787,8 @@ func TestApp_SplitDNSStrategyUI(t *testing.T) {
 
 	// Reload state from disk and verify persistence.
 	a.loadState()
-	if a.state.DirectDNSStrategy != "ipv4_only" || a.state.ProxyDNSStrategy != "prefer_ipv6" {
-		t.Fatalf("expected persisted split DNS strategies, got %q / %q", a.state.DirectDNSStrategy, a.state.ProxyDNSStrategy)
+	if a.directDNSStrategy() != "ipv4_only" || a.proxyDNSStrategy() != "prefer_ipv6" {
+		t.Fatalf("expected persisted split DNS strategies, got %q / %q", a.directDNSStrategy(), a.proxyDNSStrategy())
 	}
 }
 
@@ -4739,8 +4796,9 @@ func TestApp_SplitDNSStrategyUI(t *testing.T) {
 func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	port := freeLocalPort(t)
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = port
+	a.setGatewayEnabled(true)
+	a.setGatewayPort(port)
+	a.commitGateway()
 	a.listLANIPsFn = func() []string { return []string{"192.168.1.25", "fd00::25"} }
 
 	var sysMu sync.Mutex
@@ -4804,7 +4862,7 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	tt.Frame()
 
-	if !a.state.GatewayAllowLAN {
+	if !a.gatewayAllowLAN() {
 		t.Fatalf("expected state GatewayAllowLAN to be true")
 	}
 	allowDeadline := time.Now().Add(3 * time.Second)
@@ -4831,7 +4889,7 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 
 	// Verify persistence on reload.
 	a.loadState()
-	if !a.state.GatewayAllowLAN {
+	if !a.gatewayAllowLAN() {
 		t.Fatalf("expected GatewayAllowLAN persisted on disk")
 	}
 
@@ -4884,7 +4942,7 @@ func TestApp_GatewayAllowLAN_UIAndLifecycle(t *testing.T) {
 	tt.ClickAt(ui.Point{X: swOff.Bounds.X + swOff.Bounds.W/2, Y: swOff.Bounds.Y + swOff.Bounds.H/2})
 	tt.Frame()
 
-	if a.state.GatewayAllowLAN {
+	if a.gatewayAllowLAN() {
 		t.Fatalf("expected state GatewayAllowLAN to be false after second toggle")
 	}
 	restoreDeadline := time.Now().Add(3 * time.Second)
@@ -5226,8 +5284,10 @@ func TestApp_IPv6ProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 	}))
 	defer dlSrv.Close()
 
-	a.state.ProbeURL = okSrv.URL
-	a.state.DownloadTestURL = dlSrv.URL
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.ProbeURL = okSrv.URL
+		st.DownloadTestURL = dlSrv.URL
+	})
 	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
@@ -5376,11 +5436,14 @@ func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 
 	// Restore VLESS to Auto (UDP capable) to test rule drawer mixed / TCP-only / fallback states.
-	for i := range a.state.Services {
-		if a.state.Services[i].ID == "vless-udp-1" {
-			a.state.Services[i].UDPMode = config.UDPModeAuto
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		for i := range svcs {
+			if svcs[i].ID == "vless-udp-1" {
+				svcs[i].UDPMode = config.UDPModeAuto
+			}
 		}
-	}
+		return svcs
+	})
 	a.tracker.SetUDPCapability("vless-udp-1", telemetry.UDPSupported)
 	a.refreshServicesSnapshot()
 
@@ -5389,7 +5452,7 @@ func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
 	a.mgr.SetStatus("vless-udp-1", runner.Status{State: runner.StateRunning, PID: 1002})
 	a.syncRuntimeSignals()
 
-	a.state.RoutingRules = []routing.Rule{
+	a.setRoutingRules([]routing.Rule{
 		{
 			ID:      "rule-mix",
 			Name:    "Mixed Pool",
@@ -5412,8 +5475,8 @@ func TestApp_NodeUDPCapability_EditorDrawerAndRuleDrawerUI(t *testing.T) {
 				FallbackToPool: true,
 			},
 		},
-	}
-	a.syncRoutingSignals()
+	})
+	a.publishStateSnapshot()
 	a.setActiveTab(TabRouting)
 	tt.Frame()
 
@@ -5581,8 +5644,10 @@ func TestApp_UDPProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 	}))
 	defer dlSrv.Close()
 
-	a.state.ProbeURL = okSrv.URL
-	a.state.DownloadTestURL = dlSrv.URL
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.ProbeURL = okSrv.URL
+		st.DownloadTestURL = dlSrv.URL
+	})
 	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}

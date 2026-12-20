@@ -146,10 +146,11 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 		t.Fatalf("click Clone: %v", err)
 	}
 	tt.Frame()
-	if len(a.state.Services) != 3 {
-		t.Fatalf("expected 3 services after clone, got %d", len(a.state.Services))
+	gotSvcs := a.servicesSnapshot()
+	if len(gotSvcs) != 3 {
+		t.Fatalf("expected 3 services after clone, got %d", len(gotSvcs))
 	}
-	cloned := a.state.Services[2]
+	cloned := gotSvcs[2]
 	if cloned.Name != cat.ClonedNodeName("HK-Primary") {
 		t.Fatalf("expected cloned name %q, got %q", cat.ClonedNodeName("HK-Primary"), cloned.Name)
 	}
@@ -337,8 +338,8 @@ func TestNodeDetailsDrawer_TelemetryHelpCollapsibleJSONAndHeaderSwitch(t *testin
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
 	tt.Resize(1000, 760)
-	a.state.GatewayPort = freeLocalPort(t)
-	a.saveState()
+	a.setGatewayPort(freeLocalPort(t))
+	a.commitGateway()
 	if err := a.mgr.Start(svc); err != nil {
 		t.Fatalf("start sing-box service: %v", err)
 	}
@@ -619,8 +620,8 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.state.GatewayPort = freeLocalPort(t)
-	a.saveState()
+	a.setGatewayPort(freeLocalPort(t))
+	a.commitGateway()
 	tt.Resize(1000, 760)
 
 	var mu sync.Mutex
@@ -663,7 +664,9 @@ func TestNodeDrawer_DownloadSpeedTestAndCancel(t *testing.T) {
 	defer srv.Close()
 	defer close(releaseCh)
 
-	a.state.DownloadTestURL = srv.URL
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.DownloadTestURL = srv.URL
+	})
 	a.mgr.ServiceDialer = func(ctx context.Context, _ config.Service, _, addr string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp", addr)
@@ -813,8 +816,8 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("expected Back to Details to close editor and restore details drawer %q, got open=%v drawerID=%q",
 			svc.ID, a.editor.open.Peek(), a.drawers.nodeID.Peek())
 	}
-	if a.state.Services[0].Name != "HK-Original" {
-		t.Fatalf("expected Back to Details to leave saved service unchanged, got %q", a.state.Services[0].Name)
+	if cur := a.servicesSnapshot(); cur[0].Name != "HK-Original" {
+		t.Fatalf("expected Back to Details to leave saved service unchanged, got %q", cur[0].Name)
 	}
 
 	if err := tt.Click(cat.NodeDrawerEdit()); err != nil {
@@ -837,8 +840,8 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("expected saving edit opened from details drawer to return to details drawer %q, got open=%v drawerID=%q",
 			svc.ID, a.editor.open.Peek(), a.drawers.nodeID.Peek())
 	}
-	if a.state.Services[0].Name != "HK-Updated" || !a.state.Services[0].AutoStart {
-		t.Fatalf("expected saved service updated with Name='HK-Updated' AutoStart=true, got %+v", a.state.Services[0])
+	if cur := a.servicesSnapshot(); cur[0].Name != "HK-Updated" || !cur[0].AutoStart {
+		t.Fatalf("expected saved service updated with Name='HK-Updated' AutoStart=true, got %+v", cur[0])
 	}
 	if !tt.HasText("HK-Updated") {
 		t.Fatalf("expected updated node name visible immediately in returned details drawer")

@@ -86,7 +86,7 @@ func (a *app) resolveDisplayService(svc config.Service) config.Service {
 }
 
 func (a *app) serviceOrBuiltinWarp(id string) (config.Service, bool) {
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.ID == id {
 			return s, true
 		}
@@ -110,7 +110,7 @@ func (a *app) serviceOrBuiltinWarp(id string) (config.Service, bool) {
 func (a *app) allSelectableNodes() []config.Service {
 	var list []config.Service
 	var builtin *config.Service
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
 			cp := s
 			builtin = &cp
@@ -161,8 +161,9 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 		}
 	}
 
+	svcs := a.servicesSnapshot()
 	if len(targets) == 0 {
-		for _, s := range a.state.Services {
+		for _, s := range svcs {
 			if s.IsBuiltinWarp() || s.IsCompanionWarp() {
 				continue
 			}
@@ -176,9 +177,9 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 		switch t.Kind {
 		case routing.TargetNode:
 			var realSvc *config.Service
-			for i := range a.state.Services {
-				if a.state.Services[i].ID == t.Value {
-					realSvc = &a.state.Services[i]
+			for i := range svcs {
+				if svcs[i].ID == t.Value {
+					realSvc = &svcs[i]
 					break
 				}
 			}
@@ -194,7 +195,7 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 				res.MissingNodeIDs = append(res.MissingNodeIDs, t.Value)
 			}
 		case routing.TargetTag:
-			for _, s := range a.state.Services {
+			for _, s := range svcs {
 				for _, st := range s.Tags {
 					if strings.EqualFold(strings.TrimSpace(st), strings.TrimSpace(t.Value)) {
 						addCandidateSvc(s, true)
@@ -206,7 +207,7 @@ func (a *app) resolveActionTargets(act routing.RouteAction, precomputedRunning .
 	}
 
 	if act.FallbackToPool {
-		for _, s := range a.state.Services {
+		for _, s := range svcs {
 			if s.IsBuiltinWarp() || s.IsCompanionWarp() || seenCand[s.ID] {
 				continue
 			}
@@ -235,7 +236,7 @@ func (a *app) activeNodesForTags(tags []string, precomputedRunning ...map[string
 func (a *app) allKnownServiceTags() []string {
 	seen := make(map[string]bool)
 	var list []string
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		for _, t := range s.Tags {
 			t = strings.TrimSpace(t)
 			if t != "" && !seen[strings.ToLower(t)] {
@@ -265,12 +266,12 @@ func (a *app) allKnownNodeEditorTags() []string {
 	for _, t := range a.allKnownServiceTags() {
 		appendTag(t)
 	}
-	for _, rule := range a.state.RoutingRules {
+	for _, rule := range a.routingRulesSnapshot() {
 		for _, t := range rule.Action.GetTags() {
 			appendTag(t)
 		}
 	}
-	for _, t := range a.state.RoutingFinal.GetTags() {
+	for _, t := range a.routingFinal().GetTags() {
 		appendTag(t)
 	}
 	return list
@@ -383,17 +384,17 @@ func (a *app) dismissRuleEditorDrawer(reopenDetails bool) {
 }
 
 func (a *app) openCreateRuleDialog() {
+	nextNum := a.routingRulesLen() + 1
 	a.ruleEditor.load(ruleEditorSeed{
 		Meta: ruleEditorMeta{
 			IsNew:  true,
-			RuleID: fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
+			RuleID: fmt.Sprintf("rule-%d", nextNum),
 		},
-		Name:            fmt.Sprintf("分流规则 %d", len(a.state.RoutingRules)+1),
+		Name:            fmt.Sprintf("分流规则 %d", nextNum),
 		ActionIndex:     0,
 		DispatchPolicy:  routing.DispatchSmart,
 		StrictIsolation: true,
 	})
-	a.syncRoutingSignals()
 }
 
 func (a *app) openEditRuleDialog(rule routing.Rule) {
@@ -431,11 +432,11 @@ func (a *app) openEditRuleDialog(rule routing.Rule) {
 		GeoIPs:          rule.GeoIP,
 		Tab:             initTab,
 	})
-	a.syncRoutingSignals()
 }
 
 func (a *app) openEditFinalRuleDialog() {
 	cat := a.catalog()
+	finalAct := a.routingFinal()
 	a.ruleEditor.load(ruleEditorSeed{
 		Meta: ruleEditorMeta{
 			IsNew:   false,
@@ -444,31 +445,32 @@ func (a *app) openEditFinalRuleDialog() {
 		},
 		Name:            cat.RoutingFinalFallback(),
 		Desc:            cat.RoutingFinalDesc(),
-		ActionIndex:     topActionIndexForRouteAction(a.state.RoutingFinal),
-		Targets:         a.state.RoutingFinal.NormalizedTargets(),
-		DispatchPolicy:  a.state.RoutingFinal.EffectiveDispatchPolicy(),
-		StrictIsolation: !a.state.RoutingFinal.FallbackToPool,
+		ActionIndex:     topActionIndexForRouteAction(finalAct),
+		Targets:         finalAct.NormalizedTargets(),
+		DispatchPolicy:  finalAct.EffectiveDispatchPolicy(),
+		StrictIsolation: !finalAct.FallbackToPool,
 	})
-	a.syncRoutingSignals()
 }
 
 func (a *app) deleteRule(id string) {
 	if strings.HasPrefix(id, "preset-") {
 		return
 	}
-	var remaining []routing.Rule
-	for _, r := range a.state.RoutingRules {
-		if r.ID != id {
-			remaining = append(remaining, r)
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		var remaining []routing.Rule
+		for _, r := range rules {
+			if r.ID != id {
+				remaining = append(remaining, r)
+			}
 		}
-	}
-	a.state.RoutingRules = remaining
-	a.saveState()
+		return remaining
+	})
+	a.commitRouting()
 	a.toast("已删除分流规则")
 }
 
 func (a *app) isCnDirectWarpEnabled() bool {
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == "preset-cn-direct" {
 			return r.Enabled && r.Action.TargetsNode(config.BuiltinWarpServiceID)
 		}
@@ -477,31 +479,34 @@ func (a *app) isCnDirectWarpEnabled() bool {
 }
 
 func (a *app) setCnDirectWarpEnabled(enabled bool) {
-	idx := -1
-	for i := range a.state.RoutingRules {
-		if a.state.RoutingRules[i].ID == "preset-cn-direct" {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		for _, def := range routing.DefaultPresets() {
-			if def.ID == "preset-cn-direct" {
-				a.state.RoutingRules = append(a.state.RoutingRules, def)
-				idx = len(a.state.RoutingRules) - 1
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		idx := -1
+		for i := range rules {
+			if rules[i].ID == "preset-cn-direct" {
+				idx = i
 				break
 			}
 		}
-	}
-	if idx >= 0 {
-		if enabled {
-			a.state.RoutingRules[idx].Enabled = true
-			a.state.RoutingRules[idx].Action = routing.NewWarpTargetAction()
-		} else {
-			a.state.RoutingRules[idx].Action = routing.RouteAction{Type: routing.ActionDirect}
+		if idx < 0 {
+			for _, def := range routing.DefaultPresets() {
+				if def.ID == "preset-cn-direct" {
+					rules = append(rules, def)
+					idx = len(rules) - 1
+					break
+				}
+			}
 		}
-	}
-	a.saveState()
+		if idx >= 0 {
+			if enabled {
+				rules[idx].Enabled = true
+				rules[idx].Action = routing.NewWarpTargetAction()
+			} else {
+				rules[idx].Action = routing.RouteAction{Type: routing.ActionDirect}
+			}
+		}
+		return rules
+	})
+	a.commitRouting()
 	if enabled {
 		a.startBuiltinWarpService()
 	}

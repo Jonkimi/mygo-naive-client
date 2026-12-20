@@ -314,9 +314,9 @@ func (a *app) renderSettingsGeneralTab() {
 		}
 	})
 
-	iconIdxSig := ui.NewSignal(indexOfCode(appIconCodes, a.state.AppIcon))
-	ui.Watch(a.settingsUI.rev.Get, func(_, _ uint64) {
-		idx := indexOfCode(appIconCodes, a.state.AppIcon)
+	iconIdxSig := ui.NewSignal(indexOfCode(appIconCodes, a.sig.appIcon.Peek()))
+	ui.Watch(a.sig.appIcon.Get, func(icon, _ string) {
+		idx := indexOfCode(appIconCodes, icon)
 		if iconIdxSig.Peek() != idx {
 			iconIdxSig.Set(idx)
 		}
@@ -383,9 +383,7 @@ func (a *app) renderSettingsGeneralTab() {
 				}, func() {
 					idx := iconIdxSig.Peek()
 					if idx >= 0 && idx < len(appIconCodes) {
-						a.state.AppIcon = appIconCodes[idx]
-						a.saveState()
-						a.applyAppIconPolicy()
+						a.setAppIcon(appIconCodes[idx])
 					}
 				}).Key("page-set-app-icon")
 			})
@@ -532,7 +530,7 @@ func (a *app) renderSettingsGatewayTab() {
 		if allowLAN {
 			lanIPs = a.cachedLANIPs()
 		}
-		port := a.state.GatewayPort
+		port := a.settingsUI.gatewayPort.Get()
 		if port <= 0 {
 			port = 10809
 		}
@@ -587,9 +585,9 @@ func (a *app) renderSettingsGatewayTab() {
 		})
 
 		switchRow("page-set-gateway-enable", locales.GatewayAutoStart, a.settingsUI.gatewayEnabled, func() {
-			a.state.GatewayEnabled = a.settingsUI.gatewayEnabled.Peek()
-			a.saveState()
-			if a.state.GatewayEnabled {
+			enabled := a.settingsUI.gatewayEnabled.Peek()
+			a.commitGateway()
+			if enabled {
 				if err := a.startGatewayWithFallback(); err != nil {
 					a.toast("网关启动失败: " + err.Error())
 				}
@@ -636,10 +634,10 @@ func (a *app) renderSettingsGatewayTab() {
 			locales.GatewayPortHint,
 		).OnChange(func() {
 			raw := a.settingsUI.gatewayPortInput.Peek()
-			if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 65535 {
-				a.state.GatewayPort = parsed
-				a.saveState()
-				if a.state.GatewayEnabled {
+			if parsed, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && parsed > 0 && parsed <= 65535 {
+				a.settingsUI.gatewayPort.Set(parsed)
+				a.commitGateway()
+				if a.gatewayEnabled() {
 					_ = a.startGatewayWithFallback()
 				}
 			}
@@ -681,9 +679,7 @@ func (a *app) renderSettingsGatewayTab() {
 				ui.Text(locales.GatewayAllowLANLabel).
 					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text)).
 					OnClick(func() {
-						next := !a.settingsUI.gatewayAllowLAN.Peek()
-						a.state.GatewayAllowLAN = next
-						a.settingsUI.gatewayAllowLAN.Set(next)
+						a.settingsUI.gatewayAllowLAN.Set(!a.settingsUI.gatewayAllowLAN.Peek())
 						a.applyGatewayAllowLANChange()
 					})
 				ui.Text(locales.GatewayAllowLANHint).
@@ -693,7 +689,6 @@ func (a *app) renderSettingsGatewayTab() {
 				Key("page-set-gateway-allow-lan").
 				Label(locales.GatewayAllowLANLabel).
 				OnChange(func() {
-					a.state.GatewayAllowLAN = a.settingsUI.gatewayAllowLAN.Peek()
 					a.applyGatewayAllowLANChange()
 				})
 		})
@@ -758,8 +753,7 @@ func (a *app) renderSettingsGatewayTab() {
 			domesticDNSPresets,
 			locales.DnsDomesticHint,
 			func(v string) {
-				a.state.DomesticDNS = v
-				a.saveState()
+				a.commitGateway()
 				a.initDNS()
 			},
 		)
@@ -774,8 +768,7 @@ func (a *app) renderSettingsGatewayTab() {
 			remoteDNSPresets,
 			locales.DnsRemoteHint,
 			func(v string) {
-				a.state.RemoteDNS = v
-				a.saveState()
+				a.commitGateway()
 				a.initDNS()
 			},
 		)
@@ -790,8 +783,7 @@ func (a *app) renderSettingsGatewayTab() {
 			bootstrapDNSPresets,
 			locales.DnsBootstrapHint,
 			func(v string) {
-				a.state.BootstrapDNS = v
-				a.saveState()
+				a.commitGateway()
 				a.initDNS()
 			},
 		)
@@ -835,13 +827,10 @@ func (a *app) renderSettingsGatewayTab() {
 				Label(locales.DnsPreferIPv4Label).
 				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
 				OnChange(func() {
-					nextCode := a.settingsUI.dnsStrategy.Peek()
-					a.state.DNSStrategy = nextCode
-					a.state.PreferIPv4 = nextCode == "ipv4_only" || nextCode == "prefer_ipv4"
 					if a.mgr != nil {
 						a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
 					}
-					a.saveState()
+					a.commitGateway()
 					a.initDNS()
 				})
 		})
@@ -860,8 +849,7 @@ func (a *app) renderSettingsGatewayTab() {
 				Label(locales.DnsDirectStrategyLabel).
 				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
 				OnChange(func() {
-					a.state.DirectDNSStrategy = a.settingsUI.directDNSStrategy.Peek()
-					a.saveState()
+					a.commitGateway()
 					a.initDNS()
 				})
 		})
@@ -880,11 +868,10 @@ func (a *app) renderSettingsGatewayTab() {
 				Label(locales.DnsProxyStrategyLabel).
 				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
 				OnChange(func() {
-					a.state.ProxyDNSStrategy = a.settingsUI.proxyDNSStrategy.Peek()
 					if a.mgr != nil {
 						a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
 					}
-					a.saveState()
+					a.commitGateway()
 					a.initDNS()
 				})
 		})
@@ -897,10 +884,8 @@ func (a *app) renderSettingsGatewayTab() {
 					ui.Text(locales.DnsOptimisticLabel).
 						Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(pal.text)).
 						OnClick(func() {
-							next := !a.settingsUI.dnsOptimisticCache.Peek()
-							a.state.DNSOptimisticCache = next
-							a.settingsUI.dnsOptimisticCache.Set(next)
-							a.saveState()
+							a.settingsUI.dnsOptimisticCache.Set(!a.settingsUI.dnsOptimisticCache.Peek())
+							a.commitGateway()
 							a.initDNS()
 						})
 					renderSettingsHelpButtonWithPopover(
@@ -921,8 +906,7 @@ func (a *app) renderSettingsGatewayTab() {
 				Key("page-set-dns-optimistic").
 				Label(locales.DnsOptimisticLabel).
 				OnChange(func() {
-					a.state.DNSOptimisticCache = a.settingsUI.dnsOptimisticCache.Peek()
-					a.saveState()
+					a.commitGateway()
 					a.initDNS()
 				})
 		})
@@ -1128,17 +1112,14 @@ func (a *app) renderSettingsCoreTab() {
 						a.settingsUI.customNaiveBinaryPath,
 						locales.CustomCorePathHint,
 					).Style(s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).OnChange(func() {
-						a.state.CustomNaiveBinaryPath = a.settingsUI.customNaiveBinaryPath.Peek()
-						a.saveState()
+						a.commitUpdateSettings()
 						a.syncBinaryPathAndVersion()
 					})
 					switchRow("page-set-auto-check", locales.CoreAutoCheckLabel, a.settingsUI.autoCheckUpdate, func() {
-						a.state.AutoCheckUpdate = a.settingsUI.autoCheckUpdate.Peek()
-						a.saveState()
+						a.commitUpdateSettings()
 					})
 					switchRow("page-set-auto-update-core", locales.CoreAutoUpdateLabel, a.settingsUI.autoUpdateCore, func() {
-						a.state.AutoUpdateCore = a.settingsUI.autoUpdateCore.Peek()
-						a.saveState()
+						a.commitUpdateSettings()
 					})
 				})
 			})
@@ -1245,17 +1226,14 @@ func (a *app) renderSettingsCoreTab() {
 						a.settingsUI.customXrayBinaryPath,
 						locales.CustomCorePathHint,
 					).Style(s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.borderSubtle)).OnChange(func() {
-						a.state.CustomXrayBinaryPath = a.settingsUI.customXrayBinaryPath.Peek()
-						a.saveState()
+						a.commitUpdateSettings()
 						a.syncXrayBinaryPathAndVersion()
 					})
 					switchRow("page-set-auto-check-xray", locales.XrayAutoCheckLabel, a.settingsUI.autoCheckXray, func() {
-						a.state.AutoCheckXray = a.settingsUI.autoCheckXray.Peek()
-						a.saveState()
+						a.commitUpdateSettings()
 					})
 					switchRow("page-set-auto-update-xray", locales.XrayAutoUpdateLabel, a.settingsUI.autoUpdateXray, func() {
-						a.state.AutoUpdateXray = a.settingsUI.autoUpdateXray.Peek()
-						a.saveState()
+						a.commitUpdateSettings()
 					})
 				})
 			})
@@ -1405,8 +1383,7 @@ func (a *app) renderSettingsTelemetryTab() {
 								return
 							}
 							a.settingsUI.useRunningServiceForUpd.Set(!a.settingsUI.useRunningServiceForUpd.Peek())
-							a.state.UseRunningServiceForUpd = a.settingsUI.useRunningServiceForUpd.Peek()
-							a.saveState()
+							a.commitUpdateSettings()
 						})
 					ui.Show(proxyOverrideActive, func() {
 						tagPill(locales.UpdateChannelOverriddenBadge, pal.amberText, pal.amberBg)
@@ -1425,8 +1402,7 @@ func (a *app) renderSettingsTelemetryTab() {
 					if strings.TrimSpace(a.settingsUI.updateProxy.Peek()) != "" {
 						return
 					}
-					a.state.UseRunningServiceForUpd = a.settingsUI.useRunningServiceForUpd.Peek()
-					a.saveState()
+					a.commitUpdateSettings()
 				})
 		})
 
@@ -1439,8 +1415,7 @@ func (a *app) renderSettingsTelemetryTab() {
 				a.settingsUI.githubMirror,
 				locales.GitHubMirrorHint,
 			).OnChange(func() {
-				a.state.GitHubMirror = a.settingsUI.githubMirror.Peek()
-				a.saveState()
+				a.commitUpdateSettings()
 			})
 			ui.Text(locales.UpdateChannelMirrorNote).
 				Style(s.FontSize(11), s.TextColor(pal.textDim))
@@ -1451,8 +1426,7 @@ func (a *app) renderSettingsTelemetryTab() {
 			a.settingsUI.updateProxy,
 			"socks://127.0.0.1:1080",
 		).OnChange(func() {
-			a.state.UpdateProxy = a.settingsUI.updateProxy.Peek()
-			a.saveState()
+			a.commitUpdateSettings()
 		})
 	})
 
@@ -1465,19 +1439,17 @@ func (a *app) renderSettingsTelemetryTab() {
 			Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.text))
 
 		switchRow("page-set-auto-probe", locales.AutoProbeOnStart, a.settingsUI.autoProbeOnStart, func() {
-			a.state.AutoProbeOnStart = a.settingsUI.autoProbeOnStart.Peek()
-			a.saveState()
+			a.commitUpdateSettings()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		switchRow("page-set-auto-probe-periodic", locales.AutoProbePeriodic, a.settingsUI.autoProbePeriodic, func() {
 			on := a.settingsUI.autoProbePeriodic.Peek()
-			a.state.AutoProbePeriodic = on
 			if a.tracker != nil {
 				a.tracker.SetActiveRecoveryProbe(a.desktop().BackgroundEnabled() && on)
 			}
-			a.saveState()
+			a.commitUpdateSettings()
 		})
 
 		ui.Show(a.settingsUI.autoProbePeriodic.Get, func() {
@@ -1489,11 +1461,11 @@ func (a *app) renderSettingsTelemetryTab() {
 			).OnChange(func() {
 				raw := a.settingsUI.autoProbeIntervalInput.Peek()
 				if parsed, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && parsed >= 1 && parsed <= 1440 {
-					a.state.AutoProbeInterval = parsed
+					a.settingsUI.autoProbeInterval.Set(parsed)
 					if a.tracker != nil {
 						a.tracker.SetProbeInterval(time.Duration(parsed) * time.Minute)
 					}
-					a.saveState()
+					a.commitUpdateSettings()
 				}
 			})
 		})
@@ -1508,13 +1480,12 @@ func (a *app) renderSettingsTelemetryTab() {
 			defaultProbeURL,
 			func() []comboboxOption { return probeURLPresetOptions(locales.Current()) },
 			func(val string) {
-				a.state.ProbeURL = val
-				a.saveState()
+				a.settingsUI.probeURL.Set(val)
+				a.commitUpdateSettings()
 			},
 		)
 		probeInp.OnChange(func() {
-			a.state.ProbeURL = a.settingsUI.probeURL.Peek()
-			a.saveState()
+			a.commitUpdateSettings()
 		})
 
 		labeledInput(
@@ -1523,8 +1494,7 @@ func (a *app) renderSettingsTelemetryTab() {
 			a.settingsUI.downloadTestURL,
 			defaultDownloadURL,
 		).OnChange(func() {
-			a.state.DownloadTestURL = a.settingsUI.downloadTestURL.Peek()
-			a.saveState()
+			a.commitUpdateSettings()
 		})
 	})
 }

@@ -70,11 +70,10 @@ func (a *app) triggerWarpRegister() {
 				return
 			}
 			a.gatewayMu.Lock()
-			merged := mergeRegisteredWarpAccount(a.state.Cloudflare.Account, accSnap, acc)
-			a.state.Cloudflare.Account = merged
-			a.gwSnap.Cloudflare.Account = merged.Clone()
+			merged := mergeRegisteredWarpAccount(a.getCloudflareAccount(), accSnap, acc)
+			a.setCloudflareAccountSignal(merged)
 			a.gatewayMu.Unlock()
-			a.saveState()
+			a.commitCloudflare()
 			a.toast(cat.CloudflareWarpToastRegSuccess(merged.IPv4))
 			for _, svc := range a.snapshotServices() {
 				if (svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP()) && a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
@@ -115,7 +114,7 @@ func (a *app) triggerWarpBindLicense() {
 				return
 			}
 			a.gatewayMu.Lock()
-			merged := a.state.Cloudflare.Account.Clone()
+			merged := a.getCloudflareAccount()
 			merged.LicenseKey = key
 			if accSnap.AccountType != "" {
 				merged.AccountType = accSnap.AccountType
@@ -123,11 +122,10 @@ func (a *app) triggerWarpBindLicense() {
 			if accSnap.AccountID != "" {
 				merged.AccountID = accSnap.AccountID
 			}
-			a.state.Cloudflare.Account = merged
-			a.gwSnap.Cloudflare.Account = merged.Clone()
+			a.setCloudflareAccountSignal(merged)
 			a.gatewayMu.Unlock()
 			a.cloudflareUI.warpShowLicenseForm.Set(false)
-			a.saveState()
+			a.commitCloudflare()
 			a.toast(cat.CloudflareWarpToastLicenseSuccess(merged.AccountType))
 		})
 	}()
@@ -153,24 +151,20 @@ func (a *app) resetWarpNodesHealth(reprobe bool) {
 
 func (a *app) applyWarpCleanEndpoint(raw string) {
 	raw = strings.TrimSpace(raw)
-	if a.cloudflareUI != nil {
-		a.cloudflareUI.warpCleanEndpointInput.Set(raw)
-	}
-	if raw == "" {
-		a.state.Cloudflare.CleanIP = ""
-		a.state.Cloudflare.CleanPort = 0
-	} else if h, pStr, err := net.SplitHostPort(raw); err == nil {
-		a.state.Cloudflare.CleanIP = strings.Trim(h, "[]")
-		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
-			a.state.Cloudflare.CleanPort = p
+	cleanIP := ""
+	cleanPort := 0
+	if raw != "" {
+		if h, pStr, err := net.SplitHostPort(raw); err == nil {
+			cleanIP = strings.Trim(h, "[]")
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+				cleanPort = p
+			}
 		} else {
-			a.state.Cloudflare.CleanPort = 0
+			cleanIP = strings.Trim(raw, "[]")
 		}
-	} else {
-		a.state.Cloudflare.CleanIP = strings.Trim(raw, "[]")
-		a.state.Cloudflare.CleanPort = 0
 	}
-	a.saveState()
+	a.setCloudflareCleanEndpoint(cleanIP, cleanPort, raw)
+	a.commitCloudflare()
 	a.resetWarpNodesHealth(false)
 }
 
@@ -180,9 +174,10 @@ func (a *app) triggerWarpEndpointScan() {
 	}
 	a.warpScanning = true
 	a.cloudflareUI.bumpRev()
-	mode := a.state.Cloudflare.EffectiveDirectMode()
-	preferH2 := a.state.Cloudflare.MasquePreferH2
-	acc := a.getCloudflareAccount()
+	cf := a.cloudflareConfig()
+	mode := cf.EffectiveDirectMode()
+	preferH2 := cf.MasquePreferH2
+	acc := cf.Account
 	scanner := a.warpEndpointScanner
 	if scanner == nil {
 		scanner = warp.ScanBestEndpoints
@@ -229,10 +224,10 @@ func (a *app) triggerWarpEndpointScan() {
 // that target the built-in WARP node, excluding the Direct ➔ WARP preset.
 func (a *app) otherWarpRuleCount() int {
 	n := 0
-	if a.state.RoutingFinal.TargetsNode(config.BuiltinWarpServiceID) {
+	if a.routingFinal().TargetsNode(config.BuiltinWarpServiceID) {
 		n++
 	}
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID != "preset-cn-direct" && r.Enabled && r.Action.TargetsNode(config.BuiltinWarpServiceID) {
 			n++
 		}
@@ -241,10 +236,10 @@ func (a *app) otherWarpRuleCount() int {
 }
 
 func (a *app) isBuiltinWarpNeeded() bool {
-	if a.state.RoutingFinal.TargetsNode(config.BuiltinWarpServiceID) {
+	if a.routingFinal().TargetsNode(config.BuiltinWarpServiceID) {
 		return true
 	}
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.Enabled && r.Action.TargetsNode(config.BuiltinWarpServiceID) {
 			return true
 		}
@@ -254,14 +249,14 @@ func (a *app) isBuiltinWarpNeeded() bool {
 
 func (a *app) startBuiltinWarpIfReady(warpSvc config.Service) {
 	if a.mgr != nil && a.mgr.StatusOf(config.BuiltinWarpServiceID).State != runner.StateRunning {
-		if a.getGateway() != nil || a.state.GatewayEnabled {
+		if a.getGateway() != nil || a.gatewayEnabled() {
 			_ = a.mgr.Start(warpSvc)
 		}
 	}
 }
 
 func (a *app) startBuiltinWarpService() {
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
 			a.startBuiltinWarpIfReady(s)
 			return
@@ -271,8 +266,9 @@ func (a *app) startBuiltinWarpService() {
 
 func (a *app) syncBuiltinWarpService() {
 	needed := a.isBuiltinWarpNeeded()
+	svcs := a.servicesSnapshot()
 	foundIdx := -1
-	for i, s := range a.state.Services {
+	for i, s := range svcs {
 		if s.IsBuiltinWarp() {
 			foundIdx = i
 			break
@@ -287,17 +283,18 @@ func (a *app) syncBuiltinWarpService() {
 			nodeName = "Cloudflare WARP"
 		}
 
-		cleanIP := a.state.Cloudflare.CleanIP
-		if a.state.Cloudflare.CleanPort > 0 && cleanIP != "" {
-			cleanIP = net.JoinHostPort(cleanIP, strconv.Itoa(a.state.Cloudflare.CleanPort))
+		cf := a.cloudflareConfig()
+		cleanIP := cf.CleanIP
+		if cf.CleanPort > 0 && cleanIP != "" {
+			cleanIP = net.JoinHostPort(cleanIP, strconv.Itoa(cf.CleanPort))
 		}
 
 		warpTransport := config.WarpTransportMasque
-		if a.state.Cloudflare.EffectiveDirectMode() == warp.ModeWireGuard {
+		if cf.EffectiveDirectMode() == warp.ModeWireGuard {
 			warpTransport = config.WarpTransportWireGuard
 		}
 
-		preferH2 := a.state.Cloudflare.MasquePreferH2
+		preferH2 := cf.MasquePreferH2
 		warpSvc := config.Service{
 			ID:        config.BuiltinWarpServiceID,
 			Name:      nodeName,
@@ -312,20 +309,21 @@ func (a *app) syncBuiltinWarpService() {
 		}
 
 		if created {
-			a.state.Services = append(a.state.Services, warpSvc)
+			svcs = append(svcs, warpSvc)
 		} else {
-			a.state.Services[foundIdx].Name = nodeName
-			a.state.Services[foundIdx].AutoStart = true
-			if a.state.Services[foundIdx].WARPConfig == nil {
-				a.state.Services[foundIdx].WARPConfig = warpSvc.WARPConfig
+			svcs[foundIdx].Name = nodeName
+			svcs[foundIdx].AutoStart = true
+			if svcs[foundIdx].WARPConfig == nil {
+				svcs[foundIdx].WARPConfig = warpSvc.WARPConfig
 			} else {
-				a.state.Services[foundIdx].WARPConfig.Transport = warpTransport
-				a.state.Services[foundIdx].WARPConfig.MasquePreferH2 = &preferH2
-				a.state.Services[foundIdx].WARPConfig.Endpoint = cleanIP
+				svcs[foundIdx].WARPConfig.Transport = warpTransport
+				svcs[foundIdx].WARPConfig.MasquePreferH2 = &preferH2
+				svcs[foundIdx].WARPConfig.Endpoint = cleanIP
 			}
-			warpSvc = a.state.Services[foundIdx]
+			warpSvc = svcs[foundIdx]
 		}
 
+		a.setServices(svcs)
 		a.refreshServicesSnapshot()
 		if created {
 			a.startBuiltinWarpIfReady(warpSvc)
@@ -340,15 +338,15 @@ func (a *app) syncBuiltinWarpService() {
 			if a.mgr != nil {
 				_ = a.mgr.Stop(config.BuiltinWarpServiceID)
 			}
-			a.state.Services = append(a.state.Services[:foundIdx], a.state.Services[foundIdx+1:]...)
+			svcs = append(svcs[:foundIdx], svcs[foundIdx+1:]...)
+			a.setServices(svcs)
 			a.refreshServicesSnapshot()
 		}
 	}
 }
 
 func (a *app) syncCompanionWarpServices() {
-	a.gatewayMu.Lock()
-	prev := a.state.Services
+	prev := a.servicesSnapshot()
 	next := config.ExpandCompanionWarpServices(prev)
 	nextIDs := make(map[string]bool, len(next))
 	for _, s := range next {
@@ -360,8 +358,7 @@ func (a *app) syncCompanionWarpServices() {
 			removedIDs = append(removedIDs, s.ID)
 		}
 	}
-	a.state.Services = next
-	a.gatewayMu.Unlock()
+	a.setServices(next)
 
 	for _, id := range removedIDs {
 		if a.mgr != nil {

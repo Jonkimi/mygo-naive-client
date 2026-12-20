@@ -149,7 +149,7 @@ func (a *app) renderInsightsPage() {
 								Label("btn-toggle-blocker").
 								Tooltip(locales.InsightsToggleProtectionTooltip).
 								OnChange(func() {
-									a.toggleBlockerEnabled()
+									a.applyBlockerEnabled(a.insights.blockerEnabled.Peek())
 								})
 						})
 
@@ -163,7 +163,7 @@ func (a *app) renderInsightsPage() {
 								Label("btn-toggle-ads").
 								Tooltip(locales.InsightsToggleAdsTooltip).
 								OnChange(func() {
-									a.toggleBlockerBlockAds()
+									a.applyBlockerBlockAds(a.insights.blockerBlockAds.Peek())
 								})
 						})
 
@@ -887,19 +887,6 @@ func (a *app) renderInsightsQueryLogs() {
 func (a *app) renderInsightsManageRulesDrawer() {
 	ui.Show(a.insights.showManageRules.Get, func() {
 		ui.Overlay(func() {
-			allowMemo := ui.NewMemoFunc(func() []string {
-				_ = a.insights.rev.Get()
-				return append([]string(nil), a.state.BlockerAllowlist...)
-			}, nil)
-			denyMemo := ui.NewMemoFunc(func() []string {
-				_ = a.insights.rev.Get()
-				return append([]string(nil), a.state.BlockerDenylist...)
-			}, nil)
-			subsMemo := ui.NewMemoFunc(func() []string {
-				_ = a.insights.rev.Get()
-				return append([]string(nil), a.state.BlockerSubscriptions...)
-			}, nil)
-
 			submitAllow := func() {
 				d := strings.TrimSpace(a.insights.allowlistInput.Peek())
 				if d != "" {
@@ -949,7 +936,7 @@ func (a *app) renderInsightsManageRulesDrawer() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 							ui.Text(locales.InsightsAllowlistTitle).
 								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-							ui.Text(func() string { return fmt.Sprintf("%d", len(allowMemo.Get())) }).
+							ui.Text(func() string { return fmt.Sprintf("%d", len(a.insights.blockerAllowlist.Get())) }).
 								Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						})
 						ui.Text(locales.InsightsAllowlistDesc).
@@ -969,9 +956,10 @@ func (a *app) renderInsightsManageRulesDrawer() {
 								OnClick(submitAllow)
 						})
 
-						ui.Show(func() bool { return len(allowMemo.Get()) > 0 }, func() {
+						ui.Show(func() bool { return len(a.insights.blockerAllowlist.Get()) > 0 }, func() {
 							ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
-								ui.For(allowMemo, func(d string) string { return d }, func(d string) {
+								ui.ForStore(a.insights.blockerAllowlist, func(d string) string { return d }, func(item *ui.Store[string]) {
+									d := item.Peek()
 									ui.Row().Key("chip-allow-"+d).Style(
 										s.Align(s.Center), s.Gap(4), s.Padding(3, 8, 3, 8), s.Radius(6), s.Background(pal.elevated),
 									).Children(func() {
@@ -995,7 +983,7 @@ func (a *app) renderInsightsManageRulesDrawer() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 							ui.Text(locales.InsightsDenylistTitle).
 								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-							ui.Text(func() string { return fmt.Sprintf("%d", len(denyMemo.Get())) }).
+							ui.Text(func() string { return fmt.Sprintf("%d", len(a.insights.blockerDenylist.Get())) }).
 								Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.redText))
 						})
 						ui.Text(locales.InsightsDenylistDesc).
@@ -1015,9 +1003,10 @@ func (a *app) renderInsightsManageRulesDrawer() {
 								OnClick(submitDeny)
 						})
 
-						ui.Show(func() bool { return len(denyMemo.Get()) > 0 }, func() {
+						ui.Show(func() bool { return len(a.insights.blockerDenylist.Get()) > 0 }, func() {
 							ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
-								ui.For(denyMemo, func(d string) string { return d }, func(d string) {
+								ui.ForStore(a.insights.blockerDenylist, func(d string) string { return d }, func(item *ui.Store[string]) {
+									d := item.Peek()
 									ui.Row().Key("chip-deny-"+d).Style(
 										s.Align(s.Center), s.Gap(4), s.Padding(3, 8, 3, 8), s.Radius(6), s.Background(pal.elevated),
 									).Children(func() {
@@ -1041,7 +1030,7 @@ func (a *app) renderInsightsManageRulesDrawer() {
 						ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 							ui.Text(locales.InsightsSubscriptionsTitle).
 								Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.text))
-							ui.Text(func() string { return fmt.Sprintf("%d", len(subsMemo.Get())) }).
+							ui.Text(func() string { return fmt.Sprintf("%d", len(a.insights.blockerSubscriptions.Get())) }).
 								Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textDim))
 						})
 						ui.Text(locales.InsightsSubscriptionsDesc).
@@ -1061,7 +1050,8 @@ func (a *app) renderInsightsManageRulesDrawer() {
 								OnClick(submitSub)
 						})
 
-						ui.For(subsMemo, func(subURL string) string { return subURL }, func(subURL string) {
+						ui.ForStore(a.insights.blockerSubscriptions, func(subURL string) string { return subURL }, func(item *ui.Store[string]) {
+							subURL := item.Peek()
 							ui.Row().Key("sub-item-"+subURL).Style(
 								s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8),
 								s.Padding(6, 10, 6, 10), s.Radius(8),
@@ -1111,7 +1101,7 @@ func (a *app) openCreateRuleDialogWithTarget(target string, recommendedAction st
 	a.ruleEditor.load(ruleEditorSeed{
 		Meta: ruleEditorMeta{
 			IsNew:  true,
-			RuleID: fmt.Sprintf("rule-%d", len(a.state.RoutingRules)+1),
+			RuleID: fmt.Sprintf("rule-%d", a.routingRulesLen()+1),
 		},
 		Name:            "分流修复: " + clean,
 		ActionIndex:     actionIdx,

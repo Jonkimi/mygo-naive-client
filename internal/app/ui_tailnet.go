@@ -22,7 +22,8 @@ type tailnetPageViewState struct {
 func (a *app) renderTailnetPage() {
 	stateMemo := ui.NewMemoFunc(func() tailnetPageViewState {
 		_ = a.sig.tailnetRev.Get()
-		_ = a.tailnetUI.modeIdx.Get()
+		enabled := a.tailnetUI.enabled.Get()
+		mode := a.tailnetUI.mode.Get()
 
 		var st tailnet.Status
 		if a.tailnetMgr != nil {
@@ -37,8 +38,8 @@ func (a *app) renderTailnetPage() {
 		return tailnetPageViewState{
 			st:          st,
 			onlineCount: onlineCount,
-			enabled:     a.state.TailnetEnabled,
-			mode:        a.state.TailnetMode,
+			enabled:     enabled,
+			mode:        mode,
 		}
 	}, nil)
 
@@ -112,22 +113,20 @@ func (a *app) renderTailnetPage() {
 				segmentedOptions(a.tailnetUI.modeIdx, modeOpts, func() {
 					modeIdx := a.tailnetUI.modeIdx.Peek()
 					var newMode tailnet.Mode
+					enabled := true
 					switch modeIdx {
 					case 0:
 						newMode = tailnet.ModeAuto
-						a.state.TailnetEnabled = true
 					case 1:
 						newMode = tailnet.ModeHost
-						a.state.TailnetEnabled = true
 					case 2:
 						newMode = tailnet.ModeEmbedded
-						a.state.TailnetEnabled = true
 					default:
 						newMode = tailnet.ModeOff
-						a.state.TailnetEnabled = false
+						enabled = false
 					}
-					a.state.TailnetMode = string(newMode)
-					a.saveState()
+					a.setTailnetMode(enabled, newMode)
+					a.commitTailnet()
 					if a.tailnetMgr != nil {
 						a.tailnetMgr.RefreshAsync()
 					}
@@ -382,24 +381,21 @@ func (a *app) renderTailnetSharingCard() {
 		})
 
 		switchRow("switch-tailnet-expose-mixed", locales.TailnetExposeMixed, a.tailnetUI.exposeMixed, func() {
-			a.state.TailnetExposeMixedPort = a.tailnetUI.exposeMixed.Peek()
-			a.saveState()
+			a.commitTailnet()
 			a.restartGatewayIfRunning()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		switchRow("switch-tailnet-advertise-exit", locales.TailnetAdvertiseExit, a.tailnetUI.advertiseExit, func() {
-			a.state.TailnetAdvertiseExit = a.tailnetUI.advertiseExit.Peek()
-			a.saveState()
+			a.commitTailnet()
 			a.restartGatewayIfRunning()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		switchRow("switch-tailnet-accept-routes", locales.TailnetAcceptRoutes, a.tailnetUI.acceptRoutes, func() {
-			a.state.TailnetAcceptRoutes = a.tailnetUI.acceptRoutes.Peek()
-			a.saveState()
+			a.commitTailnet()
 			a.restartGatewayIfRunning()
 		})
 	})
@@ -588,7 +584,7 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 						s.Background(pal.accentBg), s.BorderWidth(1), s.BorderColor(pal.accent.Alpha(0.3)),
 					).
 					OnClick(func() {
-						a.saveState()
+						a.commitTailnet()
 						a.restartGatewayIfRunning()
 						c.Toast(a.catalog().TailnetAppliedRestarted())
 					}).
@@ -603,29 +599,30 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 			ui.Column().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
 				labeledInput("inp-tailnet-control-url", locales.TailnetControlURL, a.tailnetUI.controlURL, "https://controlplane.tailscale.com").
 					OnChange(func() {
-						a.state.TailnetControlURL = a.tailnetUI.controlURL.Peek()
-						a.saveState()
+						a.commitTailnet()
 					})
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
 				labeledInput("inp-tailnet-hostname", locales.TailnetCustomHostname, a.tailnetUI.hostname, "NaiveClient").
 					OnChange(func() {
-						a.state.TailnetHostname = a.tailnetUI.hostname.Peek()
-						a.saveState()
+						a.commitTailnet()
 					})
 			})
 		})
 		labeledInput("inp-tailnet-auth-key", locales.TailnetAuthKey, a.tailnetUI.authKey, "tskey-auth-...").
 			OnChange(func() {
-				a.state.TailnetAuthKey = a.tailnetUI.authKey.Peek()
-				a.saveState()
+				a.commitTailnet()
 			})
 	})
 }
 
 func (a *app) restartGatewayIfRunning() {
-	if a.state.GatewayEnabled || a.state.TailnetMode == string(tailnet.ModeEmbedded) {
-		a.state.GatewayEnabled = true
+	wasEnabled := a.gatewayEnabled()
+	if wasEnabled || a.tailnetMode() == string(tailnet.ModeEmbedded) {
+		if !wasEnabled {
+			a.setGatewayEnabled(true)
+			a.commitGateway()
+		}
 		if err := a.startGatewayWithFallback(); err != nil {
 			if a.tailnetMgr != nil {
 				a.tailnetMgr.SetError(err.Error())

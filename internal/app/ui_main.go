@@ -149,7 +149,6 @@ func (a *app) view() {
 		if tab == TabNodes && prev != TabNodes && a.nodeSortMode() == nodeSortLatency {
 			a.refreshLatencySortSnapshot()
 		}
-		a.lastRenderedTab = tab
 	})
 
 	ui.Shortcut(0, ui.KeyEscape, func() {
@@ -761,7 +760,7 @@ func (a *app) hasNodeListOverlayOpen() bool {
 
 func (a *app) registerNodeListShortcuts(visibleMemo *ui.Memo[[]config.Service]) {
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
-		if a.hasNodeListOverlayOpen() || len(a.state.Services) == 0 {
+		if a.hasNodeListOverlayOpen() || a.servicesLen() == 0 {
 			return
 		}
 		if a.nodeSearchInput.Valid() {
@@ -1512,7 +1511,7 @@ func (a *app) renderNodeOverflowMenu(panel ui.Element, svc config.Service, rt ru
 			Key("menu-pin").
 			OnClick(func() { a.togglePinService(svc.ID) })
 
-		if len(a.state.Services) > 1 {
+		if a.servicesLen() > 1 {
 			canMoveTop := a.canMoveServiceToTop(svc)
 			popoverMenuItem(cat.ActionMoveNodeToTop(), pal.text, !canMoveTop, false).
 				Key("menu-move-top").
@@ -1631,7 +1630,7 @@ func (a *app) buildNodeContextMenu(m *ui.Menu, svc config.Service, rt runner.Sta
 	m.Item(pinLabel).Shortcut(0, ui.KeyP).OnClick(func() {
 		a.togglePinService(svc.ID)
 	})
-	if len(a.state.Services) > 1 {
+	if a.servicesLen() > 1 {
 		m.Item(cat.ActionMoveNodeToTop()).Disabled(!a.canMoveServiceToTop(svc)).OnClick(func() {
 			a.moveServiceToTop(svc.ID)
 		})
@@ -1917,7 +1916,8 @@ func (a *app) warpTransportPillLabel(svc config.Service) string {
 	} else if svc.HasInlineWARP() && svc.IsTCPOnlyProxy() {
 		return "WARP · MASQUE H2"
 	}
-	if boxengine.ResolveServiceWarpMode(svc, &a.state.Cloudflare) == warp.ModeWireGuard {
+	cf := a.cloudflareConfig()
+	if boxengine.ResolveServiceWarpMode(svc, &cf) == warp.ModeWireGuard {
 		return "WARP · WG"
 	}
 	return "WARP · MASQUE"

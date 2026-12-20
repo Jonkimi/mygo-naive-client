@@ -23,15 +23,15 @@ func TestInsights_NavigationAndMetricsDashboard(t *testing.T) {
 	a, tt, _ := newTestApp(t, []config.Service{})
 
 	// 1. Initial tab is TabNodes
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected initial tab TabNodes, got %v", a.activeTabID())
 	}
 
 	// 2. Press Cmd+4 to navigate to TabInsights
 	tt.Key(ui.Cmd, ui.Key4)
 	tt.Frame()
-	if a.activeTab != TabInsights {
-		t.Fatalf("expected activeTab TabInsights after Cmd+4, got %v", a.activeTab)
+	if a.activeTabID() != TabInsights {
+		t.Fatalf("expected activeTab TabInsights after Cmd+4, got %v", a.activeTabID())
 	}
 
 	// 3. Inject queries into blocker logger
@@ -77,7 +77,7 @@ func TestInsights_NavigationAndMetricsDashboard(t *testing.T) {
 	}
 	tt.Frame()
 
-	if a.state.BlockerEnabled {
+	if a.blockerEnabled() || a.snapshotState().BlockerEnabled {
 		t.Fatalf("expected BlockerEnabled to be false after toggle")
 	}
 	if a.blocker.IsEnabled() {
@@ -480,7 +480,7 @@ func TestInsights_DenylistPersistedAcrossLoadStateAndFormats(t *testing.T) {
 		t.Fatalf("expected persisted allowlist to remain allowed after loadState")
 	}
 	if !a.blockerMatchesDenylist("ads.example.com") || !a.blockerMatchesDenylist("tracker.test") {
-		t.Fatalf("expected state denylist normalized to [ads.example.com tracker.test], got %v", a.state.BlockerDenylist)
+		t.Fatalf("expected state denylist normalized to [ads.example.com tracker.test], got %v", a.blockerDenylist())
 	}
 
 	// Verify UI input normalization when adding wildcard/URL denylist entries
@@ -500,7 +500,7 @@ func TestInsights_DenylistPersistedAcrossLoadStateAndFormats(t *testing.T) {
 		t.Fatalf("expected cdn.manual-bad.example blocked after adding *.manual-bad.example, got (%v, %q)", blocked, rule)
 	}
 	if !a2.blockerMatchesDenylist("manual-bad.example") {
-		t.Fatalf("expected manual-bad.example stored normalized in denylist, got %v", a2.state.BlockerDenylist)
+		t.Fatalf("expected manual-bad.example stored normalized in denylist, got %v", a2.blockerDenylist())
 	}
 }
 
@@ -611,9 +611,9 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click btn-traffic-create-rule-api.openai.com: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "api.openai.com" || a.ruleEditor.cidrs.Peek() != "" {
+	if a.activeTabID() != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "api.openai.com" || a.ruleEditor.cidrs.Peek() != "" {
 		t.Fatalf("expected Create Rule on domain to open ruleEditor with domains=api.openai.com, got tab=%v open=%v domains=%q cidrs=%q",
-			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek(), a.ruleEditor.cidrs.Peek())
+			a.activeTabID(), a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek(), a.ruleEditor.cidrs.Peek())
 	}
 
 	// 5. One-click Create Routing Rule on an IP row populates cidrsInput with /32.
@@ -627,9 +627,9 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 		t.Fatalf("click btn-traffic-create-rule-1.1.1.1: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.cidrs.Peek() != "1.1.1.1/32" || a.ruleEditor.domains.Peek() != "" {
+	if a.activeTabID() != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.cidrs.Peek() != "1.1.1.1/32" || a.ruleEditor.domains.Peek() != "" {
 		t.Fatalf("expected Create Rule on IP to open ruleEditor with cidrs=1.1.1.1/32, got tab=%v open=%v domains=%q cidrs=%q",
-			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek(), a.ruleEditor.cidrs.Peek())
+			a.activeTabID(), a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek(), a.ruleEditor.cidrs.Peek())
 	}
 
 	// 6. Idle frame budget in both Light and Dark modes on Traffic Statistics sub-tab.
@@ -638,7 +638,7 @@ func TestInsights_TrafficStatsSubTabAndCreateRule(t *testing.T) {
 	a.setActiveTab(TabInsights)
 	a.setInsightsSubTab(1)
 	for _, appearance := range []string{appearanceLight, appearanceDark} {
-		a.state.Appearance = appearance
+		a.setAppearance(appearance)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		if tt.Animating() || tt.FrameRequested() {
@@ -697,8 +697,8 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		t.Fatalf("click btn-dash-open-active-conns: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabInsights || a.insights.subTab.Peek() != 2 {
-		t.Fatalf("expected Dashboard active connections click to open TabInsights subTab=2, got tab=%v sub=%d", a.activeTab, a.insights.subTab.Peek())
+	if a.activeTabID() != TabInsights || a.insights.subTab.Peek() != 2 {
+		t.Fatalf("expected Dashboard active connections click to open TabInsights subTab=2, got tab=%v sub=%d", a.activeTabID(), a.insights.subTab.Peek())
 	}
 	if !tt.HasText("api.openai.com:443") || !tt.HasText("104.18.32.47") || !tt.HasText("quic.youtube.com:443") || !tt.HasText("→ JP-Tokyo-01 → WARP") {
 		t.Fatalf("expected active connections list to display TCP/UDP targets, dest IP, and resolved outbound, texts: %v", tt.Texts())
@@ -759,9 +759,9 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 		t.Fatalf("click btn-conn-rule-%d: %v", idTCP, err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "api.openai.com" {
+	if a.activeTabID() != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "api.openai.com" {
 		t.Fatalf("expected Create Rule from active conn to open Routing editor for api.openai.com, got tab=%v open=%v domains=%q",
-			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek())
+			a.activeTabID(), a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek())
 	}
 
 	// 5. Disconnect single connection, then Close All remaining connections.
@@ -789,7 +789,7 @@ func TestInsights_ActiveConnectionsJumpFilterPauseAndClose(t *testing.T) {
 
 	// 6. Idle frame budget in Light and Dark modes on Active Connections sub-tab.
 	for _, appearance := range []string{appearanceLight, appearanceDark} {
-		a.state.Appearance = appearance
+		a.setAppearance(appearance)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		if tt.Animating() || tt.FrameRequested() {

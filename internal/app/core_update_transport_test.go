@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"naive-client/internal/config"
+	"naive-client/internal/routing"
 	"naive-client/internal/telemetry"
 	"naive-client/internal/updater"
 )
@@ -47,9 +48,10 @@ func TestInitClientUpdater_WiresDynamicHTTPClient(t *testing.T) {
 	defer proxySrv.Close()
 
 	// 1. With no local proxy and GitHubMirror configured, client updater request falls back to mirror.
-	a.state.UseRunningServiceForUpd = false
-	a.state.GitHubMirror = mirrorSrv.URL + "/"
-	a.refreshUpdateNetConfig()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UseRunningServiceForUpd = false
+		st.GitHubMirror = mirrorSrv.URL + "/"
+	})
 
 	resp, err := client.Get("https://github.com/jonkimi/mygo-naive-client/releases/latest/download/update-darwin-arm64.json")
 	if err != nil {
@@ -62,8 +64,9 @@ func TestInitClientUpdater_WiresDynamicHTTPClient(t *testing.T) {
 	}
 
 	// 2. Updating UpdateProxy dynamically routes subsequent requests through the dedicated proxy.
-	a.state.UpdateProxy = proxySrv.URL
-	a.refreshUpdateNetConfig()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UpdateProxy = proxySrv.URL
+	})
 
 	resp2, err := client.Get("http://example.invalid/update.json")
 	if err != nil {
@@ -103,11 +106,11 @@ func TestBuildUpdaterHTTPOptions_IncludesHealthyNodesAndSkipsBroken(t *testing.T
 	}
 
 	a, _, _ := newTestApp(t, svcs)
-	a.state.UseRunningServiceForUpd = true
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.refreshGatewaySnapshot()
-	a.refreshUpdateNetConfig()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UseRunningServiceForUpd = true
+		st.GatewayEnabled = true
+		st.GatewayPort = freeLocalPort(t)
+	})
 
 	for _, s := range svcs {
 		if err := a.mgr.Start(s); err != nil {
@@ -183,20 +186,23 @@ func TestUpdater_BypassGatewayPresetGFWIsolationViaNodeDialer(t *testing.T) {
 	}
 
 	a, _, _ := newTestApp(t, []config.Service{svcHK})
-	a.state.UseRunningServiceForUpd = true
-	a.state.GatewayEnabled = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.refreshGatewaySnapshot()
-	a.refreshUpdateNetConfig()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UseRunningServiceForUpd = true
+		st.GatewayEnabled = true
+		st.GatewayPort = freeLocalPort(t)
+	})
 
 	// Configure preset-gfw to match github.com while only HK-tagged node exists (0 GFW nodes -> gateway rejects).
-	for i := range a.state.RoutingRules {
-		if a.state.RoutingRules[i].ID == "preset-gfw" {
-			a.state.RoutingRules[i].Enabled = true
-			a.state.RoutingRules[i].DomainSuffix = []string{"github.com"}
-			a.state.RoutingRules[i].GeoSite = nil
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		for i := range rules {
+			if rules[i].ID == "preset-gfw" {
+				rules[i].Enabled = true
+				rules[i].DomainSuffix = []string{"github.com"}
+				rules[i].GeoSite = nil
+			}
 		}
-	}
+		return rules
+	})
 	a.syncRouter()
 
 	if err := a.mgr.Start(svcHK); err != nil {
@@ -282,10 +288,11 @@ func TestPendingUpdateCheckRetry_TriggersOnceWhenReady(t *testing.T) {
 	}
 	a, tt, _ := newTestApp(t, nil)
 	a.testShell().setBackgroundEnabled(true)
-	a.state.AutoCheckUpdate = true
-	a.state.AutoUpdateCore = false
-	a.state.UseRunningServiceForUpd = false
-	a.refreshUpdateNetConfig()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.AutoCheckUpdate = true
+		st.AutoUpdateCore = false
+		st.UseRunningServiceForUpd = false
+	})
 
 	var failRequests atomic.Bool
 	failRequests.Store(true)
@@ -340,10 +347,11 @@ func TestPendingUpdateCheckRetry_TriggersOnceWhenReady(t *testing.T) {
 // Verifies Settings Probe & Updates card updates the live effective route summary, disables the local-proxy switch when dedicated UpdateProxy overrides it, and restores control when cleared.
 func TestSettingsTelemetry_UpdateChannelOverrideAndEffectiveRoute(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.UseRunningServiceForUpd = true
-	a.state.UpdateProxy = ""
-	a.state.GitHubMirror = ""
-	a.syncSettingsStateSignals()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UseRunningServiceForUpd = true
+		st.UpdateProxy = ""
+		st.GitHubMirror = ""
+	})
 
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
@@ -377,7 +385,7 @@ func TestSettingsTelemetry_UpdateChannelOverrideAndEffectiveRoute(t *testing.T) 
 	}
 	clickCenter(sw)
 	tt.Frame()
-	if a.state.UseRunningServiceForUpd {
+	if a.useRunningServiceForUpd() {
 		t.Fatalf("expected UseRunningServiceForUpd=false after click")
 	}
 	wantNoLocal := cat.UpdateChannelEffectivePrefix() +
@@ -391,14 +399,13 @@ func TestSettingsTelemetry_UpdateChannelOverrideAndEffectiveRoute(t *testing.T) 
 	sw, _ = tt.AccessByRole(ui.RoleSwitch, cat.CoreUseRunningProxy())
 	clickCenter(sw)
 	tt.Frame()
-	if !a.state.UseRunningServiceForUpd {
+	if !a.useRunningServiceForUpd() {
 		t.Fatalf("expected UseRunningServiceForUpd=true after second click")
 	}
 
 	// 3. Set dedicated UpdateProxy -> switch disables, override badge appears, route switches to dedicated proxy.
 	a.settingsUI.updateProxy.Set("socks5://127.0.0.1:10808")
-	a.state.UpdateProxy = "socks5://127.0.0.1:10808"
-	a.saveState()
+	a.commitUpdateSettings()
 	tt.Frame()
 
 	if _, ok := tt.Find(cat.UpdateChannelOverriddenBadge()); !ok {
@@ -418,16 +425,14 @@ func TestSettingsTelemetry_UpdateChannelOverrideAndEffectiveRoute(t *testing.T) 
 	tt.Frame()
 	_ = tt.Click(cat.CoreUseRunningProxy())
 	tt.Frame()
-	if !a.state.UseRunningServiceForUpd {
+	if !a.useRunningServiceForUpd() {
 		t.Fatalf("expected UseRunningServiceForUpd to remain true while overridden")
 	}
 
 	// 4. Clear UpdateProxy and set GitHubMirror -> switch re-enables and route includes mirror hop.
 	a.settingsUI.updateProxy.Set("")
-	a.state.UpdateProxy = ""
 	a.settingsUI.githubMirror.Set("https://ghfast.top/")
-	a.state.GitHubMirror = "https://ghfast.top/"
-	a.saveState()
+	a.commitUpdateSettings()
 	tt.Frame()
 
 	sw, _ = tt.AccessByRole(ui.RoleSwitch, cat.CoreUseRunningProxy())

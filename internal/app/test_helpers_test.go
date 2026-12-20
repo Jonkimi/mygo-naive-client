@@ -448,7 +448,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.Close()
 	}
-	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(noopTailnetClient{}))
+	a.tailnetMgr = tailnet.NewManager(a.snapshotState().tailnetConfig(), tailnet.NewDetectorWithClient(noopTailnetClient{}))
 	a.lookupHostIPs = func(string) []net.IP { return nil }
 	a.lookupTailnetHostIPs = func(string) []net.IP { return nil }
 	a.setActiveTab(TabNodes)
@@ -458,13 +458,14 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 		}
 		return []byte("ok"), nil
 	}, filepath.Join(tmpDir, "network-recovery.json"))
-	a.state.Language = locales.LangZhHans
-	a.state.AutoCheckUpdate = false
-	a.state.InstalledNaiveTag = sharedMockNaiveVersion
-	a.state.Services = initialServices
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Language = locales.LangZhHans
+		st.AutoCheckUpdate = false
+		st.InstalledNaiveTag = sharedMockNaiveVersion
+		st.Services = initialServices
+	})
 	a.saveState()
 	a.initSubsystems()
-	a.syncRoutingSignals()
 	a.syncRuntimeSignals()
 
 	rPipe, wPipe, pipeErr := os.Pipe()
@@ -484,7 +485,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	}
 
 	a.setUIQueueEnabled(true)
-	setTestDefaultLocale(locales.ResolveLocale(a.state.Language))
+	setTestDefaultLocale(locales.ResolveLocale(a.language()))
 	tt := ui.NewTester(a.view, 900, 660)
 	bindTesterLocale(t, a, tt)
 	t.Cleanup(func() {
@@ -514,7 +515,7 @@ func bindTesterLocale(t *testing.T, a *app, tt *ui.Tester) {
 		tt.SetLocale(tag)
 		lastTesterLocale = tag
 	}
-	target := locales.ResolveLocale(a.state.Language)
+	target := locales.ResolveLocale(a.language())
 	if i18n.Locale() != target {
 		sh.SetLocale(target)
 	}
@@ -567,4 +568,27 @@ func freeLocalPort(t *testing.T) int {
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 	return port
+}
+
+// setStateForTest replaces the app's persisted configuration in tests,
+// re-hydrates all canonical UI signals and stores, publishes the immutable
+// stateSnap, and refreshes gateway/update snapshots so tests never leave
+// UI signals and background snapshots out of sync.
+func (a *app) setStateForTest(st PersistedState) {
+	a.hydrateStateToSignals(clonePersistedState(st))
+	a.publishStateSnapshot()
+	a.refreshUpdateNetConfig()
+	a.refreshGatewaySnapshot()
+	a.bumpConfigViewRevs()
+}
+
+// mutateStateForTest applies fn to a deep copy of the current PersistedState
+// and re-hydrates all initialized signals, stores, and snapshots via
+// setStateForTest.
+func (a *app) mutateStateForTest(fn func(st *PersistedState)) {
+	st := a.exportPersistedState()
+	if fn != nil {
+		fn(&st)
+	}
+	a.setStateForTest(st)
 }

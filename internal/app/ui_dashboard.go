@@ -170,7 +170,7 @@ func (a *app) dashboardGatewayAddr() string {
 			return addr
 		}
 	}
-	port := a.state.GatewayPort
+	port := a.gatewayPort()
 	if port <= 0 {
 		port = 10809
 	}
@@ -179,7 +179,7 @@ func (a *app) dashboardGatewayAddr() string {
 
 func (a *app) buildDashboardLanes(laneStats map[string]telemetry.LaneTrafficStats, running map[string]bool, blocked24h, total24h int64) []dashboardLaneItem {
 	cat := a.catalog()
-	prioritized := routing.PrioritizedRules(a.state.RoutingRules)
+	prioritized := routing.PrioritizedRules(a.routingRulesSnapshot())
 	lanes := make([]dashboardLaneItem, 0, len(prioritized)+2)
 
 	blockRate := 0.0
@@ -202,7 +202,7 @@ func (a *app) buildDashboardLanes(laneStats map[string]telemetry.LaneTrafficStat
 	}
 
 	// Built-in Tailnet lane when Tailnet is enabled/running.
-	if a.state.TailnetEnabled || (a.tailnetMgr != nil && a.tailnetMgr.Status().ActiveMode != tailnet.ModeOff && a.tailnetMgr.Status().Enabled) {
+	if a.tailnetEnabled() || (a.tailnetMgr != nil && a.tailnetMgr.Status().ActiveMode != tailnet.ModeOff && a.tailnetMgr.Status().Enabled) {
 		st := laneStats[telemetry.LaneIDTailnet]
 		tnStatus := tailnet.Status{}
 		if a.tailnetMgr != nil {
@@ -238,7 +238,7 @@ func (a *app) buildDashboardLanes(laneStats map[string]telemetry.LaneTrafficStat
 		ID:      telemetry.LaneIDFinal,
 		Name:    cat.DashboardLaneFallback(),
 		Enabled: true,
-		Action:  a.state.RoutingFinal,
+		Action:  a.routingFinal(),
 	}
 	if finalRule.Action.Type == "" {
 		finalRule.Action = routing.RouteAction{Type: routing.ActionProxyPool}
@@ -433,7 +433,7 @@ func (a *app) dashboardLaneWarpBadge(svc config.Service) string {
 
 func (a *app) buildDashboardPoolNodes(running map[string]bool) []dashboardPoolNodeItem {
 	items := make([]dashboardPoolNodeItem, 0, len(running))
-	for _, svc := range a.state.Services {
+	for _, svc := range a.servicesSnapshot() {
 		if svc.IsBuiltinWarp() || svc.IsCompanionWarp() || !running[svc.ID] {
 			continue
 		}
@@ -490,14 +490,20 @@ func (a *app) renderDashboardPage() {
 	dashMemo := ui.NewMemoFunc(func() dashboardPageSnapshot {
 		_ = a.sig.telemetryRev.Get()
 		_ = a.insights.rev.Get()
-		_ = a.sig.services.Get()
+		svcs := a.sig.services.Get()
 		_ = a.sig.runningIDs.Get()
 		_ = a.sig.routingRules.Get()
 		_ = a.sig.routingFinal.Get()
 		_ = a.sig.serviceStatusRev.Get()
 		_ = a.sig.gatewayStatusRev.Get()
 		_ = a.sig.trafficMode.Get()
+		if a.settingsUI != nil && a.settingsUI.gatewayPort != nil {
+			_ = a.settingsUI.gatewayPort.Get()
+		}
 		_ = a.sig.tailnetRev.Get()
+		if a.tailnetUI != nil && a.tailnetUI.enabled != nil {
+			_ = a.tailnetUI.enabled.Get()
+		}
 		_ = locales.Current()
 		topoView := a.dashboard.topologyView.Get()
 		mapExp := a.dashboard.mapExpanded.Get()
@@ -519,7 +525,7 @@ func (a *app) renderDashboardPage() {
 			running = a.mgr.RunningServiceIDs()
 		}
 		poolOnline, poolTotal := 0, 0
-		for _, svc := range a.state.Services {
+		for _, svc := range svcs {
 			if svc.IsBuiltinWarp() || svc.IsCompanionWarp() {
 				continue
 			}

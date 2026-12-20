@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"naive-client/internal/blocker"
 	"naive-client/internal/geodata"
+	"naive-client/internal/routing"
 )
 
 func (a *app) blockerAsDNS() blocker.Blocker {
@@ -30,7 +32,7 @@ func (a *app) blockerMatchesAllowlist(domain string) bool {
 	if domain == "" {
 		return false
 	}
-	for _, d := range a.state.BlockerAllowlist {
+	for _, d := range a.blockerAllowlist() {
 		if blocker.NormalizeUserDomain(d) == domain {
 			return true
 		}
@@ -43,7 +45,7 @@ func (a *app) blockerMatchesDenylist(domain string) bool {
 	if domain == "" {
 		return false
 	}
-	for _, d := range a.state.BlockerDenylist {
+	for _, d := range a.blockerDenylist() {
 		if blocker.NormalizeUserDomain(d) == domain {
 			return true
 		}
@@ -52,16 +54,19 @@ func (a *app) blockerMatchesDenylist(domain string) bool {
 }
 
 func (a *app) syncBlocker() {
+	enabled := a.blockerEnabled()
+	allowlist := a.blockerAllowlist()
+	denylist := a.blockerDenylist()
 	if a.blocker == nil {
 		a.blocker = blocker.NewEngine(blocker.Options{
-			Allowlist: a.state.BlockerAllowlist,
-			Denylist:  a.state.BlockerDenylist,
-			Disabled:  !a.state.BlockerEnabled,
+			Allowlist: allowlist,
+			Denylist:  denylist,
+			Disabled:  !enabled,
 		})
 	} else {
-		a.blocker.SetEnabled(a.state.BlockerEnabled)
-		a.blocker.SetAllowlist(a.state.BlockerAllowlist)
-		a.blocker.SetDenylist(a.state.BlockerDenylist)
+		a.blocker.SetEnabled(enabled)
+		a.blocker.SetAllowlist(allowlist)
+		a.blocker.SetDenylist(denylist)
 	}
 	a.syncBlockerRules()
 }
@@ -72,7 +77,7 @@ func (a *app) syncBlockerRules() {
 	}
 
 	prevAds := a.cachedAdsRules
-	if !a.state.BlockerEnabled {
+	if !a.blockerEnabled() {
 		a.cachedAdsRules = nil
 		a.blocker.SwapRuleset(blocker.NewParsedRules())
 		if prevAds != nil {
@@ -81,8 +86,9 @@ func (a *app) syncBlockerRules() {
 		return
 	}
 
+	blockAds := a.blockerBlockAds()
 	// 1. Built-in geosite category-ads-all (always share cachedSiteDB when available so only one copy exists)
-	if a.state.BlockerBlockAds {
+	if blockAds {
 		var adsDB *geodata.GeoSiteDB
 		if a.cachedSiteDB != nil && a.cachedSiteDB.HasTag("category-ads-all") {
 			adsDB = a.cachedSiteDB
@@ -111,10 +117,11 @@ func (a *app) syncBlockerRules() {
 
 	// 2. External Subscriptions cached on disk
 	var extRules []*blocker.ParsedRules
-	if len(a.state.BlockerSubscriptions) > 0 {
+	subs := a.blockerSubscriptions()
+	if len(subs) > 0 {
 		subDir := filepath.Join(a.userDataDir(), "blocker_cache")
 		_ = os.MkdirAll(subDir, 0o755)
-		for _, subURL := range a.state.BlockerSubscriptions {
+		for _, subURL := range subs {
 			subURL = strings.TrimSpace(subURL)
 			if subURL == "" {
 				continue
@@ -132,7 +139,7 @@ func (a *app) syncBlockerRules() {
 
 	// Fast path: if no external subscription rules exist, share cachedAdsRules directly without cloning maps
 	if len(extRules) == 0 {
-		if a.state.BlockerBlockAds && a.cachedAdsRules != nil {
+		if blockAds && a.cachedAdsRules != nil {
 			a.blocker.SwapRuleset(a.cachedAdsRules)
 		} else {
 			a.blocker.SwapRuleset(blocker.NewParsedRules())
@@ -144,7 +151,7 @@ func (a *app) syncBlockerRules() {
 	}
 
 	merged := blocker.NewParsedRules()
-	if a.state.BlockerBlockAds && a.cachedAdsRules != nil {
+	if blockAds && a.cachedAdsRules != nil {
 		merged.Merge(a.cachedAdsRules)
 	}
 	for _, parsed := range extRules {
@@ -163,6 +170,13 @@ func (a *app) clearDNSCache() {
 	}
 }
 
+func (a *app) ensureInsightsState() *insightsUIState {
+	if a.insights == nil {
+		a.insights = newInsightsUIState(defaultPersistedState())
+	}
+	return a.insights
+}
+
 func (a *app) addBlockerAllowlist(domain string) {
 	d := blocker.NormalizeUserDomain(domain)
 	if d == "" {
@@ -172,24 +186,24 @@ func (a *app) addBlockerAllowlist(domain string) {
 		a.blocker.AddAllowlist(d)
 		a.blocker.RemoveDenylist(d)
 	}
-	found := false
-	for _, x := range a.state.BlockerAllowlist {
-		if x == d {
-			found = true
-			break
+	ins := a.ensureInsightsState()
+	ins.blockerAllowlist.Update(func(dst *[]string) {
+		if !slices.Contains(*dst, d) {
+			next := append([]string(nil), (*dst)...)
+			next = append(next, d)
+			*dst = next
 		}
-	}
-	if !found {
-		a.state.BlockerAllowlist = append(a.state.BlockerAllowlist, d)
-	}
-	var newDeny []string
-	for _, x := range a.state.BlockerDenylist {
-		if x != d {
-			newDeny = append(newDeny, x)
+	})
+	ins.blockerDenylist.Update(func(dst *[]string) {
+		var next []string
+		for _, x := range *dst {
+			if x != d {
+				next = append(next, x)
+			}
 		}
-	}
-	a.state.BlockerDenylist = newDeny
-	a.saveState()
+		*dst = next
+	})
+	a.commitBlocker()
 	a.clearDNSCache()
 	a.toast(a.catalog().ToastAddedAllowlist())
 }
@@ -202,14 +216,17 @@ func (a *app) removeBlockerAllowlist(domain string) {
 	if a.blocker != nil {
 		a.blocker.RemoveAllowlist(d)
 	}
-	var newAllow []string
-	for _, x := range a.state.BlockerAllowlist {
-		if x != d {
-			newAllow = append(newAllow, x)
+	ins := a.ensureInsightsState()
+	ins.blockerAllowlist.Update(func(dst *[]string) {
+		var next []string
+		for _, x := range *dst {
+			if x != d {
+				next = append(next, x)
+			}
 		}
-	}
-	a.state.BlockerAllowlist = newAllow
-	a.saveState()
+		*dst = next
+	})
+	a.commitBlocker()
 	a.clearDNSCache()
 	a.toast(a.catalog().ToastRemovedAllowlist())
 }
@@ -223,24 +240,24 @@ func (a *app) addBlockerDenylist(domain string) {
 		a.blocker.AddDenylist(d)
 		a.blocker.RemoveAllowlist(d)
 	}
-	found := false
-	for _, x := range a.state.BlockerDenylist {
-		if x == d {
-			found = true
-			break
+	ins := a.ensureInsightsState()
+	ins.blockerDenylist.Update(func(dst *[]string) {
+		if !slices.Contains(*dst, d) {
+			next := append([]string(nil), (*dst)...)
+			next = append(next, d)
+			*dst = next
 		}
-	}
-	if !found {
-		a.state.BlockerDenylist = append(a.state.BlockerDenylist, d)
-	}
-	var newAllow []string
-	for _, x := range a.state.BlockerAllowlist {
-		if x != d {
-			newAllow = append(newAllow, x)
+	})
+	ins.blockerAllowlist.Update(func(dst *[]string) {
+		var next []string
+		for _, x := range *dst {
+			if x != d {
+				next = append(next, x)
+			}
 		}
-	}
-	a.state.BlockerAllowlist = newAllow
-	a.saveState()
+		*dst = next
+	})
+	a.commitBlocker()
 	a.clearDNSCache()
 	a.toast(a.catalog().ToastAddedDenylist())
 }
@@ -253,50 +270,64 @@ func (a *app) removeBlockerDenylist(domain string) {
 	if a.blocker != nil {
 		a.blocker.RemoveDenylist(d)
 	}
-	var newDeny []string
-	for _, x := range a.state.BlockerDenylist {
-		if x != d {
-			newDeny = append(newDeny, x)
+	ins := a.ensureInsightsState()
+	ins.blockerDenylist.Update(func(dst *[]string) {
+		var next []string
+		for _, x := range *dst {
+			if x != d {
+				next = append(next, x)
+			}
 		}
-	}
-	a.state.BlockerDenylist = newDeny
-	a.saveState()
+		*dst = next
+	})
+	a.commitBlocker()
 	a.clearDNSCache()
 	a.toast(a.catalog().ToastRemovedDenylist())
 }
 
-func (a *app) toggleBlockerEnabled() {
-	a.state.BlockerEnabled = !a.state.BlockerEnabled
+func (a *app) applyBlockerEnabled(enabled bool) {
+	a.setBlockerEnabledSignal(enabled)
 	if a.blocker != nil {
-		a.blocker.SetEnabled(a.state.BlockerEnabled)
+		a.blocker.SetEnabled(enabled)
 	}
-	a.saveState()
+	a.commitBlocker()
 	a.clearDNSCache()
-	if a.state.BlockerEnabled {
+	if enabled {
 		a.toast(a.catalog().ToastProtectionEnabled())
 	} else {
 		a.toast(a.catalog().ToastProtectionPaused())
 	}
 }
 
-func (a *app) toggleBlockerBlockAds() {
-	a.setBlockerBlockAds(!a.state.BlockerBlockAds)
-	if a.state.BlockerBlockAds {
+func (a *app) toggleBlockerEnabled() {
+	a.applyBlockerEnabled(!a.blockerEnabled())
+}
+
+func (a *app) applyBlockerBlockAds(enabled bool) {
+	a.setBlockerBlockAds(enabled)
+	if enabled {
 		a.toast(a.catalog().ToastAdsBlockEnabled())
 	} else {
 		a.toast(a.catalog().ToastAdsBlockDisabled())
 	}
 }
 
+func (a *app) toggleBlockerBlockAds() {
+	a.applyBlockerBlockAds(!a.blockerBlockAds())
+}
+
 func (a *app) setBlockerBlockAds(enabled bool) {
-	a.state.BlockerBlockAds = enabled
-	for i := range a.state.RoutingRules {
-		if isCategoryAdsBlockRule(a.state.RoutingRules[i]) {
-			a.state.RoutingRules[i].Enabled = enabled
-			break
+	a.setBlockerBlockAdsSignal(enabled)
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		for i := range rules {
+			if isCategoryAdsBlockRule(rules[i]) {
+				rules[i].Enabled = enabled
+				break
+			}
 		}
-	}
-	a.saveState()
+		return rules
+	})
+	a.commitBlocker()
 }
 
 func (a *app) addBlockerSubscription(rawURL string) {
@@ -304,26 +335,31 @@ func (a *app) addBlockerSubscription(rawURL string) {
 	if rawURL == "" {
 		return
 	}
-	for _, s := range a.state.BlockerSubscriptions {
-		if s == rawURL {
-			return
-		}
+	ins := a.ensureInsightsState()
+	if slices.Contains(ins.blockerSubscriptions.Peek(), rawURL) {
+		return
 	}
-	a.state.BlockerSubscriptions = append(a.state.BlockerSubscriptions, rawURL)
-	a.saveState()
+	ins.blockerSubscriptions.Update(func(dst *[]string) {
+		next := append([]string(nil), (*dst)...)
+		next = append(next, rawURL)
+		*dst = next
+	})
+	a.commitBlocker()
 	a.toast(a.catalog().ToastAddedSubscription())
 }
 
 func (a *app) removeBlockerSubscription(rawURL string) {
 	rawURL = strings.TrimSpace(rawURL)
-	var newSubs []string
-	for _, s := range a.state.BlockerSubscriptions {
-		if s != rawURL {
-			newSubs = append(newSubs, s)
+	ins := a.ensureInsightsState()
+	ins.blockerSubscriptions.Update(func(dst *[]string) {
+		var next []string
+		for _, s := range *dst {
+			if s != rawURL {
+				next = append(next, s)
+			}
 		}
-	}
-	a.state.BlockerSubscriptions = newSubs
-	a.syncBlockerRules()
-	a.saveState()
+		*dst = next
+	})
+	a.commitBlocker()
 	a.toast(a.catalog().ToastRemovedSubscription())
 }

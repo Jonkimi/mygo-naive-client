@@ -10,7 +10,7 @@ import (
 )
 
 func (a *app) applyAppIconPolicy() {
-	mode := a.state.AppIcon
+	mode := a.appIcon()
 	showDock := mode != appIconMenubar
 	showTray := mode != appIconDock
 
@@ -101,7 +101,7 @@ func (a *app) buildTrayMenu() *mygo.Menu {
 	})
 	items = append(items, mygo.Separator())
 
-	if len(a.state.Services) == 0 {
+	if a.servicesLen() == 0 {
 		items = append(items, &mygo.MenuItem{
 			Label:    cat.NoNodes(),
 			Disabled: true,
@@ -183,7 +183,7 @@ func (a *app) showMainWindow() {
 	if a.win == nil {
 		return
 	}
-	if a.state.AppIcon == appIconMenubar && runtime.GOOS == "darwin" {
+	if a.appIcon() == appIconMenubar && runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
 	}
 	a.win.Show()

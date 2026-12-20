@@ -19,12 +19,13 @@ func newPilotTestApp(t *testing.T, services []config.Service) (*app, *ui.Tester)
 	a := newApp(dir)
 	a.shell = newFakeDesktopShell()
 	a.setUIQueueEnabled(true)
-	a.state.Language = locales.LangZhHans
-	a.state.Appearance = appearanceLight
-	a.state.Services = services
-	a.state.RoutingRules = routing.DefaultPresets()
-	a.state.RoutingFinal = routing.RouteAction{Type: routing.ActionProxyPool}
-	a.syncRoutingSignals()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Language = locales.LangZhHans
+		st.Appearance = appearanceLight
+		st.Services = services
+		st.RoutingRules = routing.DefaultPresets()
+		st.RoutingFinal = routing.RouteAction{Type: routing.ActionProxyPool}
+	})
 	a.syncRuntimeSignals()
 
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -178,7 +179,7 @@ func TestPilot_RuleDrawerInteractions(t *testing.T) {
 	assertPilotIdle(t, tt)
 
 	var aiEnabled bool
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == "preset-ai-services" {
 			aiEnabled = r.Enabled
 		}
@@ -259,8 +260,10 @@ func TestPilot_RuleDrawerReactiveUpdatesAndAutoDismiss(t *testing.T) {
 			false,
 		),
 	}
-	a.state.RoutingRules = append(a.state.RoutingRules, customRule)
-	a.saveState()
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules, customRule)
+	})
+	a.commitRouting()
 
 	a.setActiveRuleDrawerID(customRule.ID)
 	tt.Advance(300 * time.Millisecond)

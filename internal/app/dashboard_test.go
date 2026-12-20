@@ -17,23 +17,23 @@ import (
 // newApp defaults to TabDashboard, and Cmd+1 / Manage Nodes button switch cleanly between Overview and Nodes.
 func TestDashboard_DefaultTabAndShortcutNavigation(t *testing.T) {
 	fresh := newApp(t.TempDir())
-	if fresh.activeTab != TabDashboard {
-		t.Fatalf("expected newApp default activeTab = TabDashboard, got %v", fresh.activeTab)
+	if fresh.activeTabID() != TabDashboard {
+		t.Fatalf("expected newApp default activeTab = TabDashboard, got %v", fresh.activeTabID())
 	}
 
 	a, tt, _ := newTestApp(t, nil)
 	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
-	if a.activeTab != TabDashboard {
-		t.Fatalf("expected Cmd+1 to open TabDashboard, got %v", a.activeTab)
+	if a.activeTabID() != TabDashboard {
+		t.Fatalf("expected Cmd+1 to open TabDashboard, got %v", a.activeTabID())
 	}
 
 	if err := tt.Click("btn-dash-manage-nodes"); err != nil {
 		t.Fatalf("click Manage Nodes button: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabNodes {
-		t.Fatalf("expected Manage Nodes button to switch to TabNodes, got %v", a.activeTab)
+	if a.activeTabID() != TabNodes {
+		t.Fatalf("expected Manage Nodes button to switch to TabNodes, got %v", a.activeTabID())
 	}
 }
 
@@ -62,11 +62,13 @@ func TestDashboard_LaneSelectionAndStackExpand(t *testing.T) {
 
 	a, tt, _ := newTestApp(t, svcs)
 	// Add 2 extra enabled custom rules so total lanes (presets + custom + final) exceed dashboardVisibleLanes (5).
-	a.state.RoutingRules = append(a.state.RoutingRules,
-		routing.Rule{ID: "custom-github", Name: "GitHub", Enabled: true, DomainSuffix: []string{"github.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
-		routing.Rule{ID: "custom-steam", Name: "Steam", Enabled: true, DomainSuffix: []string{"steampowered.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
-	)
-	a.syncRoutingSignals()
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules,
+			routing.Rule{ID: "custom-github", Name: "GitHub", Enabled: true, DomainSuffix: []string{"github.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
+			routing.Rule{ID: "custom-steam", Name: "Steam", Enabled: true, DomainSuffix: []string{"steampowered.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
+		)
+	})
+	a.publishStateSnapshot()
 	a.tracker.RecordProbe("svc-jp", 46*time.Millisecond)
 	a.tracker.RecordProbe("svc-sg", 68*time.Millisecond)
 
@@ -223,9 +225,9 @@ func TestDashboard_FailureMonitorQuickFix(t *testing.T) {
 	if a.dashboard.failureDrawerOpen.Peek() {
 		t.Fatalf("expected quick-fix click to close failure drawer")
 	}
-	if a.activeTab != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "registry.npmjs.org" {
+	if a.activeTabID() != TabRouting || !a.ruleEditor.open.Peek() || a.ruleEditor.domains.Peek() != "registry.npmjs.org" {
 		t.Fatalf("expected quick-fix to open Routing rule editor for registry.npmjs.org, got tab=%v open=%v domains=%q",
-			a.activeTab, a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek())
+			a.activeTabID(), a.ruleEditor.open.Peek(), a.ruleEditor.domains.Peek())
 	}
 
 	// Returning to Dashboard and clicking Dismiss All resolves all anomalies and removes the pill.
@@ -460,7 +462,9 @@ func TestDashboard_DeletedRulePreservesHistoricalLaneName(t *testing.T) {
 		DomainSuffix: []string{"git.corp.internal"},
 		Action:       routing.RouteAction{Type: routing.ActionDirect},
 	}
-	a.state.RoutingRules = append(a.state.RoutingRules, customRule)
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules, customRule)
+	})
 	a.refreshGatewaySnapshot()
 
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
@@ -468,8 +472,9 @@ func TestDashboard_DeletedRulePreservesHistoricalLaneName(t *testing.T) {
 	a.traffic.AddBytes("git", "rule-99", 8*1024*1024, 2*1024*1024)
 
 	// Delete the custom rule from active routing rules.
-	a.state.RoutingRules = a.state.RoutingRules[:len(a.state.RoutingRules)-1]
-	a.syncRoutingSignals()
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return rules[:len(rules)-1]
+	})
 	a.refreshGatewaySnapshot()
 	bumpRev(a.sig.telemetryRev)
 
@@ -537,7 +542,7 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	a.tracker.RecordProbe("svc-standalone-warp", 48*time.Millisecond)
 	a.tracker.RecordProbe("svc-plain", 60*time.Millisecond)
 
-	a.state.RoutingRules = []routing.Rule{
+	a.setRoutingRules([]routing.Rule{
 		{
 			ID:           "rule-ai",
 			Name:         "AI Services",
@@ -565,7 +570,7 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 			DomainSuffix: []string{"cloudflare.com"},
 			Action:       routing.RouteAction{Type: routing.ActionWarp},
 		},
-	}
+	})
 
 	running := map[string]bool{
 		"svc-naive-warp":                         true,
@@ -604,7 +609,7 @@ func TestDashboard_WarpNodeIndicatorsInLanesAndPool(t *testing.T) {
 	}
 
 	// Dashboard lanes keep "+WARP" badge while Nodes list shows both original nodes and companion WARP cards with transport protocols.
-	a.syncRoutingSignals()
+	a.publishStateSnapshot()
 	a.syncRuntimeSignals()
 	bumpRev(a.sig.telemetryRev)
 	a.setActiveTab(TabDashboard)
@@ -788,9 +793,9 @@ func TestDashboard_AppTrafficTop10CapAndFullStatsLink(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	if a.activeTab != TabInsights || a.insights.subTab.Peek() != 1 || a.insights.trafficRange.Peek() != 0 {
+	if a.activeTabID() != TabInsights || a.insights.subTab.Peek() != 1 || a.insights.trafficRange.Peek() != 0 {
 		t.Fatalf("expected Full Stats link to open TabInsights Traffic sub-tab on Today range, got tab=%v sub=%d range=%d",
-			a.activeTab, a.insights.subTab.Peek(), a.insights.trafficRange.Peek())
+			a.activeTabID(), a.insights.subTab.Peek(), a.insights.trafficRange.Peek())
 	}
 	if !tt.HasText("App-12") {
 		t.Fatalf("expected Insights Traffic Statistics to display full Today app list including App-12")

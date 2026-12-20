@@ -8,21 +8,24 @@ import (
 	"naive-client/internal/telemetry"
 )
 
-// insightsUIState owns all reactive UI signals and scroll states for the Insights page
+// insightsUIState owns all reactive UI signals, stores, and scroll states for the Insights page
 // (Security & Blocking, Traffic Statistics, and Active Connections).
-// Signals are the single source of truth — blockerEnabled and blockerBlockAds are
-// synced from PersistedState via syncBlockerSignals() / syncSettingsStateSignals().
+// Signals and Stores are the single source of truth for Blocker settings — hydrated
+// from PersistedState only via syncBlockerFromState() on load/test replacement.
 type insightsUIState struct {
-	rev               *ui.Signal[uint64]
-	subTab            *ui.Signal[int]
-	filter            *ui.Signal[string]
-	search            *ui.Signal[string]
-	showManageRules   *ui.Signal[bool]
-	blockerEnabled    *ui.Signal[bool]
-	blockerBlockAds   *ui.Signal[bool]
-	allowlistInput    *ui.Signal[string]
-	denylistInput     *ui.Signal[string]
-	subscriptionInput *ui.Signal[string]
+	rev                  *ui.Signal[uint64]
+	subTab               *ui.Signal[int]
+	filter               *ui.Signal[string]
+	search               *ui.Signal[string]
+	showManageRules      *ui.Signal[bool]
+	blockerEnabled       *ui.Signal[bool]
+	blockerBlockAds      *ui.Signal[bool]
+	blockerSubscriptions *ui.Store[[]string]
+	blockerAllowlist     *ui.Store[[]string]
+	blockerDenylist      *ui.Store[[]string]
+	allowlistInput       *ui.Signal[string]
+	denylistInput        *ui.Signal[string]
+	subscriptionInput    *ui.Signal[string]
 	trafficRange      *ui.Signal[int]
 	trafficDim        *ui.Signal[int]
 	trafficSearch     *ui.Signal[string]
@@ -42,18 +45,21 @@ type insightsUIState struct {
 	connsFrozenAt time.Time
 }
 
-func newInsightsUIState(initialBlockerEnabled, initialBlockerBlockAds bool) *insightsUIState {
+func newInsightsUIState(st PersistedState) *insightsUIState {
 	return &insightsUIState{
-		rev:               ui.NewSignal[uint64](0),
-		subTab:            ui.NewSignal(0),
-		filter:            ui.NewSignal(""),
-		search:            ui.NewSignal(""),
-		showManageRules:   ui.NewSignal(false),
-		blockerEnabled:    ui.NewSignal(initialBlockerEnabled),
-		blockerBlockAds:   ui.NewSignal(initialBlockerBlockAds),
-		allowlistInput:    ui.NewSignal(""),
-		denylistInput:     ui.NewSignal(""),
-		subscriptionInput: ui.NewSignal(""),
+		rev:                  ui.NewSignal[uint64](0),
+		subTab:               ui.NewSignal(0),
+		filter:               ui.NewSignal(""),
+		search:               ui.NewSignal(""),
+		showManageRules:      ui.NewSignal(false),
+		blockerEnabled:       ui.NewSignal(st.BlockerEnabled),
+		blockerBlockAds:      ui.NewSignal(st.BlockerBlockAds),
+		blockerSubscriptions: ui.NewStore(append([]string(nil), st.BlockerSubscriptions...)),
+		blockerAllowlist:     ui.NewStore(append([]string(nil), st.BlockerAllowlist...)),
+		blockerDenylist:      ui.NewStore(append([]string(nil), st.BlockerDenylist...)),
+		allowlistInput:       ui.NewSignal(""),
+		denylistInput:        ui.NewSignal(""),
+		subscriptionInput:    ui.NewSignal(""),
 		trafficRange:      ui.NewSignal(0),
 		trafficDim:        ui.NewSignal(0),
 		trafficSearch:     ui.NewSignal(""),
@@ -75,9 +81,22 @@ func (s *insightsUIState) bumpRev() {
 	bumpRev(s.rev)
 }
 
-func (s *insightsUIState) syncBlocker(enabled, blockAds bool) {
-	s.blockerEnabled.Set(enabled)
-	s.blockerBlockAds.Set(blockAds)
+func reconcileStringStore(store *ui.Store[[]string], items []string) {
+	if store == nil {
+		return
+	}
+	cloned := append([]string(nil), items...)
+	store.Update(func(dst *[]string) {
+		ui.Reconcile(dst, cloned, func(v string) string { return v })
+	})
+}
+
+func (s *insightsUIState) syncBlockerFromState(st PersistedState) {
+	s.blockerEnabled.Set(st.BlockerEnabled)
+	s.blockerBlockAds.Set(st.BlockerBlockAds)
+	reconcileStringStore(s.blockerSubscriptions, st.BlockerSubscriptions)
+	reconcileStringStore(s.blockerAllowlist, st.BlockerAllowlist)
+	reconcileStringStore(s.blockerDenylist, st.BlockerDenylist)
 }
 
 func (s *insightsUIState) setSubTab(sub int) {

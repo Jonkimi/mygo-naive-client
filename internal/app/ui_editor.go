@@ -40,7 +40,7 @@ func (a *app) openCreateServiceDialog() {
 	a.clearActiveOverlaysForEditor()
 	port := a.nextAvailableListenPort()
 	svc := config.DefaultService(a.generateServiceID(), port)
-	svc.Name = a.catalog().DefaultNodeName(len(a.state.Services) + 1)
+	svc.Name = a.catalog().DefaultNodeName(a.servicesLen() + 1)
 	a.populateEditorForm(svc, true, false)
 }
 
@@ -175,24 +175,25 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		serviceName = svc.EffectiveGRPCServiceName()
 	}
 
+	cf := a.cloudflareConfig()
 	tcpOnlyWarp := svc.IsTCPOnlyProxy()
 	warpModeIdx := 1 // Chained proxy+WARP defaults to WireGuard
 	if svc.IsCompanionWarp() {
 		if parent, ok := a.findService(svc.DetourServiceID); ok && parent.IsTCPOnlyProxy() {
 			tcpOnlyWarp = true
 			warpModeIdx = 0
-		} else if a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
+		} else if cf.EffectiveChainedMode() == warp.ModeMASQUE {
 			warpModeIdx = 0
 		}
 	} else if proto == config.ProtoWARP {
 		warpModeIdx = 0 // Direct/local WARP defaults to MASQUE
-		if a.state.Cloudflare.EffectiveDirectMode() == warp.ModeWireGuard {
+		if cf.EffectiveDirectMode() == warp.ModeWireGuard {
 			warpModeIdx = 1
 		}
-	} else if tcpOnlyWarp || a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
+	} else if tcpOnlyWarp || cf.EffectiveChainedMode() == warp.ModeMASQUE {
 		warpModeIdx = 0
 	}
-	warpMasquePreferH2 := a.state.Cloudflare.MasquePreferH2
+	warpMasquePreferH2 := cf.MasquePreferH2
 	if tcpOnlyWarp {
 		warpMasquePreferH2 = true
 	}
@@ -1179,7 +1180,7 @@ func (a *app) renderEditorChainedWarpCard(proto config.Protocol) {
 	editorSectionCard(func() {
 		switchRow("inp-enable-warp-toggle", locales.NodeEditorEnableWarp, a.editor.enableWARP, func() {
 			if a.editor.enableWARP.Peek() {
-				if proto == config.ProtoNaive || proto == config.ProtoHTTP || a.state.Cloudflare.EffectiveChainedMode() == warp.ModeMASQUE {
+				if proto == config.ProtoNaive || proto == config.ProtoHTTP || a.cloudflareConfig().EffectiveChainedMode() == warp.ModeMASQUE {
 					a.editor.warpModeIndex.Set(0)
 				} else {
 					a.editor.warpModeIndex.Set(1)
@@ -1512,44 +1513,47 @@ func (a *app) saveEditorService() {
 			prevUDP  string
 			prevName string
 		)
-		for i := range a.state.Services {
-			if a.state.Services[i].ID == svc.ID {
-				prevSvc = a.state.Services[i]
-				hasPrev = true
-				prevIPv6 = prevSvc.EffectiveIPv6Mode()
-				prevUDP = prevSvc.EffectiveUDPMode()
-				prevName = prevSvc.Name
-				svc.Pinned = prevSvc.Pinned
-				a.state.Services[i] = svc
-				break
-			}
-		}
-		if svc.IsCompanionWarp() {
-			for i := range a.state.Services {
-				if a.state.Services[i].ID == svc.DetourServiceID {
-					a.state.Services[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
-					if svc.AutoStart {
-						a.state.Services[i].AutoStart = true
-					}
+		a.updateServices(func(svcs []config.Service) []config.Service {
+			for i := range svcs {
+				if svcs[i].ID == svc.ID {
+					prevSvc = svcs[i]
+					hasPrev = true
+					prevIPv6 = prevSvc.EffectiveIPv6Mode()
+					prevUDP = prevSvc.EffectiveUDPMode()
+					prevName = prevSvc.Name
+					svc.Pinned = prevSvc.Pinned
+					svcs[i] = svc
 					break
 				}
 			}
-		} else if svc.HasSplitCompanionWARP() {
-			if compID := config.WarpCompanionID(svc.ID); compID != "" {
-				for i := range a.state.Services {
-					if a.state.Services[i].ID == compID {
-						if a.state.Services[i].Name == strings.TrimSpace(prevName)+" · WARP" {
-							a.state.Services[i].Name = strings.TrimSpace(svc.Name) + " · WARP"
-						}
-						a.state.Services[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
-						if !svc.AutoStart {
-							a.state.Services[i].AutoStart = false
+			if svc.IsCompanionWarp() {
+				for i := range svcs {
+					if svcs[i].ID == svc.DetourServiceID {
+						svcs[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
+						if svc.AutoStart {
+							svcs[i].AutoStart = true
 						}
 						break
 					}
 				}
+			} else if svc.HasSplitCompanionWARP() {
+				if compID := config.WarpCompanionID(svc.ID); compID != "" {
+					for i := range svcs {
+						if svcs[i].ID == compID {
+							if svcs[i].Name == strings.TrimSpace(prevName)+" · WARP" {
+								svcs[i].Name = strings.TrimSpace(svc.Name) + " · WARP"
+							}
+							svcs[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
+							if !svc.AutoStart {
+								svcs[i].AutoStart = false
+							}
+							break
+						}
+					}
+				}
 			}
-		}
+			return svcs
+		})
 		if prevIPv6 != svc.EffectiveIPv6Mode() && a.tracker != nil {
 			a.tracker.SetIPv6Capability(svc.ID, telemetry.IPv6Unknown)
 		}
@@ -1594,7 +1598,7 @@ func (a *app) saveEditorService() {
 			}
 		}
 	}
-	a.saveState()
+	a.commitRouting()
 	if shouldRestart {
 		comp, hasComp := a.findService(config.WarpCompanionID(svc.ID))
 		go func(sv config.Service, compSvc config.Service, hasCompSvc bool) {
@@ -1609,7 +1613,7 @@ func (a *app) saveEditorService() {
 			}(comp)
 		}
 	} else if shouldRefreshInline {
-		autoProbeOnStart := a.state.AutoProbeOnStart
+		autoProbeOnStart := a.autoProbeOnStart()
 		go func(sv config.Service) {
 			if a.isGatewayEnabled() {
 				_ = a.ensureGatewaySynced()
@@ -1709,7 +1713,7 @@ func (a *app) renderImportDialog() {
 
 func (a *app) confirmImportDialog() {
 	used := make(map[int]bool)
-	for _, svc := range a.state.Services {
+	for _, svc := range a.servicesSnapshot() {
 		for _, l := range svc.Listens {
 			if p, err := config.ParseListenURI(l); err == nil && p.Port > 0 {
 				used[p.Port] = true
@@ -1743,7 +1747,7 @@ func (a *app) confirmImportDialog() {
 	}
 	a.insertNewServices(svcs...)
 	a.importDlg.resetAndClose()
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 
 	if len(svcs) == 1 {
@@ -1791,13 +1795,15 @@ func (a *app) confirmDeleteService() {
 	id := tgt.SvcID
 	name := tgt.SvcName
 	a.mgr.Remove(id)
-	filtered := make([]config.Service, 0, len(a.state.Services))
-	for _, svc := range a.state.Services {
-		if svc.ID != id {
-			filtered = append(filtered, svc)
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		filtered := make([]config.Service, 0, len(svcs))
+		for _, svc := range svcs {
+			if svc.ID != id {
+				filtered = append(filtered, svc)
+			}
 		}
-	}
-	a.state.Services = filtered
+		return filtered
+	})
 	a.syncCompanionWarpServices()
 	delete(a.expandedLogs, id)
 	if a.nodesUI.openNodeMenuID.Peek() == id {
@@ -1809,7 +1815,7 @@ func (a *app) confirmDeleteService() {
 	if a.logs.drawerID.Peek() == id {
 		a.setActiveLogDrawerID("")
 	}
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 	a.toast(a.catalog().ToastServiceDeleted(name))
 }

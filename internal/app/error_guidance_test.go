@@ -40,8 +40,8 @@ func TestServiceCard_ErrorBannerCopyAndMissingCoreGuidance(t *testing.T) {
 		t.Fatalf("failed to click go to settings button: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings {
-		t.Fatalf("expected activeTab to be TabSettings, got %v", a.activeTab)
+	if a.activeTabID() != TabSettings {
+		t.Fatalf("expected activeTab to be TabSettings, got %v", a.activeTabID())
 	}
 
 	// Switch back to TabNodes
@@ -91,9 +91,11 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{svc})
-	a.state.Cloudflare.Account.DeviceID = "dev-ok"
-	a.state.Cloudflare.Account.WGPrivateKey = "key-ok"
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Account.DeviceID = "dev-ok"
+		st.Cloudflare.Account.WGPrivateKey = "key-ok"
+	})
+	a.commitCloudflare()
 
 	stUnhealthy := runner.Status{
 		State:      runner.StateRunning,
@@ -128,8 +130,8 @@ func TestWarpUnhealthyBanner_LocalizationAndNavigation(t *testing.T) {
 		t.Fatalf("failed to click '%s': %v", catEn.ActionGoToCloudflare(), err)
 	}
 	tt.Frame()
-	if a.activeTab != TabCloudflare {
-		t.Errorf("expected activeTab to switch to TabCloudflare, got %v", a.activeTab)
+	if a.activeTabID() != TabCloudflare {
+		t.Errorf("expected activeTab to switch to TabCloudflare, got %v", a.activeTabID())
 	}
 	assertGraphHealthy(t, tt)
 }

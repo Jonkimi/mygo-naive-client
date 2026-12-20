@@ -757,8 +757,8 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 	tt.Frame()
 	// Run one additional frame so committed mapHandle.Bounds(c) populates declarative map anchor buttons.
 	tt.Frame()
-	if a.state.DashboardTopologyView != dashboardTopologyViewMap {
-		t.Fatalf("expected persisted DashboardTopologyView=%q, got %q", dashboardTopologyViewMap, a.state.DashboardTopologyView)
+	if a.dashboardTopologyView() != dashboardTopologyViewMap || a.snapshotState().DashboardTopologyView != dashboardTopologyViewMap {
+		t.Fatalf("expected persisted DashboardTopologyView=%q, got sig=%q snap=%q", dashboardTopologyViewMap, a.dashboardTopologyView(), a.snapshotState().DashboardTopologyView)
 	}
 
 	// Click JP-Tokyo map anchor to cross-filter lower tables.
@@ -800,8 +800,8 @@ func TestDashboardMap_ViewTogglePersistenceAndCrossFilter(t *testing.T) {
 		t.Fatalf("click lanes view toggle: %v", err)
 	}
 	tt.Frame()
-	if a.state.DashboardTopologyView != dashboardTopologyViewLanes {
-		t.Fatalf("expected persisted DashboardTopologyView=%q, got %q", dashboardTopologyViewLanes, a.state.DashboardTopologyView)
+	if a.dashboardTopologyView() != dashboardTopologyViewLanes || a.snapshotState().DashboardTopologyView != dashboardTopologyViewLanes {
+		t.Fatalf("expected persisted DashboardTopologyView=%q, got sig=%q snap=%q", dashboardTopologyViewLanes, a.dashboardTopologyView(), a.snapshotState().DashboardTopologyView)
 	}
 }
 
@@ -1227,8 +1227,8 @@ func TestDashboardMap_ProjectionSwitchingPersistenceAndIdleBudget(t *testing.T) 
 			t.Fatalf("click compact projection toggle for %q: %v", want, err)
 		}
 		tt.Frame()
-		if a.state.DashboardMapProjection != string(want) || a.dashboardMapProjection() != want {
-			t.Fatalf("expected persisted map projection %q, got state=%q sig=%q", want, a.state.DashboardMapProjection, a.dashboardMapProjection())
+		if a.snapshotState().DashboardMapProjection != string(want) || a.dashboardMapProjection() != want {
+			t.Fatalf("expected persisted map projection %q, got snap=%q sig=%q", want, a.snapshotState().DashboardMapProjection, a.dashboardMapProjection())
 		}
 		if a.dashboardMapCanvas.proj != want {
 			t.Fatalf("expected compact basemap cache to re-rasterize for %q, got %q", want, a.dashboardMapCanvas.proj)

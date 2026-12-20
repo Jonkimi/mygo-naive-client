@@ -134,8 +134,8 @@ func TestDesignSystem_SidebarKeyboardAndAccessibility(t *testing.T) {
 		t.Fatalf("click Routing nav button: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabRouting {
-		t.Fatalf("expected TabRouting after clicking nav button, got %v", a.activeTab)
+	if a.activeTabID() != TabRouting {
+		t.Fatalf("expected TabRouting after clicking nav button, got %v", a.activeTabID())
 	}
 
 	if err := tt.Click(cat.SidebarCollapse()); err != nil {
@@ -143,7 +143,7 @@ func TestDesignSystem_SidebarKeyboardAndAccessibility(t *testing.T) {
 	}
 	tt.Advance(800 * time.Millisecond)
 	tt.Frame()
-	if !a.state.SidebarCollapsed {
+	if !a.sidebarCollapsed() {
 		t.Fatalf("expected sidebar to be collapsed")
 	}
 	if tt.Animating() || tt.FrameRequested() {

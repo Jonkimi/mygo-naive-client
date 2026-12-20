@@ -31,8 +31,8 @@ func TestCloudflarePage_NavigationAndSubtabs(t *testing.T) {
 	tt.Key(ui.Cmd, ui.Key6)
 	tt.Frame()
 
-	if a.activeTab != TabCloudflare {
-		t.Fatalf("expected activeTab = TabCloudflare, got %v", a.activeTab)
+	if a.activeTabID() != TabCloudflare {
+		t.Fatalf("expected activeTab = TabCloudflare, got %v", a.activeTabID())
 	}
 
 	// Default subtab is 0 (WARP)
@@ -45,11 +45,13 @@ func TestCloudflarePage_NavigationAndSubtabs(t *testing.T) {
 	tt.Frame()
 
 	// Enable Tunnel and set token
-	a.state.Cloudflare.Tunnel.Enabled = true
-	a.state.Cloudflare.Tunnel.Token = "test-token-zero-trust-123"
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Tunnel.Enabled = true
+		st.Cloudflare.Tunnel.Token = "test-token-zero-trust-123"
+	})
+	a.commitCloudflare()
 
-	if !a.state.Cloudflare.Tunnel.Enabled || a.state.Cloudflare.Tunnel.Token != "test-token-zero-trust-123" {
+	if cf := a.cloudflareConfig(); !cf.Tunnel.Enabled || cf.Tunnel.Token != "test-token-zero-trust-123" {
 		t.Errorf("failed to persist Tunnel config")
 	}
 }
@@ -100,14 +102,17 @@ func TestCloudflarePage_TriggerWarpRegister(t *testing.T) {
 		t.Fatalf("ProvisionAll failed: %v", err)
 	}
 
-	a.state.Cloudflare.Account = acc
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Account = acc
+	})
+	a.commitCloudflare()
 
-	if a.state.Cloudflare.Account.DeviceID != "device-mock-123" {
-		t.Errorf("unexpected device ID: %s", a.state.Cloudflare.Account.DeviceID)
+	gotAcc := a.getCloudflareAccount()
+	if gotAcc.DeviceID != "device-mock-123" {
+		t.Errorf("unexpected device ID: %s", gotAcc.DeviceID)
 	}
-	if a.state.Cloudflare.Account.IPv4 != "172.16.0.2/32" {
-		t.Errorf("unexpected IPv4: %s", a.state.Cloudflare.Account.IPv4)
+	if gotAcc.IPv4 != "172.16.0.2/32" {
+		t.Errorf("unexpected IPv4: %s", gotAcc.IPv4)
 	}
 
 	tt.Frame()
@@ -119,28 +124,34 @@ func TestGatewayConfigSignature_TracksWARPAndTunnelChanges(t *testing.T) {
 	sig1 := a.gatewayConfigSignature()
 
 	// Toggle Cloudflare Tunnel
-	a.state.Cloudflare.Tunnel.Enabled = true
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Tunnel.Enabled = true
+	})
 	sig2 := a.gatewayConfigSignature()
 	if sig1 == sig2 {
 		t.Errorf("expected signature to change when Cloudflare Tunnel is toggled")
 	}
 
 	// Change Tunnel Token
-	a.state.Cloudflare.Tunnel.Token = "new-token-456"
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Tunnel.Token = "new-token-456"
+	})
 	sig3 := a.gatewayConfigSignature()
 	if sig2 == sig3 {
 		t.Errorf("expected signature to change when Tunnel Token is modified")
 	}
 
 	// Add service with EnableWARP
-	a.state.Services = append(a.state.Services, config.Service{
-		ID:         "svc-warp-test",
-		Name:       "Test WARP Node",
-		Protocol:   config.ProtoVLESS,
-		Server:     "test.example.com",
-		ServerPort: 443,
-		UUID:       "11111111-1111-1111-1111-111111111111",
-		EnableWARP: true,
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		return append(svcs, config.Service{
+			ID:         "svc-warp-test",
+			Name:       "Test WARP Node",
+			Protocol:   config.ProtoVLESS,
+			Server:     "test.example.com",
+			ServerPort: 443,
+			UUID:       "11111111-1111-1111-1111-111111111111",
+			EnableWARP: true,
+		})
 	})
 	sig4 := a.gatewayConfigSignature()
 	if sig3 == sig4 {
@@ -152,15 +163,16 @@ func TestBuiltinWarp_LifecycleAndRuleSync(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.warpRegistering = true // Prevent background live Cloudflare API calls during unit test.
 	gwPort := freeLocalPort(t)
-	a.state.GatewayPort = gwPort
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(gwPort)
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
 	defer a.stopGateway()
 
 	// Initially, builtin-warp should not exist
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
 			t.Fatalf("expected no builtin-warp initially")
 		}
@@ -172,9 +184,10 @@ func TestBuiltinWarp_LifecycleAndRuleSync(t *testing.T) {
 
 	// Verify builtin-warp now exists in services
 	var foundBuiltin *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			foundBuiltin = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			foundBuiltin = &cp
 			break
 		}
 	}
@@ -193,7 +206,7 @@ func TestBuiltinWarp_LifecycleAndRuleSync(t *testing.T) {
 	tt.Frame()
 
 	// Verify builtin-warp is stopped and removed
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
 			t.Fatalf("expected builtin-warp to be removed from Services")
 		}
@@ -207,7 +220,7 @@ func TestBuiltinWarp_LifecycleAndRuleSync(t *testing.T) {
 	tt.Frame()
 
 	var foundAgain bool
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
 			foundAgain = true
 			break
@@ -246,8 +259,9 @@ func TestDirectWARP_DefaultProbeURL(t *testing.T) {
 	}
 
 	// 3. Cloudflare custom probe URL override
-	a.state.Cloudflare.ProbeURL = "http://www.qualcomm.cn/generate_204"
-	a.publishStateSnapshot()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.ProbeURL = "http://www.qualcomm.cn/generate_204"
+	})
 	warpCustomProbe := a.probeURLForService(warpSvc)
 	if warpCustomProbe != "http://www.qualcomm.cn/generate_204" {
 		t.Errorf("expected custom probe URL, got %s", warpCustomProbe)
@@ -261,9 +275,10 @@ func TestBuiltinWarp_NodeNameAndDisabledDelete(t *testing.T) {
 	tt.Frame()
 
 	var found *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			found = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			found = &cp
 			break
 		}
 	}
@@ -277,11 +292,18 @@ func TestBuiltinWarp_NodeNameAndDisabledDelete(t *testing.T) {
 	}
 
 	// 2. Migration: if an older state had "(内置直连)", saveState migrates it cleanly
-	found.Name = "Cloudflare WARP (内置直连)"
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		for i := range svcs {
+			if svcs[i].IsBuiltinWarp() {
+				svcs[i].Name = "Cloudflare WARP (内置直连)"
+			}
+		}
+		return svcs
+	})
 	a.saveState()
 	tt.Frame()
-	if a.state.Services[0].Name != "Cloudflare WARP" {
-		t.Errorf("expected migration to restore 'Cloudflare WARP', got %q", a.state.Services[0].Name)
+	if got := a.servicesSnapshot()[0].Name; got != "Cloudflare WARP" {
+		t.Errorf("expected migration to restore 'Cloudflare WARP', got %q", got)
 	}
 
 	// 3. Render card and verify delete dialog is NOT opened
@@ -322,16 +344,17 @@ func TestBuiltinWarp_DirectLatencyProbe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to allocate free port: %v", err)
 	}
-	a.state.GatewayPort = freePort
-	a.state.LogLevel = "debug"
+	a.setGatewayPort(freePort)
+	a.setLogLevel("debug")
 	a.warpRegistering = true
 	a.setCnDirectWarpEnabled(true)
 	tt.Frame()
 
 	var warpSvc *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			warpSvc = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			warpSvc = &cp
 			break
 		}
 	}
@@ -342,7 +365,7 @@ func TestBuiltinWarp_DirectLatencyProbe(t *testing.T) {
 	a.warpRegistering = true
 	cli := warp.NewClient(nil)
 	regCtx, regCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	acc, regErr := cli.ProvisionAll(regCtx, a.state.Cloudflare.Account, "")
+	acc, regErr := cli.ProvisionAll(regCtx, a.getCloudflareAccount(), "")
 	regCancel()
 	t.Logf("ProvisionAll: devID=%s, err=%v", acc.DeviceID, regErr)
 	if regErr != nil {
@@ -354,9 +377,9 @@ func TestBuiltinWarp_DirectLatencyProbe(t *testing.T) {
 	if !acc.IsRegistered() {
 		t.Skipf("WARP account is not registered, skipping live probe test")
 	}
-	a.state.Cloudflare.Account = acc
+	a.setCloudflareAccountSignal(acc)
 	a.warpRegistering = false
-	a.saveState()
+	a.commitCloudflare()
 	tt.Frame()
 
 	probeURL := a.probeURLForService(*warpSvc)
@@ -402,9 +425,10 @@ func TestDirectWARP_UnhealthyStatusAndDiagnostics(t *testing.T) {
 	tt.Frame()
 
 	var warpSvc *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			warpSvc = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			warpSvc = &cp
 			break
 		}
 	}
@@ -442,9 +466,11 @@ func TestDirectWARP_UnhealthyStatusAndDiagnostics(t *testing.T) {
 	}
 
 	// 2b. Once account is registered, diagnosis targets WARP server Anycast network block
-	a.state.Cloudflare.Account.DeviceID = "test-device-id"
-	a.state.Cloudflare.Account.WGPrivateKey = "test-wg-key"
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Account.DeviceID = "test-device-id"
+		st.Cloudflare.Account.WGPrivateKey = "test-wg-key"
+	})
+	a.commitCloudflare()
 
 	diag, isWarp, _ := a.diagnoseNodeUnhealthy(*warpSvc, stUnhealthy)
 	if !isWarp {
@@ -472,8 +498,8 @@ func TestDirectWARP_UnhealthyStatusAndDiagnostics(t *testing.T) {
 		t.Fatalf("failed to click '%s': %v", cat.ActionGoToCloudflare(), err)
 	}
 	tt.Frame()
-	if a.activeTab != TabCloudflare {
-		t.Errorf("expected activeTab to switch to TabCloudflare, got %v", a.activeTab)
+	if a.activeTabID() != TabCloudflare {
+		t.Errorf("expected activeTab to switch to TabCloudflare, got %v", a.activeTabID())
 	}
 }
 
@@ -484,9 +510,10 @@ func TestNodeDrawer_UnhealthyReflected(t *testing.T) {
 	tt.Frame()
 
 	var warpSvc *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			warpSvc = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			warpSvc = &cp
 			break
 		}
 	}
@@ -529,8 +556,10 @@ func TestDownloadSpeedFailure_DoesNotTriggerUnhealthy(t *testing.T) {
 		Name:     "Test VLESS",
 		Protocol: config.ProtoVLESS,
 	}
-	a.state.Services = append(a.state.Services, svc)
-	a.saveState()
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		return append(svcs, svc)
+	})
+	a.commitRouting()
 	tt.Frame()
 
 	// Download bandwidth test failure shows inline "DownloadFailed" telemetry without marking
@@ -565,9 +594,10 @@ func TestCloudflarePage_AttachedNodesHealth(t *testing.T) {
 	tt.Frame()
 
 	var warpSvc *config.Service
-	for i := range a.state.Services {
-		if a.state.Services[i].IsBuiltinWarp() {
-			warpSvc = &a.state.Services[i]
+	for _, s := range a.servicesSnapshot() {
+		if s.IsBuiltinWarp() {
+			cp := s
+			warpSvc = &cp
 			break
 		}
 	}
@@ -616,9 +646,9 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected companion WARP service %s to be materialized", config.WarpCompanionID(naiveSvc.ID))
 	}
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = false
-	a.saveState()
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(false)
+	a.commitGateway()
 	tt.Frame()
 
 	// 1. With GatewayEnabled == false, starting the companion WARP node must fail PreStartChecker.
@@ -627,8 +657,8 @@ func TestNaiveWarp_DynamicPortSyncAndPreStartCheck(t *testing.T) {
 	}
 
 	// 2. Enable gateway and start gateway BEFORE starting the :0 sidecar — must succeed
-	a.state.GatewayEnabled = true
-	a.saveState()
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway with stopped :0 sidecar failed: %v", err)
 	}
@@ -748,16 +778,16 @@ func TestCloudflareWarpTransport_ModeSelectionUpdatesState(t *testing.T) {
 		t.Fatalf("click MASQUE mode: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.DefaultMode != warp.ModeMASQUE {
-		t.Fatalf("expected DefaultMode = %q, got %q", warp.ModeMASQUE, a.state.Cloudflare.DefaultMode)
+	if got := a.cloudflareConfig().DefaultMode; got != warp.ModeMASQUE {
+		t.Fatalf("expected DefaultMode = %q, got %q", warp.ModeMASQUE, got)
 	}
 
 	if err := tt.Click(cat.CloudflareWarpTransportWireGuard()); err != nil {
 		t.Fatalf("click WireGuard mode: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.DefaultMode != warp.ModeWireGuard {
-		t.Fatalf("expected DefaultMode = %q, got %q", warp.ModeWireGuard, a.state.Cloudflare.DefaultMode)
+	if got := a.cloudflareConfig().DefaultMode; got != warp.ModeWireGuard {
+		t.Fatalf("expected DefaultMode = %q, got %q", warp.ModeWireGuard, got)
 	}
 }
 
@@ -792,8 +822,8 @@ func TestCloudflareWarpEndpointScan_OneClickAndCandidateSwitchAndReset(t *testin
 	if a.warpScanning {
 		t.Fatalf("expected scan to finish")
 	}
-	if a.state.Cloudflare.CleanIP != "162.159.198.5" || a.state.Cloudflare.CleanPort != 443 {
-		t.Fatalf("expected fastest endpoint 162.159.198.5:443 to be auto-filled, got %s:%d", a.state.Cloudflare.CleanIP, a.state.Cloudflare.CleanPort)
+	if cf := a.cloudflareConfig(); cf.CleanIP != "162.159.198.5" || cf.CleanPort != 443 {
+		t.Fatalf("expected fastest endpoint 162.159.198.5:443 to be auto-filled, got %s:%d", cf.CleanIP, cf.CleanPort)
 	}
 	if a.cloudflareUI.warpCleanEndpointInput.Peek() != "162.159.198.5:443" {
 		t.Fatalf("expected input field updated to 162.159.198.5:443, got %q", a.cloudflareUI.warpCleanEndpointInput.Peek())
@@ -806,8 +836,8 @@ func TestCloudflareWarpEndpointScan_OneClickAndCandidateSwitchAndReset(t *testin
 		t.Fatalf("click candidate pill %q: %v", secondLabel, err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.CleanIP != "162.159.198.2" || a.state.Cloudflare.CleanPort != 8443 {
-		t.Fatalf("expected switched endpoint 162.159.198.2:8443, got %s:%d", a.state.Cloudflare.CleanIP, a.state.Cloudflare.CleanPort)
+	if cf := a.cloudflareConfig(); cf.CleanIP != "162.159.198.2" || cf.CleanPort != 8443 {
+		t.Fatalf("expected switched endpoint 162.159.198.2:8443, got %s:%d", cf.CleanIP, cf.CleanPort)
 	}
 
 	// 3. Click Reset Auto button to clear CleanIP/CleanPort back to automatic per-network selection
@@ -815,8 +845,8 @@ func TestCloudflareWarpEndpointScan_OneClickAndCandidateSwitchAndReset(t *testin
 		t.Fatalf("click reset auto button: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.CleanIP != "" || a.state.Cloudflare.CleanPort != 0 {
-		t.Fatalf("expected CleanIP/CleanPort cleared after reset, got %s:%d", a.state.Cloudflare.CleanIP, a.state.Cloudflare.CleanPort)
+	if cf := a.cloudflareConfig(); cf.CleanIP != "" || cf.CleanPort != 0 {
+		t.Fatalf("expected CleanIP/CleanPort cleared after reset, got %s:%d", cf.CleanIP, cf.CleanPort)
 	}
 }
 
@@ -889,8 +919,8 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 		t.Fatalf("click chained MASQUE segment: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.ChainedMode != warp.ModeMASQUE {
-		t.Fatalf("expected ChainedMode = %q, got %q", warp.ModeMASQUE, a.state.Cloudflare.ChainedMode)
+	if got := a.cloudflareConfig().ChainedMode; got != warp.ModeMASQUE {
+		t.Fatalf("expected ChainedMode = %q, got %q", warp.ModeMASQUE, got)
 	}
 	if !tt.HasText(cat.CloudflareWarpTransportMasqueSummary()) {
 		t.Fatalf("expected MASQUE chained summary after switching segment")
@@ -932,15 +962,15 @@ func TestCloudflarePage_ProgressiveDisclosureAndAttachedNodeDrawer(t *testing.T)
 	tt.ClickAt(ui.Point{X: probeRect.X + 60, Y: probeRect.Y + probeRect.H + 16})
 	tt.Type("http://example.com/204")
 	tt.Frame()
-	if a.state.Cloudflare.ProbeURL != "http://example.com/204" {
-		t.Fatalf("expected ProbeURL persisted, got %q", a.state.Cloudflare.ProbeURL)
+	if got := a.cloudflareConfig().ProbeURL; got != "http://example.com/204" {
+		t.Fatalf("expected ProbeURL persisted, got %q", got)
 	}
 	if err := tt.Click(cat.CloudflareWarpResetDefaultBtn()); err != nil {
 		t.Fatalf("click reset probe URL: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.ProbeURL != "" {
-		t.Fatalf("expected ProbeURL cleared after reset, got %q", a.state.Cloudflare.ProbeURL)
+	if got := a.cloudflareConfig().ProbeURL; got != "" {
+		t.Fatalf("expected ProbeURL cleared after reset, got %q", got)
 	}
 	assertGraphHealthy(t, tt)
 }
@@ -949,8 +979,8 @@ func TestCloudflareTunnelView_GatewayHintPasteAndIdleBudget(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.setActiveTab(TabCloudflare)
 	a.setCloudflareSubTab(1)
-	a.state.GatewayEnabled = false
-	a.saveState()
+	a.setGatewayEnabled(false)
+	a.commitGateway()
 	tt.Frame()
 
 	cat := a.catalog()
@@ -960,7 +990,7 @@ func TestCloudflareTunnelView_GatewayHintPasteAndIdleBudget(t *testing.T) {
 		t.Fatalf("click tunnel enable: %v", err)
 	}
 	tt.Frame()
-	if !a.state.Cloudflare.Tunnel.Enabled {
+	if !a.cloudflareConfig().Tunnel.Enabled {
 		t.Fatalf("expected Tunnel.Enabled = true")
 	}
 	if !tt.HasText(cat.CloudflareTunnelNeedGatewayHint()) {
@@ -973,8 +1003,8 @@ func TestCloudflareTunnelView_GatewayHintPasteAndIdleBudget(t *testing.T) {
 		t.Fatalf("click paste tunnel token: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.Tunnel.Token != "tok-paste-987654" {
-		t.Fatalf("expected pasted token, got %q", a.state.Cloudflare.Tunnel.Token)
+	if got := a.cloudflareConfig().Tunnel.Token; got != "tok-paste-987654" {
+		t.Fatalf("expected pasted token, got %q", got)
 	}
 
 	// 3. Toggle token visibility
@@ -1044,17 +1074,18 @@ func TestCloudflare_PresetSplitMigrationAndSingleSourceToggle(t *testing.T) {
 	a.loadState()
 	tt.Frame()
 
-	if a.state.Cloudflare.DirectWarpEnabled {
+	if a.cloudflareConfig().DirectWarpEnabled {
 		t.Fatalf("expected legacy DirectWarpEnabled to be cleared after migration")
 	}
 
 	var lanRule, cnRule *routing.Rule
-	for i := range a.state.RoutingRules {
-		switch a.state.RoutingRules[i].ID {
+	rulesAfter := a.routingRulesSnapshot()
+	for i := range rulesAfter {
+		switch rulesAfter[i].ID {
 		case "preset-lan-direct":
-			lanRule = &a.state.RoutingRules[i]
+			lanRule = &rulesAfter[i]
 		case "preset-cn-direct":
-			cnRule = &a.state.RoutingRules[i]
+			cnRule = &rulesAfter[i]
 		}
 	}
 	if lanRule == nil || cnRule == nil {
@@ -1085,7 +1116,7 @@ func TestCloudflare_PresetSplitMigrationAndSingleSourceToggle(t *testing.T) {
 	if a.isCnDirectWarpEnabled() || a.isBuiltinWarpNeeded() {
 		t.Fatalf("expected Direct -> WARP toggle off to clear builtin-warp from preset-cn-direct")
 	}
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == "preset-cn-direct" && r.Action.Type != routing.ActionDirect {
 			t.Fatalf("expected preset-cn-direct to revert to ActionDirect, got %+v", r.Action)
 		}
@@ -1102,8 +1133,9 @@ func TestCloudflareAccountUpdate_DoesNotRestartOrDeadlockGateway(t *testing.T) {
 	a, _, _ := newTestApp(t, nil)
 	a.win = nil // Exercise headless synchronous dispatchUI path.
 	a.setUIQueueEnabled(false)
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
@@ -1126,8 +1158,8 @@ func TestCloudflareAccountUpdate_DoesNotRestartOrDeadlockGateway(t *testing.T) {
 	if a.getGateway() != origGw {
 		t.Fatalf("expected gateway instance to remain running without restart")
 	}
-	if a.state.Cloudflare.Account.DeviceID != "auto-wg-dev" || a.state.Cloudflare.Account.MASQUEDeviceID != "auto-masque-dev" {
-		t.Fatalf("expected state Cloudflare account updated, got %+v", a.state.Cloudflare.Account)
+	if gotAcc := a.getCloudflareAccount(); gotAcc.DeviceID != "auto-wg-dev" || gotAcc.MASQUEDeviceID != "auto-masque-dev" {
+		t.Fatalf("expected state Cloudflare account updated, got %+v", gotAcc)
 	}
 
 	// Subsequent saveState/ensureGatewaySynced must keep the same gateway alive.
@@ -1147,7 +1179,7 @@ func TestCloudflareAccountUpdate_DoesNotRestartOrDeadlockGateway(t *testing.T) {
 	}
 
 	// Stale persistence snapshots (older stateRev) must not overwrite newer credentials on disk.
-	staleSnap := a.state
+	staleSnap := a.exportPersistedState()
 	staleSnap.Cloudflare.Account = warp.Account{DeviceID: "stale-dev", WGPrivateKey: "stale-priv"}
 	a.persistStateFiles(staleSnap, 1)
 	var afterStale warp.Config
@@ -1241,9 +1273,9 @@ func TestSidecar_StartGatewayLockedPreservesBuiltPortsForSig(t *testing.T) {
 	}
 
 	a, _, _ := newTestApp(t, []config.Service{naiveSvc})
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
-	a.saveState()
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 
 	// Build initial gateway while sidecar is stopped (node outbound is omitted).
 	if err := a.startGateway(); err != nil {
@@ -1371,7 +1403,7 @@ func TestCloudflareWarpPreferH2_ToggleAndNodeEditorAndSignature(t *testing.T) {
 		t.Fatalf("click CloudflareWarpPreferH2: %v", err)
 	}
 	tt.Frame()
-	if !a.state.Cloudflare.MasquePreferH2 {
+	if !a.cloudflareConfig().MasquePreferH2 {
 		t.Fatalf("expected Cloudflare.MasquePreferH2 to become true")
 	}
 	sigAfter := a.gatewayConfigSignature()
@@ -1400,10 +1432,15 @@ func TestCloudflareWarpPreferH2_ToggleAndNodeEditorAndSignature(t *testing.T) {
 	// Per-node toggle back to false overrides global setting and changes gatewayConfigSignature
 	falseVal := false
 	svc.WARPConfig.MasquePreferH2 = &falseVal
-	a.state.Services = append(a.state.Services, svc)
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		return append(svcs, svc)
+	})
 	sigNodeFalse := a.gatewayConfigSignature()
 	trueVal := true
-	a.state.Services[len(a.state.Services)-1].WARPConfig.MasquePreferH2 = &trueVal
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		svcs[len(svcs)-1].WARPConfig.MasquePreferH2 = &trueVal
+		return svcs
+	})
 	sigNodeTrue := a.gatewayConfigSignature()
 	if sigNodeFalse == sigNodeTrue {
 		t.Fatalf("expected gatewayConfigSignature to distinguish per-node MasquePreferH2 false vs true")
@@ -1412,10 +1449,13 @@ func TestCloudflareWarpPreferH2_ToggleAndNodeEditorAndSignature(t *testing.T) {
 	// Regression: changing WARPConfig struct pointer with identical field values must not change signature
 	// (otherwise syncBuiltinWarpService allocating a new WarpNodeConfig restarts the gateway and resets circuit breakers).
 	copyVal := true
-	a.state.Services[len(a.state.Services)-1].WARPConfig = &config.WarpNodeConfig{
-		Transport:      svc.WARPConfig.Transport,
-		MasquePreferH2: &copyVal,
-	}
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		svcs[len(svcs)-1].WARPConfig = &config.WarpNodeConfig{
+			Transport:      svc.WARPConfig.Transport,
+			MasquePreferH2: &copyVal,
+		}
+		return svcs
+	})
 	sigCopy := a.gatewayConfigSignature()
 	if sigNodeTrue != sigCopy {
 		t.Fatalf("expected identical WARPConfig values under new pointer to keep gatewayConfigSignature stable")
@@ -1435,8 +1475,10 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 		Proxies:  []string{"https://user:pass@example.com:443"},
 	}
 	a, tt, _ := newTestApp(t, []config.Service{naiveSvc})
-	a.state.Cloudflare.ChainedMode = warp.ModeWireGuard
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.ChainedMode = warp.ModeWireGuard
+	})
+	a.commitCloudflare()
 
 	// 1. Toggle EnableWARP in node editor -> must persist MASQUE + PreferH2=true, never WireGuard.
 	tt.Resize(960, 900)
@@ -1486,14 +1528,14 @@ func TestNaiveWarp_EditorSavesMasqueH2AndNormalizesCardBadge(t *testing.T) {
 	legacy.EnableWARP = true
 	legacy.SplitWarpNode = true
 	legacy.WARPConfig = &config.WarpNodeConfig{Transport: config.WarpTransportWireGuard}
-	a.state.Services = []config.Service{legacy}
-	a.saveState()
+	a.setServices([]config.Service{legacy})
+	a.commitRouting()
 
 	a.loadState()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	reloaded := a.state.Services[0]
+	reloaded := a.servicesSnapshot()[0]
 	if reloaded.WARPConfig == nil || reloaded.WARPConfig.Transport != config.WarpTransportMasque {
 		t.Fatalf("expected loadState to normalize Naive+WARP transport to masque, got %+v", reloaded.WARPConfig)
 	}
@@ -1542,9 +1584,9 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	}
 
 	a, tt, _ := newTestApp(t, []config.Service{naiveSvc})
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
-	a.saveState()
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
@@ -1585,7 +1627,7 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 
 	// Open editor, toggle WARP off, and save while the sidecar is running.
 	tt.Resize(960, 900)
-	a.openEditServiceDialog(a.state.Services[0])
+	a.openEditServiceDialog(a.servicesSnapshot()[0])
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	a.editor.scroll.ScrollTo(0, 400)
@@ -1599,7 +1641,7 @@ func TestSidecarWarp_DisableWhileRunningSyncsGatewayWithoutWarp(t *testing.T) {
 	}
 	a.saveEditorService()
 
-	if a.state.Services[0].EnableWARP {
+	if a.servicesSnapshot()[0].EnableWARP {
 		t.Fatalf("expected saved service EnableWARP=false")
 	}
 	if _, stillHasComp := a.findService(compID); stillHasComp {
@@ -1659,16 +1701,18 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.Close()
 	}
-	a.state.TailnetEnabled = true
-	a.state.TailnetMode = string(tailnet.ModeHost)
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetEnabled = true
+		st.TailnetMode = string(tailnet.ModeHost)
+	})
 	blockingClient := &blockingTailnetClient{release: releaseTailnet}
-	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), tailnet.NewDetectorWithClient(blockingClient))
+	a.tailnetMgr = tailnet.NewManager(a.snapshotState().tailnetConfig(), tailnet.NewDetectorWithClient(blockingClient))
 	defer a.tailnetMgr.Close()
 	a.tailnetMgr.Refresh(context.Background())
 
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
-	a.saveState()
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
@@ -1692,7 +1736,7 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 	}
 
 	tt.Resize(960, 900)
-	a.openEditServiceDialog(a.state.Services[0])
+	a.openEditServiceDialog(a.servicesSnapshot()[0])
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	a.editor.scroll.ScrollTo(0, 400)
@@ -1742,8 +1786,9 @@ func TestSaveEditorService_EnableWarpDoesNotBlockUIThread(t *testing.T) {
 func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.warpRegistering = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
@@ -1756,13 +1801,15 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 		DomainSuffix: []string{"example.com"},
 		Action:       routing.NewWarpTargetAction(),
 	}
-	a.state.RoutingRules = append(a.state.RoutingRules, customRule)
-	a.saveState()
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules, customRule)
+	})
+	a.commitRouting()
 	tt.Frame()
 
 	var warpSvc config.Service
 	var found bool
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
 			warpSvc = s
 			found = true
@@ -1784,7 +1831,7 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 	}
 
 	// Unrelated saveState must NOT revive manually stopped builtin-warp.
-	a.state.LogLevel = "debug"
+	a.setLogLevel("debug")
 	a.saveState()
 	tt.Frame()
 	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
@@ -1853,8 +1900,9 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	}
 	a, tt, _ := newTestApp(t, []config.Service{parentSvc})
 	a.warpRegistering = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}
@@ -1979,14 +2027,15 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 		t.Fatalf("expected togglePinService(%s) to succeed", compID)
 	}
 	a.syncCompanionWarpServices()
-	if len(a.state.Services) < 2 || a.state.Services[0].ID != compID || !a.state.Services[0].Pinned || a.state.Services[1].ID != parentSvc.ID {
+	svcsSnap := a.servicesSnapshot()
+	if len(svcsSnap) < 2 || svcsSnap[0].ID != compID || !svcsSnap[0].Pinned || svcsSnap[1].ID != parentSvc.ID {
 		t.Fatalf("expected pinned companion order [%s (pinned), %s] preserved across sync, got %+v",
-			compID, parentSvc.ID, []string{a.state.Services[0].ID, a.state.Services[1].ID})
+			compID, parentSvc.ID, []string{svcsSnap[0].ID, svcsSnap[1].ID})
 	}
 
 	// 6. Editing the companion directly allows customizing its name, tags, and WARP endpoint,
 	// persists across syncCompanionWarpServices, and enables #tag routing for custom companion tags.
-	a.openEditServiceDialog(a.state.Services[0])
+	a.openEditServiceDialog(svcsSnap[0])
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if meta := a.editor.meta.Peek(); meta.SvcID != compID || meta.DetourServiceID != parentSvc.ID {
@@ -2066,11 +2115,14 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	// Simulate hand-edited/legacy state where only companion has AutoStart=true; boot auto-start must
 	// still start parent first so companion passes PreStartChecker.
 	a.mgr.StopAll()
-	for i := range a.state.Services {
-		if a.state.Services[i].ID == parentSvc.ID {
-			a.state.Services[i].AutoStart = false
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		for i := range svcs {
+			if svcs[i].ID == parentSvc.ID {
+				svcs[i].AutoStart = false
+			}
 		}
-	}
+		return svcs
+	})
 	prevLocalVer := a.localVersion
 	a.localVersion = "test"
 	a.startAutoStartServices()
@@ -2115,8 +2167,9 @@ func TestEditor_SelectiveRestartSkipsSidecarOnMetadataOrWarpToggle(t *testing.T)
 	}
 	a, tt, _ := newTestApp(t, []config.Service{parentSvc})
 	a.warpRegistering = true
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	if err := a.startGateway(); err != nil {
 		t.Fatalf("startGateway failed: %v", err)
 	}

@@ -172,7 +172,7 @@ func TestTailnetUI_SharingToggles(t *testing.T) {
 	tt.ClickAt(ui.Point{X: swExpose.Bounds.X + swExpose.Bounds.W/2, Y: swExpose.Bounds.Y + swExpose.Bounds.H/2})
 	tt.Frame()
 
-	if !a.state.TailnetExposeMixedPort {
+	if !a.tailnetExposeMixedPort() || !a.snapshotState().TailnetExposeMixedPort {
 		t.Error("expected TailnetExposeMixedPort to be true")
 	}
 
@@ -184,7 +184,7 @@ func TestTailnetUI_SharingToggles(t *testing.T) {
 	tt.ClickAt(ui.Point{X: swExit.Bounds.X + swExit.Bounds.W/2, Y: swExit.Bounds.Y + swExit.Bounds.H/2})
 	tt.Frame()
 
-	if !a.state.TailnetAdvertiseExit {
+	if !a.tailnetAdvertiseExit() || !a.snapshotState().TailnetAdvertiseExit {
 		t.Error("expected TailnetAdvertiseExit to be true")
 	}
 	assertGraphHealthy(t, tt)
@@ -221,8 +221,10 @@ func TestTailnetUI_EmbeddedAuthAndError(t *testing.T) {
 func TestTailnet_AuthKeySecureStorage(t *testing.T) {
 	a, _, dir := newTestApp(t, nil)
 
-	a.state.TailnetAuthKey = "tskey-auth-secret-xyz"
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetAuthKey = "tskey-auth-secret-xyz"
+	})
+	a.commitTailnet()
 
 	// 1. Verify state.json on disk does NOT leak the plaintext key
 	raw, err := os.ReadFile(a.stateFilePath())
@@ -234,10 +236,10 @@ func TestTailnet_AuthKeySecureStorage(t *testing.T) {
 	}
 
 	// 2. Clear in-memory state and reload; verify AuthKey is recovered securely
-	a.state.TailnetAuthKey = ""
+	a.tailnetUI.authKey.Set("")
 	a.loadState()
-	if a.state.TailnetAuthKey != "tskey-auth-secret-xyz" {
-		t.Errorf("expected loaded AuthKey to be recovered, got %q", a.state.TailnetAuthKey)
+	if a.tailnetAuthKey() != "tskey-auth-secret-xyz" {
+		t.Errorf("expected loaded AuthKey to be recovered, got %q", a.tailnetAuthKey())
 	}
 
 	// 3. Test migration: write an unmigrated state.json with plaintext key
@@ -246,10 +248,10 @@ func TestTailnet_AuthKeySecureStorage(t *testing.T) {
 	if err := os.WriteFile(a.stateFilePath(), []byte(unmigrated), 0o600); err != nil {
 		t.Fatalf("write unmigrated state: %v", err)
 	}
-	a.state.TailnetAuthKey = ""
+	a.tailnetUI.authKey.Set("")
 	a.loadState()
-	if a.state.TailnetAuthKey != "tskey-auth-legacy-migrated" {
-		t.Errorf("expected migrated key to be loaded, got %q", a.state.TailnetAuthKey)
+	if a.tailnetAuthKey() != "tskey-auth-legacy-migrated" {
+		t.Errorf("expected migrated key to be loaded, got %q", a.tailnetAuthKey())
 	}
 
 	// Verify state.json on disk had its plaintext key erased after migration resave
@@ -264,9 +266,10 @@ func TestTailnet_AuthKeySecureStorage(t *testing.T) {
 func TestTailnetUI_AdvancedCardVisibility(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
 	a.setActiveTab(TabTailnet)
-	a.state.TailnetEnabled = true
-	a.state.TailnetMode = string(tailnet.ModeHost)
-	a.syncRoutingSignals()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetEnabled = true
+		st.TailnetMode = string(tailnet.ModeHost)
+	})
 	tt.Frame()
 
 	// 1. Host mode: advanced card should be hidden
@@ -275,8 +278,9 @@ func TestTailnetUI_AdvancedCardVisibility(t *testing.T) {
 	}
 
 	// 2. Switch to Embedded mode: advanced card should be visible
-	a.state.TailnetMode = string(tailnet.ModeEmbedded)
-	a.syncRoutingSignals()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetMode = string(tailnet.ModeEmbedded)
+	})
 	tt.Frame()
 
 	if !tt.HasText(a.catalog().TailnetAdvancedTitle()) {
@@ -290,8 +294,9 @@ func TestTailnetUI_AdvancedCardVisibility(t *testing.T) {
 // closing it and re-requesting administrator privileges via tunhelper.
 func TestTailnetUI_TunModeDoesNotReRequestTunDevice(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.GatewayPort = freeLocalPort(t)
-	a.state.GatewayEnabled = true
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
 	defer a.stopGateway()
 
 	fakeTun := a.tun.(*fakeTunBackend)
@@ -339,7 +344,7 @@ func TestTailnetUI_TunModeDoesNotReRequestTunDevice(t *testing.T) {
 	tt.ClickAt(ui.Point{X: swExpose.Bounds.X + swExpose.Bounds.W/2, Y: swExpose.Bounds.Y + swExpose.Bounds.H/2})
 	tt.Frame()
 
-	if !a.state.TailnetExposeMixedPort {
+	if !a.tailnetExposeMixedPort() || !a.snapshotState().TailnetExposeMixedPort {
 		t.Fatal("expected TailnetExposeMixedPort to be enabled")
 	}
 	if !waitForUI(t, a, tt, 2*time.Second, func() bool {
@@ -424,9 +429,11 @@ func TestApp_HostTailnetNode_ResolvesViaMagicDNSAndExcludesBootstrap(t *testing.
 	if a.tailnetMgr != nil {
 		a.tailnetMgr.Close()
 	}
-	a.state.TailnetEnabled = true
-	a.state.TailnetMode = string(tailnet.ModeHost)
-	a.tailnetMgr = tailnet.NewManager(a.state.tailnetConfig(), det)
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetEnabled = true
+		st.TailnetMode = string(tailnet.ModeHost)
+	})
+	a.tailnetMgr = tailnet.NewManager(a.snapshotState().tailnetConfig(), det)
 	t.Cleanup(func() { a.tailnetMgr.Close() })
 
 	// Deliberately test resolveTailnetRuntimeInfo BEFORE Refresh() has run:

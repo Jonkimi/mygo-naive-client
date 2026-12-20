@@ -24,29 +24,29 @@ type updateNetConfig struct {
 
 func (a *app) refreshUpdateNetConfig() bool {
 	next := updateNetConfig{
-		ProxyURL:          strings.TrimSpace(a.state.UpdateProxy),
-		UseRunningService: a.state.UseRunningServiceForUpd,
-		GitHubMirror:      strings.TrimSpace(a.state.GitHubMirror),
+		ProxyURL:          strings.TrimSpace(a.updateProxy()),
+		UseRunningService: a.useRunningServiceForUpd(),
+		GitHubMirror:      strings.TrimSpace(a.githubMirror()),
 	}
-	a.updateNetCfgMu.Lock()
-	changed := a.updateNetCfg != next
-	a.updateNetCfg = next
-	a.updateNetCfgMu.Unlock()
+	a.updateRetryMu.Lock()
+	changed := a.lastUpdateNetCfg != next
+	a.lastUpdateNetCfg = next
 	if changed {
-		a.updateRetryMu.Lock()
 		a.naiveCheckRetried = false
 		a.xrayCheckRetried = false
 		a.geodataCheckRetried = false
-		a.updateRetryMu.Unlock()
 	}
+	a.updateRetryMu.Unlock()
 	return changed
 }
 
 func (a *app) snapshotUpdateNetConfig() updateNetConfig {
-	a.updateNetCfgMu.RLock()
-	cfg := a.updateNetCfg
-	a.updateNetCfgMu.RUnlock()
-	return cfg
+	st := a.snapshotState()
+	return updateNetConfig{
+		ProxyURL:          strings.TrimSpace(st.UpdateProxy),
+		UseRunningService: st.UseRunningServiceForUpd,
+		GitHubMirror:      strings.TrimSpace(st.GitHubMirror),
+	}
 }
 
 func (a *app) markUpdateCheckPendingRetry(kind string) {
@@ -133,10 +133,10 @@ func (a *app) schedulePendingUpdateRetry() {
 			if a.quitting {
 				return
 			}
-			if retryNaive && a.state.AutoCheckUpdate {
+			if retryNaive && a.autoCheckUpdate() {
 				a.triggerCheckUpdate(false)
 			}
-			if retryXray && a.state.AutoCheckXray {
+			if retryXray && a.autoCheckXray() {
 				a.triggerCheckXrayUpdate(false)
 			}
 			if retryGeo {
@@ -151,15 +151,16 @@ func (a *app) syncBinaryPathAndVersion() {
 	if a.mgr != nil {
 		a.mgr.SetBinaryPath(binPath)
 	}
+	meta := a.coreVersionMeta()
 	var detected string
-	if a.state.InstalledNaiveTag != "" && strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
-		a.localVersion = a.state.InstalledNaiveTag
+	if meta.InstalledNaiveTag != "" && strings.TrimSpace(a.customNaiveBinaryPath()) == "" {
+		a.localVersion = meta.InstalledNaiveTag
 	} else {
 		detected = updater.DetectLocalVersion(binPath)
 		a.localVersion = detected
 	}
 	if a.latestRelease != nil {
-		a.hasUpdate = updater.NeedsUpdateWithTag(a.state.InstalledNaiveTag, detected, a.latestRelease.TagName)
+		a.hasUpdate = updater.NeedsUpdateWithTag(meta.InstalledNaiveTag, detected, a.latestRelease.TagName)
 	}
 	bumpRev(a.sig.coreVersionsRev)
 }
@@ -169,15 +170,16 @@ func (a *app) syncXrayBinaryPathAndVersion() {
 	if a.mgr != nil {
 		a.mgr.SetXrayBinaryPath(binPath)
 	}
+	meta := a.coreVersionMeta()
 	var detected string
-	if a.state.InstalledXrayTag != "" && strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
-		a.localXrayVersion = a.state.InstalledXrayTag
+	if meta.InstalledXrayTag != "" && strings.TrimSpace(a.customXrayBinaryPath()) == "" {
+		a.localXrayVersion = meta.InstalledXrayTag
 	} else {
 		detected = updater.DetectLocalXrayVersion(binPath)
 		a.localXrayVersion = detected
 	}
 	if a.latestXrayRelease != nil {
-		a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, a.latestXrayRelease.TagName)
+		a.hasXrayUpdate = updater.NeedsUpdateWithTag(meta.InstalledXrayTag, detected, a.latestXrayRelease.TagName)
 	}
 	bumpRev(a.sig.coreVersionsRev)
 }
@@ -191,10 +193,10 @@ func (a *app) startPeriodicUpdateCheck() {
 			return
 		case <-ticker.C:
 			a.dispatchUI(func() {
-				if a.state.AutoCheckUpdate {
+				if a.autoCheckUpdate() {
 					a.triggerCheckUpdate(false)
 				}
-				if a.state.AutoCheckXray {
+				if a.autoCheckXray() {
 					a.triggerCheckXrayUpdate(false)
 				}
 				a.triggerCheckGeodataUpdate(false)
@@ -347,9 +349,10 @@ func (a *app) triggerCheckUpdate(manual bool) {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingUpdate = false
 			binPath := a.resolveBinaryPath()
+			meta := a.coreVersionMeta()
 			var detected string
-			if a.state.InstalledNaiveTag != "" && strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
-				a.localVersion = a.state.InstalledNaiveTag
+			if meta.InstalledNaiveTag != "" && strings.TrimSpace(a.customNaiveBinaryPath()) == "" {
+				a.localVersion = meta.InstalledNaiveTag
 			} else {
 				detected = updater.DetectLocalVersion(binPath)
 				a.localVersion = detected
@@ -365,15 +368,17 @@ func (a *app) triggerCheckUpdate(manual bool) {
 			}
 			a.clearUpdateCheckPendingRetry("naive")
 			a.latestRelease = rel
-			a.hasUpdate = updater.NeedsUpdateWithTag(a.state.InstalledNaiveTag, detected, rel.TagName)
-			if rel != nil && a.state.LastKnownRemoteTag != rel.TagName {
-				a.state.LastKnownRemoteTag = rel.TagName
-				a.saveState()
+			a.hasUpdate = updater.NeedsUpdateWithTag(meta.InstalledNaiveTag, detected, rel.TagName)
+			if rel != nil && meta.LastKnownRemoteTag != rel.TagName {
+				a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+					m.LastKnownRemoteTag = rel.TagName
+				})
+				a.commitUpdateSettings()
 			}
 			a.rebuildTrayMenu()
 
 			if a.hasUpdate && rel != nil {
-				if !manual && a.state.AutoUpdateCore && !a.updatingCore {
+				if !manual && a.autoUpdateCore() && !a.updatingCore {
 					a.triggerSeamlessUpdate(true)
 					return
 				}
@@ -399,7 +404,7 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 	bumpRev(a.sig.coreVersionsRev)
 
 	binPath := a.resolveBinaryPath()
-	mirror := a.state.GitHubMirror
+	mirror := a.githubMirror()
 	opts := a.buildUpdaterHTTPOptions(15 * time.Minute)
 	apiURL := a.naiveReleaseAPI
 	if apiURL == "" {
@@ -463,12 +468,15 @@ func (a *app) triggerSeamlessUpdate(auto ...bool) {
 			}
 
 			// Persist installed exact tag and SHA256 checksum
-			if strings.TrimSpace(a.state.CustomNaiveBinaryPath) == "" {
-				a.state.InstalledNaiveTag = rel.TagName
-				if sum, sumErr := updater.FileSHA256(binPath); sumErr == nil {
-					a.state.InstalledNaiveSHA256 = sum
-				}
-				a.saveState()
+			if strings.TrimSpace(a.customNaiveBinaryPath()) == "" {
+				sum, sumErr := updater.FileSHA256(binPath)
+				a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+					m.InstalledNaiveTag = rel.TagName
+					if sumErr == nil {
+						m.InstalledNaiveSHA256 = sum
+					}
+				})
+				a.commitUpdateSettings()
 			}
 
 			a.syncBinaryPathAndVersion()
@@ -499,7 +507,7 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 	}
 
 	binPath := a.resolveXrayBinaryPath()
-	localSHA := a.state.InstalledXraySHA256
+	localSHA := a.coreVersionMeta().InstalledXraySHA256
 	if localSHA == "" {
 		localSHA, _ = updater.FileSHA256(binPath)
 	}
@@ -519,9 +527,10 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 		a.dispatchUI(func() {
 			defer func() { bumpRev(a.sig.coreVersionsRev) }()
 			a.checkingXrayUpdate = false
+			meta := a.coreVersionMeta()
 			var detected string
-			if a.state.InstalledXrayTag != "" && strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
-				a.localXrayVersion = a.state.InstalledXrayTag
+			if meta.InstalledXrayTag != "" && strings.TrimSpace(a.customXrayBinaryPath()) == "" {
+				a.localXrayVersion = meta.InstalledXrayTag
 			} else {
 				detected = updater.DetectLocalXrayVersion(binPath)
 				a.localXrayVersion = detected
@@ -547,14 +556,16 @@ func (a *app) triggerCheckXrayUpdate(manual bool) {
 			if rel != nil && strings.EqualFold(rel.TagName, "latest") {
 				a.hasXrayUpdate = true
 			} else {
-				a.hasXrayUpdate = updater.NeedsUpdateWithTag(a.state.InstalledXrayTag, detected, rel.TagName)
+				a.hasXrayUpdate = updater.NeedsUpdateWithTag(meta.InstalledXrayTag, detected, rel.TagName)
 			}
-			if rel != nil && rel.TagName != "" && !strings.EqualFold(rel.TagName, "latest") && a.state.LastKnownRemoteXrayTag != rel.TagName {
-				a.state.LastKnownRemoteXrayTag = rel.TagName
-				a.saveState()
+			if rel != nil && rel.TagName != "" && !strings.EqualFold(rel.TagName, "latest") && meta.LastKnownRemoteXrayTag != rel.TagName {
+				a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+					m.LastKnownRemoteXrayTag = rel.TagName
+				})
+				a.commitUpdateSettings()
 			}
 			if a.hasXrayUpdate && rel != nil {
-				if !manual && a.state.AutoUpdateXray && !a.updatingXrayCore {
+				if !manual && a.autoUpdateXray() && !a.updatingXrayCore {
 					a.triggerSeamlessXrayUpdate(true)
 					return
 				}
@@ -582,7 +593,7 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 	bumpRev(a.sig.coreVersionsRev)
 
 	binPath := a.resolveXrayBinaryPath()
-	mirror := a.state.GitHubMirror
+	mirror := a.githubMirror()
 	opts := a.buildUpdaterHTTPOptions(15 * time.Minute)
 	apiURL := a.xrayReleaseAPI
 	if apiURL == "" {
@@ -643,20 +654,23 @@ func (a *app) triggerSeamlessXrayUpdate(auto ...bool) {
 				return
 			}
 
-			if strings.TrimSpace(a.state.CustomXrayBinaryPath) == "" {
+			if strings.TrimSpace(a.customXrayBinaryPath()) == "" {
 				installedTag := rel.TagName
 				if installedTag == "" || strings.EqualFold(installedTag, "latest") {
 					if detectedVer := updater.DetectLocalXrayVersion(binPath); detectedVer != "" {
 						installedTag = detectedVer
 					}
 				}
-				if installedTag != "" && !strings.EqualFold(installedTag, "latest") {
-					a.state.InstalledXrayTag = installedTag
-				}
-				if sum, sumErr := updater.FileSHA256(binPath); sumErr == nil {
-					a.state.InstalledXraySHA256 = sum
-				}
-				a.saveState()
+				sum, sumErr := updater.FileSHA256(binPath)
+				a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+					if installedTag != "" && !strings.EqualFold(installedTag, "latest") {
+						m.InstalledXrayTag = installedTag
+					}
+					if sumErr == nil {
+						m.InstalledXraySHA256 = sum
+					}
+				})
+				a.commitUpdateSettings()
 			}
 
 			a.syncXrayBinaryPathAndVersion()

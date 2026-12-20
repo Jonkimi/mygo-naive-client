@@ -24,6 +24,20 @@ import (
 	"naive-client/internal/warp"
 )
 
+// gatewayRuntimeSnapshot holds gateway-runtime-derived state that is not stored
+// in PersistedState (loaded geodata DB handles, resolved bootstrap domains,
+// tailnet runtime signature, and temporary background TUN fallback override).
+// Persisted config fields are read lock-free from a.snapshotState().
+type gatewayRuntimeSnapshot struct {
+	Initialized         bool
+	GeoSiteDB           *geodata.GeoSiteDB
+	GeoIPDB             *geodata.GeoIPDB
+	GeoTag              string
+	BootstrapDomains    []string
+	TailnetStateSig     string
+	TrafficModeOverride string
+}
+
 type gatewayConfigSnapshot struct {
 	Initialized        bool
 	GatewayEnabled     bool
@@ -53,49 +67,45 @@ type gatewayConfigSnapshot struct {
 	SystemProxyBypass  []string
 }
 
-func cloneGatewayConfigSnapshot(snap gatewayConfigSnapshot) gatewayConfigSnapshot {
-	cp := snap
-	cp.Services = cloneServices(snap.Services)
-	cp.Rules = cloneRoutingRules(snap.Rules)
-	cp.Final = cloneRouteAction(snap.Final)
-	cp.BootstrapDomains = append([]string(nil), snap.BootstrapDomains...)
-	cp.Cloudflare.Account = snap.Cloudflare.Account.Clone()
-	cp.SystemProxyBypass = append([]string(nil), snap.SystemProxyBypass...)
-	return cp
-}
-
-func (a *app) buildGatewaySnapshotFromUI() gatewayConfigSnapshot {
-	a.gatewayMu.Lock()
-	cf := a.state.Cloudflare
-	cf.Account = a.state.Cloudflare.Account.Clone()
-	a.gatewayMu.Unlock()
+func (a *app) composeGatewaySnapshotLocked(st *PersistedState) gatewayConfigSnapshot {
+	if st == nil {
+		def := defaultPersistedState()
+		st = &def
+	}
+	trafficMode := st.TrafficMode
+	if a.gwRuntime.TrafficModeOverride != "" {
+		trafficMode = a.gwRuntime.TrafficModeOverride
+	}
+	dnsStrat := normalizeDNSStrategy(st.DNSStrategy, st.PreferIPv4)
+	cf := st.Cloudflare
+	cf.Account = st.Cloudflare.Account.Clone()
 	return gatewayConfigSnapshot{
-		Initialized:        true,
-		GatewayEnabled:     a.state.GatewayEnabled,
-		GatewayPort:        a.state.GatewayPort,
-		GatewayAllowLAN:    a.state.GatewayAllowLAN,
-		TrafficMode:        a.state.TrafficMode,
-		Services:           cloneServices(a.state.Services),
-		Rules:              cloneRoutingRules(a.state.RoutingRules),
-		Final:              cloneRouteAction(a.state.RoutingFinal),
-		GeoSiteDB:          a.cachedSiteDB,
-		GeoIPDB:            a.cachedIPDB,
-		GeoTag:             a.localGeodataVersion,
-		BootstrapDomains:   a.collectBootstrapDomains(),
-		BootstrapDNS:       a.state.BootstrapDNS,
-		DomesticDNS:        a.effectiveDomesticDNS(),
-		RemoteDNS:          a.effectiveRemoteDNS(),
-		PreferIPv4:         a.state.PreferIPv4,
-		DNSStrategy:        normalizeDNSStrategy(a.state.DNSStrategy, a.state.PreferIPv4),
-		DirectDNSStrategy:  normalizeOptionalDNSStrategy(a.state.DirectDNSStrategy),
-		ProxyDNSStrategy:   normalizeOptionalDNSStrategy(a.state.ProxyDNSStrategy),
-		DNSOptimisticCache: a.state.DNSOptimisticCache,
-		LogLevel:           a.state.LogLevel,
-		TailnetEnabled:     a.state.TailnetEnabled,
-		TailnetMode:        a.state.TailnetMode,
-		TailnetStateSig:    a.currentTailnetStateSig(),
+		Initialized:        a.gwRuntime.Initialized,
+		GatewayEnabled:     st.GatewayEnabled,
+		GatewayPort:        st.GatewayPort,
+		GatewayAllowLAN:    st.GatewayAllowLAN,
+		TrafficMode:        trafficMode,
+		Services:           cloneServices(st.Services),
+		Rules:              cloneRoutingRules(st.RoutingRules),
+		Final:              cloneRouteAction(st.RoutingFinal),
+		GeoSiteDB:          a.gwRuntime.GeoSiteDB,
+		GeoIPDB:            a.gwRuntime.GeoIPDB,
+		GeoTag:             a.gwRuntime.GeoTag,
+		BootstrapDomains:   append([]string(nil), a.gwRuntime.BootstrapDomains...),
+		BootstrapDNS:       st.BootstrapDNS,
+		DomesticDNS:        effectiveDomesticDNSFor(st),
+		RemoteDNS:          effectiveRemoteDNSFor(st),
+		PreferIPv4:         dnsStrat == "ipv4_only" || dnsStrat == "prefer_ipv4",
+		DNSStrategy:        dnsStrat,
+		DirectDNSStrategy:  normalizeOptionalDNSStrategy(st.DirectDNSStrategy),
+		ProxyDNSStrategy:   normalizeOptionalDNSStrategy(st.ProxyDNSStrategy),
+		DNSOptimisticCache: st.DNSOptimisticCache,
+		LogLevel:           normalizeLogLevel(st.LogLevel),
+		TailnetEnabled:     st.TailnetEnabled,
+		TailnetMode:        st.TailnetMode,
+		TailnetStateSig:    a.gwRuntime.TailnetStateSig,
 		Cloudflare:         cf,
-		SystemProxyBypass:  append([]string(nil), a.state.SystemProxyBypass...),
+		SystemProxyBypass:  append([]string(nil), st.SystemProxyBypass...),
 	}
 }
 
@@ -103,7 +113,7 @@ func (a *app) syncTrafficLaneNames() {
 	if a.traffic == nil {
 		return
 	}
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID != "" && r.Name != "" {
 			a.traffic.SetLaneName(r.ID, r.Name)
 		}
@@ -113,57 +123,39 @@ func (a *app) syncTrafficLaneNames() {
 func (a *app) refreshGatewaySnapshot() {
 	a.publishStateSnapshot()
 	a.syncTrafficLaneNames()
-	snap := a.buildGatewaySnapshotFromUI()
+	st := a.snapshotState()
+	rt := gatewayRuntimeSnapshot{
+		Initialized:      true,
+		GeoSiteDB:        a.cachedSiteDB,
+		GeoIPDB:          a.cachedIPDB,
+		GeoTag:           a.localGeodataVersion,
+		BootstrapDomains: a.collectBootstrapDomainsFor(st),
+		TailnetStateSig:  a.currentTailnetStateSig(),
+	}
 	a.gatewayMu.Lock()
-	a.gwSnap = snap
+	rt.TrafficModeOverride = a.gwRuntime.TrafficModeOverride
+	a.gwRuntime = rt
 	a.gatewayMu.Unlock()
 }
 
 func (a *app) refreshServicesSnapshot() {
-	services := cloneServices(a.state.Services)
-	a.gatewayMu.Lock()
-	if !a.gwSnap.Initialized {
-		a.gatewayMu.Unlock()
-		a.refreshGatewaySnapshot()
-		return
-	}
-	a.gwSnap.Services = services
-	a.gatewayMu.Unlock()
+	a.publishStateSnapshot()
 }
 
 func (a *app) snapshotServices() []config.Service {
-	a.gatewayMu.Lock()
-	svcs := cloneServices(a.gwSnap.Services)
-	initialized := a.gwSnap.Initialized
-	a.gatewayMu.Unlock()
-	if !initialized {
-		return cloneServices(a.state.Services)
-	}
-	return svcs
+	return cloneServices(a.snapshotState().Services)
 }
 
 func (a *app) getGatewaySnapshot() gatewayConfigSnapshot {
+	st := a.snapshotState()
 	a.gatewayMu.Lock()
-	defer a.gatewayMu.Unlock()
-	return cloneGatewayConfigSnapshot(a.gwSnap)
+	snap := a.composeGatewaySnapshotLocked(st)
+	a.gatewayMu.Unlock()
+	return snap
 }
 
 func (a *app) isGatewayEnabled() bool {
-	a.gatewayMu.Lock()
-	if a.gwSnap.Initialized {
-		enabled := a.gwSnap.GatewayEnabled
-		a.gatewayMu.Unlock()
-		return enabled
-	}
-	a.gatewayMu.Unlock()
-	return a.state.GatewayEnabled
-}
-
-func (a *app) getCloudflareAccount() warp.Account {
-	a.gatewayMu.Lock()
-	acc := a.state.Cloudflare.Account.Clone()
-	a.gatewayMu.Unlock()
-	return acc
+	return a.snapshotState().GatewayEnabled
 }
 
 func (a *app) collectNodeServerIPs() []string {
@@ -327,8 +319,9 @@ func (a *app) resolveNodeHostIPs(host string) []net.IP {
 			return ips
 		}
 		// Never leak Tailscale hostnames to public DNS (223.5.5.5); resolve via MagicDNS 100.100.100.100.
-		if a.state.TailnetMode != string(tailnet.ModeOff) && tailnet.IsTailnetHostname(tailnet.ModeHost, norm, st.MagicDNSSuffix) {
-			if a.state.TailnetMode == string(tailnet.ModeEmbedded) {
+		tnMode := a.snapshotState().TailnetMode
+		if tnMode != string(tailnet.ModeOff) && tailnet.IsTailnetHostname(tailnet.ModeHost, norm, st.MagicDNSSuffix) {
+			if tnMode == string(tailnet.ModeEmbedded) {
 				return nil
 			}
 			lookupTarget := norm
@@ -470,34 +463,25 @@ func (a *app) setLastGatewayErr(err error) {
 
 func (a *app) getTrafficMode() string {
 	a.gatewayMu.Lock()
-	var m string
-	if a.gwSnap.Initialized {
-		m = a.gwSnap.TrafficMode
-	} else {
-		m = a.state.TrafficMode
-	}
+	override := a.gwRuntime.TrafficModeOverride
 	a.gatewayMu.Unlock()
-	return m
+	if override != "" {
+		return override
+	}
+	return a.snapshotState().TrafficMode
 }
 
 func (a *app) setTrafficModeState(mode string) {
+	a.setTrafficModeSignal(mode)
 	a.gatewayMu.Lock()
-	a.state.TrafficMode = mode
-	if a.gwSnap.Initialized {
-		a.gwSnap.TrafficMode = mode
-	}
+	a.gwRuntime.TrafficModeOverride = ""
 	a.gatewayMu.Unlock()
 	a.publishStateSnapshot()
-	if a.sig.trafficMode != nil {
-		a.sig.trafficMode.Set(mode)
-	}
 }
 
 func (a *app) setSnapshotTrafficModeLocked(mode string) {
 	a.gatewayMu.Lock()
-	if a.gwSnap.Initialized {
-		a.gwSnap.TrafficMode = mode
-	}
+	a.gwRuntime.TrafficModeOverride = mode
 	a.gatewayMu.Unlock()
 }
 
@@ -515,28 +499,21 @@ func (a *app) handleGatewayCloudflareAccountUpdate(eng *boxengine.Engine, acc wa
 		a.gatewayMu.Unlock()
 		return
 	}
-	if !a.gwSnap.Initialized {
-		a.state.Cloudflare.Account = accCopy
-		snap, rev := a.snapshotPersistedStateLocked()
-		a.gatewayMu.Unlock()
-		a.persistStateFiles(snap, rev)
-		a.dispatchUI(func() {
-			a.cloudflareUI.bumpRev()
-		})
-		return
-	}
-	prevSig := a.gatewayConfigSignatureForSnapshot(a.gwSnap, allocPorts)
-	a.state.Cloudflare.Account = accCopy
-	a.gwSnap.Cloudflare.Account = accCopy.Clone()
-	if prevSig == a.lastGatewaySig {
-		a.lastGatewaySig = a.gatewayConfigSignatureForSnapshot(a.gwSnap, allocPorts)
-	}
+	prevSnap := a.composeGatewaySnapshotLocked(a.snapshotStateLocked())
+	prevSig := a.gatewayConfigSignatureForSnapshot(prevSnap, allocPorts)
+	a.setCloudflareAccountSignal(accCopy)
 	snap, rev := a.snapshotPersistedStateLocked()
+	if a.gwRuntime.Initialized && prevSig == a.lastGatewaySig {
+		nextSnap := a.composeGatewaySnapshotLocked(&snap)
+		a.lastGatewaySig = a.gatewayConfigSignatureForSnapshot(nextSnap, allocPorts)
+	}
 	a.gatewayMu.Unlock()
 
 	a.persistStateFiles(snap, rev)
 	a.dispatchUI(func() {
-		a.cloudflareUI.bumpRev()
+		if a.cloudflareUI != nil {
+			a.cloudflareUI.bumpRev()
+		}
 	})
 }
 
@@ -546,8 +523,9 @@ func (a *app) ensureGatewaySynced() error {
 	if a.mgr != nil {
 		allocPorts = a.mgr.AllocatedPorts()
 	}
+	st := a.snapshotState()
 	a.gatewayMu.Lock()
-	snap := cloneGatewayConfigSnapshot(a.gwSnap)
+	snap := a.composeGatewaySnapshotLocked(st)
 	gw := a.gateway
 	lastSig := a.lastGatewaySig
 	a.gatewayMu.Unlock()
@@ -572,7 +550,7 @@ func (a *app) ensureGatewaySynced() error {
 			}
 			if needSave {
 				a.setTrafficModeState("port")
-				a.saveState()
+				a.commitGateway()
 			}
 		})
 	}
@@ -750,8 +728,8 @@ func (a *app) startGatewayLocked() error {
 	a.gateway = eng
 	a.gatewayStarting = false
 	a.lastGatewayErr = nil
-	if a.gwSnap.Initialized {
-		snap.Cloudflare.Account = a.gwSnap.Cloudflare.Account.Clone()
+	if cur := a.snapshotStateLocked(); cur != nil {
+		snap.Cloudflare.Account = cur.Cloudflare.Account.Clone()
 	}
 	snap.TailnetStateSig = a.currentTailnetStateSig()
 	a.lastGatewaySig = a.gatewayConfigSignatureForSnapshot(snap, allocPorts)
@@ -784,11 +762,7 @@ func (a *app) startGatewayLocked() error {
 	return nil
 }
 
-func effectiveDomesticDNSFor(st *PersistedState) string {
-	dns := st.DomesticDNS
-	if dns == "" {
-		dns = st.BootstrapDoH
-	}
+func filterEffectiveDomesticDNS(dns string) string {
 	// If 100.100.100.100 was set in domestic DNS to work around Tailscale,
 	// fall back to default public domestic DoH so domestic domains don't flood MagicDNS.
 	if strings.Contains(dns, "100.100.100.100") || strings.Contains(dns, "fd7a:115c:a1e0::53") {
@@ -797,15 +771,27 @@ func effectiveDomesticDNSFor(st *PersistedState) string {
 	return dns
 }
 
+func effectiveDomesticDNSFor(st *PersistedState) string {
+	dns := st.DomesticDNS
+	if dns == "" {
+		dns = st.BootstrapDoH
+	}
+	return filterEffectiveDomesticDNS(dns)
+}
+
+func effectiveRemoteDNSFor(st *PersistedState) string {
+	if st.RemoteDNS != "" {
+		return st.RemoteDNS
+	}
+	return st.RemoteDoH
+}
+
 func (a *app) effectiveDomesticDNS() string {
-	return effectiveDomesticDNSFor(&a.state)
+	return filterEffectiveDomesticDNS(a.domesticDNS())
 }
 
 func (a *app) effectiveRemoteDNS() string {
-	if a.state.RemoteDNS != "" {
-		return a.state.RemoteDNS
-	}
-	return a.state.RemoteDoH
+	return a.remoteDNS()
 }
 
 func parseDNSList(s string, defaults []string) []string {
@@ -840,9 +826,13 @@ func effectiveSnapSubStrategy(override, global string) string {
 	return global
 }
 
+func effectiveProxyDNSStrategyFor(st *PersistedState) string {
+	global := normalizeDNSStrategy(st.DNSStrategy, st.PreferIPv4)
+	return effectiveSnapSubStrategy(st.ProxyDNSStrategy, global)
+}
+
 func (a *app) effectiveProxyDNSStrategy() string {
-	global := normalizeDNSStrategy(a.state.DNSStrategy, a.state.PreferIPv4)
-	return effectiveSnapSubStrategy(a.state.ProxyDNSStrategy, global)
+	return effectiveSnapSubStrategy(a.proxyDNSStrategy(), a.dnsStrategy())
 }
 
 func canBindIPv6Loopback(port int) bool {
@@ -1019,9 +1009,8 @@ func (a *app) applyGatewayAllowLANChange() {
 	a.gatewayMu.Lock()
 	a.lanIPsUpdatedAt = time.Time{}
 	a.gatewayMu.Unlock()
-	a.saveState()
-	a.refreshGatewaySnapshot()
-	if a.state.GatewayEnabled {
+	a.commitGateway()
+	if a.gatewayEnabled() {
 		if err := a.startGatewayWithFallback(); err != nil {
 			a.toast("网关启动失败: " + err.Error())
 		}
@@ -1029,6 +1018,15 @@ func (a *app) applyGatewayAllowLANChange() {
 }
 
 func (a *app) collectBootstrapDomains() []string {
+	st := a.exportPersistedState()
+	return a.collectBootstrapDomainsFor(&st)
+}
+
+func (a *app) collectBootstrapDomainsFor(st *PersistedState) []string {
+	if st == nil {
+		def := defaultPersistedState()
+		st = &def
+	}
 	var tnStatus tailnet.Status
 	if a.tailnetMgr != nil {
 		tnStatus = a.tailnetMgr.Status()
@@ -1037,7 +1035,7 @@ func (a *app) collectBootstrapDomains() []string {
 	if effectiveMode == "" || effectiveMode == tailnet.ModeOff {
 		// In ModeAuto with TailnetEnabled false, cooperative host detection may still enable
 		// ModeHost at gateway startup; never hijack *.ts.net to public bootstrap-dns (223.5.5.5).
-		if a.state.TailnetMode != string(tailnet.ModeOff) {
+		if st.TailnetMode != string(tailnet.ModeOff) {
 			effectiveMode = tailnet.ModeHost
 		}
 	}
@@ -1065,7 +1063,7 @@ func (a *app) collectBootstrapDomains() []string {
 		}
 	}
 
-	for _, svc := range a.state.Services {
+	for _, svc := range st.Services {
 		if svc.Server != "" {
 			add(svc.Server, true)
 		}
@@ -1082,7 +1080,7 @@ func (a *app) collectBootstrapDomains() []string {
 	}
 
 	// Collect domestic DoH domains to ensure they can be resolved via Bootstrap DNS without deadlocking.
-	for _, ep := range parseDNSList(a.effectiveDomesticDNS(), effectiveDefaultDNSList(boxengine.DefaultDomesticDoH, boxengine.DefaultDomesticDoHV6)) {
+	for _, ep := range parseDNSList(effectiveDomesticDNSFor(st), effectiveDefaultDNSList(boxengine.DefaultDomesticDoH, boxengine.DefaultDomesticDoHV6)) {
 		if u, err := url.Parse(ep); err == nil && u.Hostname() != "" {
 			add(u.Hostname(), false)
 		}
@@ -1431,7 +1429,7 @@ func (a *app) startGatewayWithFallback() error {
 	}
 	if needSave {
 		a.setTrafficModeState("port")
-		a.saveState()
+		a.commitGateway()
 	}
 	return err
 }
@@ -1453,7 +1451,7 @@ func (a *app) startGatewayWithFallbackAsync() error {
 			}
 			if needSave {
 				a.setTrafficModeState("port")
-				a.saveState()
+				a.commitGateway()
 			}
 		})
 	}
@@ -1500,20 +1498,23 @@ func (a *app) appendSystemLog(level, format string, args ...any) {
 
 func (a *app) setLogLevel(level string) {
 	norm := normalizeLogLevel(level)
-	if a.logs != nil {
+	prevSnap := normalizeLogLevel(a.snapshotState().LogLevel)
+	curSig := ""
+	if a.logs != nil && a.logs.engineLevel != nil {
+		curSig = normalizeLogLevel(a.logs.engineLevel.Peek())
 		a.logs.engineLevel.Set(norm)
 	}
-	if a.state.LogLevel == norm {
+	if prevSnap == norm && curSig == norm {
 		return
 	}
-	a.state.LogLevel = norm
 	if gw := a.getGateway(); gw != nil {
 		gw.SetLogLevel(norm)
 	}
 	if a.mgr != nil {
 		a.mgr.SetLogLevel(norm)
 	}
-	a.saveState()
+	a.refreshGatewaySnapshot()
+	a.commitUIPref()
 	a.appendSystemLog("INFO", "Engine log level changed to %s", strings.ToUpper(norm))
 }
 
@@ -1528,13 +1529,13 @@ func (a *app) setTrafficMode(mode string) error {
 		if a.hasActiveTun() {
 			restart := a.getGateway() != nil
 			a.releaseTunDevice()
-			if restart || a.state.GatewayEnabled {
+			if restart || a.gatewayEnabled() {
 				_ = a.startGateway()
 			}
-		} else if a.getGateway() == nil && a.state.GatewayEnabled {
+		} else if a.getGateway() == nil && a.gatewayEnabled() {
 			_ = a.startGateway()
 		}
-		a.saveState()
+		a.commitGateway()
 		return nil
 	case "sysproxy":
 		a.setTrafficModeState("sysproxy")
@@ -1550,11 +1551,11 @@ func (a *app) setTrafficMode(mode string) error {
 		}
 		if sp := a.sysproxy; sp != nil {
 			if gw := a.getGateway(); gw != nil {
-				addr, bypass := gw.LocalProxyAddr(), a.state.SystemProxyBypass
+				addr, bypass := gw.LocalProxyAddr(), a.systemProxyBypass()
 				a.runSysproxyOp(func() { _ = sp.Set(addr, bypass) })
 			}
 		}
-		a.saveState()
+		a.commitGateway()
 		return nil
 	case "tun":
 		a.setTrafficModeState("tun")
@@ -1564,7 +1565,7 @@ func (a *app) setTrafficMode(mode string) error {
 		if err := a.startGatewayWithFallback(); err != nil {
 			return err
 		}
-		a.saveState()
+		a.commitGateway()
 		return nil
 	default:
 		return fmt.Errorf("unsupported traffic mode: %s", mode)
@@ -1587,7 +1588,17 @@ func (a *app) gatewayConfigSignature() string {
 	if a.mgr != nil {
 		allocPorts = a.mgr.AllocatedPorts()
 	}
-	return a.gatewayConfigSignatureForSnapshot(a.buildGatewaySnapshotFromUI(), allocPorts)
+	st := a.exportPersistedState()
+	a.gatewayMu.Lock()
+	snap := a.composeGatewaySnapshotLocked(&st)
+	a.gatewayMu.Unlock()
+	snap.Initialized = true
+	snap.GeoSiteDB = a.cachedSiteDB
+	snap.GeoIPDB = a.cachedIPDB
+	snap.GeoTag = a.localGeodataVersion
+	snap.BootstrapDomains = a.collectBootstrapDomainsFor(&st)
+	snap.TailnetStateSig = a.currentTailnetStateSig()
+	return a.gatewayConfigSignatureForSnapshot(snap, allocPorts)
 }
 
 func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allocPorts map[string]int) string {
@@ -1811,8 +1822,9 @@ func (a *app) syncGatewayAfterConfigChange() {
 		allocPorts = a.mgr.AllocatedPorts()
 		activeIDs = a.mgr.RunningServiceIDs()
 	}
+	st := a.snapshotState()
 	a.gatewayMu.Lock()
-	snap := cloneGatewayConfigSnapshot(a.gwSnap)
+	snap := a.composeGatewaySnapshotLocked(st)
 	lastSig := a.lastGatewaySig
 	a.gatewayMu.Unlock()
 
@@ -1828,14 +1840,15 @@ func (a *app) syncGatewayAfterConfigChange() {
 }
 
 func (a *app) syncRouter() {
-	a.router = routing.NewRouter(a.state.RoutingRules, a.state.RoutingFinal)
+	a.router = routing.NewRouter(a.routingRulesSnapshot(), a.routingFinal())
 	a.loadGeoDataIfPresent()
 	a.refreshGatewaySnapshot()
 
+	st := a.snapshotState()
 	a.gatewayMu.Lock()
 	gw := a.gateway
 	starting := a.gatewayStarting || a.startingGateway != nil
-	snap := cloneGatewayConfigSnapshot(a.gwSnap)
+	snap := a.composeGatewaySnapshotLocked(st)
 	lastSig := a.lastGatewaySig
 	a.gatewayMu.Unlock()
 

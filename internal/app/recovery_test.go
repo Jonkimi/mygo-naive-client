@@ -42,10 +42,11 @@ func TestStateLoad_RecoversServicesFromConfigsWhenStateEmpty(t *testing.T) {
 	}
 	a.loadState()
 
-	if len(a.state.Services) != 1 {
-		t.Fatalf("expected 1 recovered service, got %d", len(a.state.Services))
+	svcs := a.servicesSnapshot()
+	if len(svcs) != 1 {
+		t.Fatalf("expected 1 recovered service, got %d", len(svcs))
 	}
-	svc := a.state.Services[0]
+	svc := svcs[0]
 	if svc.ID != "svc-recovered-1" {
 		t.Errorf("expected ID svc-recovered-1, got %s", svc.ID)
 	}

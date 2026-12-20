@@ -458,7 +458,7 @@ func (a *app) maybeProbeServiceIPv6(svcID string, force bool) {
 		return
 	}
 	if !force {
-		if a.effectiveProxyDNSStrategy() == "ipv4_only" {
+		if effectiveProxyDNSStrategyFor(a.snapshotState()) == "ipv4_only" {
 			return
 		}
 		if a.tracker != nil && !a.tracker.NeedsIPv6Probe(svcID, ipv6ProbeTTL) {
@@ -834,9 +834,11 @@ func (a *app) diagnoseNodeUnhealthy(svc config.Service, rt runner.Status) (hint 
 		if endpoint == "auto" {
 			if svc.WARPConfig != nil && strings.TrimSpace(svc.WARPConfig.Endpoint) != "" {
 				endpoint = strings.TrimSpace(svc.WARPConfig.Endpoint)
-			} else if svc.EffectiveProtocol() == config.ProtoWARP && !svc.IsCompanionWarp() && a.state.Cloudflare.CleanIP != "" {
-				host, port := a.state.Cloudflare.ResolveEndpoint(warp.ModeAuto)
-				endpoint = net.JoinHostPort(host, strconv.Itoa(port))
+			} else if svc.EffectiveProtocol() == config.ProtoWARP && !svc.IsCompanionWarp() {
+				if cf := a.cloudflareConfig(); cf.CleanIP != "" {
+					host, port := cf.ResolveEndpoint(warp.ModeAuto)
+					endpoint = net.JoinHostPort(host, strconv.Itoa(port))
+				}
 			}
 		}
 
@@ -902,7 +904,7 @@ func (a *app) triggerServiceDownloadTest(svc config.Service) {
 		a.toast(a.catalog().TestRequiresRunning())
 		return
 	}
-	a.mgr.DownloadTestService(svc, a.state.DownloadTestURL)
+	a.mgr.DownloadTestService(svc, a.downloadTestURL())
 }
 
 func (a *app) cancelServiceDownloadTest(svc config.Service) {
@@ -930,7 +932,7 @@ func (a *app) toggleBatchTest() <-chan struct{} {
 	}
 
 	var targets []config.Service
-	for _, svc := range a.state.Services {
+	for _, svc := range a.servicesSnapshot() {
 		if a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 			targets = append(targets, svc)
 		}
@@ -947,7 +949,7 @@ func (a *app) toggleBatchTest() <-chan struct{} {
 	a.batchCancel = cancel
 	a.nodesUI.setBatchState(true, "测延迟中...")
 
-	downloadURL := a.state.DownloadTestURL
+	downloadURL := a.downloadTestURL()
 	probeURLs := make(map[string]string, len(targets))
 	for _, svc := range targets {
 		probeURLs[svc.ID] = a.probeURLForService(svc)

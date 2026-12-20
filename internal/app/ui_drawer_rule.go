@@ -743,20 +743,23 @@ func (a *app) applyRuleDrawerToggle(st ruleDrawerViewState, enabled bool) {
 		}
 		return
 	}
-	if st.ruleIndex < 0 || st.ruleIndex >= len(a.state.RoutingRules) || a.state.RoutingRules[st.ruleIndex].ID != st.rule.ID {
-		for i, r := range a.state.RoutingRules {
+	rules := a.routingRulesSnapshot()
+	if st.ruleIndex < 0 || st.ruleIndex >= len(rules) || rules[st.ruleIndex].ID != st.rule.ID {
+		for i, r := range rules {
 			if r.ID == st.rule.ID {
 				st.ruleIndex = i
 				break
 			}
 		}
 	}
-	if st.ruleIndex < 0 || st.ruleIndex >= len(a.state.RoutingRules) {
+	if st.ruleIndex < 0 || st.ruleIndex >= len(rules) {
 		return
 	}
-	a.state.RoutingRules[st.ruleIndex].Enabled = enabled
-	a.saveState()
-	if enabled && a.state.RoutingRules[st.ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID) {
+	rules[st.ruleIndex].Enabled = enabled
+	startWarp := enabled && rules[st.ruleIndex].Action.TargetsNode(config.BuiltinWarpServiceID)
+	a.setRoutingRules(rules)
+	a.commitRouting()
+	if startWarp {
 		a.startBuiltinWarpService()
 	}
 }

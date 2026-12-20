@@ -15,24 +15,25 @@ import (
 )
 
 func (a *app) resetRoutingPresets() {
-	a.state.RoutingRules = routing.DefaultPresets()
-	a.state.RoutingFinal = routing.RouteAction{Type: routing.ActionProxyPool}
-	a.state.BlockerBlockAds = true
-	a.saveState()
+	a.setRoutingRules(routing.DefaultPresets())
+	a.setRoutingFinal(routing.RouteAction{Type: routing.ActionProxyPool})
+	a.setBlockerBlockAdsSignal(true)
+	a.commitRouting()
 	a.toast("已恢复为默认分流预设")
 }
 
 func (a *app) cycleFinalAction() {
-	if a.state.RoutingFinal.Type == routing.ActionProxyPool && len(a.state.RoutingFinal.NormalizedTargets()) == 0 {
-		a.state.RoutingFinal = routing.RouteAction{Type: routing.ActionDirect}
-	} else if a.state.RoutingFinal.Type == routing.ActionDirect {
-		a.state.RoutingFinal = routing.NewWarpTargetAction()
-	} else if a.state.RoutingFinal.TargetsNode(config.BuiltinWarpServiceID) {
-		a.state.RoutingFinal = routing.NewProxyAction([]routing.TargetRef{{Kind: routing.TargetTag, Value: "AI"}}, routing.DispatchSmart, false)
+	cur := a.routingFinal()
+	if cur.Type == routing.ActionProxyPool && len(cur.NormalizedTargets()) == 0 {
+		a.setRoutingFinal(routing.RouteAction{Type: routing.ActionDirect})
+	} else if cur.Type == routing.ActionDirect {
+		a.setRoutingFinal(routing.NewWarpTargetAction())
+	} else if cur.TargetsNode(config.BuiltinWarpServiceID) {
+		a.setRoutingFinal(routing.NewProxyAction([]routing.TargetRef{{Kind: routing.TargetTag, Value: "AI"}}, routing.DispatchSmart, false))
 	} else {
-		a.state.RoutingFinal = routing.RouteAction{Type: routing.ActionProxyPool}
+		a.setRoutingFinal(routing.RouteAction{Type: routing.ActionProxyPool})
 	}
-	a.saveState()
+	a.commitRouting()
 }
 
 func parseLines(text string) []string {
@@ -535,9 +536,9 @@ func (a *app) saveRuleEditor() {
 	}
 
 	if meta.IsFinal {
-		wasWarp := a.state.RoutingFinal.TargetsNode(config.BuiltinWarpServiceID)
-		a.state.RoutingFinal = act
-		a.saveState()
+		wasWarp := a.routingFinal().TargetsNode(config.BuiltinWarpServiceID)
+		a.setRoutingFinal(act)
+		a.commitRouting()
 		if !wasWarp && act.TargetsNode(config.BuiltinWarpServiceID) {
 			a.startBuiltinWarpService()
 		}
@@ -596,29 +597,34 @@ func (a *app) saveRuleEditor() {
 			GeoIP:         geoips,
 			Action:        act,
 		}
-		a.state.RoutingRules = append(a.state.RoutingRules, newRule)
+		a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+			return append(rules, newRule)
+		})
 		shouldStartBuiltinWarp = act.TargetsNode(config.BuiltinWarpServiceID)
 	} else {
-		for i := range a.state.RoutingRules {
-			if a.state.RoutingRules[i].ID == meta.RuleID {
-				prevEnabled := a.state.RoutingRules[i].Enabled
-				wasWarp := a.state.RoutingRules[i].Action.TargetsNode(config.BuiltinWarpServiceID)
-				a.state.RoutingRules[i].Name = name
-				a.state.RoutingRules[i].Description = desc
-				a.state.RoutingRules[i].DomainSuffix = domains
-				a.state.RoutingRules[i].DomainFull = fullDomains
-				a.state.RoutingRules[i].IPCidr = cidrs
-				a.state.RoutingRules[i].DomainKeyword = keywords
-				a.state.RoutingRules[i].GeoSite = geosites
-				a.state.RoutingRules[i].GeoIP = geoips
-				a.state.RoutingRules[i].Action = act
-				shouldStartBuiltinWarp = prevEnabled && !wasWarp && act.TargetsNode(config.BuiltinWarpServiceID)
-				break
+		a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+			for i := range rules {
+				if rules[i].ID == meta.RuleID {
+					prevEnabled := rules[i].Enabled
+					wasWarp := rules[i].Action.TargetsNode(config.BuiltinWarpServiceID)
+					rules[i].Name = name
+					rules[i].Description = desc
+					rules[i].DomainSuffix = domains
+					rules[i].DomainFull = fullDomains
+					rules[i].IPCidr = cidrs
+					rules[i].DomainKeyword = keywords
+					rules[i].GeoSite = geosites
+					rules[i].GeoIP = geoips
+					rules[i].Action = act
+					shouldStartBuiltinWarp = prevEnabled && !wasWarp && act.TargetsNode(config.BuiltinWarpServiceID)
+					break
+				}
 			}
-		}
+			return rules
+		})
 	}
 
-	a.saveState()
+	a.commitRouting()
 	if shouldStartBuiltinWarp {
 		a.startBuiltinWarpService()
 	}
@@ -971,14 +977,23 @@ func (a *app) renderRuleCard(ruleStore *ui.Store[routing.Rule]) {
 								a.toast("已关闭内置广告拦截")
 							}
 						} else {
-							for idx := range a.state.RoutingRules {
-								if a.state.RoutingRules[idx].ID == ruleID {
-									a.state.RoutingRules[idx].Enabled = enabled
-									a.saveState()
-									if enabled && a.state.RoutingRules[idx].Action.TargetsNode(config.BuiltinWarpServiceID) {
-										a.startBuiltinWarpService()
+							updated := false
+							startWarp := false
+							a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+								for idx := range rules {
+									if rules[idx].ID == ruleID {
+										rules[idx].Enabled = enabled
+										updated = true
+										startWarp = enabled && rules[idx].Action.TargetsNode(config.BuiltinWarpServiceID)
+										break
 									}
-									break
+								}
+								return rules
+							})
+							if updated {
+								a.commitRouting()
+								if startWarp {
+									a.startBuiltinWarpService()
 								}
 							}
 						}

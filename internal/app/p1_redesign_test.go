@@ -17,15 +17,17 @@ import (
 
 func TestP1Redesign_RoutingSearchAndMoreMenu(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.RoutingRules = append(a.state.RoutingRules, routing.Rule{
-		ID:           "cust-corp",
-		Name:         "Corp Internal",
-		Description:  "Internal git and wiki",
-		Enabled:      true,
-		DomainSuffix: []string{"corp.example.internal"},
-		Action:       routing.RouteAction{Type: routing.ActionDirect},
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules, routing.Rule{
+			ID:           "cust-corp",
+			Name:         "Corp Internal",
+			Description:  "Internal git and wiki",
+			Enabled:      true,
+			DomainSuffix: []string{"corp.example.internal"},
+			Action:       routing.RouteAction{Type: routing.ActionDirect},
+		})
 	})
-	a.saveState()
+	a.commitRouting()
 
 	tt.Key(ui.Cmd, ui.Key3)
 	tt.Frame()
@@ -105,7 +107,7 @@ func TestP1Redesign_RuleDetailsToEditorRoundTripAndToggle(t *testing.T) {
 		t.Fatalf("click drawer-toggle-rule: %v", err)
 	}
 	tt.Frame()
-	if a.state.BlockerBlockAds || a.state.RoutingRules[0].Enabled {
+	if a.blockerBlockAds() || a.routingRulesSnapshot()[0].Enabled {
 		t.Fatalf("expected drawer toggle to disable preset-block-ads and sync BlockerBlockAds")
 	}
 
@@ -218,18 +220,20 @@ func TestP1Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 
 func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 	a, tt, _ := newTestApp(t, nil)
-	a.state.Cloudflare.Account = warp.Account{
-		DeviceID:     "dev-html-123",
-		WGPrivateKey: "wg-priv-ok",
-		IPv4:         "172.16.0.2/32",
-		IPv6:         "2606:4700:110::2/128",
-	}
-	a.saveState()
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Account = warp.Account{
+			DeviceID:     "dev-html-123",
+			WGPrivateKey: "wg-priv-ok",
+			IPv4:         "172.16.0.2/32",
+			IPv6:         "2606:4700:110::2/128",
+		}
+	})
+	a.commitCloudflare()
 
 	tt.Key(ui.Cmd, ui.Key6)
 	tt.Frame()
-	if a.activeTab != TabCloudflare {
-		t.Fatalf("expected TabCloudflare, got %v", a.activeTab)
+	if a.activeTabID() != TabCloudflare {
+		t.Fatalf("expected TabCloudflare, got %v", a.activeTabID())
 	}
 
 	cat := a.catalog()
@@ -255,9 +259,9 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 		t.Fatalf("click chained MASQUE: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.DefaultMode != warp.ModeWireGuard || a.state.Cloudflare.ChainedMode != warp.ModeMASQUE {
+	if cf := a.cloudflareConfig(); cf.DefaultMode != warp.ModeWireGuard || cf.ChainedMode != warp.ModeMASQUE {
 		t.Fatalf("expected independent Direct=wireguard Chained=masque, got direct=%s chained=%s",
-			a.state.Cloudflare.DefaultMode, a.state.Cloudflare.ChainedMode)
+			cf.DefaultMode, cf.ChainedMode)
 	}
 
 	// 3. Switch to Tunnel subtab and verify unified card controls
@@ -273,7 +277,7 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 		t.Fatalf("click CloudflareTunnelEnable: %v", err)
 	}
 	tt.Frame()
-	if !a.state.Cloudflare.Tunnel.Enabled {
+	if !a.cloudflareConfig().Tunnel.Enabled {
 		t.Fatalf("expected Tunnel.Enabled = true")
 	}
 
@@ -281,22 +285,22 @@ func TestP1Redesign_CloudflareHTMLAlignment(t *testing.T) {
 		t.Fatalf("click QUIC protocol: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.Tunnel.Protocol != "quic" {
-		t.Fatalf("expected Tunnel.Protocol = quic, got %q", a.state.Cloudflare.Tunnel.Protocol)
+	if got := a.cloudflareConfig().Tunnel.Protocol; got != "quic" {
+		t.Fatalf("expected Tunnel.Protocol = quic, got %q", got)
 	}
 	if err := tt.Click("HTTP/2"); err != nil {
 		t.Fatalf("click HTTP/2 protocol: %v", err)
 	}
 	tt.Frame()
-	if a.state.Cloudflare.Tunnel.Protocol != "http2" {
-		t.Fatalf("expected Tunnel.Protocol = http2, got %q", a.state.Cloudflare.Tunnel.Protocol)
+	if got := a.cloudflareConfig().Tunnel.Protocol; got != "http2" {
+		t.Fatalf("expected Tunnel.Protocol = http2, got %q", got)
 	}
 
 	if err := tt.Click(cat.CloudflareTunnelPostQuantum()); err != nil {
 		t.Fatalf("click CloudflareTunnelPostQuantum: %v", err)
 	}
 	tt.Frame()
-	if !a.state.Cloudflare.Tunnel.PostQuantum {
+	if !a.cloudflareConfig().Tunnel.PostQuantum {
 		t.Fatalf("expected Tunnel.PostQuantum = true")
 	}
 }
@@ -600,7 +604,7 @@ func TestP1Redesign_RuleEditorActionSegmentedLayout(t *testing.T) {
 	tt.Frame()
 
 	// 2. Edit Rule drawer
-	a.openEditRuleDialog(a.state.RoutingRules[1])
+	a.openEditRuleDialog(a.routingRulesSnapshot()[1])
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()

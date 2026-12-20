@@ -56,8 +56,10 @@ func TestP3Redesign_TailnetCopyAddressAndPeerStatus(t *testing.T) {
 		},
 	}
 
-	a.state.TailnetEnabled = true
-	a.state.TailnetMode = string(tailnet.ModeHost)
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetEnabled = true
+		st.TailnetMode = string(tailnet.ModeHost)
+	})
 	det := tailnet.NewDetectorWithClient(mockClient)
 	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeHost}, det)
 	a.tailnetMgr.Refresh(context.Background())
@@ -105,8 +107,8 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 		t.Fatalf("click MasterGateway: %v", err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings || a.settingsUI.subTab.Peek() != 1 {
-		t.Fatalf("expected Gateway jump to TabSettings tab 1, got activeTab=%v subTab=%d", a.activeTab, a.settingsUI.subTab.Peek())
+	if a.activeTabID() != TabSettings || a.settingsUI.subTab.Peek() != 1 {
+		t.Fatalf("expected Gateway jump to TabSettings tab 1, got activeTab=%v subTab=%d", a.activeTabID(), a.settingsUI.subTab.Peek())
 	}
 
 	// 2. Node error card GoToSettings jumps directly to Settings -> Core Engines (tab 2)
@@ -116,8 +118,8 @@ func TestP3Redesign_SettingsTabsAdvancedAndContextJumps(t *testing.T) {
 		t.Fatalf("click btn-goto-settings-%s: %v", svc.ID, err)
 	}
 	tt.Frame()
-	if a.activeTab != TabSettings || a.settingsUI.subTab.Peek() != 2 {
-		t.Fatalf("expected Core error jump to TabSettings tab 2, got activeTab=%v subTab=%d", a.activeTab, a.settingsUI.subTab.Peek())
+	if a.activeTabID() != TabSettings || a.settingsUI.subTab.Peek() != 2 {
+		t.Fatalf("expected Core error jump to TabSettings tab 2, got activeTab=%v subTab=%d", a.activeTabID(), a.settingsUI.subTab.Peek())
 	}
 
 	// 3. NaiveProxy & Xray advanced panels collapse by default and expand/collapse on toggle
@@ -202,8 +204,10 @@ func TestP3Redesign_IdleFrameBudgetAndWidthsAndLocales(t *testing.T) {
 			}, nil
 		},
 	}
-	a.state.TailnetEnabled = true
-	a.state.TailnetMode = string(tailnet.ModeEmbedded)
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.TailnetEnabled = true
+		st.TailnetMode = string(tailnet.ModeEmbedded)
+	})
 	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeEmbedded}, tailnet.NewDetectorWithClient(mockClient))
 	a.tailnetMgr.Refresh(context.Background())
 
@@ -262,15 +266,15 @@ func TestUnifiedSegmentedHierarchyAndInteraction(t *testing.T) {
 		t.Fatalf("click LanguageEn: %v", err)
 	}
 	tt.Frame()
-	if a.state.Language != locales.LangEn {
-		t.Fatalf("expected Language = en after click, got %q", a.state.Language)
+	if a.language() != locales.LangEn {
+		t.Fatalf("expected Language = en after click, got %q", a.language())
 	}
 	if err := tt.Click(a.catalog().AppearanceDark()); err != nil {
 		t.Fatalf("click AppearanceDark: %v", err)
 	}
 	tt.Frame()
-	if a.state.Appearance != appearanceDark {
-		t.Fatalf("expected Appearance = dark after click, got %q", a.state.Appearance)
+	if a.appearance() != appearanceDark {
+		t.Fatalf("expected Appearance = dark after click, got %q", a.appearance())
 	}
 	darkHeaderRect, okDark := tt.Find(a.catalog().SettingsTabGeneral())
 	if !okDark {
@@ -280,9 +284,8 @@ func TestUnifiedSegmentedHierarchyAndInteraction(t *testing.T) {
 		t.Fatalf("expected light and dark segmented controls to have identical height, diff=%.2f (light=%.1f dark=%.1f)",
 			diff, stdHeaderRect.H, darkHeaderRect.H)
 	}
-	a.state.Language = locales.LangZhHans
+	a.setLanguage(locales.LangZhHans)
 	a.setAppearance(appearanceSystem)
-	a.applyLanguagePolicy()
 	tt.Frame()
 
 	// 2. Cloudflare page: Standard header segment is taller than compact embedded WARP/Tunnel tile segments,

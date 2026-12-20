@@ -20,7 +20,7 @@ func (a *app) dashboardLaneLabelByID(laneID string) string {
 	case telemetry.LaneIDTailnet:
 		return cat.DashboardLaneTailnet()
 	}
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if r.ID == laneID {
 			return localizedRuleNameWith(cat, r)
 		}

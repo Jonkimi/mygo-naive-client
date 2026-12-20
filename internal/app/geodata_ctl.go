@@ -108,7 +108,7 @@ func (a *app) loadGeoDataIfPresent() {
 	var reqIPTags []string
 	var reqSiteTags []string
 	hasAdsRuleInRouting := false
-	for _, r := range a.state.RoutingRules {
+	for _, r := range a.routingRulesSnapshot() {
 		if isCategoryAdsBlockRule(r) {
 			hasAdsRuleInRouting = true
 		}
@@ -118,7 +118,7 @@ func (a *app) loadGeoDataIfPresent() {
 		reqIPTags = append(reqIPTags, r.GeoIP...)
 		reqSiteTags = append(reqSiteTags, r.GeoSite...)
 	}
-	if !hasAdsRuleInRouting && a.state.BlockerEnabled && a.state.BlockerBlockAds {
+	if !hasAdsRuleInRouting && a.blockerEnabled() && a.blockerBlockAds() {
 		reqSiteTags = append(reqSiteTags, "category-ads-all")
 	}
 
@@ -185,15 +185,20 @@ func (a *app) refreshGeoDataStatus() {
 	sitePath := filepath.Join(dir, "geosite.dat")
 	st1, err1 := os.Stat(ipPath)
 	st2, err2 := os.Stat(sitePath)
-	a.geoDataReady = err1 == nil && err2 == nil && st1.Size() > 0 && st2.Size() > 0
-	if a.geoDataReady {
-		if a.state.InstalledGeodataTag != "" {
-			a.localGeodataVersion = a.state.InstalledGeodataTag
+	ready := err1 == nil && err2 == nil && st1.Size() > 0 && st2.Size() > 0
+	a.setGeoDataReady(ready)
+	meta := a.coreVersionMeta()
+	if ready {
+		if meta.InstalledGeodataTag != "" {
+			a.localGeodataVersion = meta.InstalledGeodataTag
 		} else if v := geodata.DetectLocalVersion(dir); v != "" {
 			a.localGeodataVersion = v
-			a.state.InstalledGeodataTag = v
+			a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+				m.InstalledGeodataTag = v
+			})
+			meta.InstalledGeodataTag = v
 			if a.stateLoaded {
-				a.saveState()
+				a.commitUpdateSettings()
 			}
 		} else {
 			a.localGeodataVersion = st1.ModTime().Format("20060102")
@@ -202,15 +207,12 @@ func (a *app) refreshGeoDataStatus() {
 		a.localGeodataVersion = ""
 	}
 	if a.latestGeodataRelease != nil {
-		a.hasGeodataUpdate = a.geoDataReady && updater.NeedsUpdateWithTag(a.state.InstalledGeodataTag, a.localGeodataVersion, a.latestGeodataRelease.TagName)
-	}
-	if a.sig.geoDataReady != nil {
-		a.sig.geoDataReady.Set(a.geoDataReady)
+		a.hasGeodataUpdate = ready && updater.NeedsUpdateWithTag(meta.InstalledGeodataTag, a.localGeodataVersion, a.latestGeodataRelease.TagName)
 	}
 }
 
 func (a *app) hasGeoData() bool {
-	return a.geoDataReady
+	return a.sig.geoDataReady != nil && a.sig.geoDataReady.Peek()
 }
 
 func (a *app) triggerCheckGeodataUpdate(manual bool) {
@@ -265,7 +267,7 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 			a.clearUpdateCheckPendingRetry("geodata")
 			if usedHash {
 				a.latestGeodataRelease = nil
-				a.hasGeodataUpdate = needsByHash || !a.geoDataReady
+				a.hasGeodataUpdate = needsByHash || !a.hasGeoData()
 				if a.hasGeodataUpdate {
 					if manual {
 						a.toast("发现规则库新版本")
@@ -276,12 +278,15 @@ func (a *app) triggerCheckGeodataUpdate(manual bool) {
 				return
 			}
 			a.latestGeodataRelease = rel
-			if a.geoDataReady {
-				a.hasGeodataUpdate = updater.NeedsUpdateWithTag(a.state.InstalledGeodataTag, a.localGeodataVersion, rel.TagName)
+			meta := a.coreVersionMeta()
+			if a.hasGeoData() {
+				a.hasGeodataUpdate = updater.NeedsUpdateWithTag(meta.InstalledGeodataTag, a.localGeodataVersion, rel.TagName)
 			}
-			if rel != nil && a.state.LastKnownRemoteGeodataTag != rel.TagName {
-				a.state.LastKnownRemoteGeodataTag = rel.TagName
-				a.saveState()
+			if rel != nil && meta.LastKnownRemoteGeodataTag != rel.TagName {
+				a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+					m.LastKnownRemoteGeodataTag = rel.TagName
+				})
+				a.commitUpdateSettings()
 			}
 			if a.hasGeodataUpdate && rel != nil {
 				if manual {
@@ -306,7 +311,7 @@ func (a *app) triggerUpdateGeoData() {
 	if rel != nil {
 		targetTag = rel.TagName
 	}
-	gitHubMirror := a.state.GitHubMirror
+	gitHubMirror := a.githubMirror()
 	go func() {
 		httpOpts := a.buildUpdaterHTTPOptions(60 * time.Second)
 		opts := geodata.UpdateOptions{
@@ -325,10 +330,12 @@ func (a *app) triggerUpdateGeoData() {
 				a.toast("规则库更新失败: " + err.Error())
 			} else {
 				if ver != "" {
-					a.state.InstalledGeodataTag = ver
+					a.updateCoreVersionMeta(func(m *coreVersionMeta) {
+						m.InstalledGeodataTag = ver
+					})
 					a.localGeodataVersion = ver
 					a.hasGeodataUpdate = false
-					a.saveState()
+					a.commitUpdateSettings()
 				}
 				a.cachedIPDB = nil
 				a.cachedSiteDB = nil

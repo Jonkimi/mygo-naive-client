@@ -15,18 +15,25 @@ import (
 var nodeListMoveAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond}}
 
 func (a *app) nodeSortMode() string {
-	return normalizeNodeSortMode(a.state.NodeSortMode)
+	if a.sig.nodeSortMode != nil {
+		return normalizeNodeSortMode(a.sig.nodeSortMode.Peek())
+	}
+	return nodeSortCustom
 }
 
 func (a *app) setNodeSortMode(mode string) {
 	norm := normalizeNodeSortMode(mode)
-	changed := a.state.NodeSortMode != norm
-	a.state.NodeSortMode = norm
+	prevSnap := normalizeNodeSortMode(a.snapshotState().NodeSortMode)
+	curSig := ""
+	if a.sig.nodeSortMode != nil {
+		curSig = normalizeNodeSortMode(a.sig.nodeSortMode.Peek())
+		a.sig.nodeSortMode.Set(norm)
+	} else {
+		a.sig.nodeSortMode = ui.NewSignal(norm)
+	}
+	changed := prevSnap != norm || curSig != norm
 	a.setOpenNodeMenuID("")
 	a.setOpenBatchMenu(false)
-	if a.sig.nodeSortMode != nil {
-		a.sig.nodeSortMode.Set(norm)
-	}
 	if norm == nodeSortLatency {
 		a.refreshLatencySortSnapshot()
 	} else {
@@ -34,7 +41,7 @@ func (a *app) setNodeSortMode(mode string) {
 		a.latencySortOrder = nil
 	}
 	if changed {
-		a.saveState()
+		a.commitUIPref()
 		a.rebuildTrayMenu()
 	}
 }
@@ -96,11 +103,10 @@ func (a *app) countServicesWithLatency(svcs []config.Service) int {
 }
 
 func (a *app) orderedServicesLive(mode string) []config.Service {
-	if len(a.state.Services) == 0 {
+	out := a.servicesSnapshot()
+	if len(out) == 0 {
 		return nil
 	}
-	out := make([]config.Service, len(a.state.Services))
-	copy(out, a.state.Services)
 
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Pinned != out[j].Pinned {
@@ -148,14 +154,15 @@ func (a *app) refreshLatencySortSnapshot() {
 	bumpRev(a.sig.latencySortRev)
 }
 
-// orderedServices returns a copy of a.state.Services ordered according to Pinned
+// orderedServices returns a copy of services ordered according to Pinned
 // status (pinned nodes always first) and the active NodeSortMode.
 func (a *app) orderedServices() []config.Service {
 	mode := a.nodeSortMode()
 	if mode != nodeSortLatency || !a.latencySortReady {
 		return a.orderedServicesLive(mode)
 	}
-	if len(a.state.Services) == 0 {
+	out := a.servicesSnapshot()
+	if len(out) == 0 {
 		return nil
 	}
 
@@ -164,8 +171,6 @@ func (a *app) orderedServices() []config.Service {
 		rank[id] = i
 	}
 
-	out := make([]config.Service, len(a.state.Services))
-	copy(out, a.state.Services)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Pinned != out[j].Pinned {
 			return out[i].Pinned
@@ -214,12 +219,12 @@ func (a *app) insertNewServices(svcs ...config.Service) {
 	if len(svcs) == 0 {
 		return
 	}
-	normalized := partitionPinnedServices(a.state.Services)
+	normalized := partitionPinnedServices(a.servicesSnapshot())
 	insertAt := 0
 	for insertAt < len(normalized) && normalized[insertAt].Pinned {
 		insertAt++
 	}
-	a.state.Services = slices.Insert(normalized, insertAt, svcs...)
+	a.setServices(slices.Insert(normalized, insertAt, svcs...))
 	a.syncCompanionWarpServices()
 	if a.latencySortReady && a.nodeSortMode() == nodeSortLatency {
 		a.refreshLatencySortSnapshot()
@@ -229,7 +234,7 @@ func (a *app) insertNewServices(svcs ...config.Service) {
 // canMoveServiceToTop reports whether moving svc to the top of its section
 // (pinned or unpinned) would change the current display order.
 func (a *app) canMoveServiceToTop(svc config.Service) bool {
-	if len(a.state.Services) <= 1 {
+	if a.servicesLen() <= 1 {
 		return false
 	}
 	if a.nodeSortMode() != nodeSortCustom {
@@ -247,10 +252,10 @@ func (a *app) canMoveServiceToTop(svc config.Service) bool {
 // canMoveServiceBy reports whether svc can be moved by delta (-1 up, +1 down)
 // within its pinned or unpinned section in unfiltered custom sort mode.
 func (a *app) canMoveServiceBy(svc config.Service, delta int) bool {
-	if delta == 0 || a.nodeSortMode() != nodeSortCustom || a.hasActiveNodeFilters() || len(a.state.Services) <= 1 {
+	if delta == 0 || a.nodeSortMode() != nodeSortCustom || a.hasActiveNodeFilters() || a.servicesLen() <= 1 {
 		return false
 	}
-	normalized := partitionPinnedServices(a.state.Services)
+	normalized := partitionPinnedServices(a.servicesSnapshot())
 	idx := -1
 	for i := range normalized {
 		if normalized[i].ID == svc.ID {
@@ -274,7 +279,7 @@ func (a *app) moveServiceBy(id string, delta int) bool {
 	if delta == 0 || a.nodeSortMode() != nodeSortCustom || a.hasActiveNodeFilters() {
 		return false
 	}
-	normalized := partitionPinnedServices(a.state.Services)
+	normalized := partitionPinnedServices(a.servicesSnapshot())
 	idx := -1
 	for i := range normalized {
 		if normalized[i].ID == id {
@@ -290,11 +295,11 @@ func (a *app) moveServiceBy(id string, delta int) bool {
 		return false
 	}
 	normalized[idx], normalized[target] = normalized[target], normalized[idx]
-	a.state.Services = normalized
+	a.setServices(normalized)
 	a.setOpenNodeMenuID("")
 	a.setOpenBatchMenu(false)
 	a.refreshServicesSnapshot()
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 	if a.serviceList != nil {
 		a.serviceList.ScrollTo(target, 0)
@@ -305,7 +310,7 @@ func (a *app) moveServiceBy(id string, delta int) bool {
 // togglePinService pins or unpins a service, placing newly pinned services at the
 // top of the pinned section and newly unpinned services at the top of the unpinned section.
 func (a *app) togglePinService(id string) bool {
-	normalized := partitionPinnedServices(a.state.Services)
+	normalized := partitionPinnedServices(a.servicesSnapshot())
 	idx := -1
 	for i := range normalized {
 		if normalized[i].ID == id {
@@ -328,14 +333,14 @@ func (a *app) togglePinService(id string) bool {
 		}
 	}
 
-	a.state.Services = slices.Insert(remaining, insertAt, svc)
+	a.setServices(slices.Insert(remaining, insertAt, svc))
 	a.setOpenNodeMenuID("")
 	a.setOpenBatchMenu(false)
 	if a.latencySortReady && a.nodeSortMode() == nodeSortLatency {
 		a.refreshLatencySortSnapshot()
 	}
 	a.refreshServicesSnapshot()
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 	if svc.Pinned && a.serviceList != nil {
 		a.serviceList.ScrollTo(0, 0)
@@ -346,7 +351,7 @@ func (a *app) togglePinService(id string) bool {
 // moveServiceToTop moves a service to the top of its section (pinned or unpinned)
 // and switches the list to custom sort mode so the manual order is visible.
 func (a *app) moveServiceToTop(id string) bool {
-	normalized := partitionPinnedServices(a.state.Services)
+	normalized := partitionPinnedServices(a.servicesSnapshot())
 	idx := -1
 	for i := range normalized {
 		if normalized[i].ID == id {
@@ -369,17 +374,18 @@ func (a *app) moveServiceToTop(id string) bool {
 		}
 	}
 
-	a.state.Services = slices.Insert(remaining, insertAt, svc)
-	a.state.NodeSortMode = nodeSortCustom
+	a.setServices(slices.Insert(remaining, insertAt, svc))
 	if a.sig.nodeSortMode != nil {
 		a.sig.nodeSortMode.Set(nodeSortCustom)
+	} else {
+		a.sig.nodeSortMode = ui.NewSignal(nodeSortCustom)
 	}
 	a.latencySortReady = false
 	a.latencySortOrder = nil
 	a.setOpenNodeMenuID("")
 	a.setOpenBatchMenu(false)
 	a.refreshServicesSnapshot()
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 	if a.serviceList != nil {
 		a.serviceList.ScrollTo(insertAt, 0)
@@ -391,7 +397,7 @@ func (a *app) moveServiceToTop(id string) bool {
 }
 
 // reorderVisibleServices applies a drag-and-drop reorder from the currently visible
-// list (in unfiltered custom sort mode) back to a.state.Services. Dragging across the
+// list (in unfiltered custom sort mode) back to the services store. Dragging across the
 // pinned/unpinned boundary updates the dragged service's Pinned state so it lands
 // at the exact drop boundary shown to the user and emits a brief status toast.
 func (a *app) reorderVisibleServices(visible []config.Service, rows []int, to int) bool {
@@ -431,7 +437,7 @@ func (a *app) reorderVisibleServices(visible []config.Service, rows []int, to in
 		}
 	}
 
-	normalized := partitionPinnedServices(a.state.Services)
+	normalized := partitionPinnedServices(a.servicesSnapshot())
 	byID := make(map[string]config.Service, len(normalized))
 	for _, s := range normalized {
 		byID[s.ID] = s
@@ -505,10 +511,10 @@ func (a *app) reorderVisibleServices(visible []config.Service, rows []int, to in
 	}
 
 	reordered := partitionPinnedServices(slices.Insert(remaining, insertAt, moved...))
-	a.state.Services = reordered
+	a.setServices(reordered)
 	a.nodesUI.closeMenus()
 	a.refreshServicesSnapshot()
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 	if pinChangedName != "" {
 		if pinChangedTo {

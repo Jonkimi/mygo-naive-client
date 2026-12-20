@@ -30,18 +30,17 @@ func (a *app) renderCloudflarePage() {
 		_ = a.cloudflareUI.rev.Get()
 		_ = a.sig.routingRules.Get()
 		_ = a.sig.gatewayStatusRev.Get()
-		_ = a.cloudflareUI.tunnelEnabled.Get()
-		_ = a.cloudflareUI.tunnelToken.Get()
+		acc := a.cloudflareUI.account.Get()
+		tunnelEnabled := a.cloudflareUI.tunnelEnabled.Get()
+		tunnelToken := a.cloudflareUI.tunnelToken.Get()
 
-		acc := a.getCloudflareAccount()
-		tunCfg := a.state.Cloudflare.Tunnel
 		return cloudflareHeaderState{
 			subTab:          subTab,
 			accountType:     acc.AccountType,
 			registered:      acc.IsRegistered(),
 			cnDirectWarp:    a.isCnDirectWarpEnabled(),
-			tunnelEnabled:   tunCfg.Enabled,
-			tunnelConnected: a.getGateway() != nil && strings.TrimSpace(tunCfg.Token) != "",
+			tunnelEnabled:   tunnelEnabled,
+			tunnelConnected: a.getGateway() != nil && strings.TrimSpace(tunnelToken) != "",
 		}
 	})
 
@@ -183,12 +182,13 @@ func (a *app) attachedWarpNodeMeta(svc config.Service) string {
 	cat := locales.Current()
 	if svc.EffectiveProtocol() == config.ProtoWARP {
 		epLabel := ""
+		cf := a.cloudflareConfig()
 		if svc.WARPConfig != nil && strings.TrimSpace(svc.WARPConfig.Endpoint) != "" {
 			epLabel = strings.TrimSpace(svc.WARPConfig.Endpoint)
-		} else if !svc.IsCompanionWarp() && strings.TrimSpace(a.state.Cloudflare.CleanIP) != "" {
-			ip := strings.TrimSpace(a.state.Cloudflare.CleanIP)
-			if a.state.Cloudflare.CleanPort > 0 {
-				epLabel = net.JoinHostPort(ip, strconv.Itoa(a.state.Cloudflare.CleanPort))
+		} else if !svc.IsCompanionWarp() && strings.TrimSpace(cf.CleanIP) != "" {
+			ip := strings.TrimSpace(cf.CleanIP)
+			if cf.CleanPort > 0 {
+				epLabel = net.JoinHostPort(ip, strconv.Itoa(cf.CleanPort))
 			} else {
 				epLabel = ip
 			}
@@ -295,10 +295,14 @@ func (a *app) renderCloudflareWarpView() {
 		_ = a.cloudflareUI.rev.Get()
 		_ = a.sig.routingRules.Get()
 		services := a.sig.services.Get()
+		acc := a.cloudflareUI.account.Get()
+		defaultMode := a.cloudflareUI.defaultMode.Get()
+		chainedMode := a.cloudflareUI.chainedMode.Get()
+		cleanIP := a.cloudflareUI.cleanIP.Get()
 		cleanEpInput := a.cloudflareUI.warpCleanEndpointInput.Get()
 		probeURL := a.cloudflareUI.warpProbeURL.Get()
 
-		acc := a.getCloudflareAccount()
+		cfModes := warp.Config{DefaultMode: defaultMode, ChainedMode: chainedMode}
 		var attached []config.Service
 		for _, svc := range services {
 			if svc.EffectiveProtocol() == config.ProtoWARP || svc.HasInlineWARP() {
@@ -309,17 +313,17 @@ func (a *app) renderCloudflareWarpView() {
 		copy(scanCopy, a.warpScanResults)
 
 		return warpViewState{
-			account:          acc,
+			account:          acc.Clone(),
 			registered:       acc.IsRegistered(),
 			registering:      a.warpRegistering,
 			bindingLicense:   a.warpBindingLicense,
 			scanning:         a.warpScanning,
 			scanResults:      scanCopy,
 			cnDirectWarp:     a.isCnDirectWarpEnabled(),
-			directMode:       a.state.Cloudflare.EffectiveDirectMode(),
-			chainedMode:      a.state.Cloudflare.EffectiveChainedMode(),
-			hasCustomEp:      strings.TrimSpace(cleanEpInput) != "" || strings.TrimSpace(a.state.Cloudflare.CleanIP) != "",
-			hasCustomProbe:   strings.TrimSpace(probeURL) != "" || strings.TrimSpace(a.state.Cloudflare.ProbeURL) != "",
+			directMode:       cfModes.EffectiveDirectMode(),
+			chainedMode:      cfModes.EffectiveChainedMode(),
+			hasCustomEp:      strings.TrimSpace(cleanEpInput) != "" || strings.TrimSpace(cleanIP) != "",
+			hasCustomProbe:   strings.TrimSpace(probeURL) != "",
 			attachedServices: attached,
 		}
 	}, nil)
@@ -598,8 +602,8 @@ func (a *app) renderCloudflareWarpView() {
 					{modeKey: warp.ModeWireGuard, a11yFn: locales.CloudflareWarpTransportWireGuard, label: "WireGuard"},
 				},
 				func(mode warp.Mode) {
-					a.state.Cloudflare.DefaultMode = mode
-					a.saveState()
+					a.setCloudflareDefaultMode(mode)
+					a.commitCloudflare()
 					a.resetWarpNodesHealth(true)
 				},
 			)
@@ -620,8 +624,8 @@ func (a *app) renderCloudflareWarpView() {
 					{modeKey: warp.ModeWireGuard, a11y: "btn-warp-chained-wg", label: "WireGuard"},
 				},
 				func(mode warp.Mode) {
-					a.state.Cloudflare.ChainedMode = mode
-					a.saveState()
+					a.setCloudflareChainedMode(mode)
+					a.commitCloudflare()
 					a.resetWarpNodesHealth(true)
 				},
 			)
@@ -637,8 +641,7 @@ func (a *app) renderCloudflareWarpView() {
 				Style(s.Padding(6, 10, 6, 10), s.Radius(8), s.Background(pal.surface)).
 				Children(func() {
 					switchRow("toggle-warp-prefer-h2", locales.CloudflareWarpPreferH2, a.cloudflareUI.warpMasquePreferH2, func() {
-						a.state.Cloudflare.MasquePreferH2 = a.cloudflareUI.warpMasquePreferH2.Peek()
-						a.saveState()
+						a.commitCloudflare()
 						a.resetWarpNodesHealth(true)
 					})
 				})
@@ -855,6 +858,10 @@ func (a *app) renderCloudflareWarpView() {
 						_ = a.sig.serviceStatusRev.Get()
 						_ = a.sig.telemetryRev.Get()
 						_ = a.cloudflareUI.rev.Get()
+						_ = a.cloudflareUI.defaultMode.Get()
+						_ = a.cloudflareUI.chainedMode.Get()
+						_ = a.cloudflareUI.cleanIP.Get()
+						_ = a.cloudflareUI.cleanPort.Get()
 						curSvc := svcStore.Get()
 						var rt runner.Status
 						if a.mgr != nil {
@@ -996,15 +1003,14 @@ func (a *app) renderCloudflareWarpView() {
 						locales.CloudflareWarpProbeURLPlaceholder,
 						func() []comboboxOption { return warpProbeURLPresetOptions(locales.Current()) },
 						func(val string) {
-							a.state.Cloudflare.ProbeURL = val
-							a.saveState()
+							a.cloudflareUI.warpProbeURL.Set(val)
+							a.commitCloudflare()
 							a.resetWarpNodesHealth(false)
 						},
 					)
 					fieldBox.Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
 					probeInp.OnChange(func() {
-						a.state.Cloudflare.ProbeURL = a.cloudflareUI.warpProbeURL.Peek()
-						a.saveState()
+						a.commitCloudflare()
 						a.resetWarpNodesHealth(false)
 					})
 
@@ -1012,9 +1018,8 @@ func (a *app) renderCloudflareWarpView() {
 						subtleActionChip(nil, locales.CloudflareWarpResetDefaultBtn, false).
 							Key("btn-reset-warp-probe-url").
 							OnClick(func() {
-								a.state.Cloudflare.ProbeURL = ""
 								a.cloudflareUI.warpProbeURL.Set("")
-								a.saveState()
+								a.commitCloudflare()
 								a.resetWarpNodesHealth(true)
 							})
 					})
@@ -1036,6 +1041,7 @@ func (a *app) renderCloudflareTunnelView() {
 	tunMemo := ui.NewMemo(func() tunnelViewState {
 		enabled := a.cloudflareUI.tunnelEnabled.Get()
 		token := a.cloudflareUI.tunnelToken.Get()
+		protocol := a.cloudflareUI.tunnelProtocol.Get()
 		_ = a.cloudflareUI.rev.Get()
 		_ = a.sig.gatewayStatusRev.Get()
 		gwEnabled := a.settingsUI.gatewayEnabled.Get()
@@ -1044,7 +1050,7 @@ func (a *app) renderCloudflareTunnelView() {
 			gatewayEnabled: gwEnabled,
 			gatewayRunning: a.getGateway() != nil,
 			tokenEmpty:     strings.TrimSpace(token) == "",
-			protocol:       a.state.Cloudflare.Tunnel.Protocol,
+			protocol:       protocol,
 		}
 	})
 
@@ -1058,7 +1064,7 @@ func (a *app) renderCloudflareTunnelView() {
 			return 0
 		}
 	}
-	protoIdxSig := ui.NewSignal(protoToIdx(a.state.Cloudflare.Tunnel.Protocol))
+	protoIdxSig := ui.NewSignal(protoToIdx(a.cloudflareUI.tunnelProtocol.Peek()))
 	ui.Watch(func() string { return tunMemo.Get().protocol }, func(p, _ string) {
 		idx := protoToIdx(p)
 		if protoIdxSig.Peek() != idx {
@@ -1118,8 +1124,7 @@ func (a *app) renderCloudflareTunnelView() {
 				Key("toggle-cf-tunnel-enabled").
 				Label(locales.CloudflareTunnelEnable).
 				OnChange(func() {
-					a.state.Cloudflare.Tunnel.Enabled = a.cloudflareUI.tunnelEnabled.Peek()
-					a.saveState()
+					a.commitCloudflare()
 				})
 		})
 
@@ -1141,9 +1146,8 @@ func (a *app) renderCloudflareTunnelView() {
 				actionChip(iconPlay, locales.CloudflareTunnelEnableGatewayBtn, false).
 					Key("btn-tunnel-enable-gateway").
 					OnClick(func() {
-						a.state.GatewayEnabled = true
-						a.settingsUI.gatewayEnabled.Set(true)
-						a.saveState()
+						a.setGatewayEnabled(true)
+						a.commitGateway()
 						if err := a.startGatewayWithFallback(); err != nil {
 							a.toast(a.catalog().CloudflareTunnelGatewayStartFailed(err.Error()))
 						}
@@ -1208,9 +1212,8 @@ func (a *app) renderCloudflareTunnelView() {
 							clip := a.readClipboard()
 							if clip != "" {
 								trimmed := strings.TrimSpace(clip)
-								a.state.Cloudflare.Tunnel.Token = trimmed
 								a.cloudflareUI.tunnelToken.Set(trimmed)
-								a.saveState()
+								a.commitCloudflare()
 								a.toast(a.catalog().CloudflareTunnelToastPasted())
 							}
 						}).
@@ -1228,8 +1231,7 @@ func (a *app) renderCloudflareTunnelView() {
 				Label(locales.CloudflareTunnelToken).
 				Style(s.Font("monospace"), s.FontSize(12), s.Height(32), s.Background(pal.surface)).
 				OnChange(func() {
-					a.state.Cloudflare.Tunnel.Token = a.cloudflareUI.tunnelToken.Peek()
-					a.saveState()
+					a.commitCloudflare()
 				})
 		})
 
@@ -1246,13 +1248,13 @@ func (a *app) renderCloudflareTunnelView() {
 				compactSegmentedControl(protoIdxSig, []string{"Auto", "QUIC", "HTTP/2"}, func() {
 					switch protoIdxSig.Peek() {
 					case 1:
-						a.state.Cloudflare.Tunnel.Protocol = "quic"
+						a.setCloudflareTunnelProtocol("quic")
 					case 2:
-						a.state.Cloudflare.Tunnel.Protocol = "http2"
+						a.setCloudflareTunnelProtocol("http2")
 					default:
-						a.state.Cloudflare.Tunnel.Protocol = "auto"
+						a.setCloudflareTunnelProtocol("auto")
 					}
-					a.saveState()
+					a.commitCloudflare()
 				}).Key("cf-tunnel-proto-segmented")
 			})
 
@@ -1266,8 +1268,7 @@ func (a *app) renderCloudflareTunnelView() {
 				Children(func() {
 					ui.Box().Style(s.Width(s.Fill)).Children(func() {
 						switchRow("toggle-cf-tunnel-pq", locales.CloudflareTunnelPostQuantum, a.cloudflareUI.tunnelPostQuantum, func() {
-							a.state.Cloudflare.Tunnel.PostQuantum = a.cloudflareUI.tunnelPostQuantum.Peek()
-							a.saveState()
+							a.commitCloudflare()
 						})
 					})
 				})

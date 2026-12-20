@@ -71,7 +71,7 @@ func TestNodeOrder_SortModesLatencySnapshotAndNewInsert(t *testing.T) {
 		ID: "svc-new", Name: "New-Main", Protocol: config.ProtoVLESS, Engine: config.EngineSingBox,
 		Server: "new.example.com", ServerPort: 443, UUID: "55555555-5555-5555-5555-555555555555",
 	})
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-b", "svc-new", "svc-c", "svc-a", "svc-d"}) {
+	if got := serviceIDs(a.servicesSnapshot()); !slices.Equal(got, []string{"svc-b", "svc-new", "svc-c", "svc-a", "svc-d"}) {
 		t.Fatalf("after insertNewServices: ids=%v, want [svc-b svc-new svc-c svc-a svc-d]", got)
 	}
 	assertGraphHealthy(t, tt)
@@ -91,21 +91,21 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 	if !a.togglePinService("svc-4") {
 		t.Fatal("togglePinService(svc-4) returned false")
 	}
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-4", "svc-1", "svc-2", "svc-3"}) || !a.state.Services[0].Pinned {
-		t.Fatalf("after pin svc-4: ids=%v pinned0=%v", got, a.state.Services[0].Pinned)
+	if svcsSnap := a.servicesSnapshot(); !slices.Equal(serviceIDs(svcsSnap), []string{"svc-4", "svc-1", "svc-2", "svc-3"}) || !svcsSnap[0].Pinned {
+		t.Fatalf("after pin svc-4: ids=%v pinned0=%v", serviceIDs(svcsSnap), svcsSnap[0].Pinned)
 	}
 
 	a.setNodeSortMode(nodeSortName)
 	if !a.moveServiceToTop("svc-3") {
 		t.Fatal("moveServiceToTop(svc-3) returned false")
 	}
-	if a.state.NodeSortMode != nodeSortCustom {
-		t.Fatalf("expected moveServiceToTop to switch to custom sort mode, got %q", a.state.NodeSortMode)
+	if a.nodeSortMode() != nodeSortCustom || a.snapshotState().NodeSortMode != nodeSortCustom {
+		t.Fatalf("expected moveServiceToTop to switch to custom sort mode, got sig=%q snap=%q", a.nodeSortMode(), a.snapshotState().NodeSortMode)
 	}
 	if msg := a.consumePendingToast(); msg != a.catalog().ToastSwitchedToCustomOrder() {
 		t.Fatalf("expected custom-order toast %q, got %q", a.catalog().ToastSwitchedToCustomOrder(), msg)
 	}
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-4", "svc-3", "svc-1", "svc-2"}) {
+	if got := serviceIDs(a.servicesSnapshot()); !slices.Equal(got, []string{"svc-4", "svc-3", "svc-1", "svc-2"}) {
 		t.Fatalf("after moveServiceToTop(svc-3): ids=%v", got)
 	}
 
@@ -115,19 +115,18 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 	if !a.moveServiceBy("svc-3", 1) {
 		t.Fatal("expected moveServiceBy(+1) on svc-3 to succeed")
 	}
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-4", "svc-1", "svc-3", "svc-2"}) {
+	if got := serviceIDs(a.servicesSnapshot()); !slices.Equal(got, []string{"svc-4", "svc-1", "svc-3", "svc-2"}) {
 		t.Fatalf("after moveServiceBy(svc-3, +1): ids=%v", got)
 	}
 
 	if !a.reorderVisibleServices(a.orderedServices(), []int{3}, 0) {
 		t.Fatal("expected cross-boundary drag to succeed")
 	}
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-2", "svc-4", "svc-1", "svc-3"}) {
-		t.Fatalf("after dragging svc-2 above pinned: ids=%v", got)
-	}
-	if !a.state.Services[0].Pinned || !a.state.Services[1].Pinned || a.state.Services[2].Pinned {
+	if svcsSnap := a.servicesSnapshot(); !slices.Equal(serviceIDs(svcsSnap), []string{"svc-2", "svc-4", "svc-1", "svc-3"}) {
+		t.Fatalf("after dragging svc-2 above pinned: ids=%v", serviceIDs(svcsSnap))
+	} else if !svcsSnap[0].Pinned || !svcsSnap[1].Pinned || svcsSnap[2].Pinned {
 		t.Fatalf("unexpected pinned flags after drag into pinned zone: [%v %v %v %v]",
-			a.state.Services[0].Pinned, a.state.Services[1].Pinned, a.state.Services[2].Pinned, a.state.Services[3].Pinned)
+			svcsSnap[0].Pinned, svcsSnap[1].Pinned, svcsSnap[2].Pinned, svcsSnap[3].Pinned)
 	}
 	if msg := a.consumePendingToast(); msg != a.catalog().ToastNodePinned("Node-2") {
 		t.Fatalf("expected cross-boundary pin toast, got %q", msg)
@@ -136,10 +135,9 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 	if !a.reorderVisibleServices(a.orderedServices(), []int{0}, 3) {
 		t.Fatal("expected drag out of pinned zone to succeed")
 	}
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-4", "svc-1", "svc-2", "svc-3"}) {
-		t.Fatalf("after dragging svc-2 below svc-1: ids=%v", got)
-	}
-	if a.state.Services[2].Pinned {
+	if svcsSnap := a.servicesSnapshot(); !slices.Equal(serviceIDs(svcsSnap), []string{"svc-4", "svc-1", "svc-2", "svc-3"}) {
+		t.Fatalf("after dragging svc-2 below svc-1: ids=%v", serviceIDs(svcsSnap))
+	} else if svcsSnap[2].Pinned {
 		t.Fatal("expected svc-2 to be unpinned after dragging into unpinned zone")
 	}
 	if msg := a.consumePendingToast(); msg != a.catalog().ToastNodeUnpinned("Node-2") {
@@ -169,14 +167,16 @@ func TestNodeOrder_PinMoveByAndDragReorderCrossBoundary(t *testing.T) {
 	}
 
 	// Editing a pinned node preserves Pinned; cloning a pinned node creates an unpinned clone.
-	a.openEditServiceDialog(a.state.Services[0])
+	a.openEditServiceDialog(a.servicesSnapshot()[0])
 	a.editor.name.Set("Node-4-Edited")
 	a.saveEditorService()
-	if !a.state.Services[0].Pinned || a.state.Services[0].Name != "Node-4-Edited" {
-		t.Fatalf("expected editing pinned service to preserve Pinned=true, got %+v", a.state.Services[0])
+	svcsAfterEdit := a.servicesSnapshot()
+	if !svcsAfterEdit[0].Pinned || svcsAfterEdit[0].Name != "Node-4-Edited" {
+		t.Fatalf("expected editing pinned service to preserve Pinned=true, got %+v", svcsAfterEdit[0])
 	}
-	a.cloneServiceNode(a.state.Services[0])
-	cloned := a.state.Services[len(a.state.Services)-1]
+	a.cloneServiceNode(svcsAfterEdit[0])
+	svcsAfterClone := a.servicesSnapshot()
+	cloned := svcsAfterClone[len(svcsAfterClone)-1]
 	if cloned.Pinned {
 		t.Fatal("expected cloned service to be unpinned, got Pinned=true")
 	}
@@ -236,7 +236,7 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	tt.Release(to)
 	tt.Advance(time.Second)
 
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-gamma", "svc-alpha", "svc-beta"}) {
+	if got := serviceIDs(a.servicesSnapshot()); !slices.Equal(got, []string{"svc-gamma", "svc-alpha", "svc-beta"}) {
 		t.Fatalf("expected drag reorder to yield [svc-gamma svc-alpha svc-beta], got %v", got)
 	}
 	if a.drawers.nodeID.Peek() != "" {
@@ -251,14 +251,14 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 		t.Fatalf("click 1-step pin button on Beta-JP: %v", err)
 	}
 	tt.Advance(time.Second)
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-beta", "svc-gamma", "svc-alpha"}) || !a.state.Services[0].Pinned {
-		t.Fatalf("expected Beta-JP pinned at top, got %v (pinned0=%v)", got, a.state.Services[0].Pinned)
+	if svcsSnap := a.servicesSnapshot(); !slices.Equal(serviceIDs(svcsSnap), []string{"svc-beta", "svc-gamma", "svc-alpha"}) || !svcsSnap[0].Pinned {
+		t.Fatalf("expected Beta-JP pinned at top, got %v (pinned0=%v)", serviceIDs(svcsSnap), svcsSnap[0].Pinned)
 	}
 	if err := tt.Click("unpin-node-svc-beta"); err != nil {
 		t.Fatalf("click 1-step unpin button on Beta-JP: %v", err)
 	}
 	tt.Advance(time.Second)
-	if a.state.Services[0].Pinned {
+	if a.servicesSnapshot()[0].Pinned {
 		t.Fatal("expected Beta-JP to be unpinned after clicking unpin button")
 	}
 	if a.drawers.nodeID.Peek() != "" {
@@ -273,12 +273,12 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 	tt.Key(ui.Alt, ui.KeyUp)
 	tt.Advance(time.Second)
-	if got := serviceIDs(a.state.Services); !slices.Equal(got, []string{"svc-gamma", "svc-beta", "svc-alpha"}) {
+	if got := serviceIDs(a.servicesSnapshot()); !slices.Equal(got, []string{"svc-gamma", "svc-beta", "svc-alpha"}) {
 		t.Fatalf("expected Alt+Up to move svc-gamma to top, got %v", got)
 	}
 	tt.Key(0, ui.KeyP)
 	tt.Advance(time.Second)
-	if !a.state.Services[0].Pinned {
+	if !a.servicesSnapshot()[0].Pinned {
 		t.Fatal("expected KeyP to pin selected node svc-gamma")
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -317,8 +317,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 		t.Fatalf("choose context menu Pin to Top (menu=%v): %v", tt.Menu(), err)
 	}
 	tt.Advance(time.Second)
-	if a.state.Services[0].ID != "svc-alpha" || !a.state.Services[0].Pinned {
-		t.Fatalf("expected context menu Pin to move svc-alpha to index 0, got %v (pinned0=%v)", serviceIDs(a.state.Services), a.state.Services[0].Pinned)
+	if svcsSnap := a.servicesSnapshot(); svcsSnap[0].ID != "svc-alpha" || !svcsSnap[0].Pinned {
+		t.Fatalf("expected context menu Pin to move svc-alpha to index 0, got %v (pinned0=%v)", serviceIDs(svcsSnap), svcsSnap[0].Pinned)
 	}
 
 	// 6. Latency sort mode with 0 measured nodes shows gentle empty-data hint and hides drag handles.
@@ -331,8 +331,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 
-	if a.state.NodeSortMode != nodeSortLatency {
-		t.Fatalf("expected NodeSortMode=%q, got %q", nodeSortLatency, a.state.NodeSortMode)
+	if a.nodeSortMode() != nodeSortLatency || a.snapshotState().NodeSortMode != nodeSortLatency {
+		t.Fatalf("expected NodeSortMode=%q, got sig=%q snap=%q", nodeSortLatency, a.nodeSortMode(), a.snapshotState().NodeSortMode)
 	}
 	if !tt.HasText(cat.NodesSortLatencyNoData()) {
 		t.Fatalf("expected latency no-data hint %q when no nodes have latency", cat.NodesSortLatencyNoData())
@@ -354,8 +354,8 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 
-	if a.state.NodeSortMode != nodeSortCustom {
-		t.Fatalf("expected NodeSortMode=%q, got %q", nodeSortCustom, a.state.NodeSortMode)
+	if a.nodeSortMode() != nodeSortCustom || a.snapshotState().NodeSortMode != nodeSortCustom {
+		t.Fatalf("expected NodeSortMode=%q, got sig=%q snap=%q", nodeSortCustom, a.nodeSortMode(), a.snapshotState().NodeSortMode)
 	}
 	if _, ok := tt.Find("drag-node-svc-alpha"); !ok {
 		t.Fatal("expected drag handles restored in custom sort mode")

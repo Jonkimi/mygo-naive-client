@@ -53,7 +53,6 @@ type app struct {
 	quitting bool
 	dataDir  string
 
-	state      PersistedState
 	mgr        *runner.Manager
 	mgrSpawner runner.ProcessSpawner
 
@@ -66,7 +65,7 @@ type app struct {
 	gatewayStarting      bool
 	lastGatewayErr       error
 	lastGatewaySig       string
-	gwSnap               gatewayConfigSnapshot
+	gwRuntime            gatewayRuntimeSnapshot
 	stateSnap            atomic.Pointer[PersistedState]
 	stateRev             uint64
 	persistedRev         uint64
@@ -106,10 +105,8 @@ type app struct {
 	xrayReleaseAPI    string
 	geodataReleaseAPI string
 
-	updateNetCfgMu sync.RWMutex
-	updateNetCfg   updateNetConfig
-
 	updateRetryMu            sync.Mutex
+	lastUpdateNetCfg         updateNetConfig
 	updateRetryTimer         *time.Timer
 	pendingNaiveCheckRetry   bool
 	pendingXrayCheckRetry    bool
@@ -148,7 +145,6 @@ type app struct {
 	updateError           string
 
 	stateLoaded            bool
-	geoDataReady           bool
 	clientUpdater          *clientUpdaterOps
 	clientUpdaterUnsub     func()
 	clientVersion          string
@@ -178,7 +174,6 @@ type app struct {
 	entryGeoByIP           map[string]telemetry.GeoPoint
 	entryGeoProbeURLFn     func(ip string) []string
 
-	activeTab                  TabID
 	dashboardMapCanvas         dashboardMapCanvasCache
 	dashboardExpandedMapCanvas dashboardMapCanvasCache
 	dashboardMapCam            dashboardMapCamera
@@ -187,7 +182,6 @@ type app struct {
 	serviceList                *ui.ListElement[config.Service, string]
 	latencySortOrder           []string
 	latencySortReady           bool
-	lastRenderedTab            TabID
 
 	gatewayLogs *runner.LogBuffer
 
@@ -220,7 +214,7 @@ type app struct {
 }
 
 func (a *app) catalog() locales.Messages {
-	return locales.In(locales.ResolveLocale(a.state.Language))
+	return locales.In(locales.ResolveLocale(a.language()))
 }
 
 func (a *app) localizedRuleName(rule routing.Rule) string {
@@ -264,20 +258,14 @@ func (a *app) localizedRuleDescription(rule routing.Rule) string {
 }
 
 func (a *app) toggleSidebar() {
-	a.state.SidebarCollapsed = !a.state.SidebarCollapsed
-	if a.sig.sidebarCollapsed != nil {
-		a.sig.sidebarCollapsed.Set(a.state.SidebarCollapsed)
-	}
-	a.saveState()
+	a.setSidebarCollapsed(!a.sidebarCollapsed())
 }
 
 func (a *app) applyLanguagePolicy() {
-	if a.sig.language != nil {
-		a.sig.language.Set(a.state.Language)
-	}
+	lang := a.language()
 	tag := ""
-	if a.state.Language != locales.LangSystem && a.state.Language != "" {
-		tag = a.state.Language
+	if lang != locales.LangSystem && lang != "" {
+		tag = lang
 	}
 	a.desktop().SetLocale(tag)
 	a.rebuildTrayMenu()
@@ -285,7 +273,7 @@ func (a *app) applyLanguagePolicy() {
 }
 
 func (a *app) findService(id string) (config.Service, bool) {
-	for _, s := range a.state.Services {
+	for _, s := range a.servicesSnapshot() {
 		if s.ID == id {
 			return s, true
 		}
@@ -414,7 +402,7 @@ func Run() error {
 				return
 			}
 			e.PreventDefault()
-			if a.state.AppIcon == appIconDock && runtime.GOOS != "darwin" {
+			if a.appIcon() == appIconDock && runtime.GOOS != "darwin" {
 				mygo.App.Quit()
 				return
 			}
@@ -452,7 +440,6 @@ func newApp(dataDir string) *app {
 	a := &app{
 		shell:                nativeDesktopShell{},
 		dataDir:              dataDir,
-		state:                st,
 		stateLoaded:          dataDir != "",
 		expandedLogs:         make(map[string]bool),
 		tracker:              telemetry.NewTracker(),
@@ -480,7 +467,7 @@ func newApp(dataDir string) *app {
 		drawers:              newDetailDrawersState(),
 		nodesUI:              newNodesUIState(),
 		dashboard:            newDashboardUIState(st.DashboardTopologyView, st.DashboardMapProjection),
-		insights:             newInsightsUIState(st.BlockerEnabled, st.BlockerBlockAds),
+		insights:             newInsightsUIState(st),
 		cloudflareUI:         newCloudflareUIState(st.Cloudflare),
 		tailnetUI:            newTailnetUIState(st),
 		settingsUI:           newSettingsUIState(st),
@@ -499,19 +486,19 @@ func newApp(dataDir string) *app {
 	if dataDir != "" {
 		a.loadTrafficStats()
 	}
+	a.initSignals(st)
 	a.refreshGeoDataStatus()
 	a.refreshGatewaySnapshot()
 	a.publishStateSnapshot()
-	a.initSignals()
 	return a
 }
 
 func (a *app) initSubsystems() {
 	if a.tracker != nil {
-		if a.state.AutoProbeInterval > 0 {
-			a.tracker.SetProbeInterval(time.Duration(a.state.AutoProbeInterval) * time.Minute)
+		if interval := a.autoProbeInterval(); interval > 0 {
+			a.tracker.SetProbeInterval(time.Duration(interval) * time.Minute)
 		}
-		a.tracker.SetActiveRecoveryProbe(a.desktop().BackgroundEnabled() && a.state.AutoProbePeriodic)
+		a.tracker.SetActiveRecoveryProbe(a.desktop().BackgroundEnabled() && a.autoProbePeriodic())
 		a.tracker.SetOnCapabilityChange(func(string) {
 			a.dispatchUI(func() {
 				bumpRev(a.sig.telemetryRev)
@@ -566,9 +553,9 @@ func (a *app) initSubsystems() {
 	}, runner.ManagerOptions{
 		Spawner: a.mgrSpawner,
 	})
-	a.mgr.SetLogLevel(a.state.LogLevel)
+	a.mgr.SetLogLevel(a.logLevel())
 	a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
-	a.appendSystemLog("INFO", "Client initialized (gateway port :%d, traffic mode: %s, log level: %s)", a.state.GatewayPort, a.state.TrafficMode, normalizeLogLevel(a.state.LogLevel))
+	a.appendSystemLog("INFO", "Client initialized (gateway port :%d, traffic mode: %s, log level: %s)", a.gatewayPort(), a.trafficMode(), a.logLevel())
 	a.mgr.PreStartChecker = func(svc config.Service) error {
 		if svc.EffectiveEngine() == config.EngineSingBox {
 			if a.getGateway() == nil {
@@ -645,7 +632,7 @@ func (a *app) initSubsystems() {
 	}
 	a.mgr.OnLog = func(id string) {
 		a.dispatchUI(func() {
-			if (a.logs.drawerID.Peek() == id && !a.logs.drawerPaused.Peek()) || a.expandedLogs[id] || (a.activeTab == TabLogs && a.logs.subTab.Peek() == 1 && !a.logs.paused.Peek() && (a.logs.selectedNodeID.Peek() == id || a.logs.selectedNodeID.Peek() == "")) {
+			if (a.logs.drawerID.Peek() == id && !a.logs.drawerPaused.Peek()) || a.expandedLogs[id] || (a.activeTabID() == TabLogs && a.logs.subTab.Peek() == 1 && !a.logs.paused.Peek() && (a.logs.selectedNodeID.Peek() == id || a.logs.selectedNodeID.Peek() == "")) {
 				bumpRev(a.sig.logStreamRev)
 			}
 		})
@@ -821,10 +808,10 @@ func (a *app) boot() {
 
 	a.dispatchUI(func() {
 		a.syncRuntimeSignals()
-		if a.state.AutoCheckUpdate {
+		if a.autoCheckUpdate() {
 			a.triggerCheckUpdate(false)
 		}
-		if a.state.AutoCheckXray {
+		if a.autoCheckXray() {
 			a.triggerCheckXrayUpdate(false)
 		}
 		a.triggerCheckGeodataUpdate(false)
@@ -848,11 +835,11 @@ func autoStartParentIDsFor(services []config.Service) map[string]bool {
 }
 
 func (a *app) autoStartParentIDs() map[string]bool {
-	return autoStartParentIDsFor(a.state.Services)
+	return autoStartParentIDsFor(a.servicesSnapshot())
 }
 
 func (a *app) startAutoStartServices() {
-	a.startAutoStartServicesList(a.state.Services, a.localVersion != "")
+	a.startAutoStartServicesList(a.servicesSnapshot(), a.localVersion != "")
 }
 
 func (a *app) startAutoStartServicesList(services []config.Service, hasLocalNaive bool) {
@@ -914,10 +901,10 @@ func (a *app) shouldRefreshTrafficUI() bool {
 	if !a.desktop().BackgroundEnabled() {
 		return false
 	}
-	if a.activeTab == TabDashboard {
+	if a.activeTabID() == TabDashboard {
 		return true
 	}
-	if a.activeTab == TabInsights {
+	if a.activeTabID() == TabInsights {
 		sub := a.insights.subTab.Peek()
 		if sub == 1 {
 			return true
@@ -1200,12 +1187,13 @@ func (a *app) startServicesSubset(svcs []config.Service) {
 
 func (a *app) startAllServices() {
 	cat := a.catalog()
-	started, lastErr := a.startServicesList(a.state.Services)
+	svcs := a.servicesSnapshot()
+	started, lastErr := a.startServicesList(svcs)
 	if lastErr != nil && started == 0 {
 		a.toast("启动失败: " + lastErr.Error())
 	} else if started > 0 {
 		a.toast(fmt.Sprintf("已启动 %d 个服务", started))
-	} else if len(a.state.Services) > 0 {
+	} else if len(svcs) > 0 {
 		a.toast(cat.AllRunningTip())
 	}
 	a.rebuildTrayMenu()
@@ -1216,7 +1204,7 @@ func (a *app) stopAllServices() {
 	stopped := a.mgr.StopAll()
 	if len(stopped) > 0 {
 		a.toast(fmt.Sprintf("已停止 %d 个服务", len(stopped)))
-	} else if len(a.state.Services) > 0 {
+	} else if a.servicesLen() > 0 {
 		a.toast(cat.AllStoppedTip())
 	}
 	a.rebuildTrayMenu()
@@ -1275,9 +1263,10 @@ func (a *app) cloneServiceNode(svc config.Service) {
 	cp := cloneService(svc)
 	cp.ID = a.generateServiceID()
 
-	existingNames := make(map[string]bool, len(a.state.Services))
+	svcs := a.servicesSnapshot()
+	existingNames := make(map[string]bool, len(svcs))
 	usedPorts := make(map[int]bool)
-	for _, s := range a.state.Services {
+	for _, s := range svcs {
 		existingNames[s.Name] = true
 		for _, l := range s.Listens {
 			if ep, err := config.ParseListenURI(l); err == nil && ep.Port > 0 {
@@ -1324,9 +1313,11 @@ func (a *app) cloneServiceNode(svc config.Service) {
 	}
 
 	cp.Pinned = false
-	a.state.Services = append(a.state.Services, cp)
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		return append(svcs, cp)
+	})
 	a.syncCompanionWarpServices()
-	a.saveState()
+	a.commitRouting()
 	a.rebuildTrayMenu()
 	a.toast(cat.ToastNodeCloned(cp.Name))
 }
