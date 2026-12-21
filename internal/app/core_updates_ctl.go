@@ -91,7 +91,7 @@ func (a *app) cancelPendingUpdateRetry() {
 }
 
 func (a *app) schedulePendingUpdateRetry() {
-	if !a.desktop().BackgroundEnabled() || a.quitting {
+	if !a.desktop().BackgroundEnabled() || a.isQuitting() {
 		return
 	}
 	a.updateRetryMu.Lock()
@@ -105,7 +105,7 @@ func (a *app) schedulePendingUpdateRetry() {
 	a.updateRetryTimer = time.AfterFunc(1200*time.Millisecond, func() {
 		a.updateRetryMu.Lock()
 		a.updateRetryTimer = nil
-		if a.quitting {
+		if a.isQuitting() {
 			a.updateRetryMu.Unlock()
 			return
 		}
@@ -130,7 +130,7 @@ func (a *app) schedulePendingUpdateRetry() {
 			return
 		}
 		a.dispatchUI(func() {
-			if a.quitting {
+			if a.isQuitting() {
 				return
 			}
 			if retryNaive && a.autoCheckUpdate() {

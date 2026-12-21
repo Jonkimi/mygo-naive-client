@@ -2,11 +2,10 @@ package app
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"runtime"
 	"runtime/debug"
 	"strings"
 
@@ -30,6 +29,7 @@ type desktopShell interface {
 	ReadClipboard() string
 	WriteClipboard(text string)
 	OpenURL(rawURL string)
+	KeepRunning(reason string) func()
 	ReadSecret(key string) (string, bool, error)
 	WriteSecret(key, val string) error
 	DeleteSecret(key string) error
@@ -71,16 +71,13 @@ func (nativeDesktopShell) OpenURL(rawURL string) {
 	if rawURL == "" {
 		return
 	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", rawURL)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
-	default:
-		cmd = exec.Command("xdg-open", rawURL)
+	if err := mygo.Shell.OpenExternal(rawURL); err != nil {
+		log.Printf("open external URL %q failed: %v", rawURL, err)
 	}
-	_ = cmd.Start()
+}
+
+func (nativeDesktopShell) KeepRunning(reason string) func() {
+	return mygo.Power.KeepRunning(reason)
 }
 
 func (nativeDesktopShell) ReadSecret(key string) (string, bool, error) {
@@ -125,9 +122,7 @@ func (nativeDesktopShell) NewTray(opts mygo.TrayOptions) (*mygo.Tray, error) {
 }
 
 func (nativeDesktopShell) InitClientUpdater(onChange func()) (*clientUpdaterOps, func()) {
-	mygo.Use(updater.New(updater.Options{
-		Language: "zh-Hans",
-	}))
+	mygo.Use(updater.Plugin)
 	ops := &clientUpdaterOps{
 		checkForUpdates:       checkForClientUpdates,
 		automaticChecks:       clientUpdateChecks,

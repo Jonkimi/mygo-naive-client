@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -47,11 +44,13 @@ const (
 )
 
 type app struct {
-	win      *mygo.Window
-	tray     *mygo.Tray
-	shell    desktopShell
-	quitting bool
-	dataDir  string
+	win                *mygo.Window
+	tray               *mygo.Tray
+	shell              desktopShell
+	quitting           atomic.Bool
+	keepRunningMu      sync.Mutex
+	keepRunningRelease func()
+	dataDir            string
 
 	mgr        *runner.Manager
 	mgrSpawner runner.ProcessSpawner
@@ -283,13 +282,13 @@ func (a *app) findService(id string) (config.Service, bool) {
 
 // Run launches the NaiveClient desktop application.
 func Run() error {
+	if !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
+
 	a := newApp("")
 	a.setUIQueueEnabled(true)
 	a.initClientUpdater()
-	if !mygo.App.RequestSingleInstanceLock() {
-		mygo.App.Quit()
-		return nil
-	}
 
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		a.showMainWindow()
@@ -307,77 +306,14 @@ func Run() error {
 		}
 	})
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		a.quitting = true
+		a.onBeforeQuit()
+	})
+	mygo.App.OnQuitCanceled(func() {
+		a.onQuitCanceled()
 	})
 	mygo.App.OnWillQuit(func(e *mygo.QuitEvent) {
-		select {
-		case <-a.quitCh:
-		default:
-			close(a.quitCh)
-		}
-		if a.batchCancel != nil {
-			a.batchCancel()
-		}
-		a.cancelPendingUpdateRetry()
-		a.cancelAllCooldownWakeups()
-		a.tailnetSyncMu.Lock()
-		if a.tailnetSyncTimer != nil {
-			a.tailnetSyncTimer.Stop()
-			a.tailnetSyncTimer = nil
-		}
-		a.tailnetSyncMu.Unlock()
-		if a.tailnetUnsub != nil {
-			a.tailnetUnsub()
-			a.tailnetUnsub = nil
-		}
-		if a.clientUpdaterUnsub != nil {
-			a.clientUpdaterUnsub()
-			a.clientUpdaterUnsub = nil
-		}
-		if a.tailnetMgr != nil {
-			a.tailnetMgr.Close()
-		}
-		var wg sync.WaitGroup
-		if a.mgr != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				_ = a.mgr.StopAll()
-			}()
-		}
-		a.stopGateway()
-		wg.Wait()
-		a.flushTrafficStats()
-		a.closeSysproxyWorker()
-		a.destroyTray()
+		a.cleanupOnQuit()
 	})
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	go func() {
-		select {
-		case <-sigCh:
-			a.quitting = true
-			if a.batchCancel != nil {
-				a.batchCancel()
-			}
-			var wg sync.WaitGroup
-			if a.mgr != nil {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					_ = a.mgr.StopAll()
-				}()
-			}
-			a.stopGateway()
-			wg.Wait()
-			a.flushTrafficStats()
-			a.closeSysproxyWorker()
-			mygo.App.Quit()
-		case <-a.quitCh:
-			return
-		}
-	}()
 
 	mygo.App.WhenReady(func() {
 		a.loadState()
@@ -398,7 +334,7 @@ func Run() error {
 		a.win = win
 		a.uiQueueMu.Unlock()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if a.quitting {
+			if a.isQuitting() {
 				return
 			}
 			e.PreventDefault()
@@ -418,12 +354,131 @@ func Run() error {
 	return mygo.App.Run()
 }
 
-// quitApp stops active proxy sidecars and terminates the desktop application.
-func (a *app) quitApp() {
-	a.quitting = true
-	if a.mgr != nil {
-		_ = a.mgr.StopAll()
+func (a *app) isQuitting() bool {
+	return a != nil && a.quitting.Load()
+}
+
+func (a *app) setQuitting(v bool) {
+	if a != nil {
+		a.quitting.Store(v)
 	}
+}
+
+func (a *app) onBeforeQuit() {
+	a.setQuitting(true)
+	a.releaseKeepRunning()
+}
+
+func (a *app) onQuitCanceled() {
+	a.setQuitting(false)
+	a.syncKeepRunning()
+}
+
+func (a *app) cleanupOnQuit() {
+	a.setQuitting(true)
+	a.releaseKeepRunning()
+	select {
+	case <-a.quitCh:
+	default:
+		close(a.quitCh)
+	}
+	if a.batchCancel != nil {
+		a.batchCancel()
+	}
+	a.cancelPendingUpdateRetry()
+	a.cancelAllCooldownWakeups()
+	a.tailnetSyncMu.Lock()
+	if a.tailnetSyncTimer != nil {
+		a.tailnetSyncTimer.Stop()
+		a.tailnetSyncTimer = nil
+	}
+	a.tailnetSyncMu.Unlock()
+	if a.tailnetUnsub != nil {
+		a.tailnetUnsub()
+		a.tailnetUnsub = nil
+	}
+	if a.clientUpdaterUnsub != nil {
+		a.clientUpdaterUnsub()
+		a.clientUpdaterUnsub = nil
+	}
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+	var wg sync.WaitGroup
+	if a.mgr != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = a.mgr.StopAll()
+		}()
+	}
+	a.stopGateway()
+	wg.Wait()
+	a.flushTrafficStats()
+	a.closeSysproxyWorker()
+	a.destroyTray()
+}
+
+func (a *app) shouldKeepRunning() bool {
+	if a == nil || a.isQuitting() {
+		return false
+	}
+	if a.isGatewayActiveOrStarting() {
+		return true
+	}
+	return a.activeRunningCount() > 0
+}
+
+// syncKeepRunning acquires or releases MyGo's Power.KeepRunning assertion so
+// macOS App Nap and Windows EcoQoS do not throttle background proxy traffic
+// while services or the local gateway are active.
+// Always invoke on the UI thread (e.g. via dispatchUI or UI lifecycle hooks)
+// and never while holding gatewayLifecycleMu, because Power.KeepRunning hops
+// synchronously onto the main thread.
+func (a *app) syncKeepRunning() {
+	if a == nil {
+		return
+	}
+	if !a.shouldKeepRunning() {
+		a.releaseKeepRunning()
+		return
+	}
+	a.keepRunningMu.Lock()
+	if a.keepRunningRelease != nil {
+		a.keepRunningMu.Unlock()
+		return
+	}
+	a.keepRunningMu.Unlock()
+
+	rel := a.desktop().KeepRunning("Serving proxy traffic")
+
+	a.keepRunningMu.Lock()
+	if a.shouldKeepRunning() && a.keepRunningRelease == nil {
+		a.keepRunningRelease = rel
+		rel = nil
+	}
+	a.keepRunningMu.Unlock()
+	if rel != nil {
+		rel()
+	}
+}
+
+func (a *app) releaseKeepRunning() {
+	if a == nil {
+		return
+	}
+	a.keepRunningMu.Lock()
+	rel := a.keepRunningRelease
+	a.keepRunningRelease = nil
+	a.keepRunningMu.Unlock()
+	if rel != nil {
+		rel()
+	}
+}
+
+// quitApp requests application termination; resource cleanup runs in OnWillQuit.
+func (a *app) quitApp() {
+	a.onBeforeQuit()
 	a.desktop().Quit()
 }
 

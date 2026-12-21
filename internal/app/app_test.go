@@ -5139,7 +5139,7 @@ func TestWindowActionShortcuts(t *testing.T) {
 	// Cmd/Ctrl+Q triggers quit state.
 	tt.Key(ui.Cmd, ui.KeyQ)
 	tt.Frame()
-	if !a.quitting {
+	if !a.isQuitting() {
 		t.Fatalf("expected Cmd/Ctrl+Q to set quitting=true")
 	}
 }
@@ -5672,4 +5672,146 @@ func TestApp_UDPProbeStability_InconclusiveTimeoutAndBatchDefer(t *testing.T) {
 	if cap, _ := a.tracker.GetUDPCapability(svcs[0].ID); cap != telemetry.UDPSupported {
 		t.Fatalf("expected deferred batch UDP probe to restore UDPSupported, got %v", cap)
 	}
+}
+
+// Verifies Power.KeepRunning is acquired while services are active, released when stopped or quitting, restored if quit is canceled, and cleaned up idempotently on quit.
+func TestPowerKeepRunningAndQuitLifecycle(t *testing.T) {
+	svcs := []config.Service{
+		{
+			ID:      "svc-keep-running",
+			Name:    "KeepRunningNode",
+			Listens: []string{"socks://127.0.0.1:0"},
+			Proxies: []string{"https://user:pass@example.com:443"},
+		},
+	}
+	a, tt, _ := newTestApp(t, svcs)
+	sh := a.testShell()
+
+	keepState := func() (active bool, starts, releases int) {
+		sh.mu.Lock()
+		defer sh.mu.Unlock()
+		return sh.keepRunningActive, sh.keepRunningStarts, sh.keepRunningReleases
+	}
+
+	if active, starts, _ := keepState(); active || starts != 0 {
+		t.Fatalf("expected no KeepRunning assertion when idle, got active=%v starts=%d", active, starts)
+	}
+
+	// Starting a service acquires a single KeepRunning assertion.
+	if err := a.mgr.Start(svcs[0]); err != nil {
+		t.Fatalf("start service: %v", err)
+	}
+	a.drainUI()
+	tt.Frame()
+	if active, starts, releases := keepState(); !active || starts != 1 || releases != 0 {
+		t.Fatalf("expected active KeepRunning (starts=1, releases=0) after start, got active=%v starts=%d releases=%d", active, starts, releases)
+	}
+
+	// Repeated runtime syncs while active must not acquire duplicate assertions.
+	a.syncRuntimeSignals()
+	if active, starts, releases := keepState(); !active || starts != 1 || releases != 0 {
+		t.Fatalf("expected no duplicate KeepRunning acquire, got active=%v starts=%d releases=%d", active, starts, releases)
+	}
+
+	// onBeforeQuit marks quitting and releases KeepRunning; onQuitCanceled resets quitting and re-acquires while services stay running.
+	a.onBeforeQuit()
+	if !a.isQuitting() {
+		t.Fatalf("expected onBeforeQuit to set quitting=true")
+	}
+	if active, _, releases := keepState(); active || releases != 1 {
+		t.Fatalf("expected onBeforeQuit to release KeepRunning, got active=%v releases=%d", active, releases)
+	}
+
+	a.onQuitCanceled()
+	if a.isQuitting() {
+		t.Fatalf("expected onQuitCanceled to clear quitting")
+	}
+	if active, starts, _ := keepState(); !active || starts != 2 {
+		t.Fatalf("expected onQuitCanceled to re-acquire KeepRunning while service runs, got active=%v starts=%d", active, starts)
+	}
+
+	// Stopping all services releases KeepRunning.
+	_ = a.mgr.StopAll()
+	a.drainUI()
+	tt.Frame()
+	if active, _, releases := keepState(); active || releases != 2 {
+		t.Fatalf("expected StopAll to release KeepRunning, got active=%v releases=%d", active, releases)
+	}
+
+	// cleanupOnQuit stops running services, releases KeepRunning, and is safe to call twice.
+	if err := a.mgr.Start(svcs[0]); err != nil {
+		t.Fatalf("restart service: %v", err)
+	}
+	a.drainUI()
+	tt.Frame()
+	if active, starts, _ := keepState(); !active || starts != 3 {
+		t.Fatalf("expected KeepRunning re-acquired on restart, got active=%v starts=%d", active, starts)
+	}
+
+	a.cleanupOnQuit()
+	a.cleanupOnQuit()
+	if !a.isQuitting() {
+		t.Fatalf("expected cleanupOnQuit to set quitting=true")
+	}
+	if a.activeRunningCount() != 0 {
+		t.Fatalf("expected cleanupOnQuit to stop all services, got %d running", a.activeRunningCount())
+	}
+	if active, _, releases := keepState(); active || releases != 3 {
+		t.Fatalf("expected cleanupOnQuit to release KeepRunning once, got active=%v releases=%d", active, releases)
+	}
+	assertGraphHealthy(t, tt)
+}
+
+// Regression: startGatewayLocked previously invoked syncKeepRunning synchronously while holding gatewayLifecycleMu, risking an AB-BA deadlock with OnWillQuit -> stopGateway on the main thread.
+func TestPowerKeepRunning_GatewayLifecycleAndNoLockInversion(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	sh := a.testShell()
+
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.GatewayEnabled = true
+		st.GatewayPort = freeLocalPort(t)
+		st.TrafficMode = "port"
+	})
+
+	var calledWhileLocked atomic.Bool
+	sh.mu.Lock()
+	sh.keepRunningHook = func(string) {
+		if !a.gatewayLifecycleMu.TryLock() {
+			calledWhileLocked.Store(true)
+			return
+		}
+		a.gatewayLifecycleMu.Unlock()
+	}
+	sh.mu.Unlock()
+
+	keepState := func() (active bool, starts, releases int) {
+		sh.mu.Lock()
+		defer sh.mu.Unlock()
+		return sh.keepRunningActive, sh.keepRunningStarts, sh.keepRunningReleases
+	}
+
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("start gateway: %v", err)
+	}
+	if calledWhileLocked.Load() {
+		t.Fatalf("KeepRunning must not be invoked synchronously while gatewayLifecycleMu is held")
+	}
+
+	// KeepRunning acquisition happens once UI dispatch drains on the UI thread.
+	a.drainUI()
+	tt.Frame()
+	if calledWhileLocked.Load() {
+		t.Fatalf("KeepRunning observed gatewayLifecycleMu held on UI drain")
+	}
+	if active, starts, releases := keepState(); !active || starts != 1 || releases != 0 {
+		t.Fatalf("expected active KeepRunning after gateway start, got active=%v starts=%d releases=%d", active, starts, releases)
+	}
+
+	a.stopGateway()
+	a.drainUI()
+	tt.Frame()
+	if active, _, releases := keepState(); active || releases != 1 {
+		t.Fatalf("expected KeepRunning released after gateway stop, got active=%v releases=%d", active, releases)
+	}
+	assertGraphHealthy(t, tt)
 }

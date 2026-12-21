@@ -201,6 +201,7 @@ type Engine struct {
 	proxyDNSStrategy          string
 	boxCtx                    context.Context
 	cancel                    context.CancelFunc
+	routerGate                *routerCloseGate
 	closersMu                 sync.Mutex
 	closers                   []func() error
 }
@@ -299,6 +300,7 @@ func New(opts EngineOptions) (*Engine, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	eng.cancel = cancel
+	eng.routerGate = newRouterCloseGate()
 
 	boxCtx := createBoxContext(ctx, eng)
 	if opts.TrafficMode == "tun" && opts.TunFD > 0 {
@@ -498,12 +500,20 @@ func createBoxContext(ctx context.Context, eng *Engine) context.Context {
 		}
 	}
 
+	var finalInboundReg adapter.InboundRegistry = include.InboundRegistry()
+	if eng != nil && eng.routerGate != nil {
+		finalInboundReg = &gatedInboundRegistry{
+			InboundRegistry: finalInboundReg,
+			gate:            eng.routerGate,
+		}
+	}
+
 	// Pre-install the service registry on boxCtx so box.New registers DNSRouter and other
 	// core services into the same context that ClearDNSCache queries later.
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	return box.Context(
 		ctx,
-		include.InboundRegistry(),
+		finalInboundReg,
 		finalOutboundReg,
 		include.EndpointRegistry(),
 		finalDNSReg,
@@ -539,8 +549,11 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	cancel := e.cancel
 	e.cancel = nil
+	gate := e.routerGate
 	e.mu.Unlock()
-	if cancel != nil {
+	if gate != nil {
+		gate.closeAndDrain(cancel)
+	} else if cancel != nil {
 		cancel()
 	}
 

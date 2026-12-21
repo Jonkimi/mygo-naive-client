@@ -586,6 +586,7 @@ func (a *app) startGatewayLocked() error {
 		a.gatewayMu.Lock()
 		a.gatewayStarting = false
 		a.gatewayMu.Unlock()
+		a.dispatchUI(a.syncKeepRunning)
 	}()
 	if oldGw := a.detachGatewayLocked(); oldGw != nil {
 		// Release gatewayMu before calling Stop() so in-flight engine callbacks
@@ -758,6 +759,7 @@ func (a *app) startGatewayLocked() error {
 			a.sig.trafficMode.Set(a.getTrafficMode())
 		}
 		bumpRev(a.sig.gatewayStatusRev)
+		a.syncKeepRunning()
 	})
 	return nil
 }
@@ -1114,6 +1116,7 @@ func (a *app) stopGateway() {
 	}
 	a.dispatchUI(func() {
 		bumpRev(a.sig.gatewayStatusRev)
+		a.syncKeepRunning()
 	})
 }
 

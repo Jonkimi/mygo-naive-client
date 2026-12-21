@@ -35,8 +35,13 @@ type fakeDesktopShell struct {
 	mu                sync.Mutex
 	backgroundEnabled bool
 	clipboard         string
-	openAtLogin       bool
-	openedURLs        []string
+	openAtLogin            bool
+	openedURLs             []string
+	keepRunningActive      bool
+	keepRunningStarts      int
+	keepRunningReleases    int
+	keepRunningLastReason  string
+	keepRunningHook        func(reason string)
 	localeSetter           func(string)
 	quitCalls              int
 	clientUpdaterClient    *http.Client
@@ -108,6 +113,27 @@ func (f *fakeDesktopShell) OpenURL(rawURL string) {
 	f.mu.Lock()
 	f.openedURLs = append(f.openedURLs, strings.TrimSpace(rawURL))
 	f.mu.Unlock()
+}
+
+func (f *fakeDesktopShell) KeepRunning(reason string) func() {
+	f.mu.Lock()
+	hook := f.keepRunningHook
+	f.keepRunningActive = true
+	f.keepRunningStarts++
+	f.keepRunningLastReason = reason
+	f.mu.Unlock()
+	if hook != nil {
+		hook(reason)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			f.mu.Lock()
+			f.keepRunningActive = false
+			f.keepRunningReleases++
+			f.mu.Unlock()
+		})
+	}
 }
 
 func (f *fakeDesktopShell) ReadSecret(string) (string, bool, error) {
@@ -461,6 +487,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 	a.mutateStateForTest(func(st *PersistedState) {
 		st.Language = locales.LangZhHans
 		st.AutoCheckUpdate = false
+		st.GatewayPort = freeLocalPort(t)
 		st.InstalledNaiveTag = sharedMockNaiveVersion
 		st.Services = initialServices
 	})
@@ -500,6 +527,7 @@ func newTestApp(t *testing.T, initialServices []config.Service) (*app, *ui.Teste
 		if a.mgr != nil {
 			_ = a.mgr.StopAll()
 		}
+		a.releaseKeepRunning()
 	})
 	return a, tt, binPath
 }

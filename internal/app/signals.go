@@ -899,6 +899,7 @@ func (a *app) syncRuntimeSignals() {
 	bumpRev(a.sig.gatewayStatusRev)
 	bumpRev(a.sig.coreVersionsRev)
 	bumpRev(a.sig.tailnetRev)
+	a.syncKeepRunning()
 }
 
 func (a *app) bumpTelemetrySignals() {
