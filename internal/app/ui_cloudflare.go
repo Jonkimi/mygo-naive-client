@@ -1148,8 +1148,10 @@ func (a *app) renderCloudflareTunnelView() {
 					OnClick(func() {
 						a.setGatewayEnabled(true)
 						a.commitGateway()
-						if err := a.startGatewayWithFallback(); err != nil {
-							a.toast(a.catalog().CloudflareTunnelGatewayStartFailed(err.Error()))
+						if !a.isGatewayActiveOrStarting() {
+							if err := a.startGatewayWithFallback(); err != nil {
+								a.toast(a.catalog().CloudflareTunnelGatewayStartFailed(err.Error()))
+							}
 						}
 					})
 			})

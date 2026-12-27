@@ -127,10 +127,9 @@ func (a *app) renderTailnetPage() {
 					}
 					a.setTailnetMode(enabled, newMode)
 					a.commitTailnet()
-					if a.tailnetMgr != nil {
-						a.tailnetMgr.RefreshAsync()
+					if newMode == tailnet.ModeEmbedded {
+						a.ensureGatewayRunningForTailnet()
 					}
-					a.restartGatewayIfRunning()
 				}).Key("tailnet-mode-switch")
 			})
 		})
@@ -382,21 +381,18 @@ func (a *app) renderTailnetSharingCard() {
 
 		switchRow("switch-tailnet-expose-mixed", locales.TailnetExposeMixed, a.tailnetUI.exposeMixed, func() {
 			a.commitTailnet()
-			a.restartGatewayIfRunning()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		switchRow("switch-tailnet-advertise-exit", locales.TailnetAdvertiseExit, a.tailnetUI.advertiseExit, func() {
 			a.commitTailnet()
-			a.restartGatewayIfRunning()
 		})
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.borderSubtle))
 
 		switchRow("switch-tailnet-accept-routes", locales.TailnetAcceptRoutes, a.tailnetUI.acceptRoutes, func() {
 			a.commitTailnet()
-			a.restartGatewayIfRunning()
 		})
 	})
 }
@@ -616,6 +612,24 @@ func (a *app) renderTailnetAdvancedCard(stateMemo *ui.Memo[tailnetPageViewState]
 	})
 }
 
+func (a *app) ensureGatewayRunningForTailnet() {
+	if !a.gatewayEnabled() {
+		a.setGatewayEnabled(true)
+		a.commitGateway()
+	}
+	if a.isGatewayActiveOrStarting() {
+		return
+	}
+	err := a.startGatewayWithFallback()
+	if a.tailnetMgr != nil {
+		if err != nil && a.getGateway() == nil {
+			a.tailnetMgr.SetError(err.Error())
+		} else if a.getGateway() != nil {
+			a.tailnetMgr.SetError("")
+		}
+	}
+}
+
 func (a *app) restartGatewayIfRunning() {
 	wasEnabled := a.gatewayEnabled()
 	if wasEnabled || a.tailnetMode() == string(tailnet.ModeEmbedded) {
@@ -623,12 +637,13 @@ func (a *app) restartGatewayIfRunning() {
 			a.setGatewayEnabled(true)
 			a.commitGateway()
 		}
-		if err := a.startGatewayWithFallback(); err != nil {
-			if a.tailnetMgr != nil {
+		err := a.startGatewayWithFallback()
+		if a.tailnetMgr != nil {
+			if err != nil && a.getGateway() == nil {
 				a.tailnetMgr.SetError(err.Error())
+			} else if a.getGateway() != nil {
+				a.tailnetMgr.SetError("")
 			}
-		} else if a.tailnetMgr != nil {
-			a.tailnetMgr.SetError("")
 		}
 	}
 }

@@ -123,22 +123,39 @@ func TestGatewayConfigSignature_TracksWARPAndTunnelChanges(t *testing.T) {
 
 	sig1 := a.gatewayConfigSignature()
 
-	// Toggle Cloudflare Tunnel
+	// Enabling Cloudflare Tunnel without a token does not generate a cloudflared inbound
+	// and therefore must not change the gateway signature.
 	a.mutateStateForTest(func(st *PersistedState) {
 		st.Cloudflare.Tunnel.Enabled = true
 	})
-	sig2 := a.gatewayConfigSignature()
-	if sig1 == sig2 {
-		t.Errorf("expected signature to change when Cloudflare Tunnel is toggled")
+	if got := a.gatewayConfigSignature(); got != sig1 {
+		t.Errorf("expected signature unchanged when Tunnel is enabled without a token")
 	}
 
-	// Change Tunnel Token
+	// Setting a Tunnel Token while enabled activates the inbound and changes the signature.
 	a.mutateStateForTest(func(st *PersistedState) {
 		st.Cloudflare.Tunnel.Token = "new-token-456"
 	})
+	sig2 := a.gatewayConfigSignature()
+	if sig1 == sig2 {
+		t.Errorf("expected signature to change when active Tunnel Token is set")
+	}
+
+	// Changing an active Tunnel Token changes the signature again.
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Tunnel.Token = "new-token-789"
+	})
 	sig3 := a.gatewayConfigSignature()
 	if sig2 == sig3 {
-		t.Errorf("expected signature to change when Tunnel Token is modified")
+		t.Errorf("expected signature to change when active Tunnel Token is modified")
+	}
+
+	// Disabling Tunnel drops the inbound and restores the signature to sig1.
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.Cloudflare.Tunnel.Enabled = false
+	})
+	if got := a.gatewayConfigSignature(); got != sig1 {
+		t.Errorf("expected signature to return to baseline when Tunnel is disabled")
 	}
 
 	// Add service with EnableWARP
@@ -154,7 +171,7 @@ func TestGatewayConfigSignature_TracksWARPAndTunnelChanges(t *testing.T) {
 		})
 	})
 	sig4 := a.gatewayConfigSignature()
-	if sig3 == sig4 {
+	if sig1 == sig4 {
 		t.Errorf("expected signature to change when node with EnableWARP is added")
 	}
 }
@@ -1395,10 +1412,11 @@ func TestCloudflareWarpPreferH2_ToggleAndNodeEditorAndSignature(t *testing.T) {
 	a.setActiveTab(TabCloudflare)
 	tt.Frame()
 
-	sigBefore := a.gatewayConfigSignature()
+	sigNoWarpBefore := a.gatewayConfigSignature()
 	cat := a.catalog()
 
-	// Toggle Prefer H2 on Cloudflare page
+	// Toggle Prefer H2 on Cloudflare page: with no WARP nodes configured, the gateway config
+	// does not change and must not trigger a restart.
 	if err := tt.Click(cat.CloudflareWarpPreferH2()); err != nil {
 		t.Fatalf("click CloudflareWarpPreferH2: %v", err)
 	}
@@ -1406,10 +1424,31 @@ func TestCloudflareWarpPreferH2_ToggleAndNodeEditorAndSignature(t *testing.T) {
 	if !a.cloudflareConfig().MasquePreferH2 {
 		t.Fatalf("expected Cloudflare.MasquePreferH2 to become true")
 	}
-	sigAfter := a.gatewayConfigSignature()
-	if sigBefore == sigAfter {
-		t.Fatalf("expected gatewayConfigSignature to change when MasquePreferH2 is toggled")
+	if sigNoWarpAfter := a.gatewayConfigSignature(); sigNoWarpBefore != sigNoWarpAfter {
+		t.Fatalf("expected gatewayConfigSignature unchanged when MasquePreferH2 is toggled without any WARP nodes")
 	}
+
+	// Once a WARP node exists, toggling global MasquePreferH2 must change the gateway signature.
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		return append(svcs, config.Service{
+			ID:       "svc-warp-inherit",
+			Name:     "WARP Inherit",
+			Engine:   config.EngineSingBox,
+			Protocol: config.ProtoWARP,
+		})
+	})
+	sigWithWarpTrue := a.gatewayConfigSignature()
+	if err := tt.Click(cat.CloudflareWarpPreferH2()); err != nil {
+		t.Fatalf("toggle CloudflareWarpPreferH2 off: %v", err)
+	}
+	tt.Frame()
+	if sigWithWarpFalse := a.gatewayConfigSignature(); sigWithWarpTrue == sigWithWarpFalse {
+		t.Fatalf("expected gatewayConfigSignature to change when MasquePreferH2 is toggled with a WARP node present")
+	}
+	if err := tt.Click(cat.CloudflareWarpPreferH2()); err != nil {
+		t.Fatalf("toggle CloudflareWarpPreferH2 back on: %v", err)
+	}
+	tt.Frame()
 
 	// Node editor inherits global MasquePreferH2 for new WARP nodes and persists per-node setting
 	a.openCreateServiceDialog()

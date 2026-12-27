@@ -62,6 +62,7 @@ type gatewayConfigSnapshot struct {
 	LogLevel           string
 	TailnetEnabled     bool
 	TailnetMode        string
+	TailnetConfig      tailnet.Config
 	TailnetStateSig    string
 	Cloudflare         warp.Config
 	SystemProxyBypass  []string
@@ -79,6 +80,8 @@ func (a *app) composeGatewaySnapshotLocked(st *PersistedState) gatewayConfigSnap
 	dnsStrat := normalizeDNSStrategy(st.DNSStrategy, st.PreferIPv4)
 	cf := st.Cloudflare
 	cf.Account = st.Cloudflare.Account.Clone()
+	tnCfg := st.tailnetConfig()
+	tnCfg.AdvertiseRoutes = append([]string(nil), tnCfg.AdvertiseRoutes...)
 	return gatewayConfigSnapshot{
 		Initialized:        a.gwRuntime.Initialized,
 		GatewayEnabled:     st.GatewayEnabled,
@@ -103,6 +106,7 @@ func (a *app) composeGatewaySnapshotLocked(st *PersistedState) gatewayConfigSnap
 		LogLevel:           normalizeLogLevel(st.LogLevel),
 		TailnetEnabled:     st.TailnetEnabled,
 		TailnetMode:        st.TailnetMode,
+		TailnetConfig:      tnCfg,
 		TailnetStateSig:    a.gwRuntime.TailnetStateSig,
 		Cloudflare:         cf,
 		SystemProxyBypass:  append([]string(nil), st.SystemProxyBypass...),
@@ -1204,7 +1208,7 @@ func (a *app) applyGatewayAllowLANChange() {
 	a.lanIPsUpdatedAt = time.Time{}
 	a.gatewayMu.Unlock()
 	a.commitGateway()
-	if a.gatewayEnabled() {
+	if a.gatewayEnabled() && !a.isGatewayActiveOrStarting() {
 		if err := a.startGatewayWithFallback(); err != nil {
 			a.toast("网关启动失败: " + err.Error())
 		}
@@ -1285,8 +1289,9 @@ func (a *app) collectBootstrapDomainsFor(st *PersistedState) []string {
 }
 
 func (a *app) initDNS() {
-	if a.getGateway() != nil {
-		_ = a.startGateway()
+	a.refreshGatewaySnapshot()
+	if a.isGatewayActiveOrStarting() {
+		a.scheduleGatewaySync()
 	}
 }
 
@@ -1323,7 +1328,10 @@ type tailnetRuntimeInfo struct {
 }
 
 func (a *app) resolveTailnetRuntimeInfo(snap gatewayConfigSnapshot) tailnetRuntimeInfo {
-	info := tailnetRuntimeInfo{Mode: tailnet.ModeOff}
+	info := tailnetRuntimeInfo{
+		Mode:   tailnet.ModeOff,
+		Config: snap.TailnetConfig,
+	}
 	if a.tailnetMgr != nil {
 		info.Config = a.tailnetMgr.GetConfig()
 	}
@@ -1762,12 +1770,15 @@ func (a *app) setTrafficMode(mode string) error {
 		a.commitGateway()
 		return nil
 	case "tun":
+		alreadyTun := a.hasActiveTun() && a.getGateway() != nil && a.getTrafficMode() == "tun"
 		a.setTrafficModeState("tun")
 		if sp := a.sysproxy; sp != nil {
 			a.runSysproxyOp(func() { _ = sp.Unset() })
 		}
-		if err := a.startGatewayWithFallback(); err != nil {
-			return err
+		if !alreadyTun {
+			if err := a.startGatewayWithFallback(); err != nil {
+				return err
+			}
 		}
 		a.commitGateway()
 		return nil
@@ -1824,6 +1835,34 @@ func effectiveSidecarPort(svc config.Service, allocPorts map[string]int) int {
 	return 0
 }
 
+func extractSidecarTunHosts(svc config.Service) []string {
+	seen := make(map[string]bool)
+	var hosts []string
+	add := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		raw = strings.TrimPrefix(raw, "[")
+		raw = strings.TrimSuffix(raw, "]")
+		if raw == "" {
+			return
+		}
+		lower := strings.ToLower(raw)
+		if !seen[lower] {
+			seen[lower] = true
+			hosts = append(hosts, lower)
+		}
+	}
+	if svc.Server != "" {
+		add(svc.Server)
+	}
+	for _, proxyURI := range svc.Proxies {
+		if u, err := url.Parse(proxyURI); err == nil && u.Hostname() != "" {
+			add(u.Hostname())
+		}
+	}
+	sort.Strings(hosts)
+	return hosts
+}
+
 func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allocPorts map[string]int) string {
 	type warpConfigSig struct {
 		HasConfig      bool
@@ -1842,6 +1881,7 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		Engine               config.ExecutionEngine
 		Kind                 config.NodeKind
 		Protocol             config.Protocol
+		IsTCPOnly            bool
 		Server               string
 		ServerPort           int
 		UUID                 string
@@ -1869,18 +1909,92 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		ExtraJSON            string
 		Proxies              []string
 		ExternalURI          string
-		Tags                 []string
-		Listens              []string
+		SidecarHosts         []string
 		EffectiveSidecarPort int
 		EnableWARP           bool
 		SplitWarpNode        bool
 		DetourServiceID      string
 		WARPConfig           warpConfigSig
 	}
+	type ruleSig struct {
+		ID            string
+		DomainSuffix  []string
+		DomainKeyword []string
+		DomainFull    []string
+		IPCidr        []string
+		GeoSite       []string
+		GeoIP         []string
+		Action        routing.RouteAction
+	}
+	type warpAccountTransportSig struct {
+		WGPrivateKey     string
+		WGPeerPublicKey  string
+		Reserved         []uint8
+		IPv4             string
+		IPv6             string
+		MASQUEPrivateKey string
+		MASQUECertPEM    string
+		MASQUEIPv4       string
+		MASQUEIPv6       string
+		MASQUEEnrolled   bool
+	}
+	type tunnelSig struct {
+		Active        bool
+		Token         string
+		Protocol      string
+		PostQuantum   bool
+		HAConnections int
+	}
+	type cloudflareSig struct {
+		Tunnel         tunnelSig
+		DirectMode     warp.Mode
+		ChainedMode    warp.Mode
+		MasquePreferH2 bool
+		CleanIP        string
+		CleanPort      int
+		TunCleanIP     string
+		Account        warpAccountTransportSig
+	}
+	type tailnetSig struct {
+		Enabled           bool
+		Mode              string
+		StateSig          string
+		ExposeMixed       bool
+		AcceptRoutes      bool
+		ExitNode          string
+		AdvertiseExitNode bool
+		AdvertiseRoutes   []string
+	}
+
+	effTrafficMode := engineTrafficMode(snap.TrafficMode)
+	isTunMode := effTrafficMode == "tun"
+
+	poolTagSeen := make(map[string]bool)
+	var poolTags []string
+	addPoolTag := func(raw string) {
+		t := strings.TrimSpace(raw)
+		if t == "" || poolTagSeen[t] {
+			return
+		}
+		poolTagSeen[t] = true
+		poolTags = append(poolTags, t)
+	}
+
+	var hasDirectWarp, hasChainedWarp bool
 	svcs := make([]svcSig, len(snap.Services))
 	for i, s := range snap.Services {
+		for _, t := range s.Tags {
+			addPoolTag(t)
+		}
+		usesWarp := s.EffectiveProtocol() == config.ProtoWARP || s.EnableWARP
+		if s.EffectiveProtocol() == config.ProtoWARP && !s.IsCompanionWarp() {
+			hasDirectWarp = true
+		}
+		if s.IsCompanionWarp() || s.HasInlineWARP() || (s.EnableWARP && s.EffectiveProtocol() != config.ProtoWARP) {
+			hasChainedWarp = true
+		}
 		var wcSig warpConfigSig
-		if s.WARPConfig != nil {
+		if usesWarp && s.WARPConfig != nil {
 			preferH2 := "inherit"
 			if s.WARPConfig.MasquePreferH2 != nil {
 				preferH2 = strconv.FormatBool(*s.WARPConfig.MasquePreferH2)
@@ -1898,11 +2012,33 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 				MTU:            s.WARPConfig.MTU,
 			}
 		}
+		isSidecar := s.EffectiveKind() != config.KindExternalProxy && s.EffectiveEngine() == config.EngineSidecar
+		if isSidecar {
+			var sidecarHosts []string
+			if isTunMode {
+				sidecarHosts = extractSidecarTunHosts(s)
+			}
+			svcs[i] = svcSig{
+				ID:                   s.ID,
+				Engine:               s.EffectiveEngine(),
+				Kind:                 s.EffectiveKind(),
+				Protocol:             s.EffectiveProtocol(),
+				IsTCPOnly:            s.IsTCPOnlyProxy(),
+				SidecarHosts:         sidecarHosts,
+				EffectiveSidecarPort: effectiveSidecarPort(s, allocPorts),
+				EnableWARP:           s.EnableWARP,
+				SplitWarpNode:        s.SplitWarpNode,
+				DetourServiceID:      s.DetourServiceID,
+				WARPConfig:           wcSig,
+			}
+			continue
+		}
 		svcs[i] = svcSig{
 			ID:                   s.ID,
-			Engine:               s.Engine,
-			Kind:                 s.Kind,
-			Protocol:             s.Protocol,
+			Engine:               s.EffectiveEngine(),
+			Kind:                 s.EffectiveKind(),
+			Protocol:             s.EffectiveProtocol(),
+			IsTCPOnly:            s.IsTCPOnlyProxy(),
 			Server:               s.Server,
 			ServerPort:           s.ServerPort,
 			UUID:                 s.UUID,
@@ -1930,8 +2066,6 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 			ExtraJSON:            s.ExtraJSON,
 			Proxies:              s.Proxies,
 			ExternalURI:          s.ExternalURI,
-			Tags:                 s.Tags,
-			Listens:              s.Listens,
 			EffectiveSidecarPort: effectiveSidecarPort(s, allocPorts),
 			EnableWARP:           s.EnableWARP,
 			SplitWarpNode:        s.SplitWarpNode,
@@ -1945,6 +2079,123 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 	sort.Slice(svcs, func(i, j int) bool {
 		return svcs[i].ID < svcs[j].ID
 	})
+	sort.Strings(poolTags)
+
+	hasBlocker := a != nil && a.blocker != nil
+	prioritizedRules := routing.PrioritizedRules(snap.Rules)
+	var activeRules []ruleSig
+	var hasRuleSite, hasRuleIP bool
+	for _, r := range prioritizedRules {
+		if !r.Enabled {
+			continue
+		}
+		var effGeoSite []string
+		for _, gs := range r.GeoSite {
+			cleanGS := strings.ToLower(strings.TrimSpace(gs))
+			if cleanGS == "" {
+				continue
+			}
+			if hasBlocker && cleanGS == "category-ads-all" {
+				continue
+			}
+			effGeoSite = append(effGeoSite, cleanGS)
+		}
+		var effGeoIP []string
+		for _, gi := range r.GeoIP {
+			if cleanGI := strings.ToLower(strings.TrimSpace(gi)); cleanGI != "" {
+				effGeoIP = append(effGeoIP, cleanGI)
+			}
+		}
+		if len(r.DomainFull) == 0 && len(r.DomainSuffix) == 0 && len(r.DomainKeyword) == 0 &&
+			len(r.IPCidr) == 0 && len(effGeoSite) == 0 && len(effGeoIP) == 0 {
+			continue
+		}
+		if len(effGeoSite) > 0 {
+			hasRuleSite = true
+		}
+		if len(effGeoIP) > 0 {
+			hasRuleIP = true
+		}
+		activeRules = append(activeRules, ruleSig{
+			ID:            r.ID,
+			DomainSuffix:  r.DomainSuffix,
+			DomainKeyword: r.DomainKeyword,
+			DomainFull:    r.DomainFull,
+			IPCidr:        r.IPCidr,
+			GeoSite:       effGeoSite,
+			GeoIP:         effGeoIP,
+			Action:        r.Action,
+		})
+	}
+
+	effHasSiteDB := hasRuleSite && snap.GeoSiteDB != nil
+	effHasIPDB := hasRuleIP && snap.GeoIPDB != nil
+	effGeoTag := ""
+	if effHasSiteDB || effHasIPDB {
+		effGeoTag = snap.GeoTag
+	}
+
+	var cfSig cloudflareSig
+	if snap.Cloudflare.Tunnel.Enabled {
+		if tok := strings.TrimSpace(snap.Cloudflare.Tunnel.Token); tok != "" {
+			proto := strings.ToLower(strings.TrimSpace(snap.Cloudflare.Tunnel.Protocol))
+			if proto == "" {
+				proto = "auto"
+			}
+			cfSig.Tunnel = tunnelSig{
+				Active:        true,
+				Token:         tok,
+				Protocol:      proto,
+				PostQuantum:   snap.Cloudflare.Tunnel.PostQuantum,
+				HAConnections: snap.Cloudflare.Tunnel.HAConnections,
+			}
+		}
+	}
+	if isTunMode {
+		cfSig.TunCleanIP = strings.TrimSpace(snap.Cloudflare.CleanIP)
+	}
+	if hasDirectWarp {
+		cfSig.DirectMode = snap.Cloudflare.EffectiveDirectMode()
+		cfSig.CleanIP = strings.TrimSpace(snap.Cloudflare.CleanIP)
+		cfSig.CleanPort = snap.Cloudflare.CleanPort
+	}
+	if hasChainedWarp {
+		cfSig.ChainedMode = snap.Cloudflare.EffectiveChainedMode()
+	}
+	if hasDirectWarp || hasChainedWarp {
+		cfSig.MasquePreferH2 = snap.Cloudflare.MasquePreferH2
+		cfSig.Account = warpAccountTransportSig{
+			WGPrivateKey:     snap.Cloudflare.Account.WGPrivateKey,
+			WGPeerPublicKey:  snap.Cloudflare.Account.WGPeerPublicKey,
+			Reserved:         snap.Cloudflare.Account.Reserved,
+			IPv4:             snap.Cloudflare.Account.IPv4,
+			IPv6:             snap.Cloudflare.Account.IPv6,
+			MASQUEPrivateKey: snap.Cloudflare.Account.MASQUEPrivateKey,
+			MASQUECertPEM:    snap.Cloudflare.Account.MASQUECertPEM,
+			MASQUEIPv4:       snap.Cloudflare.Account.MASQUEIPv4,
+			MASQUEIPv6:       snap.Cloudflare.Account.MASQUEIPv6,
+			MASQUEEnrolled:   snap.Cloudflare.Account.MASQUEEnrolled,
+		}
+	}
+
+	tnSig := tailnetSig{
+		Enabled:     snap.TailnetEnabled,
+		Mode:        snap.TailnetMode,
+		StateSig:    snap.TailnetStateSig,
+		ExposeMixed: snap.TailnetConfig.ExposeMixedPort && !snap.GatewayAllowLAN,
+	}
+	if snap.TailnetMode == string(tailnet.ModeEmbedded) || snap.TailnetStateSig == string(tailnet.ModeEmbedded) {
+		advRoutes := append([]string(nil), snap.TailnetConfig.AdvertiseRoutes...)
+		sort.Strings(advRoutes)
+		// AuthKey / ControlURL / Hostname are edited keystroke-by-keystroke in the Advanced card
+		// and intentionally applied via the explicit "Apply & Reconnect" button rather than restarting
+		// the gateway on every character typed.
+		tnSig.AcceptRoutes = snap.TailnetConfig.AcceptRoutes
+		tnSig.ExitNode = snap.TailnetConfig.ExitNode
+		tnSig.AdvertiseExitNode = snap.TailnetConfig.AdvertiseExitNode
+		tnSig.AdvertiseRoutes = advRoutes
+	}
+
 	bootstrapDomains := append([]string(nil), snap.BootstrapDomains...)
 	sort.Strings(bootstrapDomains)
 	sigObj := struct {
@@ -1952,7 +2203,8 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		AllowLAN           bool
 		TrafficMode        string
 		Svcs               []svcSig
-		Rules              []routing.Rule
+		PoolTags           []string
+		Rules              []ruleSig
 		Final              routing.RouteAction
 		HasSiteDB          bool
 		HasIPDB            bool
@@ -1966,20 +2218,19 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		DirectDNSStrategy  string
 		ProxyDNSStrategy   string
 		DNSOptimisticCache bool
-		TailnetEnabled     bool
-		TailnetMode        string
-		TailnetStateSig    string
-		Cloudflare         warp.Config
+		Tailnet            tailnetSig
+		Cloudflare         cloudflareSig
 	}{
 		Port:               snap.GatewayPort,
 		AllowLAN:           snap.GatewayAllowLAN,
-		TrafficMode:        engineTrafficMode(snap.TrafficMode),
+		TrafficMode:        effTrafficMode,
 		Svcs:               svcs,
-		Rules:              snap.Rules,
+		PoolTags:           poolTags,
+		Rules:              activeRules,
 		Final:              snap.Final,
-		HasSiteDB:          snap.GeoSiteDB != nil,
-		HasIPDB:            snap.GeoIPDB != nil,
-		GeoTag:             snap.GeoTag,
+		HasSiteDB:          effHasSiteDB,
+		HasIPDB:            effHasIPDB,
+		GeoTag:             effGeoTag,
 		BootstrapDomains:   bootstrapDomains,
 		Bootstrap:          snap.BootstrapDNS,
 		Domestic:           snap.DomesticDNS,
@@ -1989,10 +2240,8 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		DirectDNSStrategy:  snap.DirectDNSStrategy,
 		ProxyDNSStrategy:   snap.ProxyDNSStrategy,
 		DNSOptimisticCache: snap.DNSOptimisticCache,
-		TailnetEnabled:     snap.TailnetEnabled,
-		TailnetMode:        snap.TailnetMode,
-		TailnetStateSig:    snap.TailnetStateSig,
-		Cloudflare:         snap.Cloudflare,
+		Tailnet:            tnSig,
+		Cloudflare:         cfSig,
 	}
 	return fmt.Sprintf("%#v", sigObj)
 }
@@ -2062,10 +2311,25 @@ func (a *app) syncGatewayAfterConfigChange() {
 	needsRestart := !snap.GatewayEnabled || a.gatewayConfigSignatureForSnapshot(snap, allocPorts) != lastSig
 	if !needsRestart {
 		gw.UpdateNodes(cloneServices(snap.Services), allocPorts, activeIDs)
+		gw.UpdateRuleNames(cloneRoutingRules(snap.Rules))
 		return
 	}
-	_ = a.startGatewayLocked()
+	needSave, toastMsg, err := a.startGatewayWithFallbackLocked()
+	if snap.TailnetMode == string(tailnet.ModeEmbedded) && a.tailnetMgr != nil {
+		if err != nil && a.getGateway() == nil {
+			a.tailnetMgr.SetError(err.Error())
+		} else if a.getGateway() != nil {
+			a.tailnetMgr.SetError("")
+		}
+	}
 	a.dispatchUI(func() {
+		if toastMsg != "" {
+			a.toast(toastMsg)
+		}
+		if needSave {
+			a.setTrafficModeState("port")
+			a.commitGateway()
+		}
 		bumpRev(a.sig.gatewayStatusRev)
 	})
 }
@@ -2095,6 +2359,7 @@ func (a *app) syncRouter() {
 	needsRestart := !snap.GatewayEnabled || a.gatewayConfigSignatureForSnapshot(snap, allocPorts) != lastSig
 	if gw != nil && !needsRestart {
 		gw.UpdateNodes(cloneServices(snap.Services), allocPorts, activeIDs)
+		gw.UpdateRuleNames(cloneRoutingRules(snap.Rules))
 	}
 	if needsRestart || starting {
 		a.scheduleGatewaySync()

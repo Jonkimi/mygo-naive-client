@@ -567,3 +567,55 @@ func TestResolveAppNameFromMetadata_TunLocalVsRemoteLAN(t *testing.T) {
 	}
 }
 
+// Verifies Engine.UpdateRuleNames hot-updates rule display names for both context resolution
+// and TrafficConnectionTracker without restarting the engine, preserving rule priority order.
+func TestEngine_UpdateRuleNames_HotUpdatesResolverAndTracker(t *testing.T) {
+	stats := telemetry.NewTrafficStats()
+	highRule := &stubRule{text: "domain_suffix=[openai.com]"}
+	lowRule := &stubRule{text: "domain_suffix=[openai.com]"}
+	blockRule := &stubRule{text: "domain_suffix=[ads.example.com]"}
+	eng := &Engine{
+		trafficStats: stats,
+		ruleMetas: []RouteRuleMeta{
+			{LaneID: "rule-high", RuleName: "Old High Rule", Kind: "user"},
+			{LaneID: "rule-low", RuleName: "Old Low Rule", Kind: "user"},
+			{LaneID: "rule-block", RuleName: "Old Block Rule", Kind: "block"},
+		},
+	}
+	eng.indexCompiledRules([]adapter.Rule{highRule, lowRule, blockRule})
+	eng.trafficTracker = newTrafficConnectionTracker(stats, eng.ruleIndex)
+
+	ctxWithRule := adapter.WithContext(context.Background(), &adapter.InboundContext{
+		RouteRule: highRule.String(),
+	})
+	if got := eng.ResolveRuleNameFromContext(ctxWithRule); got != "Old High Rule" {
+		t.Fatalf("initial ResolveRuleNameFromContext = %q, want %q", got, "Old High Rule")
+	}
+
+	eng.UpdateRuleNames([]routing.Rule{
+		{ID: "rule-high", Name: "Renamed High Rule", Enabled: true},
+		{ID: "rule-low", Name: "Renamed Low Rule", Enabled: true},
+		{ID: "rule-block", Name: "Renamed Block Rule", Enabled: true},
+	})
+
+	if got := eng.ResolveRuleNameFromContext(ctxWithRule); got != "Renamed High Rule" {
+		t.Fatalf("after UpdateRuleNames ResolveRuleNameFromContext = %q, want %q", got, "Renamed High Rule")
+	}
+	ctxWithBlock := adapter.WithContext(context.Background(), &adapter.InboundContext{
+		RouteRule: blockRule.String(),
+	})
+	if got := eng.ResolveRuleNameFromContext(ctxWithBlock); got != "Renamed Block Rule" {
+		t.Fatalf("after UpdateRuleNames block rule ResolveRuleNameFromContext = %q, want %q", got, "Renamed Block Rule")
+	}
+	if meta := eng.trafficTracker.resolveMeta(highRule, nil); meta.RuleName != "Renamed High Rule" {
+		t.Fatalf("after UpdateRuleNames tracker highRule meta.RuleName = %q, want %q", meta.RuleName, "Renamed High Rule")
+	}
+	if meta := eng.trafficTracker.resolveMeta(lowRule, nil); meta.RuleName != "Renamed Low Rule" {
+		t.Fatalf("after UpdateRuleNames tracker lowRule meta.RuleName = %q, want %q", meta.RuleName, "Renamed Low Rule")
+	}
+	if meta := eng.trafficTracker.resolveMeta(blockRule, nil); meta.RuleName != "Renamed Block Rule" {
+		t.Fatalf("after UpdateRuleNames tracker blockRule meta.RuleName = %q, want %q", meta.RuleName, "Renamed Block Rule")
+	}
+}
+
+

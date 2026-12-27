@@ -112,6 +112,7 @@ func (m *Manager) UpdateConfigAsync(cfg Config) {
 		m.mu.Unlock()
 		return
 	}
+	modeChanged := m.cfg.Enabled != cfg.Enabled || m.cfg.Mode != cfg.Mode
 	m.cfg = cfg
 	if cfg.Mode != ModeEmbedded {
 		if m.epCancel != nil {
@@ -120,10 +121,14 @@ func (m *Manager) UpdateConfigAsync(cfg Config) {
 		}
 		m.embeddedEp = nil
 	}
-	m.initStatus()
+	if modeChanged {
+		m.initStatus()
+	}
 	m.mu.Unlock()
 
-	m.RefreshAsync()
+	if modeChanged {
+		m.RefreshAsync()
+	}
 }
 
 // RefreshAsync triggers a non-blocking background Tailnet status refresh.

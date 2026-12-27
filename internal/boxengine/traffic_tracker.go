@@ -29,6 +29,7 @@ type RouteRuleMeta struct {
 // TrafficConnectionTracker implements adapter.ConnectionTracker to collect live throughput,
 // active connection snapshots with disconnect support, per-rule volume, and per-app/per-domain historical traffic across TCP, UDP, and TUN flows.
 type TrafficConnectionTracker struct {
+	mu                 sync.RWMutex
 	stats              *telemetry.TrafficStats
 	ruleIndex          map[adapter.Rule]RouteRuleMeta
 	nodeNameResolver   func(nodeID string) string
@@ -36,9 +37,37 @@ type TrafficConnectionTracker struct {
 }
 
 func newTrafficConnectionTracker(stats *telemetry.TrafficStats, ruleIndex map[adapter.Rule]RouteRuleMeta) *TrafficConnectionTracker {
+	idxCopy := make(map[adapter.Rule]RouteRuleMeta, len(ruleIndex))
+	for k, v := range ruleIndex {
+		idxCopy[k] = v
+	}
 	return &TrafficConnectionTracker{
 		stats:     stats,
-		ruleIndex: ruleIndex,
+		ruleIndex: idxCopy,
+	}
+}
+
+// UpdateRuleNames hot-updates display names of user rules in the tracker without restarting the engine.
+func (t *TrafficConnectionTracker) UpdateRuleNames(namesByID map[string]string) {
+	if t == nil || len(namesByID) == 0 {
+		return
+	}
+	t.mu.Lock()
+	for r, meta := range t.ruleIndex {
+		if (meta.Kind == "user" || meta.Kind == "block") && meta.LaneID != "" {
+			if name, ok := namesByID[meta.LaneID]; ok && name != "" {
+				meta.RuleName = name
+				t.ruleIndex[r] = meta
+			}
+		}
+	}
+	t.mu.Unlock()
+	if t.stats != nil {
+		for id, name := range namesByID {
+			if id != "" && name != "" {
+				t.stats.SetLaneName(id, name)
+			}
+		}
 	}
 }
 
@@ -50,8 +79,11 @@ func (t *TrafficConnectionTracker) resolveMeta(matchedRule adapter.Rule, matchOu
 			Kind:     "block",
 		}
 	}
-	if matchedRule != nil && t.ruleIndex != nil {
-		if meta, ok := t.ruleIndex[matchedRule]; ok {
+	if matchedRule != nil {
+		t.mu.RLock()
+		meta, ok := t.ruleIndex[matchedRule]
+		t.mu.RUnlock()
+		if ok {
 			return meta
 		}
 	}

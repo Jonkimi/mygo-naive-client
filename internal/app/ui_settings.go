@@ -588,8 +588,10 @@ func (a *app) renderSettingsGatewayTab() {
 			enabled := a.settingsUI.gatewayEnabled.Peek()
 			a.commitGateway()
 			if enabled {
-				if err := a.startGatewayWithFallback(); err != nil {
-					a.toast("网关启动失败: " + err.Error())
+				if !a.isGatewayActiveOrStarting() {
+					if err := a.startGatewayWithFallback(); err != nil {
+						a.toast("网关启动失败: " + err.Error())
+					}
 				}
 			} else {
 				a.stopGateway()
@@ -635,9 +637,12 @@ func (a *app) renderSettingsGatewayTab() {
 		).OnChange(func() {
 			raw := a.settingsUI.gatewayPortInput.Peek()
 			if parsed, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && parsed > 0 && parsed <= 65535 {
+				if parsed == a.gatewayPort() {
+					return
+				}
 				a.settingsUI.gatewayPort.Set(parsed)
 				a.commitGateway()
-				if a.gatewayEnabled() {
+				if a.gatewayEnabled() && !a.isGatewayActiveOrStarting() {
 					_ = a.startGatewayWithFallback()
 				}
 			}
@@ -754,7 +759,6 @@ func (a *app) renderSettingsGatewayTab() {
 			locales.DnsDomesticHint,
 			func(v string) {
 				a.commitGateway()
-				a.initDNS()
 			},
 		)
 
@@ -769,7 +773,6 @@ func (a *app) renderSettingsGatewayTab() {
 			locales.DnsRemoteHint,
 			func(v string) {
 				a.commitGateway()
-				a.initDNS()
 			},
 		)
 
@@ -784,7 +787,6 @@ func (a *app) renderSettingsGatewayTab() {
 			locales.DnsBootstrapHint,
 			func(v string) {
 				a.commitGateway()
-				a.initDNS()
 			},
 		)
 	})
@@ -831,7 +833,6 @@ func (a *app) renderSettingsGatewayTab() {
 						a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
 					}
 					a.commitGateway()
-					a.initDNS()
 				})
 		})
 
@@ -850,7 +851,6 @@ func (a *app) renderSettingsGatewayTab() {
 				Style(s.Width(250), s.MaxWidth(s.Percent(100)), s.NoShrink(true)).
 				OnChange(func() {
 					a.commitGateway()
-					a.initDNS()
 				})
 		})
 
@@ -872,7 +872,6 @@ func (a *app) renderSettingsGatewayTab() {
 						a.mgr.SetDNSStrategy(a.effectiveProxyDNSStrategy())
 					}
 					a.commitGateway()
-					a.initDNS()
 				})
 		})
 
@@ -886,7 +885,6 @@ func (a *app) renderSettingsGatewayTab() {
 						OnClick(func() {
 							a.settingsUI.dnsOptimisticCache.Set(!a.settingsUI.dnsOptimisticCache.Peek())
 							a.commitGateway()
-							a.initDNS()
 						})
 					renderSettingsHelpButtonWithPopover(
 						"btn-dns-optimistic-help",
@@ -907,7 +905,6 @@ func (a *app) renderSettingsGatewayTab() {
 				Label(locales.DnsOptimisticLabel).
 				OnChange(func() {
 					a.commitGateway()
-					a.initDNS()
 				})
 		})
 	})

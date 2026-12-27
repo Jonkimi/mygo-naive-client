@@ -752,3 +752,51 @@ func TestManager_HostMode_ToleratesSingleTransientTimeout(t *testing.T) {
 		t.Fatalf("ModeAuto consecutive timeouts should fall back to ModeEmbedded, got %+v", st)
 	}
 }
+
+// Regression: UpdateConfigAsync with unchanged Enabled/Mode previously called initStatus() and
+// RefreshAsync(), clearing an active Host status and causing spurious gateway restarts when
+// toggling non-mode options like AdvertiseExitNode or AcceptRoutes.
+func TestManager_UpdateConfigAsync_SameModePreservesStatus(t *testing.T) {
+	var calls atomic.Int32
+	det := NewDetectorWithClient(&mockHostClient{
+		statusFunc: func(ctx context.Context) (*ipnstate.Status, error) {
+			calls.Add(1)
+			return &ipnstate.Status{
+				BackendState:   "Running",
+				MagicDNSSuffix: "example.ts.net",
+				Self: &ipnstate.PeerStatus{
+					HostName:     "macbook",
+					TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")},
+				},
+			}, nil
+		},
+	})
+
+	mgr := NewManager(Config{Enabled: true, Mode: ModeHost, AcceptRoutes: true}, det)
+	defer mgr.Close()
+	mgr.Refresh(context.Background())
+	if st := mgr.Status(); st.ActiveMode != ModeHost || st.BackendState != "Running" || st.MagicDNSSuffix != "example.ts.net" {
+		t.Fatalf("initial status = %+v, want ModeHost Running", st)
+	}
+	callsBefore := calls.Load()
+
+	// Updating non-mode fields in the same mode must preserve running status and skip redundant refresh.
+	mgr.UpdateConfigAsync(Config{
+		Enabled:           true,
+		Mode:              ModeHost,
+		AcceptRoutes:      false,
+		AdvertiseExitNode: true,
+		ExposeMixedPort:   true,
+	})
+	st := mgr.Status()
+	if st.ActiveMode != ModeHost || st.BackendState != "Running" || st.MagicDNSSuffix != "example.ts.net" {
+		t.Fatalf("same-mode UpdateConfigAsync cleared status: %+v", st)
+	}
+	if cfg := mgr.GetConfig(); cfg.AcceptRoutes || !cfg.AdvertiseExitNode || !cfg.ExposeMixedPort {
+		t.Fatalf("same-mode UpdateConfigAsync did not persist updated fields: %+v", cfg)
+	}
+	if got := calls.Load(); got != callsBefore {
+		t.Fatalf("same-mode UpdateConfigAsync triggered %d unexpected status calls", got-callsBefore)
+	}
+}
+

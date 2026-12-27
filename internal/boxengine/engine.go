@@ -182,6 +182,7 @@ type Engine struct {
 	connTracker               *BlockerConnectionTracker
 	trafficTracker            *TrafficConnectionTracker
 	ruleMetas                 []RouteRuleMeta
+	compiledRules             []adapter.Rule
 	ruleIndex                 map[adapter.Rule]RouteRuleMeta
 	ruleNameByStr             map[string]string
 	dnsServerMeta             map[string]dnsServerMeta
@@ -393,6 +394,7 @@ func (e *Engine) indexCompiledRules(compiled []adapter.Rule) {
 		}
 	}
 	e.mu.Lock()
+	e.compiledRules = append([]adapter.Rule(nil), compiled[:n]...)
 	e.ruleIndex = idx
 	e.ruleNameByStr = nameByStr
 	e.mu.Unlock()
@@ -680,6 +682,63 @@ func (e *Engine) UpdateNodes(services []config.Service, allocatedPorts map[strin
 	}
 	if activeIDs != nil {
 		e.activeIDs = activeIDs
+	}
+}
+
+// UpdateRuleNames hot-updates user routing rule display names for telemetry and failure reporting
+// without restarting the engine.
+func (e *Engine) UpdateRuleNames(rules []routing.Rule) {
+	if e == nil || len(rules) == 0 {
+		return
+	}
+	namesByID := make(map[string]string, len(rules))
+	for _, r := range rules {
+		if r.ID != "" && r.Name != "" {
+			namesByID[r.ID] = r.Name
+		}
+	}
+	if len(namesByID) == 0 {
+		return
+	}
+	e.mu.Lock()
+	for i := range e.ruleMetas {
+		if e.ruleMetas[i].Kind == "user" || e.ruleMetas[i].Kind == "block" {
+			if name, ok := namesByID[e.ruleMetas[i].LaneID]; ok {
+				e.ruleMetas[i].RuleName = name
+			}
+		}
+	}
+	if len(e.ruleIndex) > 0 {
+		nextIdx := make(map[adapter.Rule]RouteRuleMeta, len(e.ruleIndex))
+		for r, meta := range e.ruleIndex {
+			if meta.Kind == "user" || meta.Kind == "block" {
+				if name, ok := namesByID[meta.LaneID]; ok {
+					meta.RuleName = name
+				}
+			}
+			nextIdx[r] = meta
+		}
+		nextNameByStr := make(map[string]string, len(nextIdx))
+		// Iterate in compiled rule priority order so colliding rule strings deterministically keep the first match.
+		for _, r := range e.compiledRules {
+			meta, ok := nextIdx[r]
+			if !ok || meta.RuleName == "" {
+				continue
+			}
+			if s := strings.TrimSpace(r.String()); s != "" {
+				if _, exists := nextNameByStr[s]; !exists {
+					nextNameByStr[s] = meta.RuleName
+				}
+			}
+		}
+		e.ruleIndex = nextIdx
+		e.ruleNameByStr = nextNameByStr
+	}
+	tracker := e.trafficTracker
+	e.mu.Unlock()
+
+	if tracker != nil {
+		tracker.UpdateRuleNames(namesByID)
 	}
 }
 
