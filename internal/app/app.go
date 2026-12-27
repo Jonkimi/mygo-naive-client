@@ -77,8 +77,10 @@ type app struct {
 	blocker              *blocker.Engine
 	tailnetMgr           *tailnet.Manager
 	tailnetUnsub         func()
-	tailnetSyncMu        sync.Mutex
-	tailnetSyncTimer     *time.Timer
+	tailnetSyncMu               sync.Mutex
+	tailnetSyncTimer            *time.Timer
+	embeddedTailnetReadyTimeout time.Duration
+	tailscaleDNSReadyFn         func(host, magicDNSSuffix string) bool
 	tun                  tunBackend
 	lanIPsCache          []string
 	lanIPsUpdatedAt      time.Time
@@ -742,14 +744,7 @@ func (a *app) initSubsystems() {
 		if !a.snapshotState().AutoProbeOnStart {
 			// Even without startup latency auto-probe, resolve the node's real egress city once in the background.
 			go func() {
-				if svc.EffectiveEngine() != config.EngineSingBox {
-					st := a.mgr.StatusOf(svc.ID)
-					if st.AllocatedPort > 0 {
-						a.waitLocalPortReady(svc.ID, st.AllocatedPort, 2*time.Second)
-					}
-				} else {
-					time.Sleep(200 * time.Millisecond)
-				}
+				a.waitServiceReadyForInitialProbe(svc)
 				if a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 					a.maybeProbeServiceGeo(svc.ID, false)
 					a.schedulePendingUpdateRetry()
@@ -760,14 +755,7 @@ func (a *app) initSubsystems() {
 		// Cold Start (Path A): Asynchronously probe the newly running service
 		// so its real end-to-end HTTPS RTT breaks initial tie in QualityTracker immediately.
 		go func() {
-			if svc.EffectiveEngine() != config.EngineSingBox {
-				st := a.mgr.StatusOf(svc.ID)
-				if st.AllocatedPort > 0 {
-					a.waitLocalPortReady(svc.ID, st.AllocatedPort, 2*time.Second)
-				}
-			} else {
-				time.Sleep(200 * time.Millisecond)
-			}
+			a.waitServiceReadyForInitialProbe(svc)
 			if a.mgr != nil && a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
 				if (svc.IsCompanionWarp() || svc.HasInlineWARP()) && a.isGatewayEnabled() {
 					_ = a.ensureGatewaySynced()

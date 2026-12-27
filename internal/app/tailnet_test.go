@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +21,8 @@ import (
 	"naive-client/internal/runner"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/tunhelper"
+
+	"github.com/sagernet/sing-box/adapter"
 
 	"github.com/sagernet/tailscale/ipn/ipnstate"
 	"github.com/sagernet/tailscale/tailcfg"
@@ -758,5 +765,506 @@ func TestEnsureGatewaySynced_FixedPortSidecarStartDoesNotRestartGateway(t *testi
 	}
 	if gwAfter := a.getGateway(); gwAfter == gwBefore {
 		t.Fatal("expected auto-port (:0) sidecar acquiring port 54321 to restart gateway")
+	}
+}
+
+type mockAppEmbeddedEndpoint struct {
+	adapter.TailscaleEndpoint
+	mu         sync.Mutex
+	subscribed chan struct{}
+	subOnce    sync.Once
+	statusFn   func(*adapter.TailscaleEndpointStatus)
+}
+
+func newMockAppEmbeddedEndpoint() *mockAppEmbeddedEndpoint {
+	return &mockAppEmbeddedEndpoint{subscribed: make(chan struct{})}
+}
+
+func (m *mockAppEmbeddedEndpoint) SubscribeTailscaleStatus(ctx context.Context, fn func(*adapter.TailscaleEndpointStatus)) error {
+	m.mu.Lock()
+	m.statusFn = fn
+	m.mu.Unlock()
+	m.subOnce.Do(func() { close(m.subscribed) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (m *mockAppEmbeddedEndpoint) emit(st *adapter.TailscaleEndpointStatus) {
+	m.mu.Lock()
+	fn := m.statusFn
+	m.mu.Unlock()
+	if fn != nil {
+		fn(st)
+	}
+}
+
+// Regression: cold-boot auto-probes for embedded Tailscale nodes must wait until embedded tailscale-ep
+// reaches Running with netmap populated (so tailscale-dns does not return NXDOMAIN before onReconfig),
+// while public non-Tailnet nodes must not be delayed.
+func TestWaitEmbeddedTailnetReady_UnblocksWhenRunningWithNetmap(t *testing.T) {
+	tsSvc := config.Service{
+		ID:          "svc-ts-opc2",
+		Name:        "ts-opc2",
+		Kind:        config.KindExternalProxy,
+		Protocol:    config.ProtoSOCKS5,
+		Engine:      config.EngineSingBox,
+		ExternalURI: "socks://ts-opc2:1080",
+	}
+	tsIPSvc := config.Service{
+		ID:          "svc-ts-ip",
+		Name:        "ts-ip",
+		Kind:        config.KindExternalProxy,
+		Protocol:    config.ProtoSOCKS5,
+		Engine:      config.EngineSingBox,
+		ExternalURI: "socks://100.85.114.58:1080",
+	}
+	pubSvc := config.Service{
+		ID:         "svc-pub",
+		Name:       "opc2-hy2",
+		Protocol:   config.ProtoHysteria2,
+		Engine:     config.EngineSingBox,
+		Server:     "claudecode-api.zihanma.com",
+		ServerPort: 443,
+	}
+
+	a, _, _ := newTestApp(t, []config.Service{tsSvc, tsIPSvc, pubSvc})
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeEmbedded}, tailnet.NewDetectorWithClient(&mockAppHostClient{}))
+	t.Cleanup(func() { a.tailnetMgr.Close() })
+	a.tailnetMgr.Refresh(context.Background())
+
+	ep := newMockAppEmbeddedEndpoint()
+	a.tailnetMgr.BindEmbeddedEndpoint(ep)
+	select {
+	case <-ep.subscribed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for embedded endpoint subscription")
+	}
+
+	if got := a.embeddedTailnetTargetHost(tsSvc); got != "ts-opc2" {
+		t.Fatalf("embeddedTailnetTargetHost(tsSvc) = %q, want ts-opc2", got)
+	}
+	if got := a.embeddedTailnetTargetHost(tsIPSvc); got != "100.85.114.58" {
+		t.Fatalf("embeddedTailnetTargetHost(tsIPSvc) = %q, want 100.85.114.58", got)
+	}
+	if got := a.embeddedTailnetTargetHost(pubSvc); got != "" {
+		t.Fatalf("embeddedTailnetTargetHost(pubSvc) = %q, want empty for public node", got)
+	}
+
+	a.mgr.SetStatus(tsSvc.ID, runner.Status{State: runner.StateRunning})
+	done := make(chan struct{})
+	go func() {
+		a.waitEmbeddedTailnetReady(tsSvc.ID, "ts-opc2", 5*time.Second)
+		close(done)
+	}()
+
+	// Must stay blocked while embedded endpoint is still Starting.
+	ep.emit(&adapter.TailscaleEndpointStatus{BackendState: "Starting"})
+	select {
+	case <-done:
+		t.Fatal("waitEmbeddedTailnetReady returned early while BackendState was Starting")
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	// Emitting Running with Self IP, MagicDNSSuffix, and peer unblocks immediately.
+	ep.emit(&adapter.TailscaleEndpointStatus{
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: &adapter.TailscalePeer{
+			HostName:     "jun-mbp-1",
+			DNSName:      "jun-mbp-1.tail8bfe1c.ts.net.",
+			TailscaleIPs: []string{"100.89.64.31"},
+			Online:       true,
+		},
+		UserGroups: []*adapter.TailscaleUserGroup{{
+			Peers: []*adapter.TailscalePeer{{
+				StableID:     "p1",
+				HostName:     "instance-1",
+				DNSName:      "ts-opc2.tail8bfe1c.ts.net.",
+				TailscaleIPs: []string{"100.85.114.58"},
+				Online:       true,
+			}},
+		}},
+	})
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("waitEmbeddedTailnetReady did not unblock after Running netmap arrived")
+	}
+
+	// NeedsLogin and explicit error Offline states must unblock immediately rather than waiting for timeout.
+	if !isEmbeddedTailnetReadyForHost(tailnet.Status{Enabled: true, ActiveMode: tailnet.ModeEmbedded, BackendState: "NeedsLogin"}, "ts-opc2") {
+		t.Fatal("expected NeedsLogin not to block readiness wait")
+	}
+	if !isEmbeddedTailnetReadyForHost(tailnet.Status{Enabled: true, ActiveMode: tailnet.ModeEmbedded, BackendState: "Offline", Error: "auth failed"}, "ts-opc2") {
+		t.Fatal("expected Offline with error not to block readiness wait")
+	}
+}
+
+// Regression: OnServiceStarted must hold a Tailnet node's cold-start auto-probe until embedded
+// Tailscale reaches Running, while public sing-box nodes probe without waiting on Tailnet.
+func TestOnServiceStarted_EmbeddedTailnetNodeWaitsForReadyBeforeAutoProbe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	tsSvc := config.Service{
+		ID:          "svc-ts-boot",
+		Name:        "ts-opc2",
+		Kind:        config.KindExternalProxy,
+		Protocol:    config.ProtoSOCKS5,
+		Engine:      config.EngineSingBox,
+		ExternalURI: "socks://ts-opc2:1080",
+	}
+	pubSvc := config.Service{
+		ID:         "svc-pub-boot",
+		Name:       "opc2-hy2",
+		Protocol:   config.ProtoHysteria2,
+		Engine:     config.EngineSingBox,
+		Server:     "claudecode-api.zihanma.com",
+		ServerPort: 443,
+	}
+
+	a, _, _ := newTestApp(t, []config.Service{tsSvc, pubSvc})
+	a.testShell().backgroundEnabled = true
+	a.embeddedTailnetReadyTimeout = 5 * time.Second
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.AutoProbeOnStart = true
+		st.ProbeURL = srv.URL
+		st.TailnetEnabled = true
+		st.TailnetMode = string(tailnet.ModeEmbedded)
+	})
+
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeEmbedded}, tailnet.NewDetectorWithClient(&mockAppHostClient{}))
+	t.Cleanup(func() { a.tailnetMgr.Close() })
+	a.tailnetMgr.Refresh(context.Background())
+
+	ep := newMockAppEmbeddedEndpoint()
+	a.tailnetMgr.BindEmbeddedEndpoint(ep)
+	select {
+	case <-ep.subscribed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for embedded endpoint subscription")
+	}
+
+	pubProbed := make(chan struct{}, 1)
+	tsProbed := make(chan struct{}, 1)
+	a.mgr.ServiceDialer = func(ctx context.Context, svc config.Service, network, addr string) (net.Conn, error) {
+		switch svc.ID {
+		case pubSvc.ID:
+			select {
+			case pubProbed <- struct{}{}:
+			default:
+			}
+		case tsSvc.ID:
+			select {
+			case tsProbed <- struct{}{}:
+			default:
+			}
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}
+
+	// Mark both services running and fire OnServiceStarted as boot() does.
+	a.mgr.SetStatus(pubSvc.ID, runner.Status{State: runner.StateRunning})
+	a.mgr.SetStatus(tsSvc.ID, runner.Status{State: runner.StateRunning})
+	a.mgr.OnServiceStarted(pubSvc)
+	a.mgr.OnServiceStarted(tsSvc)
+
+	// Public node must probe without waiting on embedded Tailscale.
+	select {
+	case <-pubProbed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("public node auto-probe did not run while embedded Tailscale was Starting")
+	}
+
+	// Tailnet node must still be waiting while embedded Tailscale is Starting.
+	select {
+	case <-tsProbed:
+		t.Fatal("Tailnet node auto-probe fired before embedded Tailscale became Running")
+	default:
+	}
+
+	// Once embedded Tailscale reports Running with netmap, Tailnet node auto-probe runs immediately.
+	ep.emit(&adapter.TailscaleEndpointStatus{
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: &adapter.TailscalePeer{
+			HostName:     "jun-mbp-1",
+			DNSName:      "jun-mbp-1.tail8bfe1c.ts.net.",
+			TailscaleIPs: []string{"100.89.64.31"},
+			Online:       true,
+		},
+		UserGroups: []*adapter.TailscaleUserGroup{{
+			Peers: []*adapter.TailscalePeer{{
+				StableID:     "p1",
+				HostName:     "instance-1",
+				DNSName:      "ts-opc2.tail8bfe1c.ts.net.",
+				TailscaleIPs: []string{"100.85.114.58"},
+				Online:       true,
+			}},
+		}},
+	})
+
+	select {
+	case <-tsProbed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Tailnet node auto-probe did not run after embedded Tailscale became Running")
+	}
+}
+
+// Regression: tailscale local.go emits BackendState=Running before authReconfigLocked populates
+// sing-box tailscale-dns magicHosts, and cold-boot update checks pick running services immediately.
+// Both waitEmbeddedTailnetReady and buildUpdateNetOptions must wait until Tailscale DNS is ready.
+func TestEmbeddedTailnet_WaitsForTailscaleDNSReadyAndSkipsUpdateDial(t *testing.T) {
+	tsSvc := config.Service{
+		ID:          "svc-ts-bwg",
+		Name:        "ts-bwg",
+		Kind:        config.KindExternalProxy,
+		Protocol:    config.ProtoSOCKS5,
+		Engine:      config.EngineSingBox,
+		ExternalURI: "socks://ts-bwg:1080",
+	}
+	pubSvc := config.Service{
+		ID:         "svc-pub-hy2",
+		Name:       "opc2-hy2",
+		Protocol:   config.ProtoHysteria2,
+		Engine:     config.EngineSingBox,
+		Server:     "claudecode-api.zihanma.com",
+		ServerPort: 443,
+	}
+
+	a, _, _ := newTestApp(t, []config.Service{tsSvc, pubSvc})
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.mutateStateForTest(func(st *PersistedState) {
+		st.UseRunningServiceForUpd = true
+	})
+	a.refreshUpdateNetConfig()
+	a.commitGateway()
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("startGateway failed: %v", err)
+	}
+	defer a.stopGateway()
+
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeEmbedded}, tailnet.NewDetectorWithClient(&mockAppHostClient{}))
+	t.Cleanup(func() { a.tailnetMgr.Close() })
+	a.tailnetMgr.Refresh(context.Background())
+
+	var dnsReady atomic.Bool
+	a.tailscaleDNSReadyFn = func(host, suffix string) bool {
+		return dnsReady.Load()
+	}
+
+	ep := newMockAppEmbeddedEndpoint()
+	a.tailnetMgr.BindEmbeddedEndpoint(ep)
+	select {
+	case <-ep.subscribed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for embedded endpoint subscription")
+	}
+
+	// Emit Running + netmap while tailscale-dns onReconfig has not populated magicHosts yet.
+	ep.emit(&adapter.TailscaleEndpointStatus{
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: &adapter.TailscalePeer{
+			HostName:     "jun-mbp-1",
+			DNSName:      "jun-mbp-1.tail8bfe1c.ts.net.",
+			TailscaleIPs: []string{"100.89.64.31"},
+			Online:       true,
+		},
+		UserGroups: []*adapter.TailscaleUserGroup{{
+			Peers: []*adapter.TailscalePeer{{
+				StableID:     "p1",
+				HostName:     "localhost",
+				DNSName:      "ts-bwg.tail8bfe1c.ts.net.",
+				TailscaleIPs: []string{"100.89.132.120"},
+				Online:       true,
+			}},
+		}},
+	})
+
+	if err := a.mgr.Start(tsSvc); err != nil {
+		t.Fatalf("mgr.Start(tsSvc) failed: %v", err)
+	}
+	if err := a.mgr.Start(pubSvc); err != nil {
+		t.Fatalf("mgr.Start(pubSvc) failed: %v", err)
+	}
+
+	// 1. Cold-boot update net options must skip ts-bwg while tailscale-dns is not ready yet.
+	optsBefore := a.buildUpdaterHTTPOptions(5 * time.Second)
+	for _, nd := range optsBefore.NodeDialers {
+		if nd.Label == tsSvc.ID {
+			t.Fatalf("buildUpdaterHTTPOptions selected unready embedded Tailnet node %s before tailscale-dns was ready", tsSvc.ID)
+		}
+	}
+
+	// 2. waitEmbeddedTailnetReady must stay blocked even though BackendState is Running.
+	done := make(chan struct{})
+	go func() {
+		a.waitEmbeddedTailnetReady(tsSvc.ID, "ts-bwg", 5*time.Second)
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("waitEmbeddedTailnetReady unblocked before tailscale-dns reported ready")
+	case <-time.After(75 * time.Millisecond):
+	}
+
+	// 3. Once tailscale-dns finishes onReconfig, wait unblocks and update options may include ts-bwg.
+	dnsReady.Store(true)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("waitEmbeddedTailnetReady did not unblock after tailscale-dns became ready")
+	}
+
+	optsAfter := a.buildUpdaterHTTPOptions(5 * time.Second)
+	foundTS := false
+	for _, nd := range optsAfter.NodeDialers {
+		if nd.Label == tsSvc.ID {
+			foundTS = true
+			break
+		}
+	}
+	if !foundTS {
+		t.Fatalf("expected buildUpdaterHTTPOptions to include %s once tailscale-dns is ready, got %+v", tsSvc.ID, optsAfter.NodeDialers)
+	}
+}
+
+// Regression: on cold boot tsnet's on-disk netmap-cache loads Self+DNS with 0 Peers and reports
+// BackendState=Running immediately; readiness must stay false until controlplane delivers Peers
+// and tailscale-dns matches the peer host itself (without falling back to MagicDNSSuffix).
+func TestWaitEmbeddedTailnetReady_IgnoresPeerlessCachedNetmap(t *testing.T) {
+	cachedRunning := tailnet.Status{
+		Enabled:        true,
+		ActiveMode:     tailnet.ModeEmbedded,
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: tailnet.NodeInfo{
+			Hostname: "jun-mbp-1",
+			DNSName:  "jun-mbp-1.tail8bfe1c.ts.net",
+			IPs:      []string{"100.89.64.31"},
+			Online:   true,
+		},
+		Peers: nil,
+	}
+
+	if isEmbeddedTailnetReadyForHost(cachedRunning, "ts-bwg") {
+		t.Fatal("expected peerless cached netmap not to be ready for peer short name ts-bwg")
+	}
+	if isEmbeddedTailnetReadyForHost(cachedRunning, "ts-bwg.tail8bfe1c.ts.net") {
+		t.Fatal("expected peerless cached netmap not to be ready for peer FQDN")
+	}
+	if isEmbeddedTailnetReadyForHost(cachedRunning, "100.89.132.120") {
+		t.Fatal("expected peerless cached netmap not to be ready for peer Tailscale IP")
+	}
+	if !isEmbeddedTailnetReadyForHost(cachedRunning, "jun-mbp-1") || !isEmbeddedTailnetReadyForHost(cachedRunning, "100.89.64.31") {
+		t.Fatal("expected cached netmap containing Self to be ready for Self hostname/IP")
+	}
+
+	tsSvc := config.Service{
+		ID:          "svc-ts-cached",
+		Name:        "ts-bwg",
+		Kind:        config.KindExternalProxy,
+		Protocol:    config.ProtoSOCKS5,
+		Engine:      config.EngineSingBox,
+		ExternalURI: "socks://ts-bwg:1080",
+	}
+	a, _, _ := newTestApp(t, []config.Service{tsSvc})
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeEmbedded}, tailnet.NewDetectorWithClient(&mockAppHostClient{}))
+	t.Cleanup(func() { a.tailnetMgr.Close() })
+	a.tailnetMgr.Refresh(context.Background())
+
+	var peerDNSReady atomic.Bool
+	a.tailscaleDNSReadyFn = func(host, fallbackSuffix string) bool {
+		// Simulate cached DNS suffix matching while peer host itself is not yet in magicHosts.
+		if fallbackSuffix != "" {
+			return true
+		}
+		return peerDNSReady.Load() && host == "ts-bwg"
+	}
+
+	ep := newMockAppEmbeddedEndpoint()
+	a.tailnetMgr.BindEmbeddedEndpoint(ep)
+	select {
+	case <-ep.subscribed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for embedded endpoint subscription")
+	}
+
+	a.mgr.SetStatus(tsSvc.ID, runner.Status{State: runner.StateRunning})
+	// Emit peerless on-disk cached netmap first.
+	ep.emit(&adapter.TailscaleEndpointStatus{
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: &adapter.TailscalePeer{
+			HostName:     "jun-mbp-1",
+			DNSName:      "jun-mbp-1.tail8bfe1c.ts.net.",
+			TailscaleIPs: []string{"100.89.64.31"},
+			Online:       true,
+		},
+	})
+
+	done := make(chan struct{})
+	go func() {
+		a.waitEmbeddedTailnetReady(tsSvc.ID, "ts-bwg", 5*time.Second)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		t.Fatal("waitEmbeddedTailnetReady unblocked on peerless cached netmap")
+	case <-time.After(75 * time.Millisecond):
+	}
+
+	// Emit live netmap with ts-bwg peer, but tailscale-dns magicHosts not updated yet.
+	ep.emit(&adapter.TailscaleEndpointStatus{
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: &adapter.TailscalePeer{
+			HostName:     "jun-mbp-1",
+			DNSName:      "jun-mbp-1.tail8bfe1c.ts.net.",
+			TailscaleIPs: []string{"100.89.64.31"},
+			Online:       true,
+		},
+		UserGroups: []*adapter.TailscaleUserGroup{{
+			Peers: []*adapter.TailscalePeer{{
+				StableID:     "p1",
+				HostName:     "localhost",
+				DNSName:      "ts-bwg.tail8bfe1c.ts.net.",
+				TailscaleIPs: []string{"100.89.132.120"},
+				Online:       true,
+			}},
+		}},
+	})
+
+	select {
+	case <-done:
+		t.Fatal("waitEmbeddedTailnetReady bypassed peer host check via MagicDNSSuffix fallback")
+	case <-time.After(75 * time.Millisecond):
+	}
+
+	// Once peer host itself is resolvable in tailscale-dns, unblock immediately.
+	peerDNSReady.Store(true)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("waitEmbeddedTailnetReady did not unblock after peer became resolvable in tailscale-dns")
 	}
 }

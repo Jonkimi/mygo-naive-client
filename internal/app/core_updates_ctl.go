@@ -238,6 +238,9 @@ func (a *app) buildUpdaterHTTPOptions(timeout time.Duration) updater.HTTPClientO
 			}
 			var candidates []scoredSvc
 			for _, svc := range running {
+				if host := a.embeddedTailnetTargetHost(svc); host != "" && !a.isEmbeddedTailnetReadyNow(a.tailnetMgr.Status(), host) {
+					continue
+				}
 				var sc telemetry.QualityScore
 				if a.tracker != nil {
 					sc = a.tracker.GetScore(svc.ID)

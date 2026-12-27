@@ -2959,6 +2959,51 @@ func (e *Engine) TailscaleEndpoint() adapter.TailscaleEndpoint {
 	return tsEp
 }
 
+// IsTailscaleDNSReady reports whether the embedded tailscale-dns transport has completed
+// onReconfig (populating magicHosts and domains) so lookups for host will not hit a cold-start
+// NXDOMAIN. Returns true when embedded tailscale-dns is not configured on this engine.
+func (e *Engine) IsTailscaleDNSReady(host, magicDNSSuffix string) bool {
+	if e == nil {
+		return true
+	}
+	e.mu.RLock()
+	boxCtx := e.boxCtx
+	started := e.started
+	e.mu.RUnlock()
+	if !started || boxCtx == nil {
+		return false
+	}
+	tm := service.FromContext[adapter.DNSTransportManager](boxCtx)
+	if tm == nil {
+		return true
+	}
+	tr, ok := tm.Transport("tailscale-dns")
+	if !ok || tr == nil {
+		return true
+	}
+	type upstreamer interface{ Upstream() any }
+	for {
+		if pd, ok := tr.(adapter.DNSTransportWithPreferredDomain); ok {
+			if h := tailnet.NormalizeHost(host); h != "" && pd.PreferredDomain(h) {
+				return true
+			}
+			if sfx := tailnet.NormalizeHost(magicDNSSuffix); sfx != "" && pd.PreferredDomain(sfx) {
+				return true
+			}
+			return false
+		}
+		u, ok := tr.(upstreamer)
+		if !ok {
+			return true
+		}
+		next, ok := u.Upstream().(adapter.DNSTransport)
+		if !ok || next == nil || next == tr {
+			return true
+		}
+		tr = next
+	}
+}
+
 // ClearDNSCache clears sing-box internal DNS cache (memory LRU and persistent store).
 // It skips clearing while Start or Close is in progress (an unstarted engine has an
 // empty cache and a closing engine is tearing down its cache), avoiding both UI-thread

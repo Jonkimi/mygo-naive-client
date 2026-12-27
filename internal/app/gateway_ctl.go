@@ -435,6 +435,196 @@ func (a *app) waitLocalPortReady(svcID string, port int, maxWait time.Duration) 
 	}
 }
 
+const defaultEmbeddedTailnetReadyTimeout = 15 * time.Second
+
+func (a *app) waitServiceReadyForInitialProbe(svc config.Service) {
+	if svc.EffectiveEngine() != config.EngineSingBox {
+		if a.mgr != nil {
+			st := a.mgr.StatusOf(svc.ID)
+			if st.AllocatedPort > 0 {
+				a.waitLocalPortReady(svc.ID, st.AllocatedPort, 2*time.Second)
+			}
+		}
+		return
+	}
+	if targetHost := a.embeddedTailnetTargetHost(svc); targetHost != "" {
+		timeout := a.embeddedTailnetReadyTimeout
+		if timeout <= 0 {
+			timeout = defaultEmbeddedTailnetReadyTimeout
+		}
+		a.waitEmbeddedTailnetReady(svc.ID, targetHost, timeout)
+		return
+	}
+	time.Sleep(200 * time.Millisecond)
+}
+
+func (a *app) embeddedTailnetTargetHost(svc config.Service) string {
+	if a == nil || a.tailnetMgr == nil || svc.EffectiveEngine() != config.EngineSingBox {
+		return ""
+	}
+	st := a.tailnetMgr.Status()
+	cfg := a.tailnetMgr.GetConfig()
+	if !cfg.Enabled {
+		return ""
+	}
+	isEmbedded := st.ActiveMode == tailnet.ModeEmbedded || (cfg.Mode == tailnet.ModeEmbedded && st.ActiveMode != tailnet.ModeHost)
+	if !isEmbedded {
+		return ""
+	}
+	targetSvc := svc
+	if svc.IsCompanionWarp() && svc.DetourServiceID != "" {
+		for _, candidate := range a.snapshotServices() {
+			if candidate.ID == svc.DetourServiceID {
+				targetSvc = candidate
+				break
+			}
+		}
+	}
+	host := extractServiceEntryHost(targetSvc)
+	if host == "" {
+		return ""
+	}
+	if !tailnet.IsTailnetTarget(tailnet.ModeEmbedded, host, st.MagicDNSSuffix, nil) {
+		return ""
+	}
+	return host
+}
+
+func isEmbeddedTailnetReadyForHost(st tailnet.Status, host string) bool {
+	if !st.Enabled || st.ActiveMode != tailnet.ModeEmbedded {
+		return true
+	}
+	switch st.BackendState {
+	case "NeedsLogin", "Stopped":
+		return true
+	case "Offline":
+		return st.Error != ""
+	case "Running":
+		if len(st.Self.IPs) == 0 {
+			return false
+		}
+		norm := tailnet.NormalizeHost(host)
+		if norm == "" {
+			return len(st.Peers) > 0
+		}
+		if net.ParseIP(norm) != nil {
+			for _, ip := range st.Self.IPs {
+				if tailnet.NormalizeHost(ip) == norm {
+					return true
+				}
+			}
+			// On cold boot, tsnet's on-disk netmap-cache only stores Self+DNS with 0 peers.
+			// Wait until the live netmap from controlplane populates Peers before dialing a peer IP.
+			return len(st.Peers) > 0
+		}
+		if hostRecordMatchesStatus(st, norm) {
+			return true
+		}
+		// Never treat a peerless on-disk cached netmap (Self+MagicDNSSuffix, 0 peers) as ready
+		// for a peer domain; wait for the live netmap from controlplane to populate Peers.
+		return len(st.Peers) > 0
+	default:
+		return false
+	}
+}
+
+func hostRecordMatchesStatus(st tailnet.Status, normHost string) bool {
+	if normHost == "" {
+		return false
+	}
+	records := tailnet.HostRecordsFromStatus(&st)
+	if len(records) == 0 {
+		return false
+	}
+	if _, ok := records[normHost]; ok {
+		return true
+	}
+	if sfx := tailnet.NormalizeHost(st.MagicDNSSuffix); sfx != "" && !strings.Contains(normHost, ".") {
+		if _, ok := records[normHost+"."+sfx]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) isEmbeddedTailnetReadyNow(st tailnet.Status, host string) bool {
+	if !isEmbeddedTailnetReadyForHost(st, host) {
+		return false
+	}
+	if !st.Enabled || st.ActiveMode != tailnet.ModeEmbedded || st.BackendState != "Running" {
+		return true
+	}
+	norm := tailnet.NormalizeHost(host)
+	if norm == "" || net.ParseIP(norm) != nil {
+		return true
+	}
+	// When the host is a known Tailnet peer/self record, require tailscale-dns to match the
+	// host itself rather than falling back to MagicDNSSuffix (which already matches on-disk
+	// cached DNS config before peer magicHosts are populated).
+	fallbackSuffix := st.MagicDNSSuffix
+	if hostRecordMatchesStatus(st, norm) {
+		fallbackSuffix = ""
+	}
+	if a.tailscaleDNSReadyFn != nil {
+		return a.tailscaleDNSReadyFn(norm, fallbackSuffix)
+	}
+	gw := a.getGateway()
+	if gw == nil {
+		return true
+	}
+	return gw.IsTailscaleDNSReady(norm, fallbackSuffix)
+}
+
+func (a *app) waitEmbeddedTailnetReady(svcID, host string, maxWait time.Duration) {
+	if a == nil || a.tailnetMgr == nil || maxWait <= 0 {
+		return
+	}
+	checkCh := make(chan struct{}, 1)
+	triggerCheck := func() {
+		select {
+		case checkCh <- struct{}{}:
+		default:
+		}
+	}
+
+	unsub := a.tailnetMgr.Subscribe(func(tailnet.Status) {
+		triggerCheck()
+	})
+	defer unsub()
+
+	if a.isEmbeddedTailnetReadyNow(a.tailnetMgr.Status(), host) {
+		return
+	}
+
+	timer := time.NewTimer(maxWait)
+	defer timer.Stop()
+	// Poll briefly so once BackendState becomes Running (which fires in tailscale's
+	// local.go before authReconfigLocked populates tailscale-dns's magicHosts), we
+	// detect tailscale-dns readiness within tens of milliseconds.
+	poll := time.NewTicker(30 * time.Millisecond)
+	defer poll.Stop()
+
+	for {
+		select {
+		case <-checkCh:
+			if a.isEmbeddedTailnetReadyNow(a.tailnetMgr.Status(), host) {
+				return
+			}
+		case <-poll.C:
+			if a.mgr != nil && svcID != "" && a.mgr.StatusOf(svcID).State != runner.StateRunning {
+				return
+			}
+			if a.isEmbeddedTailnetReadyNow(a.tailnetMgr.Status(), host) {
+				return
+			}
+		case <-a.quitCh:
+			return
+		case <-timer.C:
+			return
+		}
+	}
+}
+
 func (a *app) hasActiveTun() bool {
 	return a.tun != nil && a.tun.Active()
 }

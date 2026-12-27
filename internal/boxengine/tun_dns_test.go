@@ -1064,3 +1064,55 @@ func TestBuildDNSConfig_TailnetStrategyUnderIPv6Modes(t *testing.T) {
 		checkTailnetStrategies(t, opts, "")
 	})
 }
+
+type mockPreferredDNSTransport struct {
+	mockDNSTransport
+	preferred func(domain string) bool
+}
+
+func (m *mockPreferredDNSTransport) PreferredDomain(domain string) bool {
+	if m.preferred != nil {
+		return m.preferred(domain)
+	}
+	return false
+}
+
+type mockDNSTransportMgr struct {
+	adapter.DNSTransportManager
+	transports map[string]adapter.DNSTransport
+}
+
+func (m *mockDNSTransportMgr) Transport(tag string) (adapter.DNSTransport, bool) {
+	tr, ok := m.transports[tag]
+	return tr, ok
+}
+
+// Tests that Engine.IsTailscaleDNSReady unwraps blockerDNSTransport and reports readiness
+// based on the underlying tailscale-dns PreferredDomain state.
+func TestEngine_IsTailscaleDNSReady_UnwrapsBlockerTransport(t *testing.T) {
+	ready := false
+	inner := &mockPreferredDNSTransport{
+		mockDNSTransport: mockDNSTransport{tag: "tailscale-dns"},
+		preferred: func(domain string) bool {
+			return ready && (domain == "ts-bwg" || domain == "tail8bfe1c.ts.net")
+		},
+	}
+	wrapped := &blockerDNSTransport{underlying: inner}
+
+	ctx := service.ContextWithDefaultRegistry(context.Background())
+	service.MustRegister[adapter.DNSTransportManager](ctx, &mockDNSTransportMgr{
+		transports: map[string]adapter.DNSTransport{"tailscale-dns": wrapped},
+	})
+	eng := &Engine{boxCtx: ctx, started: true}
+
+	if eng.IsTailscaleDNSReady("ts-bwg", "tail8bfe1c.ts.net") {
+		t.Fatal("expected IsTailscaleDNSReady == false before onReconfig populates preferred domains")
+	}
+	ready = true
+	if !eng.IsTailscaleDNSReady("ts-bwg", "") {
+		t.Fatal("expected IsTailscaleDNSReady == true for matching peer short name")
+	}
+	if !eng.IsTailscaleDNSReady("unknown-host", "tail8bfe1c.ts.net") {
+		t.Fatal("expected IsTailscaleDNSReady == true once MagicDNS suffix route is populated")
+	}
+}

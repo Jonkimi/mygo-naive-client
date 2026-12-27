@@ -228,9 +228,13 @@ func (a *app) probeAllRunningServicesSilent() {
 	}
 	var running []config.Service
 	for _, svc := range a.snapshotServices() {
-		if a.mgr.StatusOf(svc.ID).State == runner.StateRunning {
-			running = append(running, svc)
+		if a.mgr.StatusOf(svc.ID).State != runner.StateRunning {
+			continue
 		}
+		if host := a.embeddedTailnetTargetHost(svc); host != "" && !a.isEmbeddedTailnetReadyNow(a.tailnetMgr.Status(), host) {
+			continue
+		}
+		running = append(running, svc)
 	}
 	if len(running) == 0 {
 		return
