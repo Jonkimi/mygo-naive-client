@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"naive-client/internal/config"
+	"naive-client/internal/runner"
 	"naive-client/internal/tailnet"
 	"naive-client/internal/tunhelper"
 
@@ -686,5 +687,76 @@ func TestEnsureGatewaySynced_WritesBackTailnetStateSigWithoutRestartLoop(t *test
 		if gwAfter := a.getGateway(); gwAfter != gwBefore {
 			t.Fatalf("ensureGatewaySynced[%d] spuriously restarted gateway (ptr %p -> %p)", i, gwBefore, gwAfter)
 		}
+	}
+}
+
+// Regression: gatewayConfigSignatureForSnapshot previously hashed the raw AllocatedPorts map,
+// so each fixed-port sidecar transitioning StateStarting -> StateRunning during cold boot added
+// its already-known port to AllocatedPorts and triggered a full gateway restart.
+func TestEnsureGatewaySynced_FixedPortSidecarStartDoesNotRestartGateway(t *testing.T) {
+	fixedSidecar1 := config.Service{
+		ID:       "svc-fixed-1",
+		Name:     "naive-bwg",
+		Protocol: config.ProtoNaive,
+		Engine:   config.EngineSidecar,
+		Listens:  []string{"socks://127.0.0.1:1083"},
+		Proxies:  []string{"https://user:pass@bwg.example.com:443"},
+	}
+	fixedSidecar2 := config.Service{
+		ID:       "svc-fixed-2",
+		Name:     "naive-opc2",
+		Protocol: config.ProtoNaive,
+		Engine:   config.EngineSidecar,
+		Listens:  []string{"socks://127.0.0.1:1084"},
+		Proxies:  []string{"https://user:pass@opc2.example.com:443"},
+	}
+	autoSidecar := config.Service{
+		ID:       "svc-auto-0",
+		Name:     "naive-auto",
+		Protocol: config.ProtoNaive,
+		Engine:   config.EngineSidecar,
+		Listens:  []string{"socks://127.0.0.1:0"},
+		Proxies:  []string{"https://user:pass@auto.example.com:443"},
+	}
+
+	a, _, _ := newTestApp(t, []config.Service{fixedSidecar1, fixedSidecar2, autoSidecar})
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.commitGateway()
+
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("startGateway failed: %v", err)
+	}
+	defer a.stopGateway()
+
+	gwBefore := a.getGateway()
+	if gwBefore == nil {
+		t.Fatal("expected gateway to be running")
+	}
+
+	// Fixed-port sidecars becoming StateRunning with their configured ports must not restart the gateway.
+	a.mgr.SetStatus(fixedSidecar1.ID, runner.Status{State: runner.StateRunning, AllocatedPort: 1083})
+	if err := a.ensureGatewaySynced(); err != nil {
+		t.Fatalf("ensureGatewaySynced after fixedSidecar1 start failed: %v", err)
+	}
+	if gwAfter := a.getGateway(); gwAfter != gwBefore {
+		t.Fatalf("fixed-port sidecar 1 spuriously restarted gateway (%p -> %p)", gwBefore, gwAfter)
+	}
+
+	a.mgr.SetStatus(fixedSidecar2.ID, runner.Status{State: runner.StateRunning, AllocatedPort: 1084})
+	if err := a.ensureGatewaySynced(); err != nil {
+		t.Fatalf("ensureGatewaySynced after fixedSidecar2 start failed: %v", err)
+	}
+	if gwAfter := a.getGateway(); gwAfter != gwBefore {
+		t.Fatalf("fixed-port sidecar 2 spuriously restarted gateway (%p -> %p)", gwBefore, gwAfter)
+	}
+
+	// An auto-port (:0) sidecar acquiring a real loopback port MUST still trigger a gateway sync.
+	a.mgr.SetStatus(autoSidecar.ID, runner.Status{State: runner.StateRunning, AllocatedPort: 54321})
+	if err := a.ensureGatewaySynced(); err != nil {
+		t.Fatalf("ensureGatewaySynced after autoSidecar start failed: %v", err)
+	}
+	if gwAfter := a.getGateway(); gwAfter == gwBefore {
+		t.Fatal("expected auto-port (:0) sidecar acquiring port 54321 to restart gateway")
 	}
 }

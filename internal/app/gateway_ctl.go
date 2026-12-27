@@ -1614,6 +1614,25 @@ func (a *app) gatewayConfigSignature() string {
 	return a.gatewayConfigSignatureForSnapshot(snap, allocPorts)
 }
 
+// effectiveSidecarPort returns the loopback port sing-box actually dials for a sidecar
+// outbound (matching boxengine.resolveSidecarPort). Fixed-port sidecars resolve to their
+// configured listen port regardless of running state, so starting or stopping them does
+// not alter the sing-box config and must not restart the gateway.
+func effectiveSidecarPort(svc config.Service, allocPorts map[string]int) int {
+	if svc.EffectiveKind() == config.KindExternalProxy || svc.EffectiveEngine() != config.EngineSidecar {
+		return 0
+	}
+	if allocPorts != nil && allocPorts[svc.ID] > 0 {
+		return allocPorts[svc.ID]
+	}
+	if listen := svc.PrimaryListen(); listen != "" {
+		if ep, err := config.ParseListenURI(listen); err == nil && ep.Port > 0 {
+			return ep.Port
+		}
+	}
+	return 0
+}
+
 func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allocPorts map[string]int) string {
 	type warpConfigSig struct {
 		HasConfig      bool
@@ -1661,6 +1680,7 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		ExternalURI          string
 		Tags                 []string
 		Listens              []string
+		EffectiveSidecarPort int
 		EnableWARP           bool
 		SplitWarpNode        bool
 		DetourServiceID      string
@@ -1721,6 +1741,7 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 			ExternalURI:          s.ExternalURI,
 			Tags:                 s.Tags,
 			Listens:              s.Listens,
+			EffectiveSidecarPort: effectiveSidecarPort(s, allocPorts),
 			EnableWARP:           s.EnableWARP,
 			SplitWarpNode:        s.SplitWarpNode,
 			DetourServiceID:      s.DetourServiceID,
@@ -1732,7 +1753,6 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		AllowLAN           bool
 		TrafficMode        string
 		Svcs               []svcSig
-		AllocatedPorts     map[string]int
 		Rules              []routing.Rule
 		Final              routing.RouteAction
 		HasSiteDB          bool
@@ -1756,7 +1776,6 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		AllowLAN:           snap.GatewayAllowLAN,
 		TrafficMode:        engineTrafficMode(snap.TrafficMode),
 		Svcs:               svcs,
-		AllocatedPorts:     allocPorts,
 		Rules:              snap.Rules,
 		Final:              snap.Final,
 		HasSiteDB:          snap.GeoSiteDB != nil,
