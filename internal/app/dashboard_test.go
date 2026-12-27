@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -844,6 +846,120 @@ func TestDashboard_TelemetryTickReusesRowsWithoutRemake(t *testing.T) {
 	}
 	if !tt.HasText("7.8 MB") {
 		t.Fatalf("expected updated Chrome traffic total (7.8 MB) to render in place, texts: %v", tt.Texts())
+	}
+	assertGraphHealthy(t, tt)
+}
+
+// Enabling or disabling Gateway Allow LAN updates Overview's Inbound Hub badge and listening address across traffic modes; regression for dashboardGatewayAddr always normalizing to 127.0.0.1 and ignoring gatewayAllowLAN.
+func TestDashboard_GatewayAllowLANUpdatesInboundHub(t *testing.T) {
+	a, tt, _ := newTestApp(t, nil)
+	port := freeLocalPort(t)
+	a.setGatewayEnabled(true)
+	a.setGatewayPort(port)
+	a.commitGateway()
+	if err := a.startGateway(); err != nil {
+		t.Fatalf("startGateway initial: %v", err)
+	}
+	defer a.stopGateway()
+
+	cat := a.catalog()
+	a.setActiveTab(TabDashboard)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	wantLoopback := fmt.Sprintf("Loopback · 127.0.0.1:%d", port)
+	if !tt.HasText(wantLoopback) {
+		t.Fatalf("expected initial Overview hub subtitle %q, texts: %v", wantLoopback, tt.Texts())
+	}
+	if slices.Contains(tt.Texts(), cat.GatewayLANBadge()) {
+		t.Fatalf("did not expect LAN badge %q when Allow LAN is disabled, texts: %v", cat.GatewayLANBadge(), tt.Texts())
+	}
+
+	// Enable Allow LAN via Settings -> Gateway switch and return to Overview.
+	a.setActiveTab(TabSettings)
+	a.setSettingsSubTab(1)
+	tt.Resize(960, 1400)
+	tt.Frame()
+
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, cat.GatewayAllowLANLabel())
+	if !ok {
+		t.Fatalf("expected Allow LAN switch with label %q in Settings", cat.GatewayAllowLANLabel())
+	}
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
+	tt.Frame()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if gw := a.getGateway(); gw != nil {
+			if host, _, err := net.SplitHostPort(gw.Addr()); err == nil && (host == "::" || host == "0.0.0.0") {
+				break
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	gw := a.getGateway()
+	if gw == nil {
+		t.Fatalf("expected gateway running after enabling Allow LAN")
+	}
+	host, _, err := net.SplitHostPort(gw.Addr())
+	if err != nil || (host != "::" && host != "0.0.0.0") {
+		t.Fatalf("expected wildcard gateway bind after enabling Allow LAN, got %q", gw.Addr())
+	}
+
+	a.setActiveTab(TabDashboard)
+	tt.Resize(960, 720)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	wantLANPort := "LAN · " + gw.Addr()
+	if !tt.HasText(wantLANPort) {
+		t.Fatalf("expected Overview hub subtitle %q after enabling Allow LAN, texts: %v", wantLANPort, tt.Texts())
+	}
+	if tt.HasText(wantLoopback) {
+		t.Fatalf("did not expect loopback subtitle %q when Allow LAN is enabled", wantLoopback)
+	}
+	if !slices.Contains(tt.Texts(), cat.GatewayLANBadge()) {
+		t.Fatalf("expected LAN badge %q on Overview hub when Allow LAN is enabled, texts: %v", cat.GatewayLANBadge(), tt.Texts())
+	}
+
+	// Verify sysproxy and tun modes also display the wildcard gateway address rather than 127.0.0.1.
+	a.sig.trafficMode.Set("sysproxy")
+	tt.Frame()
+	wantLANSysProxy := "SysProxy · " + gw.Addr()
+	if !tt.HasText(wantLANSysProxy) {
+		t.Fatalf("expected Overview hub subtitle %q in sysproxy mode, texts: %v", wantLANSysProxy, tt.Texts())
+	}
+
+	a.sig.trafficMode.Set("tun")
+	tt.Frame()
+	wantLANTun := a.tunInterfaceName() + " · " + gw.Addr()
+	if !tt.HasText(wantLANTun) {
+		t.Fatalf("expected Overview hub subtitle %q in tun mode, texts: %v", wantLANTun, tt.Texts())
+	}
+
+	// Verify stopped gateway with Allow LAN enabled falls back to wildcard 0.0.0.0:<port>, not 127.0.0.1.
+	a.sig.trafficMode.Set("port")
+	a.stopGateway()
+	tt.Frame()
+	wantStoppedLAN := fmt.Sprintf("LAN · 0.0.0.0:%d", port)
+	if !tt.HasText(wantStoppedLAN) {
+		t.Fatalf("expected stopped Overview hub subtitle %q with Allow LAN enabled, texts: %v", wantStoppedLAN, tt.Texts())
+	}
+
+	// Turning Allow LAN back off restores loopback subtitle and hides the LAN badge immediately.
+	a.setGatewayAllowLAN(false)
+	a.commitGateway()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if !tt.HasText(wantLoopback) {
+		t.Fatalf("expected Overview hub subtitle %q after disabling Allow LAN, texts: %v", wantLoopback, tt.Texts())
+	}
+	if slices.Contains(tt.Texts(), cat.GatewayLANBadge()) {
+		t.Fatalf("expected LAN badge %q hidden after disabling Allow LAN, texts: %v", cat.GatewayLANBadge(), tt.Texts())
+	}
+	if tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("expected idle Overview not to request extra frames")
 	}
 	assertGraphHealthy(t, tt)
 }

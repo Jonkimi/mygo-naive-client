@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"net"
 	"sort"
 	"strings"
 	"time"
@@ -164,17 +165,46 @@ func (a *app) isGatewayStarting() bool {
 	return starting
 }
 
-func (a *app) dashboardGatewayAddr() string {
+func (a *app) dashboardGatewayAddr(port int, allowLAN bool) string {
 	if gw := a.getGateway(); gw != nil {
-		if addr := gw.LocalProxyAddr(); addr != "" {
+		if allowLAN {
+			if addr := gw.Addr(); addr != "" {
+				if host, _, err := net.SplitHostPort(addr); err == nil && (host == "0.0.0.0" || host == "::") {
+					return addr
+				}
+			}
+			if gwPort := gw.Port(); gwPort > 0 {
+				return fmt.Sprintf("0.0.0.0:%d", gwPort)
+			}
+		} else if addr := gw.LocalProxyAddr(); addr != "" {
 			return addr
 		}
 	}
-	port := a.gatewayPort()
+	if port <= 0 {
+		port = a.gatewayPort()
+	}
 	if port <= 0 {
 		port = 10809
 	}
+	if allowLAN {
+		return fmt.Sprintf("0.0.0.0:%d", port)
+	}
 	return fmt.Sprintf("127.0.0.1:%d", port)
+}
+
+func (a *app) dashboardGatewaySubtitle(mode string, port int, allowLAN bool) string {
+	addr := a.dashboardGatewayAddr(port, allowLAN)
+	switch mode {
+	case "tun":
+		return a.tunInterfaceName() + " · " + addr
+	case "sysproxy":
+		return "SysProxy · " + addr
+	default:
+		if allowLAN {
+			return "LAN · " + addr
+		}
+		return "Loopback · " + addr
+	}
 }
 
 func (a *app) buildDashboardLanes(laneStats map[string]telemetry.LaneTrafficStats, running map[string]bool, blocked24h, total24h int64) []dashboardLaneItem {
@@ -1247,41 +1277,59 @@ func (a *app) renderDashboardInboundHub(
 		}
 
 		ui.Column().Key(hubKey).Style(hubStyle).Children(func() {
+			allowLAN := func() bool {
+				if a.settingsUI != nil && a.settingsUI.gatewayAllowLAN != nil {
+					return a.settingsUI.gatewayAllowLAN.Get()
+				}
+				return false
+			}
+
 			// Mode & interface
 			ui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-					statusDot(func() s.Color {
-						_ = dashMemo.Get()
-						if a.getGateway() != nil {
-							return pal.green
-						}
-						if a.isGatewayStarting() {
-							return pal.amber
-						}
-						return pal.textDim.Alpha(0.5)
+				ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						statusDot(func() s.Color {
+							_ = a.sig.gatewayStatusRev.Get()
+							if a.getGateway() != nil {
+								return pal.green
+							}
+							if a.isGatewayStarting() {
+								return pal.amber
+							}
+							return pal.textDim.Alpha(0.5)
+						})
+						ui.Text(func() string {
+							cat := locales.Current()
+							switch a.sig.trafficMode.Get() {
+							case "tun":
+								return cat.DashboardHubModeTun()
+							case "sysproxy":
+								return cat.DashboardHubModeSysproxy()
+							default:
+								return cat.DashboardHubModePort()
+							}
+						}).Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Bold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
 					})
-					ui.Text(func() string {
-						cat := locales.Current()
-						switch a.sig.trafficMode.Get() {
-						case "tun":
-							return cat.DashboardHubModeTun()
-						case "sysproxy":
-							return cat.DashboardHubModeSysproxy()
-						default:
-							return cat.DashboardHubModePort()
-						}
-					}).Style(s.FontSize(dsFontSectionTitle), s.FontWeight(s.Bold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Show(allowLAN, func() {
+						ui.Row().Style(
+							s.Align(s.Center), s.NoShrink(true),
+							s.Padding(1, 5, 1, 5), s.Radius(dsRadiusXS),
+							s.Background(pal.accentBg),
+						).Children(func() {
+							ui.Text(locales.GatewayLANBadge).Style(
+								s.FontSize(dsFontMicro), s.FontWeight(s.Semibold),
+								s.TextColor(pal.accentText), s.NoWrap(true),
+							)
+						})
+					})
 				})
 				ui.Text(func() string {
-					_ = dashMemo.Get()
-					switch a.sig.trafficMode.Get() {
-					case "tun":
-						return a.tunInterfaceName() + " · " + a.dashboardGatewayAddr()
-					case "sysproxy":
-						return "SysProxy · " + a.dashboardGatewayAddr()
-					default:
-						return "Loopback · " + a.dashboardGatewayAddr()
+					_ = a.sig.gatewayStatusRev.Get()
+					port := 0
+					if a.settingsUI != nil && a.settingsUI.gatewayPort != nil {
+						port = a.settingsUI.gatewayPort.Get()
 					}
+					return a.dashboardGatewaySubtitle(a.sig.trafficMode.Get(), port, allowLAN())
 				}).Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"))
 			})
 
