@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
@@ -549,4 +550,141 @@ func TestTailnetErrorBanner_CopyError(t *testing.T) {
 		t.Fatalf("expected toast %q, got texts: %v", a.catalog().ToastErrorCopied(), tt.Texts())
 	}
 	assertGraphHealthy(t, tt)
+}
+
+// Regression: embedded Tailscale runtime state (Starting -> Running, MagicDNSSuffix, Peers)
+// originates inside the running sing-box engine; tailnetHostStateSig must stay invariant in
+// ModeEmbedded so live netmap updates never cause spurious gateway restarts.
+func TestTailnetHostStateSig_EmbeddedIgnoresLiveRuntimeUpdates(t *testing.T) {
+	starting := tailnet.Status{
+		Enabled:      true,
+		ActiveMode:   tailnet.ModeEmbedded,
+		BackendState: "Starting",
+	}
+	running := tailnet.Status{
+		Enabled:        true,
+		ActiveMode:     tailnet.ModeEmbedded,
+		BackendState:   "Running",
+		MagicDNSSuffix: "tail8bfe1c.ts.net",
+		Self: tailnet.NodeInfo{
+			Hostname: "jun-mbp-1",
+			DNSName:  "jun-mbp-1.tail8bfe1c.ts.net",
+			IPs:      []string{"100.89.64.31"},
+		},
+		Peers: []tailnet.PeerInfo{
+			{
+				ID:       "p1",
+				Hostname: "ts-opc2",
+				DNSName:  "ts-opc2.tail8bfe1c.ts.net",
+				IPs:      []string{"100.85.114.58"},
+				Online:   true,
+			},
+		},
+	}
+	sigStarting := tailnetHostStateSig(starting)
+	sigRunning := tailnetHostStateSig(running)
+	if sigStarting != sigRunning {
+		t.Fatalf("expected ModeEmbedded sig to stay invariant across runtime updates, got %q vs %q", sigStarting, sigRunning)
+	}
+	offSig := tailnetHostStateSig(tailnet.Status{ActiveMode: tailnet.ModeOff, BackendState: "Offline"})
+	hostSig := tailnetHostStateSig(tailnet.Status{Enabled: true, ActiveMode: tailnet.ModeHost, BackendState: "Running"})
+	if sigStarting == offSig || sigStarting == hostSig {
+		t.Fatalf("expected ModeEmbedded sig %q to differ from ModeOff (%q) and ModeHost (%q)", sigStarting, offSig, hostSig)
+	}
+}
+
+// Regression: loadState previously called refreshGatewaySnapshot before tailnetMgr.UpdateConfigAsync,
+// leaving gwRuntime.TailnetStateSig stuck at "off" on cold boot and causing ensureGatewaySynced to
+// restart the gateway on every subsequent ServiceDialer call.
+func TestLoadState_EmbeddedTailnetSyncsGatewaySnapshot(t *testing.T) {
+	a, _, _ := newTestApp(t, nil)
+
+	st := defaultPersistedState()
+	st.GatewayEnabled = true
+	st.GatewayPort = freeLocalPort(t)
+	st.TailnetEnabled = true
+	st.TailnetMode = string(tailnet.ModeEmbedded)
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatalf("marshal state: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(a.userDataDir(), "state.json"), raw, 0o600); err != nil {
+		t.Fatalf("write state.json: %v", err)
+	}
+
+	a.loadState()
+
+	gotSnapSig := a.getGatewaySnapshot().TailnetStateSig
+	wantSig := a.currentTailnetStateSig()
+	if gotSnapSig != wantSig || wantSig != string(tailnet.ModeEmbedded) {
+		t.Fatalf("after loadState(), gateway snapshot TailnetStateSig = %q, currentTailnetStateSig() = %q, want %q", gotSnapSig, wantSig, tailnet.ModeEmbedded)
+	}
+
+	// Switching Tailnet mode via commitTailnet must also update tailnetMgr before snapshotting.
+	a.setTailnetMode(false, tailnet.ModeOff)
+	a.commitTailnet()
+	if got := a.getGatewaySnapshot().TailnetStateSig; got != string(tailnet.ModeOff) {
+		t.Fatalf("after commitTailnet(off), gateway snapshot TailnetStateSig = %q, want %q", got, tailnet.ModeOff)
+	}
+}
+
+// Regression: startGatewayLocked previously computed lastGatewaySig using a local snap.TailnetStateSig
+// without writing it back to gwRuntime.TailnetStateSig; if gwRuntime was stale before startup, every
+// ensureGatewaySynced call repeatedly killed and restarted the running gateway.
+func TestEnsureGatewaySynced_WritesBackTailnetStateSigWithoutRestartLoop(t *testing.T) {
+	a, _, _ := newTestApp(t, nil)
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.Close()
+	}
+
+	mockClient := &mockAppHostClient{
+		statusFunc: func(ctx context.Context) (*ipnstate.Status, error) {
+			return &ipnstate.Status{
+				BackendState:   "Running",
+				MagicDNSSuffix: "tail8bfe1c.ts.net",
+				Self: &ipnstate.PeerStatus{
+					HostName:     "my-mac",
+					DNSName:      "my-mac.tail8bfe1c.ts.net.",
+					TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.89.64.219")},
+					Online:       true,
+				},
+			}, nil
+		},
+	}
+	a.tailnetMgr = tailnet.NewManager(tailnet.Config{Enabled: true, Mode: tailnet.ModeHost}, tailnet.NewDetectorWithClient(mockClient))
+	t.Cleanup(func() { a.tailnetMgr.Close() })
+	a.tailnetMgr.Refresh(context.Background())
+
+	a.setGatewayPort(freeLocalPort(t))
+	a.setGatewayEnabled(true)
+	a.setTailnetMode(true, tailnet.ModeHost)
+	a.commitGateway()
+
+	// Simulate stale gwRuntime.TailnetStateSig from cold boot before startGatewayWithFallbackAsync.
+	a.gatewayMu.Lock()
+	a.gwRuntime.Initialized = true
+	a.gwRuntime.TailnetStateSig = string(tailnet.ModeOff)
+	a.gatewayMu.Unlock()
+
+	if err := a.startGatewayWithFallbackAsync(); err != nil {
+		t.Fatalf("startGatewayWithFallbackAsync failed: %v", err)
+	}
+	defer a.stopGateway()
+
+	gwBefore := a.getGateway()
+	if gwBefore == nil {
+		t.Fatal("expected gateway to be running after startGatewayWithFallbackAsync")
+	}
+	if got, want := a.getGatewaySnapshot().TailnetStateSig, a.currentTailnetStateSig(); got != want {
+		t.Fatalf("after gateway start, gwRuntime TailnetStateSig = %q, want %q", got, want)
+	}
+
+	for i := 0; i < 3; i++ {
+		if err := a.ensureGatewaySynced(); err != nil {
+			t.Fatalf("ensureGatewaySynced[%d] failed: %v", i, err)
+		}
+		if gwAfter := a.getGateway(); gwAfter != gwBefore {
+			t.Fatalf("ensureGatewaySynced[%d] spuriously restarted gateway (ptr %p -> %p)", i, gwBefore, gwAfter)
+		}
+	}
 }

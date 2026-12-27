@@ -634,6 +634,9 @@ func (a *app) loadState() {
 	a.hydrateStateToSignals(st)
 	a.publishStateSnapshot()
 	a.refreshUpdateNetConfig()
+	if a.tailnetMgr != nil {
+		a.tailnetMgr.UpdateConfigAsync(st.tailnetConfig())
+	}
 	a.refreshGatewaySnapshot()
 	a.syncBuiltinWarpService()
 	a.syncCompanionWarpServices()
@@ -647,9 +650,6 @@ func (a *app) loadState() {
 			effProxy = st.DNSStrategy
 		}
 		a.mgr.SetDNSStrategy(effProxy)
-	}
-	if a.tailnetMgr != nil {
-		a.tailnetMgr.UpdateConfigAsync(st.tailnetConfig())
 	}
 	if needsResave {
 		a.saveState()
@@ -1142,13 +1142,13 @@ func (a *app) commitTailnet() {
 		return
 	}
 	a.publishStateSnapshot()
-	a.syncRouter()
-	bumpRev(a.sig.tailnetRev)
-	bumpRev(a.sig.gatewayStatusRev)
 	if a.tailnetMgr != nil {
 		snap := a.exportPersistedState()
 		a.tailnetMgr.UpdateConfigAsync(snap.tailnetConfig())
 	}
+	a.syncRouter()
+	bumpRev(a.sig.tailnetRev)
+	bumpRev(a.sig.gatewayStatusRev)
 	a.persistExportedState()
 }
 

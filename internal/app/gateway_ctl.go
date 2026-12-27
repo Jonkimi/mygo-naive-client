@@ -722,6 +722,7 @@ func (a *app) startGatewayLocked() error {
 		a.appendSystemLog("ERROR", "Gateway start failed: %v", err)
 		return err
 	}
+	tnSig := a.currentTailnetStateSig()
 	a.gatewayMu.Lock()
 	if a.startingGateway == eng {
 		a.startingGateway = nil
@@ -732,7 +733,8 @@ func (a *app) startGatewayLocked() error {
 	if cur := a.snapshotStateLocked(); cur != nil {
 		snap.Cloudflare.Account = cur.Cloudflare.Account.Clone()
 	}
-	snap.TailnetStateSig = a.currentTailnetStateSig()
+	snap.TailnetStateSig = tnSig
+	a.gwRuntime.TailnetStateSig = tnSig
 	a.lastGatewaySig = a.gatewayConfigSignatureForSnapshot(snap, allocPorts)
 	a.gatewayMu.Unlock()
 	a.appendSystemLog("INFO", "Gateway started on %s (mode: %s)", eng.Addr(), trafficMode)
@@ -1227,6 +1229,14 @@ func detectDarwinTailscaleMagicDNS(resolvConfPath, resolverDir string) string {
 }
 
 func tailnetHostStateSig(st tailnet.Status, hostIface ...string) string {
+	// Embedded Tailscale runtime state (Starting/Running, MagicDNSSuffix, Peers) originates
+	// from inside the running sing-box engine itself and must never trigger a gateway restart.
+	if st.ActiveMode == tailnet.ModeEmbedded {
+		return string(tailnet.ModeEmbedded)
+	}
+	if st.ActiveMode == tailnet.ModeOff {
+		return string(tailnet.ModeOff)
+	}
 	var b strings.Builder
 	b.WriteString(string(st.ActiveMode))
 	b.WriteByte('|')
