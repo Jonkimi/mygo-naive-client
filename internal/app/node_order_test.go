@@ -365,3 +365,43 @@ func TestNodesUI_DragReorderPinKeyboardContextMenuAndIdleBudget(t *testing.T) {
 	}
 	assertGraphHealthy(t, tt)
 }
+
+// Regression: gatewayConfigSignatureForSnapshot and collectBootstrapDomainsFor previously preserved
+// the UI list order of Services, causing drag-reordering, moving, or pinning nodes to change the
+// gateway config signature and trigger an unnecessary gateway restart instead of hot-updating via UpdateNodes.
+func TestNodeOrder_ReorderDoesNotChangeGatewaySignature(t *testing.T) {
+	a, _, _ := newTestApp(t, []config.Service{
+		{ID: "svc-alpha", Name: "Alpha", Engine: config.EngineSingBox, Protocol: config.ProtoVLESS, Server: "alpha.example.com", ServerPort: 443, UUID: "u1"},
+		{ID: "svc-beta", Name: "Beta", Engine: config.EngineSidecar, Proxies: []string{"https://u:p@beta.example.com:443"}, Listens: []string{"socks://127.0.0.1:1081"}},
+		{ID: "svc-gamma", Name: "Gamma", Engine: config.EngineSingBox, Protocol: config.ProtoTrojan, Server: "gamma.example.com", ServerPort: 443, Password: "p3"},
+	})
+	a.refreshGatewaySnapshot()
+
+	sigBefore := a.gatewayConfigSignature()
+
+	if !a.reorderVisibleServices(a.orderedServices(), []int{2}, 0) {
+		t.Fatal("reorderVisibleServices returned false")
+	}
+	if got := a.gatewayConfigSignature(); got != sigBefore {
+		t.Fatal("drag-reordering nodes must not change gatewayConfigSignature")
+	}
+
+	if !a.moveServiceBy("svc-gamma", 1) {
+		t.Fatal("moveServiceBy returned false")
+	}
+	if got := a.gatewayConfigSignature(); got != sigBefore {
+		t.Fatal("moving a node must not change gatewayConfigSignature")
+	}
+
+	if !a.moveServiceToTop("svc-beta") {
+		t.Fatal("moveServiceToTop returned false")
+	}
+	if got := a.gatewayConfigSignature(); got != sigBefore {
+		t.Fatal("moving a node to top must not change gatewayConfigSignature")
+	}
+
+	a.togglePinService("svc-alpha")
+	if got := a.gatewayConfigSignature(); got != sigBefore {
+		t.Fatal("pinning a node must not change gatewayConfigSignature")
+	}
+}

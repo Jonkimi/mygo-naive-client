@@ -1280,6 +1280,7 @@ func (a *app) collectBootstrapDomainsFor(st *PersistedState) []string {
 		}
 	}
 
+	sort.Strings(domains)
 	return domains
 }
 
@@ -1938,6 +1939,14 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 			WARPConfig:           wcSig,
 		}
 	}
+	// Node display/list order does not affect sing-box static config (outbounds are keyed by tag,
+	// and live candidate ordering is hot-updated via Engine.UpdateNodes), so sort by ID to avoid
+	// unnecessary gateway restarts on drag-reorder / pin / move actions.
+	sort.Slice(svcs, func(i, j int) bool {
+		return svcs[i].ID < svcs[j].ID
+	})
+	bootstrapDomains := append([]string(nil), snap.BootstrapDomains...)
+	sort.Strings(bootstrapDomains)
 	sigObj := struct {
 		Port               int
 		AllowLAN           bool
@@ -1971,7 +1980,7 @@ func (a *app) gatewayConfigSignatureForSnapshot(snap gatewayConfigSnapshot, allo
 		HasSiteDB:          snap.GeoSiteDB != nil,
 		HasIPDB:            snap.GeoIPDB != nil,
 		GeoTag:             snap.GeoTag,
-		BootstrapDomains:   snap.BootstrapDomains,
+		BootstrapDomains:   bootstrapDomains,
 		Bootstrap:          snap.BootstrapDNS,
 		Domestic:           snap.DomesticDNS,
 		Remote:             snap.RemoteDNS,
