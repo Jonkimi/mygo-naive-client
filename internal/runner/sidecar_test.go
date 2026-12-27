@@ -584,6 +584,13 @@ func TestProbeUDPDetailed_Classification(t *testing.T) {
 	if got := ProbeUDPDetailedWithTimeout(context.Background(), explicitReject, []string{"1.1.1.1:53", "8.8.8.8:53"}, attemptTimeout); got != UDPProbeUnsupportedDefinite {
 		t.Fatalf("expected UDPProbeUnsupportedDefinite for explicit rejection, got %v", got)
 	}
+	// Regression: sing-box SOCKS5 client reports ReplyCodeUnsupported (0x07) as "socks5: request rejected, code=7".
+	singCode7Reject := func(ctx context.Context, addr string) (net.PacketConn, error) {
+		return nil, errors.New("socks5: request rejected, code=7")
+	}
+	if got := ProbeUDPDetailedWithTimeout(context.Background(), singCode7Reject, []string{"1.1.1.1:53", "8.8.8.8:53"}, attemptTimeout); got != UDPProbeUnsupportedDefinite {
+		t.Fatalf("expected UDPProbeUnsupportedDefinite for sing socks5 code=7 rejection, got %v", got)
+	}
 
 	// 4. All targets silently dropping packets -> UDPProbeUnsupportedSoft.
 	if got := ProbeUDPDetailedWithTimeout(context.Background(), directListen, []string{blackholePC.LocalAddr().String()}, attemptTimeout); got != UDPProbeUnsupportedSoft {

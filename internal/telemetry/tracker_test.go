@@ -1086,11 +1086,16 @@ func TestTracker_UDPCapabilityAndBlackholeLifecycle(t *testing.T) {
 		capChanges = append(capChanges, nodeID)
 	})
 
+	// Regression: sing-box's SOCKS5 client formats RFC 1928 ReplyCode 0x07 (Command not supported)
+	// as "socks5: request rejected, code=7", which must classify as explicit UDP unsupported.
 	if !IsUDPUnsupportedError(errors.New("socks5: command not supported")) ||
+		!IsUDPUnsupportedError(errors.New("socks5: request rejected, code=7")) ||
 		!IsUDPUnsupportedError(errors.New("udp is disabled")) {
 		t.Fatalf("expected explicit UDP unsupported errors to match classifier")
 	}
-	if IsUDPUnsupportedError(errors.New("udp relay unreachable")) || IsUDPUnsupportedError(errors.New("i/o timeout")) {
+	if IsUDPUnsupportedError(errors.New("socks5: request rejected, code=1")) ||
+		IsUDPUnsupportedError(errors.New("udp relay unreachable")) ||
+		IsUDPUnsupportedError(errors.New("i/o timeout")) {
 		t.Fatalf("generic network errors must not be classified as explicit UDP unsupported")
 	}
 

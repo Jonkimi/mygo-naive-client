@@ -383,6 +383,8 @@ func IsUDPUnsupportedError(err error) bool {
 	msg := strings.ToLower(err.Error())
 	for _, needle := range []string{
 		"command not supported",
+		"socks5: request rejected, code=7",
+		"socks5: unsupported command",
 		"udp unsupported",
 		"udp is not supported",
 		"udp not supported",
