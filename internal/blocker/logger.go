@@ -17,6 +17,7 @@ type recentKey struct {
 	domain  string
 	source  QuerySource
 	verdict Verdict
+	chain   string
 }
 
 type recentQuery struct {
@@ -151,12 +152,24 @@ func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source Q
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	if chain == "" && rule != "" {
+		chain = rule
+	}
+
 	var dedupKey recentKey
 	useDedup := l.dedupWindow > 0 && source == SourceDNS
 	// Only deduplicate DNS queries (A and AAAA dual queries).
 	// Gateway TCP connections represent real OS sockets and are recorded faithfully.
+	// Scope non-blocked DNS dedup by chain so lookups on different transports (e.g.
+	// bootstrap-dns vs remote-doh) never merge and swallow each other's failures;
+	// blocked A/AAAA entries use different synthetic targets (0.0.0.0 vs ::), so
+	// omit chain when verdict is blocked to preserve dual-query collapsing.
 	if useDedup {
-		dedupKey = recentKey{domain: domain, source: source, verdict: verdict}
+		dedupChain := chain
+		if verdict == VerdictBlocked {
+			dedupChain = ""
+		}
+		dedupKey = recentKey{domain: domain, source: source, verdict: verdict, chain: dedupChain}
 		if last, exists := l.recentQueries[dedupKey]; exists {
 			diff := ts.Sub(last.ts)
 			if diff >= 0 && diff < l.dedupWindow {
@@ -171,10 +184,6 @@ func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source Q
 				}
 			}
 		}
-	}
-
-	if chain == "" && rule != "" {
-		chain = rule
 	}
 
 	l.nextID++
@@ -672,49 +681,51 @@ func (l *QueryLogger) annotateByLogIDLocked(id int64, errReason string) bool {
 }
 
 // CompleteDNSByLogID reconciles the outcome of a DNS exchange (including deduplicated A/AAAA siblings)
-// against its shared log entry. It returns true when a genuine failure was recorded on the entry.
-func (l *QueryLogger) CompleteDNSByLogID(id int64, d time.Duration, errReason string, canceled bool) bool {
-	changed, recordedFailure := l.completeDNSByLogIDLocked(id, d, errReason, canceled)
+// against its shared log entry. recordedFailure is true when a genuine failure was recorded on the entry;
+// clearedFailure is true when a sibling success cleared an earlier transient error on the same entry.
+func (l *QueryLogger) CompleteDNSByLogID(id int64, d time.Duration, errReason string, canceled bool) (recordedFailure bool, clearedFailure bool) {
+	changed, recordedFailure, clearedFailure := l.completeDNSByLogIDLocked(id, d, errReason, canceled)
 	if changed {
 		l.notifyUpdated()
 	}
-	return recordedFailure
+	return recordedFailure, clearedFailure
 }
 
-func (l *QueryLogger) completeDNSByLogIDLocked(id int64, d time.Duration, errReason string, canceled bool) (changed bool, recordedFailure bool) {
+func (l *QueryLogger) completeDNSByLogIDLocked(id int64, d time.Duration, errReason string, canceled bool) (changed bool, recordedFailure bool, clearedFailure bool) {
 	if l == nil || id <= 0 {
-		return false, errReason != "" && !canceled
+		return false, errReason != "" && !canceled, false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry := l.findEntryByIDLocked(id)
 	if entry == nil {
-		return false, errReason != "" && !canceled
+		return false, errReason != "" && !canceled, false
 	}
 	if canceled {
 		if !entry.dnsResolved && entry.Duration == 0 && d > 0 {
 			entry.Duration = d
-			return true, false
+			return true, false, false
 		}
-		return false, false
+		return false, false, false
 	}
 	if errReason == "" {
 		if !entry.dnsResolved {
+			cleared := entry.Error != ""
 			entry.dnsResolved = true
 			if d > 0 {
 				entry.Duration = d
 			}
 			entry.Error = ""
-			return true, false
+			return true, false, cleared
 		}
 		if d > 0 && (entry.Duration == 0 || d < entry.Duration) {
 			entry.Duration = d
-			return true, false
+			return true, false, false
 		}
-		return false, false
+		return false, false, false
 	}
 	if entry.dnsResolved {
-		return false, false
+		return false, false, false
 	}
 	if d > 0 {
 		entry.Duration = d
@@ -724,7 +735,7 @@ func (l *QueryLogger) completeDNSByLogIDLocked(id int64, d time.Duration, errRea
 		entry.Error = errReason
 		changed = true
 	}
-	return changed, true
+	return changed, true, false
 }
 
 func sortTopItems(counts map[string]int64, limit int) []TopDomainItem {

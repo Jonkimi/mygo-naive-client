@@ -281,19 +281,25 @@ func (t *blockerDNSTransport) recordExchangeResult(ctx context.Context, logID in
 		errReason = "DNS查询失败"
 	}
 	recordFailure := err != nil && !canceled
+	clearedFailure := false
 	if t.blocker != nil && t.blocker.Logger() != nil && logID > 0 {
-		recordedFailure := t.blocker.Logger().CompleteDNSByLogID(logID, duration, errReason, canceled)
+		var recordedFailure bool
+		recordedFailure, clearedFailure = t.blocker.Logger().CompleteDNSByLogID(logID, duration, errReason, canceled)
 		recordFailure = recordFailure && recordedFailure
 	}
-	if recordFailure && t.fm != nil && message != nil && len(message.Question) > 0 {
+	if t.fm != nil && message != nil && len(message.Question) > 0 {
 		domain := strings.Trim(message.Question[0].Name, ".")
-		t.fm.Record(telemetry.FailureEvent{
-			Category:       telemetry.FailureDNS,
-			Target:         domain,
-			OriginalAction: "dns",
-			OriginalRule:   t.failureRuleLabel(),
-			Error:          err,
-		})
+		if clearedFailure {
+			t.fm.ResolveItem(domain, "dns")
+		} else if recordFailure {
+			t.fm.Record(telemetry.FailureEvent{
+				Category:       telemetry.FailureDNS,
+				Target:         domain,
+				OriginalAction: "dns",
+				OriginalRule:   t.failureRuleLabel(),
+				Error:          err,
+			})
+		}
 	}
 }
 

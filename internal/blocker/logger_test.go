@@ -288,7 +288,8 @@ func TestQueryLogger_Get24hStatsSummaryExcludesStaleHours(t *testing.T) {
 }
 
 // Tests that deduplicated A/AAAA DNS siblings share the same log entry ID and reconcile
-// success, duration, cancellation, and transient sibling failures without false errors.
+// success, duration, cancellation, and transient sibling failures without false errors,
+// while distinct DNS chains stay isolated and blocked A/AAAA entries still collapse.
 func TestQueryLogger_CompleteDNSByLogID_DualStackReconcile(t *testing.T) {
 	l := NewQueryLogger(16)
 	l.SetDedupWindow(500 * time.Millisecond)
@@ -299,29 +300,47 @@ func TestQueryLogger_CompleteDNSByLogID_DualStackReconcile(t *testing.T) {
 	if !created1 || created2 || id1 != id2 {
 		t.Fatalf("expected second query to dedup into id=%d, got id1=%d(%v) id2=%d(%v)", id1, id1, created1, id2, created2)
 	}
-	if l.CompleteDNSByLogID(id2, 74*time.Millisecond, "", false) {
-		t.Fatal("expected success completion to return recordedFailure=false")
+	if recFail, cleared := l.CompleteDNSByLogID(id2, 74*time.Millisecond, "", false); recFail || cleared {
+		t.Fatalf("expected initial success to return (false, false), got (%v, %v)", recFail, cleared)
 	}
-	if l.CompleteDNSByLogID(id1, 200*time.Millisecond, "", true) {
-		t.Fatal("expected canceled sibling to return recordedFailure=false")
+	if recFail, cleared := l.CompleteDNSByLogID(id1, 200*time.Millisecond, "", true); recFail || cleared {
+		t.Fatalf("expected canceled sibling to return (false, false), got (%v, %v)", recFail, cleared)
 	}
 	entries := l.GetEntries(10)
 	if len(entries) != 1 || entries[0].Duration != 74*time.Millisecond || entries[0].Error != "" {
 		t.Fatalf("expected preserved 74ms success without error, got %+v", entries)
 	}
 
-	// Case 2: First sibling fails (50ms), second sibling succeeds (80ms) -> clears transient error.
+	// Case 2: First sibling fails (50ms), second sibling succeeds (80ms) -> clears transient error and signals clearedFailure.
 	id3, _ := l.RecordWithChainDedupID("flaky-aaaa.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
 	id4, _ := l.RecordWithChainDedupID("flaky-aaaa.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
-	if !l.CompleteDNSByLogID(id3, 50*time.Millisecond, "DNS查询失败", false) {
-		t.Fatal("expected initial failure to return recordedFailure=true")
+	if recFail, cleared := l.CompleteDNSByLogID(id3, 50*time.Millisecond, "DNS查询失败", false); !recFail || cleared {
+		t.Fatalf("expected initial failure to return (true, false), got (%v, %v)", recFail, cleared)
 	}
-	if l.CompleteDNSByLogID(id4, 80*time.Millisecond, "", false) {
-		t.Fatal("expected sibling success to return recordedFailure=false")
+	if recFail, cleared := l.CompleteDNSByLogID(id4, 80*time.Millisecond, "", false); recFail || !cleared {
+		t.Fatalf("expected sibling success to return (false, true), got (%v, %v)", recFail, cleared)
 	}
 	entries = l.GetEntries(10)
 	if entries[0].Domain != "flaky-aaaa.example.com" || entries[0].Error != "" || entries[0].Duration != 80*time.Millisecond {
 		t.Fatalf("expected sibling success to clear error and record 80ms, got %+v", entries[0])
+	}
+
+	// Case 3: Distinct DNS chains for the same domain within dedupWindow must not merge or swallow failures.
+	idBoot, createdBoot := l.RecordWithChainDedupID("shared.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
+	l.CompleteDNSByLogID(idBoot, 20*time.Millisecond, "", false)
+	idRemote, createdRemote := l.RecordWithChainDedupID("shared.example.com", SourceDNS, VerdictAllowed, "", "remote-doh -> proxy")
+	if !createdBoot || !createdRemote || idBoot == idRemote {
+		t.Fatalf("expected distinct chains to create separate entries, got boot=%d(%v) remote=%d(%v)", idBoot, createdBoot, idRemote, createdRemote)
+	}
+	if recFail, _ := l.CompleteDNSByLogID(idRemote, 300*time.Millisecond, "DNS查询失败", false); !recFail {
+		t.Fatal("expected failure on separate remote-doh chain to be recorded")
+	}
+
+	// Case 4: Blocked A (-> 0.0.0.0) and AAAA (-> ::) queries must still deduplicate into one entry.
+	idBlk4, createdBlk4 := l.RecordWithChainDedupID("ads.example.com", SourceDNS, VerdictBlocked, "ads", "ads -> 0.0.0.0")
+	idBlk6, createdBlk6 := l.RecordWithChainDedupID("ads.example.com", SourceDNS, VerdictBlocked, "ads", "ads -> ::")
+	if !createdBlk4 || createdBlk6 || idBlk4 != idBlk6 {
+		t.Fatalf("expected blocked A/AAAA to deduplicate despite synthetic IP difference, got %d(%v) vs %d(%v)", idBlk4, createdBlk4, idBlk6, createdBlk6)
 	}
 }
 

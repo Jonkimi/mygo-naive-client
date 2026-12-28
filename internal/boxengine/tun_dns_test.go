@@ -1205,22 +1205,96 @@ func TestBlockerDNSTransport_CanceledAndDualStackDedup(t *testing.T) {
 	})
 
 	t.Run("dual-stack A success survives sibling AAAA cancel or timeout", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			cancel bool
+		}{
+			{name: "sibling AAAA canceled by caller", cancel: true},
+			{name: "sibling AAAA times out", cancel: false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				bl := blocker.NewEngine(blocker.Options{})
+				fm := telemetry.NewFailureMonitor(50)
+
+				aaaaStarted := make(chan struct{})
+				releaseAAAA := make(chan struct{})
+				inner := &mockDNSTransport{
+					tag: "bootstrap-dns",
+					fn: func(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
+						if msg.Question[0].Qtype == dns.TypeAAAA {
+							close(aaaaStarted)
+							select {
+							case <-releaseAAAA:
+								return nil, context.DeadlineExceeded
+							case <-ctx.Done():
+								return nil, ctx.Err()
+							}
+						}
+						resp := new(dns.Msg)
+						resp.SetReply(msg)
+						resp.Answer = []dns.RR{
+							&dns.A{
+								Hdr: dns.RR_Header{Name: msg.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+								A:   net.ParseIP("203.0.113.10").To4(),
+							},
+						}
+						return resp, nil
+					},
+				}
+				tr := &blockerDNSTransport{
+					underlying: inner,
+					blocker:    bl,
+					fm:         fm,
+				}
+
+				aaaaCtx, cancelAAAA := context.WithCancel(context.Background())
+				defer cancelAAAA()
+				var wg sync.WaitGroup
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					q6 := new(dns.Msg)
+					q6.SetQuestion("ts-derper.pigpipi.com.", dns.TypeAAAA)
+					_, _ = tr.Exchange(aaaaCtx, q6)
+				}()
+				<-aaaaStarted
+
+				q4 := new(dns.Msg)
+				q4.SetQuestion("ts-derper.pigpipi.com.", dns.TypeA)
+				if _, err := tr.Exchange(context.Background(), q4); err != nil {
+					t.Fatalf("expected A query to succeed, got %v", err)
+				}
+
+				if tc.cancel {
+					cancelAAAA()
+				} else {
+					close(releaseAAAA)
+				}
+				wg.Wait()
+
+				entries := bl.Logger().GetEntries(10)
+				if len(entries) != 1 {
+					t.Fatalf("expected 1 deduplicated DNS log entry, got %d", len(entries))
+				}
+				if entries[0].Error != "" {
+					t.Fatalf("expected resolved A query to suppress sibling AAAA error, got %q", entries[0].Error)
+				}
+				if got := fm.ListUnresolved(); len(got) != 0 {
+					t.Fatalf("expected 0 FailureDNS records when sibling A succeeded, got %+v", got)
+				}
+			})
+		}
+	})
+
+	t.Run("dual-stack A success clears prior sibling AAAA FailureDNS", func(t *testing.T) {
 		bl := blocker.NewEngine(blocker.Options{})
 		fm := telemetry.NewFailureMonitor(50)
 
-		aaaaStarted := make(chan struct{})
-		releaseAAAA := make(chan struct{})
 		inner := &mockDNSTransport{
 			tag: "bootstrap-dns",
 			fn: func(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
 				if msg.Question[0].Qtype == dns.TypeAAAA {
-					close(aaaaStarted)
-					select {
-					case <-releaseAAAA:
-						return nil, context.DeadlineExceeded
-					case <-ctx.Done():
-						return nil, ctx.Err()
-					}
+					return nil, context.DeadlineExceeded
 				}
 				resp := new(dns.Msg)
 				resp.SetReply(msg)
@@ -1239,47 +1313,40 @@ func TestBlockerDNSTransport_CanceledAndDualStackDedup(t *testing.T) {
 			fm:         fm,
 		}
 
-		// AAAA enters first and creates the Insights row; A enters second and deduplicates into it.
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			q6 := new(dns.Msg)
-			q6.SetQuestion("ts-derper.pigpipi.com.", dns.TypeAAAA)
-			_, _ = tr.Exchange(context.Background(), q6)
-		}()
-		<-aaaaStarted
+		q6 := new(dns.Msg)
+		q6.SetQuestion("flaky-derper.example.com.", dns.TypeAAAA)
+		if _, err := tr.Exchange(context.Background(), q6); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected AAAA DeadlineExceeded, got %v", err)
+		}
+		if got := fm.ListUnresolved(); len(got) != 1 {
+			t.Fatalf("expected 1 transient FailureDNS before A succeeds, got %+v", got)
+		}
 
 		q4 := new(dns.Msg)
-		q4.SetQuestion("ts-derper.pigpipi.com.", dns.TypeA)
+		q4.SetQuestion("flaky-derper.example.com.", dns.TypeA)
 		if _, err := tr.Exchange(context.Background(), q4); err != nil {
 			t.Fatalf("expected A query to succeed, got %v", err)
 		}
 
-		close(releaseAAAA)
-		wg.Wait()
-
 		entries := bl.Logger().GetEntries(10)
-		if len(entries) != 1 {
-			t.Fatalf("expected 1 deduplicated DNS log entry, got %d", len(entries))
-		}
-		if entries[0].Error != "" {
-			t.Fatalf("expected resolved A query to suppress sibling AAAA error, got %q", entries[0].Error)
+		if len(entries) != 1 || entries[0].Error != "" {
+			t.Fatalf("expected sibling A success to clear Insights error, got %+v", entries)
 		}
 		if got := fm.ListUnresolved(); len(got) != 0 {
-			t.Fatalf("expected 0 FailureDNS records when sibling A succeeded, got %+v", got)
+			t.Fatalf("expected sibling A success to resolve transient FailureDNS, got %+v", got)
 		}
 	})
 }
 
 // Tests that tailscale-ep uses DirectDNSStrategy on its bootstrap-dns domain_resolver when
-// split DNS strategies are configured, while keeping the plain tag otherwise.
+// split DNS strategies are configured and unmarshals cleanly into sing-box option.Options.
 func TestBuildEndpointsConfig_TailscaleRespectsSplitDirectDNSStrategy(t *testing.T) {
 	opts := EngineOptions{
 		TailnetMode:       tailnet.ModeEmbedded,
 		TailnetConfig:     &tailnet.Config{Enabled: true},
 		DirectDNSStrategy: "ipv4_only",
 		ProxyDNSStrategy:  "prefer_ipv4",
+		StateDir:          t.TempDir(),
 	}
 	endpoints := buildEndpointsConfig(opts)
 	if len(endpoints) != 1 || endpoints[0]["tag"] != "tailscale-ep" {
@@ -1291,5 +1358,15 @@ func TestBuildEndpointsConfig_TailscaleRespectsSplitDirectDNSStrategy(t *testing
 	}
 	if dr["server"] != "bootstrap-dns" || dr["strategy"] != "ipv4_only" {
 		t.Fatalf("tailscale-ep domain_resolver = %v, want server=bootstrap-dns strategy=ipv4_only", dr)
+	}
+
+	eng := &Engine{}
+	boxCtx := createBoxContext(context.Background(), eng)
+	boxOpts, err := eng.buildConfig(boxCtx, opts, "127.0.0.1", 10809)
+	if err != nil {
+		t.Fatalf("buildConfig with split tailscale-ep domain_resolver failed: %v", err)
+	}
+	if len(boxOpts.Endpoints) != 1 || boxOpts.Endpoints[0].Tag != "tailscale-ep" {
+		t.Fatalf("expected parsed tailscale-ep endpoint in boxOpts, got %+v", boxOpts.Endpoints)
 	}
 }

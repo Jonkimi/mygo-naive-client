@@ -2297,10 +2297,7 @@ func buildEndpointsConfig(opts EngineOptions) []map[string]any {
 			stateDir = filepath.Join(stateDir, "tsnet-state")
 		}
 		domainResolver := any("bootstrap-dns")
-		globalStrategy := effectiveDNSStrategy(opts)
-		hasSplitStrategy := strings.TrimSpace(opts.DirectDNSStrategy) != "" || strings.TrimSpace(opts.ProxyDNSStrategy) != ""
-		directStrategy := effectiveSubDNSStrategy(opts.DirectDNSStrategy, globalStrategy)
-		proxyStrategy := effectiveSubDNSStrategy(opts.ProxyDNSStrategy, globalStrategy)
+		_, directStrategy, proxyStrategy, hasSplitStrategy := resolveDNSStrategies(opts)
 		if hasSplitStrategy && directStrategy != proxyStrategy && directStrategy != "" {
 			domainResolver = map[string]any{
 				"server":   "bootstrap-dns",
@@ -2655,10 +2652,7 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 		dnsFinal = "domestic-doh"
 	}
 
-	globalStrategy := effectiveDNSStrategy(opts)
-	hasSplitStrategy := strings.TrimSpace(opts.DirectDNSStrategy) != "" || strings.TrimSpace(opts.ProxyDNSStrategy) != ""
-	directStrategy := effectiveSubDNSStrategy(opts.DirectDNSStrategy, globalStrategy)
-	proxyStrategy := effectiveSubDNSStrategy(opts.ProxyDNSStrategy, globalStrategy)
+	globalStrategy, directStrategy, proxyStrategy, hasSplitStrategy := resolveDNSStrategies(opts)
 
 	dnsMap := map[string]any{
 		"servers":         dnsServers,
@@ -2716,6 +2710,14 @@ func buildDNSConfig(opts EngineOptions, finalOutbound string, allBootstrapDomain
 		dnsMap["rules"] = dnsRules
 	}
 	return dnsMap
+}
+
+func resolveDNSStrategies(opts EngineOptions) (globalStrategy, directStrategy, proxyStrategy string, hasSplitStrategy bool) {
+	globalStrategy = effectiveDNSStrategy(opts)
+	hasSplitStrategy = strings.TrimSpace(opts.DirectDNSStrategy) != "" || strings.TrimSpace(opts.ProxyDNSStrategy) != ""
+	directStrategy = effectiveSubDNSStrategy(opts.DirectDNSStrategy, globalStrategy)
+	proxyStrategy = effectiveSubDNSStrategy(opts.ProxyDNSStrategy, globalStrategy)
+	return globalStrategy, directStrategy, proxyStrategy, hasSplitStrategy
 }
 
 func effectiveDNSStrategy(opts EngineOptions) string {
