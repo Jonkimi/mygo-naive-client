@@ -19,6 +19,11 @@ type recentKey struct {
 	verdict Verdict
 }
 
+type recentQuery struct {
+	ts time.Time
+	id int64
+}
+
 func pruneCounts(m map[string]int64, max int) {
 	if len(m) <= max {
 		return
@@ -54,7 +59,7 @@ type QueryLogger struct {
 	totalBlocked  int64
 
 	dedupWindow   time.Duration
-	recentQueries map[recentKey]time.Time
+	recentQueries map[recentKey]recentQuery
 
 	dirtyTop        bool
 	topBlockedCache []TopDomainItem
@@ -78,7 +83,7 @@ func NewQueryLogger(capacity int) *QueryLogger {
 		blockedCounts: make(map[string]int64),
 		allowedCounts: make(map[string]int64),
 		dedupWindow:   DefaultDedupWindow,
-		recentQueries: make(map[recentKey]time.Time),
+		recentQueries: make(map[recentKey]recentQuery),
 	}
 }
 
@@ -89,7 +94,7 @@ func (l *QueryLogger) SetDedupWindow(d time.Duration) {
 	defer l.mu.Unlock()
 	l.dedupWindow = d
 	if d <= 0 {
-		l.recentQueries = make(map[recentKey]time.Time)
+		l.recentQueries = make(map[recentKey]recentQuery)
 	}
 }
 
@@ -102,6 +107,17 @@ func (l *QueryLogger) Record(domain string, source QuerySource, verdict Verdict,
 // It returns the assigned entry ID, or 0 if suppressed by deduplication.
 func (l *QueryLogger) RecordWithChain(domain string, source QuerySource, verdict Verdict, rule string, chain string) int64 {
 	return l.RecordAtWithChainAndDuration(domain, source, verdict, rule, chain, 0, time.Now())
+}
+
+// RecordWithChainDedupID records a query event with routing chain information at current timestamp.
+// When deduplicated into a recent DNS entry, it returns that entry's ID with created=false so sibling
+// A/AAAA completions can reconcile duration and success/failure against the same log row.
+func (l *QueryLogger) RecordWithChainDedupID(domain string, source QuerySource, verdict Verdict, rule string, chain string) (int64, bool) {
+	id, created := l.recordAtWithChainAndDurationLocked(domain, source, verdict, rule, chain, 0, time.Now())
+	if created {
+		l.notifyUpdated()
+	}
+	return id, created
 }
 
 // RecordWithChainAndDuration records a query event with routing chain and duration at current timestamp.
@@ -123,32 +139,34 @@ func (l *QueryLogger) RecordAtWithChain(domain string, source QuerySource, verdi
 // RecordAtWithChainAndDuration records a query event with routing chain and duration at a specific timestamp.
 // It returns the assigned entry ID, or 0 if suppressed by deduplication.
 func (l *QueryLogger) RecordAtWithChainAndDuration(domain string, source QuerySource, verdict Verdict, rule string, chain string, d time.Duration, ts time.Time) int64 {
-	id := l.recordAtWithChainAndDurationLocked(domain, source, verdict, rule, chain, d, ts)
-	if id > 0 {
+	id, created := l.recordAtWithChainAndDurationLocked(domain, source, verdict, rule, chain, d, ts)
+	if created {
 		l.notifyUpdated()
+		return id
 	}
-	return id
+	return 0
 }
 
-func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source QuerySource, verdict Verdict, rule string, chain string, d time.Duration, ts time.Time) int64 {
+func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source QuerySource, verdict Verdict, rule string, chain string, d time.Duration, ts time.Time) (int64, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	var dedupKey recentKey
+	useDedup := l.dedupWindow > 0 && source == SourceDNS
 	// Only deduplicate DNS queries (A and AAAA dual queries).
 	// Gateway TCP connections represent real OS sockets and are recorded faithfully.
-	if l.dedupWindow > 0 && source == SourceDNS {
-		k := recentKey{domain: domain, source: source, verdict: verdict}
-		if lastTs, exists := l.recentQueries[k]; exists {
-			diff := ts.Sub(lastTs)
+	if useDedup {
+		dedupKey = recentKey{domain: domain, source: source, verdict: verdict}
+		if last, exists := l.recentQueries[dedupKey]; exists {
+			diff := ts.Sub(last.ts)
 			if diff >= 0 && diff < l.dedupWindow {
-				return 0
+				return last.id, false
 			}
 		}
-		l.recentQueries[k] = ts
 		if len(l.recentQueries) > 256 {
 			cutoff := ts.Add(-2 * l.dedupWindow)
-			for rk, rt := range l.recentQueries {
-				if rt.Before(cutoff) {
+			for rk, rq := range l.recentQueries {
+				if rq.ts.Before(cutoff) {
 					delete(l.recentQueries, rk)
 				}
 			}
@@ -160,6 +178,9 @@ func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source Q
 	}
 
 	l.nextID++
+	if useDedup {
+		l.recentQueries[dedupKey] = recentQuery{ts: ts, id: l.nextID}
+	}
 	entry := QueryLogEntry{
 		ID:        l.nextID,
 		Timestamp: ts,
@@ -215,7 +236,7 @@ func (l *QueryLogger) recordAtWithChainAndDurationLocked(domain string, source Q
 			}
 		}
 	}
-	return l.nextID
+	return l.nextID, true
 }
 
 // GetEntries returns recent query log entries, sorted newest first.
@@ -648,6 +669,62 @@ func (l *QueryLogger) annotateByLogIDLocked(id int64, errReason string) bool {
 		return true
 	}
 	return false
+}
+
+// CompleteDNSByLogID reconciles the outcome of a DNS exchange (including deduplicated A/AAAA siblings)
+// against its shared log entry. It returns true when a genuine failure was recorded on the entry.
+func (l *QueryLogger) CompleteDNSByLogID(id int64, d time.Duration, errReason string, canceled bool) bool {
+	changed, recordedFailure := l.completeDNSByLogIDLocked(id, d, errReason, canceled)
+	if changed {
+		l.notifyUpdated()
+	}
+	return recordedFailure
+}
+
+func (l *QueryLogger) completeDNSByLogIDLocked(id int64, d time.Duration, errReason string, canceled bool) (changed bool, recordedFailure bool) {
+	if l == nil || id <= 0 {
+		return false, errReason != "" && !canceled
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry := l.findEntryByIDLocked(id)
+	if entry == nil {
+		return false, errReason != "" && !canceled
+	}
+	if canceled {
+		if !entry.dnsResolved && entry.Duration == 0 && d > 0 {
+			entry.Duration = d
+			return true, false
+		}
+		return false, false
+	}
+	if errReason == "" {
+		if !entry.dnsResolved {
+			entry.dnsResolved = true
+			if d > 0 {
+				entry.Duration = d
+			}
+			entry.Error = ""
+			return true, false
+		}
+		if d > 0 && (entry.Duration == 0 || d < entry.Duration) {
+			entry.Duration = d
+			return true, false
+		}
+		return false, false
+	}
+	if entry.dnsResolved {
+		return false, false
+	}
+	if d > 0 {
+		entry.Duration = d
+		changed = true
+	}
+	if entry.Error == "" {
+		entry.Error = errReason
+		changed = true
+	}
+	return changed, true
 }
 
 func sortTopItems(counts map[string]int64, limit int) []TopDomainItem {

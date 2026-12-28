@@ -15,6 +15,7 @@ import (
 	"naive-client/internal/config"
 	"naive-client/internal/routing"
 	"naive-client/internal/tailnet"
+	"naive-client/internal/telemetry"
 	"naive-client/internal/tunhelper"
 
 	"github.com/miekg/dns"
@@ -1114,5 +1115,181 @@ func TestEngine_IsTailscaleDNSReady_UnwrapsBlockerTransport(t *testing.T) {
 	}
 	if !eng.IsTailscaleDNSReady("unknown-host", "tail8bfe1c.ts.net") {
 		t.Fatal("expected IsTailscaleDNSReady == true once MagicDNS suffix route is populated")
+	}
+}
+
+// Regression: on cold start, Tailscale netcheck cancels in-flight custom DERPer DNS queries
+// (typically the slower AAAA lookup while A has already resolved) once enough official DERP
+// regions reply (~200ms). blockerDNSTransport must not mark caller-canceled queries as
+// "DNS查询失败" or record FailureDNS, and must preserve a resolved sibling A/AAAA entry when
+// queries are deduplicated into one Insights row.
+func TestBlockerDNSTransport_CanceledAndDualStackDedup(t *testing.T) {
+	t.Run("caller cancellation ignored while real timeout recorded", func(t *testing.T) {
+		bl := blocker.NewEngine(blocker.Options{})
+		fm := telemetry.NewFailureMonitor(50)
+
+		inner := &mockDNSTransport{
+			tag: "bootstrap-dns",
+			fn: func(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				return nil, context.DeadlineExceeded
+			},
+		}
+		tr := &blockerDNSTransport{
+			underlying: inner,
+			blocker:    bl,
+			fm:         fm,
+		}
+
+		// 1. Caller-canceled Exchange must not annotate failure or record FailureDNS.
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		qCancel := new(dns.Msg)
+		qCancel.SetQuestion("ts-derper.example.com.", dns.TypeAAAA)
+		if _, err := tr.Exchange(canceledCtx, qCancel); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+
+		// 2. Caller-canceled ExchangeAsync must also skip failure annotation and FailureDNS.
+		qAsyncCancel := new(dns.Msg)
+		qAsyncCancel.SetQuestion("ts-derper-async.example.com.", dns.TypeAAAA)
+		var asyncErr error
+		tr.ExchangeAsync(canceledCtx, qAsyncCancel, func(_ *dns.Msg, err error) {
+			asyncErr = err
+		})
+		if !errors.Is(asyncErr, context.Canceled) {
+			t.Fatalf("expected async context.Canceled, got %v", asyncErr)
+		}
+
+		if got := fm.ListUnresolved(); len(got) != 0 {
+			t.Fatalf("expected 0 FailureDNS records for caller-canceled queries, got %+v", got)
+		}
+		for _, entry := range bl.Logger().GetEntries(10) {
+			if entry.Error != "" {
+				t.Fatalf("expected empty Error for canceled entry %q, got %q", entry.Domain, entry.Error)
+			}
+		}
+
+		// 3. Genuine DeadlineExceeded on ExchangeAsync must annotate "DNS查询失败" and record FailureDNS with full chain.
+		qTimeout := new(dns.Msg)
+		qTimeout.SetQuestion("timeout-derper.example.com.", dns.TypeA)
+		tr.ExchangeAsync(context.Background(), qTimeout, func(_ *dns.Msg, err error) {
+			asyncErr = err
+		})
+		if !errors.Is(asyncErr, context.DeadlineExceeded) {
+			t.Fatalf("expected context.DeadlineExceeded, got %v", asyncErr)
+		}
+
+		failures := fm.ListUnresolved()
+		if len(failures) != 1 || failures[0].Target != "timeout-derper.example.com" {
+			t.Fatalf("expected 1 FailureDNS for timeout-derper.example.com, got %+v", failures)
+		}
+		if failures[0].OriginalRule != "DNS (bootstrap-dns -> direct)" {
+			t.Fatalf("OriginalRule = %q, want %q", failures[0].OriginalRule, "DNS (bootstrap-dns -> direct)")
+		}
+		entries := bl.Logger().GetEntries(10)
+		foundTimeout := false
+		for _, entry := range entries {
+			if entry.Domain == "timeout-derper.example.com" {
+				foundTimeout = true
+				if entry.Error != "DNS查询失败" {
+					t.Fatalf("expected DNS查询失败 on timed-out entry, got %q", entry.Error)
+				}
+			}
+		}
+		if !foundTimeout {
+			t.Fatal("missing timeout-derper.example.com in query log")
+		}
+	})
+
+	t.Run("dual-stack A success survives sibling AAAA cancel or timeout", func(t *testing.T) {
+		bl := blocker.NewEngine(blocker.Options{})
+		fm := telemetry.NewFailureMonitor(50)
+
+		aaaaStarted := make(chan struct{})
+		releaseAAAA := make(chan struct{})
+		inner := &mockDNSTransport{
+			tag: "bootstrap-dns",
+			fn: func(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
+				if msg.Question[0].Qtype == dns.TypeAAAA {
+					close(aaaaStarted)
+					select {
+					case <-releaseAAAA:
+						return nil, context.DeadlineExceeded
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				resp := new(dns.Msg)
+				resp.SetReply(msg)
+				resp.Answer = []dns.RR{
+					&dns.A{
+						Hdr: dns.RR_Header{Name: msg.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+						A:   net.ParseIP("203.0.113.10").To4(),
+					},
+				}
+				return resp, nil
+			},
+		}
+		tr := &blockerDNSTransport{
+			underlying: inner,
+			blocker:    bl,
+			fm:         fm,
+		}
+
+		// AAAA enters first and creates the Insights row; A enters second and deduplicates into it.
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			q6 := new(dns.Msg)
+			q6.SetQuestion("ts-derper.pigpipi.com.", dns.TypeAAAA)
+			_, _ = tr.Exchange(context.Background(), q6)
+		}()
+		<-aaaaStarted
+
+		q4 := new(dns.Msg)
+		q4.SetQuestion("ts-derper.pigpipi.com.", dns.TypeA)
+		if _, err := tr.Exchange(context.Background(), q4); err != nil {
+			t.Fatalf("expected A query to succeed, got %v", err)
+		}
+
+		close(releaseAAAA)
+		wg.Wait()
+
+		entries := bl.Logger().GetEntries(10)
+		if len(entries) != 1 {
+			t.Fatalf("expected 1 deduplicated DNS log entry, got %d", len(entries))
+		}
+		if entries[0].Error != "" {
+			t.Fatalf("expected resolved A query to suppress sibling AAAA error, got %q", entries[0].Error)
+		}
+		if got := fm.ListUnresolved(); len(got) != 0 {
+			t.Fatalf("expected 0 FailureDNS records when sibling A succeeded, got %+v", got)
+		}
+	})
+}
+
+// Tests that tailscale-ep uses DirectDNSStrategy on its bootstrap-dns domain_resolver when
+// split DNS strategies are configured, while keeping the plain tag otherwise.
+func TestBuildEndpointsConfig_TailscaleRespectsSplitDirectDNSStrategy(t *testing.T) {
+	opts := EngineOptions{
+		TailnetMode:       tailnet.ModeEmbedded,
+		TailnetConfig:     &tailnet.Config{Enabled: true},
+		DirectDNSStrategy: "ipv4_only",
+		ProxyDNSStrategy:  "prefer_ipv4",
+	}
+	endpoints := buildEndpointsConfig(opts)
+	if len(endpoints) != 1 || endpoints[0]["tag"] != "tailscale-ep" {
+		t.Fatalf("expected tailscale-ep endpoint, got %v", endpoints)
+	}
+	dr, ok := endpoints[0]["domain_resolver"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected domain_resolver object with split strategy, got %T (%v)", endpoints[0]["domain_resolver"], endpoints[0]["domain_resolver"])
+	}
+	if dr["server"] != "bootstrap-dns" || dr["strategy"] != "ipv4_only" {
+		t.Fatalf("tailscale-ep domain_resolver = %v, want server=bootstrap-dns strategy=ipv4_only", dr)
 	}
 }

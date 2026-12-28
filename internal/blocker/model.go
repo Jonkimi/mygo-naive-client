@@ -41,6 +41,10 @@ type QueryLogEntry struct {
 	Process string `json:"process,omitempty"`
 	// ProcessPath is the full executable path resolved from the OS socket table.
 	ProcessPath string `json:"process_path,omitempty"`
+
+	// dnsResolved tracks whether any query merged into this DNS log entry succeeded,
+	// so a sibling A/AAAA timeout or cancellation does not overwrite a resolved lookup.
+	dnsResolved bool
 }
 
 // HourlyBucket records aggregate queries in a one-hour window.

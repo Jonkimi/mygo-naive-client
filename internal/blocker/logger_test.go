@@ -287,3 +287,42 @@ func TestQueryLogger_Get24hStatsSummaryExcludesStaleHours(t *testing.T) {
 	}
 }
 
+// Tests that deduplicated A/AAAA DNS siblings share the same log entry ID and reconcile
+// success, duration, cancellation, and transient sibling failures without false errors.
+func TestQueryLogger_CompleteDNSByLogID_DualStackReconcile(t *testing.T) {
+	l := NewQueryLogger(16)
+	l.SetDedupWindow(500 * time.Millisecond)
+
+	// Case 1: AAAA creates entry, A deduplicates into it, A succeeds (74ms), AAAA is canceled (200ms).
+	id1, created1 := l.RecordWithChainDedupID("ts-derper.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
+	id2, created2 := l.RecordWithChainDedupID("ts-derper.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
+	if !created1 || created2 || id1 != id2 {
+		t.Fatalf("expected second query to dedup into id=%d, got id1=%d(%v) id2=%d(%v)", id1, id1, created1, id2, created2)
+	}
+	if l.CompleteDNSByLogID(id2, 74*time.Millisecond, "", false) {
+		t.Fatal("expected success completion to return recordedFailure=false")
+	}
+	if l.CompleteDNSByLogID(id1, 200*time.Millisecond, "", true) {
+		t.Fatal("expected canceled sibling to return recordedFailure=false")
+	}
+	entries := l.GetEntries(10)
+	if len(entries) != 1 || entries[0].Duration != 74*time.Millisecond || entries[0].Error != "" {
+		t.Fatalf("expected preserved 74ms success without error, got %+v", entries)
+	}
+
+	// Case 2: First sibling fails (50ms), second sibling succeeds (80ms) -> clears transient error.
+	id3, _ := l.RecordWithChainDedupID("flaky-aaaa.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
+	id4, _ := l.RecordWithChainDedupID("flaky-aaaa.example.com", SourceDNS, VerdictAllowed, "", "bootstrap-dns -> direct")
+	if !l.CompleteDNSByLogID(id3, 50*time.Millisecond, "DNS查询失败", false) {
+		t.Fatal("expected initial failure to return recordedFailure=true")
+	}
+	if l.CompleteDNSByLogID(id4, 80*time.Millisecond, "", false) {
+		t.Fatal("expected sibling success to return recordedFailure=false")
+	}
+	entries = l.GetEntries(10)
+	if entries[0].Domain != "flaky-aaaa.example.com" || entries[0].Error != "" || entries[0].Duration != 80*time.Millisecond {
+		t.Fatalf("expected sibling success to clear error and record 80ms, got %+v", entries[0])
+	}
+}
+
+

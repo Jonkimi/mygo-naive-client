@@ -2296,11 +2296,22 @@ func buildEndpointsConfig(opts EngineOptions) []map[string]any {
 		} else {
 			stateDir = filepath.Join(stateDir, "tsnet-state")
 		}
+		domainResolver := any("bootstrap-dns")
+		globalStrategy := effectiveDNSStrategy(opts)
+		hasSplitStrategy := strings.TrimSpace(opts.DirectDNSStrategy) != "" || strings.TrimSpace(opts.ProxyDNSStrategy) != ""
+		directStrategy := effectiveSubDNSStrategy(opts.DirectDNSStrategy, globalStrategy)
+		proxyStrategy := effectiveSubDNSStrategy(opts.ProxyDNSStrategy, globalStrategy)
+		if hasSplitStrategy && directStrategy != proxyStrategy && directStrategy != "" {
+			domainResolver = map[string]any{
+				"server":   "bootstrap-dns",
+				"strategy": directStrategy,
+			}
+		}
 		tsEp := map[string]any{
 			"type":            "tailscale",
 			"tag":             "tailscale-ep",
 			"state_directory": stateDir,
-			"domain_resolver": "bootstrap-dns",
+			"domain_resolver": domainResolver,
 		}
 		if opts.TailnetConfig.AuthKey != "" {
 			tsEp["auth_key"] = opts.TailnetConfig.AuthKey

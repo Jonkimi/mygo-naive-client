@@ -264,6 +264,39 @@ func (t *blockerDNSTransport) failureRuleLabel() string {
 	return "DNS (" + chain + ")"
 }
 
+func isDNSQueryCanceled(ctx context.Context, err error) bool {
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return false
+	}
+	return errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled))
+}
+
+func (t *blockerDNSTransport) recordExchangeResult(ctx context.Context, logID int64, message *mDNS.Msg, duration time.Duration, err error) {
+	canceled := isDNSQueryCanceled(ctx, err)
+	errReason := ""
+	if err != nil && !canceled {
+		errReason = "DNS查询失败"
+	}
+	recordFailure := err != nil && !canceled
+	if t.blocker != nil && t.blocker.Logger() != nil && logID > 0 {
+		recordedFailure := t.blocker.Logger().CompleteDNSByLogID(logID, duration, errReason, canceled)
+		recordFailure = recordFailure && recordedFailure
+	}
+	if recordFailure && t.fm != nil && message != nil && len(message.Question) > 0 {
+		domain := strings.Trim(message.Question[0].Name, ".")
+		t.fm.Record(telemetry.FailureEvent{
+			Category:       telemetry.FailureDNS,
+			Target:         domain,
+			OriginalAction: "dns",
+			OriginalRule:   t.failureRuleLabel(),
+			Error:          err,
+		})
+	}
+}
+
 func (t *blockerDNSTransport) handleQuery(ctx context.Context, q mDNS.Question) (*mDNS.Msg, bool, int64) {
 	if t.blocker == nil {
 		return nil, false, 0
@@ -276,8 +309,11 @@ func (t *blockerDNSTransport) handleQuery(ctx context.Context, q mDNS.Question) 
 	chain := formatDNSChainWithDetour(t.underlying.Tag(), t.resolvedDetour(), blocked, rule, q.Qtype)
 	var logID int64
 	if t.blocker.Logger() != nil {
-		logID = t.blocker.Logger().RecordWithChain(domain, blocker.SourceDNS, verdict, rule, chain)
-		recordProcessMetadata(t.blocker.Logger(), logID, adapter.ContextFrom(ctx))
+		var created bool
+		logID, created = t.blocker.Logger().RecordWithChainDedupID(domain, blocker.SourceDNS, verdict, rule, chain)
+		if created {
+			recordProcessMetadata(t.blocker.Logger(), logID, adapter.ContextFrom(ctx))
+		}
 	}
 	if blocked {
 		var addrs []netip.Addr
@@ -304,23 +340,7 @@ func (t *blockerDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (
 	}
 	start := time.Now()
 	resp, err := t.underlying.Exchange(ctx, message)
-	duration := time.Since(start)
-	if t.blocker != nil && t.blocker.Logger() != nil && logID > 0 {
-		t.blocker.Logger().SetDurationByLogID(logID, duration)
-		if err != nil {
-			t.blocker.Logger().AnnotateByLogID(logID, "DNS查询失败")
-		}
-	}
-	if err != nil && t.fm != nil && len(message.Question) > 0 {
-		domain := strings.Trim(message.Question[0].Name, ".")
-		t.fm.Record(telemetry.FailureEvent{
-			Category:       telemetry.FailureDNS,
-			Target:         domain,
-			OriginalAction: "dns",
-			OriginalRule:   t.failureRuleLabel(),
-			Error:          err,
-		})
-	}
+	t.recordExchangeResult(ctx, logID, message, time.Since(start), err)
 	return resp, err
 }
 
@@ -338,23 +358,7 @@ func (t *blockerDNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.M
 	}
 	start := time.Now()
 	t.underlying.ExchangeAsync(ctx, message, func(resp *mDNS.Msg, err error) {
-		duration := time.Since(start)
-		if t.blocker != nil && t.blocker.Logger() != nil && logID > 0 {
-			t.blocker.Logger().SetDurationByLogID(logID, duration)
-			if err != nil {
-				t.blocker.Logger().AnnotateByLogID(logID, "DNS查询失败")
-			}
-		}
-		if err != nil && t.fm != nil && len(message.Question) > 0 {
-			domain := strings.Trim(message.Question[0].Name, ".")
-			t.fm.Record(telemetry.FailureEvent{
-				Category:       telemetry.FailureDNS,
-				Target:         domain,
-				OriginalAction: "dns",
-				OriginalRule:   "DNS (" + t.underlying.Tag() + ")",
-				Error:          err,
-			})
-		}
+		t.recordExchangeResult(ctx, logID, message, time.Since(start), err)
 		callback(resp, err)
 	})
 }
