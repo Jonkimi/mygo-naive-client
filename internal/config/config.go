@@ -77,6 +77,7 @@ type Service struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Pinned    bool            `json:"pinned,omitempty"`
+	// AutoStart persists whether the node is enabled (remembered across restarts).
 	AutoStart bool            `json:"autoStart,omitempty"`
 	Kind      NodeKind        `json:"kind,omitempty"`
 	Protocol  Protocol        `json:"protocol,omitempty"`

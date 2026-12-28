@@ -1868,13 +1868,19 @@ func TestBuiltinWarp_EdgeTriggeredRespectsManualStop(t *testing.T) {
 	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
 		t.Fatalf("expected builtin-warp to be stopped after manual toggleService")
 	}
+	if curWarp, _ := a.findService(config.BuiltinWarpServiceID); curWarp.AutoStart {
+		t.Fatalf("expected manually stopped builtin-warp to persist AutoStart=false")
+	}
 
-	// Unrelated saveState must NOT revive manually stopped builtin-warp.
+	// Unrelated saveState must NOT revive manually stopped builtin-warp or flip its AutoStart back to true.
 	a.setLogLevel("debug")
 	a.saveState()
 	tt.Frame()
 	if a.mgr.StatusOf(config.BuiltinWarpServiceID).State == runner.StateRunning {
 		t.Fatalf("expected unrelated saveState not to restart manually stopped builtin-warp")
+	}
+	if curWarp, _ := a.findService(config.BuiltinWarpServiceID); curWarp.AutoStart {
+		t.Fatalf("expected unrelated saveState not to overwrite manually stopped builtin-warp AutoStart")
 	}
 
 	// Editing domains on the already-WARP rule without changing action must NOT revive it.
@@ -2138,17 +2144,13 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	a.dismissEditorDrawer(false)
 	tt.Advance(300 * time.Millisecond)
 
-	// 7. Enabling AutoStart on companion couples parent.AutoStart=true; disabling parent.AutoStart clears companion.AutoStart.
-	editedComp, _ = a.findService(compID)
-	a.openEditServiceDialog(editedComp)
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
-	a.editor.autoStart.Set(true)
-	a.saveEditorService()
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
+	// 7. Toggling companion ON persists parent.AutoStart=true & companion.AutoStart=true;
+	// toggling parent OFF clears both parent.AutoStart and companion.AutoStart.
 	if pAfter, _ := a.findService(parentSvc.ID); !pAfter.AutoStart {
-		t.Fatalf("expected enabling AutoStart on companion to also enable parent AutoStart")
+		t.Fatalf("expected starting companion to also persist parent AutoStart=true")
+	}
+	if cAfter, _ := a.findService(compID); !cAfter.AutoStart {
+		t.Fatalf("expected starting companion to persist companion AutoStart=true")
 	}
 
 	// Simulate hand-edited/legacy state where only companion has AutoStart=true; boot auto-start must
@@ -2179,15 +2181,13 @@ func TestCompanionWarp_NodeListAndRoutingSplit(t *testing.T) {
 	}
 
 	pAfter, _ := a.findService(parentSvc.ID)
-	a.openEditServiceDialog(pAfter)
+	a.toggleService(pAfter)
 	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
-	a.editor.autoStart.Set(false)
-	a.saveEditorService()
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
+	if pOff, _ := a.findService(parentSvc.ID); pOff.AutoStart {
+		t.Fatalf("expected stopping parent to persist parent AutoStart=false")
+	}
 	if cAfter, _ := a.findService(compID); cAfter.AutoStart {
-		t.Fatalf("expected disabling parent AutoStart to also disable companion AutoStart")
+		t.Fatalf("expected stopping parent to also persist companion AutoStart=false")
 	}
 	assertGraphHealthy(t, tt)
 }
@@ -2261,7 +2261,7 @@ func TestEditor_SelectiveRestartSkipsSidecarOnMetadataOrWarpToggle(t *testing.T)
 		t.Fatalf("expected stale runtime geo cleared after toggling inline WARP")
 	}
 
-	// 2. Edit Name, Tags, AutoStart, IPv6Mode, and SplitWarpNode=true -> parent sidecar still must NOT restart,
+	// 2. Edit Name, Tags, IPv6Mode, and SplitWarpNode=true -> parent sidecar still must NOT restart,
 	// while companion WARP node starts automatically.
 	cur, _ = a.findService(parentSvc.ID)
 	a.openEditServiceDialog(cur)
@@ -2269,7 +2269,6 @@ func TestEditor_SelectiveRestartSkipsSidecarOnMetadataOrWarpToggle(t *testing.T)
 	tt.Advance(300 * time.Millisecond)
 	a.editor.name.Set("JP-Naive-Renamed")
 	a.editor.tags.Set([]string{"jp"})
-	a.editor.autoStart.Set(true)
 	a.editor.ipv6ModeIndex.Set(1)
 	a.editor.enableWARP.Set(true)
 	a.editor.splitWarpNode.Set(true)

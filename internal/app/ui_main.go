@@ -341,6 +341,14 @@ func (a *app) renderToolbar() {
 						}
 
 						allStopped := a.sig.runningCount.Peek() == 0
+						if allStopped && a.mgr != nil {
+							for _, svc := range a.servicesSnapshot() {
+								if isServiceSwitchOn(svc, a.mgr.StatusOf(svc.ID)) {
+									allStopped = false
+									break
+								}
+							}
+						}
 						stopAllItem := popoverMenuItem(
 							locales.ActionStopAll,
 							pal.text, allStopped, false,
@@ -890,6 +898,7 @@ type serviceCardState struct {
 	rt         runner.Status
 	unhealthy  bool
 	isRunning  bool
+	switchOn   bool
 	canTest    bool
 }
 
@@ -922,6 +931,7 @@ func (a *app) renderServiceCard(
 			rt:         rt,
 			unhealthy:  a.isNodeUnhealthy(svc, rt),
 			isRunning:  rt.State == runner.StateRunning || rt.State == runner.StateStarting,
+			switchOn:   isServiceSwitchOn(svc, rt),
 			canTest:    rt.State == runner.StateRunning,
 		}
 	}, nil)
@@ -1196,10 +1206,10 @@ func (a *app) renderServiceCard(
 				ui.Box().Style(s.Width(1), s.Height(16), s.Background(pal.borderSubtle), s.NoShrink(true))
 
 				toggleKey := "toggle-node-" + svcID
-				switchOn := ui.NewSignal(rowMemo.Peek().isRunning)
-				ui.Watch(func() bool { return rowMemo.Get().isRunning }, func(running, _ bool) {
-					if switchOn.Peek() != running {
-						switchOn.Set(running)
+				switchOn := ui.NewSignal(rowMemo.Peek().switchOn)
+				ui.Watch(func() bool { return rowMemo.Get().switchOn }, func(on, _ bool) {
+					if switchOn.Peek() != on {
+						switchOn.Set(on)
 					}
 				})
 				ui.Switch(switchOn, "").
@@ -1207,7 +1217,7 @@ func (a *app) renderServiceCard(
 					Label(toggleKey).
 					Tooltip(func() string {
 						cat := locales.Current()
-						if rowMemo.Get().isRunning {
+						if rowMemo.Get().switchOn {
 							return cat.ActionStopNode()
 						}
 						return cat.ActionStartNode()
@@ -1688,7 +1698,7 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 		out.rawErr = st.rt.LastError
 
 		out.isMissingCore, out.isXray = isMissingCoreError(st.rt.LastError)
-		if !out.isMissingCore && a.mgr != nil {
+		if !out.isMissingCore && a.mgr != nil && st.svc.EffectiveEngine() == config.EngineSidecar {
 			if st.svc.EffectiveProtocol() == config.ProtoNaive && (a.localVersion == "" || !a.mgr.BinaryExists()) {
 				out.isMissingCore = true
 				out.isXray = false
@@ -1763,6 +1773,19 @@ func (a *app) renderServiceErrorStrip(rowMemo *ui.Memo[serviceCardState]) {
 					OnClick(func() {
 						a.setActiveTab(TabSettings)
 						a.setSettingsSubTab(2)
+					})
+			}, func() {
+				compactStripButton(
+					"btn-retry-node-"+svcID,
+					locales.ActionRetry,
+					pal.text,
+				).
+					Key("btn-retry-node-" + svcID).
+					Tooltip(locales.ActionRetry).
+					OnClick(func() {
+						a.setOpenNodeMenuID("")
+						a.setOpenBatchMenu(false)
+						a.retryService(rowMemo.Peek().svc)
 					})
 			})
 

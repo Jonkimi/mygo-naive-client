@@ -258,6 +258,8 @@ func (a *app) startBuiltinWarpIfReady(warpSvc config.Service) {
 func (a *app) startBuiltinWarpService() {
 	for _, s := range a.servicesSnapshot() {
 		if s.IsBuiltinWarp() {
+			a.setServicesAutoStart(map[string]bool{config.BuiltinWarpServiceID: true})
+			s.AutoStart = true
 			a.startBuiltinWarpIfReady(s)
 			return
 		}
@@ -312,7 +314,6 @@ func (a *app) syncBuiltinWarpService() {
 			svcs = append(svcs, warpSvc)
 		} else {
 			svcs[foundIdx].Name = nodeName
-			svcs[foundIdx].AutoStart = true
 			if svcs[foundIdx].WARPConfig == nil {
 				svcs[foundIdx].WARPConfig = warpSvc.WARPConfig
 			} else {

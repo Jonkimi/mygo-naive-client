@@ -68,6 +68,7 @@ type nodeDrawerViewState struct {
 	rt         runner.Status
 	unhealthy  bool
 	isRunning  bool
+	switchOn   bool
 	canTest    bool
 }
 
@@ -99,6 +100,7 @@ func (a *app) renderNodeDrawer() {
 			rt:         rt,
 			unhealthy:  unhealthy,
 			isRunning:  isRunning,
+			switchOn:   isServiceSwitchOn(svc, rt),
 			canTest:    rt.State == runner.StateRunning,
 		}
 	}, nil)
@@ -229,15 +231,15 @@ func (a *app) renderNodeDrawerHeader(stateMemo *ui.Memo[nodeDrawerViewState]) {
 
 			toggleTip := func() string {
 				cat := locales.Current()
-				if stateMemo.Get().isRunning {
+				if stateMemo.Get().switchOn {
 					return cat.ActionStopNode()
 				}
 				return cat.ActionStartNode()
 			}
-			switchOn := ui.NewSignal(stateMemo.Peek().isRunning)
-			ui.Watch(func() bool { return stateMemo.Get().isRunning }, func(running, _ bool) {
-				if switchOn.Peek() != running {
-					switchOn.Set(running)
+			switchOn := ui.NewSignal(stateMemo.Peek().switchOn)
+			ui.Watch(func() bool { return stateMemo.Get().switchOn }, func(on, _ bool) {
+				if switchOn.Peek() != on {
+					switchOn.Set(on)
 				}
 			})
 			ui.Switch(switchOn, "").
@@ -268,12 +270,20 @@ func (a *app) renderNodeDrawerDiagnosticBanner(stateMemo *ui.Memo[nodeDrawerView
 					ui.Text(locales.StatusError).
 						Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(pal.redText))
 				})
-				subtleActionChip(iconCopy, locales.BtnCopy, false).
-					Key("btn-copy-drawer-err").
-					Tooltip(locales.ActionCopyError).
-					OnClick(func() {
-						a.writeClipboard(stateMemo.Peek().rt.LastError, a.catalog().ToastErrorCopied())
-					})
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					subtleActionChip(iconRefresh, locales.ActionRetry, false).
+						Key("btn-retry-drawer-err").
+						Tooltip(locales.ActionRetry).
+						OnClick(func() {
+							a.retryService(stateMemo.Peek().svc)
+						})
+					subtleActionChip(iconCopy, locales.BtnCopy, false).
+						Key("btn-copy-drawer-err").
+						Tooltip(locales.ActionCopyError).
+						OnClick(func() {
+							a.writeClipboard(stateMemo.Peek().rt.LastError, a.catalog().ToastErrorCopied())
+						})
+				})
 			})
 			ui.Text(func() string { return stateMemo.Get().rt.LastError }).
 				Style(s.FontSize(11), s.TextColor(pal.redText), s.LineHeight(1.4))
@@ -756,25 +766,6 @@ func (a *app) renderNodeDrawerParamsCard(stateMemo *ui.Memo[nodeDrawerViewState]
 				locales.NodeDrawerRemoteEndpoint,
 				remoteFn,
 				true, false, pal.textMuted, remoteFn,
-			)
-
-			// AutoStart
-			dsDetailKvRow(
-				locales.NodeDrawerAutoStart,
-				func() string {
-					cat := locales.Current()
-					if stateMemo.Get().displaySvc.AutoStart {
-						return cat.NodeDrawerEnabled()
-					}
-					return cat.NodeDrawerDisabled()
-				},
-				false, false,
-				func() s.Color {
-					if stateMemo.Get().displaySvc.AutoStart {
-						return pal.text
-					}
-					return pal.textDim
-				},
 			)
 
 			ui.Show(func() bool { return stateMemo.Get().displaySvc.InsecureConcurrency > 1 }, func() {

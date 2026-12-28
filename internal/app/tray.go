@@ -5,8 +5,6 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
-
-	"naive-client/internal/runner"
 )
 
 func (a *app) applyAppIconPolicy() {
@@ -111,7 +109,7 @@ func (a *app) buildTrayMenu() *mygo.Menu {
 			svcCopy := svc
 			rt := a.mgr.StatusOf(svcCopy.ID)
 			statusTag := rt.State.Label()
-			checked := rt.State == runner.StateRunning || rt.State == runner.StateStarting
+			checked := isServiceSwitchOn(svcCopy, rt)
 			displaySvc := resolveRuntimeService(svcCopy, rt)
 			label := fmt.Sprintf("%s  [%s · %s]", svcCopy.Name, statusTag, displaySvc.PrimaryListen())
 			items = append(items, &mygo.MenuItem{

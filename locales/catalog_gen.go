@@ -2986,18 +2986,6 @@ func (msgs Messages) TagExternalProxy() string {
 	return Catalog.Format(msgs.locale, "tagExternalProxy", nil)
 }
 
-// TagAutoStart says "AutoStart"
-// in the language the app shows.
-func TagAutoStart() string {
-	return i18n.Say(func(l string) string { return In(l).TagAutoStart() })
-}
-
-// TagAutoStart says "AutoStart"
-// in the language of msgs.
-func (msgs Messages) TagAutoStart() string {
-	return Catalog.Format(msgs.locale, "tagAutoStart", nil)
-}
-
 // CoreLocal says "Local Core "
 // in the language the app shows.
 func CoreLocal() string {
@@ -4244,18 +4232,6 @@ func EditorAdvancedCoreCustomDesc() string {
 // in the language of msgs.
 func (msgs Messages) EditorAdvancedCoreCustomDesc() string {
 	return Catalog.Format(msgs.locale, "editorAdvancedCoreCustomDesc", nil)
-}
-
-// EditorAutoStartDesc says "Auto-start with client"
-// in the language the app shows.
-func EditorAutoStartDesc() string {
-	return i18n.Say(func(l string) string { return In(l).EditorAutoStartDesc() })
-}
-
-// EditorAutoStartDesc says "Auto-start with client"
-// in the language of msgs.
-func (msgs Messages) EditorAutoStartDesc() string {
-	return Catalog.Format(msgs.locale, "editorAutoStartDesc", nil)
 }
 
 // EditorSaveEdit says "Save Changes"
@@ -9080,42 +9056,6 @@ func NodeDrawerPIDEmbedded() string {
 // in the language of msgs.
 func (msgs Messages) NodeDrawerPIDEmbedded() string {
 	return Catalog.Format(msgs.locale, "nodeDrawerPIDEmbedded", nil)
-}
-
-// NodeDrawerAutoStart says "Auto-start"
-// in the language the app shows.
-func NodeDrawerAutoStart() string {
-	return i18n.Say(func(l string) string { return In(l).NodeDrawerAutoStart() })
-}
-
-// NodeDrawerAutoStart says "Auto-start"
-// in the language of msgs.
-func (msgs Messages) NodeDrawerAutoStart() string {
-	return Catalog.Format(msgs.locale, "nodeDrawerAutoStart", nil)
-}
-
-// NodeDrawerEnabled says "On"
-// in the language the app shows.
-func NodeDrawerEnabled() string {
-	return i18n.Say(func(l string) string { return In(l).NodeDrawerEnabled() })
-}
-
-// NodeDrawerEnabled says "On"
-// in the language of msgs.
-func (msgs Messages) NodeDrawerEnabled() string {
-	return Catalog.Format(msgs.locale, "nodeDrawerEnabled", nil)
-}
-
-// NodeDrawerDisabled says "Off"
-// in the language the app shows.
-func NodeDrawerDisabled() string {
-	return i18n.Say(func(l string) string { return In(l).NodeDrawerDisabled() })
-}
-
-// NodeDrawerDisabled says "Off"
-// in the language of msgs.
-func (msgs Messages) NodeDrawerDisabled() string {
-	return Catalog.Format(msgs.locale, "nodeDrawerDisabled", nil)
 }
 
 // NodeDrawerConcurrency says "Concurrency"

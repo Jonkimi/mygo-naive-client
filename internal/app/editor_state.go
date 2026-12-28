@@ -42,11 +42,10 @@ type editorMeta struct {
 }
 
 type editorSeed struct {
-	Meta      editorMeta
-	Tab       int
-	Name      string
-	AutoStart bool
-	Tags      []string
+	Meta editorMeta
+	Tab  int
+	Name string
+	Tags []string
 
 	// Protocol & Execution Engine
 	ProtoIndex  int
@@ -124,7 +123,6 @@ type editorState struct {
 	errText   *ui.Signal[string]
 	tab       *ui.Signal[int]
 	name      *ui.Signal[string]
-	autoStart *ui.Signal[bool]
 	tags      *ui.Signal[[]string]
 	tagsQuery *ui.Signal[string]
 
@@ -205,7 +203,6 @@ func newEditorState() *editorState {
 		errText:            ui.NewSignal(""),
 		tab:                ui.NewSignal(0),
 		name:               ui.NewSignal(""),
-		autoStart:          ui.NewSignal(false),
 		tags:               ui.NewSignalFunc([]string(nil), slices.Equal),
 		tagsQuery:          ui.NewSignal(""),
 		protoIndex:         ui.NewSignal(0),
@@ -273,7 +270,6 @@ func (s *editorState) load(seed editorSeed) {
 	s.errText.Set("")
 	s.tab.Set(seed.Tab)
 	s.name.Set(seed.Name)
-	s.autoStart.Set(seed.AutoStart)
 	s.tags.Set(slices.Clone(seed.Tags))
 	s.tagsQuery.Set("")
 	s.protoIndex.Set(protoIdx)

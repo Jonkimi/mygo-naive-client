@@ -249,7 +249,6 @@ func (a *app) populateEditorForm(svc config.Service, isNew, returnToDrawer bool)
 		},
 		Tab:                0,
 		Name:               svc.Name,
-		AutoStart:          svc.AutoStart,
 		Tags:               editorTags,
 		ProtoIndex:         protoIdx,
 		EngineIndex:        engineIdx,
@@ -365,7 +364,6 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 	}
 
 	name := strings.TrimSpace(readEditorSignal(ed.name, tracked))
-	autoStart := readEditorSignal(ed.autoStart, tracked)
 	ipv6Mode := ed.ipv6Mode(tracked)
 	udpMode := ed.udpMode(tracked)
 
@@ -384,7 +382,6 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 		svc := config.Service{
 			ID:              meta.SvcID,
 			Name:            name,
-			AutoStart:       autoStart,
 			Protocol:        config.ProtoWARP,
 			Engine:          config.EngineSingBox,
 			DetourServiceID: meta.DetourServiceID,
@@ -410,7 +407,6 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 		svc := config.Service{
 			ID:          meta.SvcID,
 			Name:        name,
-			AutoStart:   autoStart,
 			Kind:        config.KindExternalProxy,
 			Protocol:    proto,
 			Engine:      config.EngineSingBox,
@@ -430,7 +426,6 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 		svc := config.Service{
 			ID:                meta.SvcID,
 			Name:              name,
-			AutoStart:         autoStart,
 			Kind:              config.KindManagedNaive,
 			Protocol:          config.ProtoNaive,
 			Engine:            engine,
@@ -563,7 +558,6 @@ func (a *app) buildServiceFromEditorWith(tracked bool) (config.Service, error) {
 	svc := config.Service{
 		ID:                   meta.SvcID,
 		Name:                 name,
-		AutoStart:            autoStart,
 		Kind:                 config.KindManagedNaive,
 		Protocol:             proto,
 		Engine:               engine,
@@ -866,9 +860,6 @@ func (a *app) renderEditorIdentityCard() {
 				_ = a.sig.routingFinal.Get()
 				return a.allKnownNodeEditorTags()
 			},
-		})
-		ui.Box().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.borderSubtle)).Children(func() {
-			switchRow("editor-autostart", locales.EditorAutoStartDesc, a.editor.autoStart, nil)
 		})
 	})
 }
@@ -1522,6 +1513,7 @@ func (a *app) saveEditorService() {
 					prevUDP = prevSvc.EffectiveUDPMode()
 					prevName = prevSvc.Name
 					svc.Pinned = prevSvc.Pinned
+					svc.AutoStart = prevSvc.AutoStart
 					svcs[i] = svc
 					break
 				}
@@ -1530,9 +1522,6 @@ func (a *app) saveEditorService() {
 				for i := range svcs {
 					if svcs[i].ID == svc.DetourServiceID {
 						svcs[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
-						if svc.AutoStart {
-							svcs[i].AutoStart = true
-						}
 						break
 					}
 				}
@@ -1544,9 +1533,6 @@ func (a *app) saveEditorService() {
 								svcs[i].Name = strings.TrimSpace(svc.Name) + " · WARP"
 							}
 							svcs[i].WARPConfig = config.CloneWarpNodeConfig(svc.WARPConfig)
-							if !svc.AutoStart {
-								svcs[i].AutoStart = false
-							}
 							break
 						}
 					}

@@ -835,11 +835,10 @@ func (a *app) boot() {
 	services := a.snapshotServices()
 	neededParents := autoStartParentIDsFor(services)
 	hasLocalNaive := a.localVersion != ""
-	if hasLocalNaive {
-		for _, svc := range services {
-			if (svc.AutoStart || neededParents[svc.ID]) && svc.EffectiveEngine() != config.EngineSingBox {
-				_ = a.mgr.Start(svc)
-			}
+	hasLocalXray := a.localXrayVersion != ""
+	for _, svc := range services {
+		if (svc.AutoStart || neededParents[svc.ID]) && svc.EffectiveEngine() != config.EngineSingBox && canBootStartService(svc, hasLocalNaive, hasLocalXray) {
+			_ = a.mgr.Start(svc)
 		}
 	}
 	if a.isGatewayEnabled() {
@@ -847,7 +846,7 @@ func (a *app) boot() {
 			a.tailnetMgr.SetError(err.Error())
 		}
 	}
-	a.startAutoStartServicesList(services, hasLocalNaive)
+	a.startAutoStartServicesList(services, hasLocalNaive, hasLocalXray)
 
 	a.dispatchUI(func() {
 		a.syncRuntimeSignals()
@@ -881,11 +880,21 @@ func (a *app) autoStartParentIDs() map[string]bool {
 	return autoStartParentIDsFor(a.servicesSnapshot())
 }
 
-func (a *app) startAutoStartServices() {
-	a.startAutoStartServicesList(a.servicesSnapshot(), a.localVersion != "")
+func canBootStartService(svc config.Service, hasLocalNaive, hasLocalXray bool) bool {
+	if svc.EffectiveKind() == config.KindExternalProxy || svc.EffectiveEngine() == config.EngineSingBox {
+		return true
+	}
+	if svc.EffectiveProtocol() == config.ProtoNaive {
+		return hasLocalNaive
+	}
+	return hasLocalXray
 }
 
-func (a *app) startAutoStartServicesList(services []config.Service, hasLocalNaive bool) {
+func (a *app) startAutoStartServices() {
+	a.startAutoStartServicesList(a.servicesSnapshot(), a.localVersion != "", a.localXrayVersion != "")
+}
+
+func (a *app) startAutoStartServicesList(services []config.Service, hasLocalNaive, hasLocalXray bool) {
 	neededParents := autoStartParentIDsFor(services)
 	// Start standalone/parent nodes before companion WARP nodes even if companions were reordered/pinned ahead.
 	for _, passCompanion := range []bool{false, true} {
@@ -895,7 +904,7 @@ func (a *app) startAutoStartServicesList(services []config.Service, hasLocalNaiv
 			}
 			shouldStart := svc.AutoStart || (!svc.IsCompanionWarp() && neededParents[svc.ID])
 			if shouldStart && !a.isServiceActive(svc.ID) {
-				if svc.EffectiveEngine() == config.EngineSingBox || hasLocalNaive {
+				if canBootStartService(svc, hasLocalNaive, hasLocalXray) {
 					_ = a.mgr.Start(svc)
 				}
 			}
@@ -1123,48 +1132,142 @@ func (a *app) isServiceActive(id string) bool {
 	return st == runner.StateRunning || st == runner.StateStarting
 }
 
+// isServiceSwitchOn reports whether a node's enable/run switch should appear ON:
+// either actively running/starting, or enabled (AutoStart) while currently in
+// StateError so failed enabled nodes remain visible and can be toggled off.
+func isServiceSwitchOn(svc config.Service, rt runner.Status) bool {
+	if rt.State == runner.StateRunning || rt.State == runner.StateStarting {
+		return true
+	}
+	return svc.AutoStart && rt.State == runner.StateError
+}
+
+func (a *app) setServicesAutoStart(updates map[string]bool) bool {
+	if len(updates) == 0 {
+		return false
+	}
+	changed := false
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		for i := range svcs {
+			if want, ok := updates[svcs[i].ID]; ok && svcs[i].AutoStart != want {
+				svcs[i].AutoStart = want
+				changed = true
+			}
+		}
+		return svcs
+	})
+	if changed {
+		a.persistExportedState()
+	}
+	return changed
+}
+
+func (a *app) setAllServicesAutoStart(enabled bool) bool {
+	changed := false
+	a.updateServices(func(svcs []config.Service) []config.Service {
+		for i := range svcs {
+			if svcs[i].AutoStart != enabled {
+				svcs[i].AutoStart = enabled
+				changed = true
+			}
+		}
+		return svcs
+	})
+	if changed {
+		a.persistExportedState()
+	}
+	return changed
+}
+
 func (a *app) toggleService(svc config.Service) {
-	if a.isServiceActive(svc.ID) {
-		_ = a.mgr.Stop(svc.ID)
-		if !svc.IsCompanionWarp() {
-			if compID := config.WarpCompanionID(svc.ID); compID != "" && a.isServiceActive(compID) {
-				_ = a.mgr.Stop(compID)
+	if cur, ok := a.findService(svc.ID); ok {
+		svc = cur
+	}
+	rt := a.mgr.StatusOf(svc.ID)
+	if isServiceSwitchOn(svc, rt) {
+		a.disableAndStopService(svc)
+		return
+	}
+	a.enableAndStartService(svc)
+}
+
+func (a *app) retryService(svc config.Service) {
+	if cur, ok := a.findService(svc.ID); ok {
+		svc = cur
+	}
+	a.enableAndStartService(svc)
+}
+
+func (a *app) disableAndStopService(svc config.Service) {
+	_ = a.mgr.Stop(svc.ID)
+	updates := map[string]bool{svc.ID: false}
+	if !svc.IsCompanionWarp() {
+		if compID := config.WarpCompanionID(svc.ID); compID != "" {
+			if comp, ok := a.findService(compID); ok {
+				if isServiceSwitchOn(comp, a.mgr.StatusOf(compID)) || a.isServiceActive(compID) {
+					_ = a.mgr.Stop(compID)
+				}
+				updates[compID] = false
 			}
 		}
-		if svc.IsBuiltinWarp() {
-			// Rules other than the Direct ➔ WARP preset may still depend on the node.
-			// Then only stop it and leave the user's rules alone; otherwise turn the
-			// feature off, which makes saveState drop the node.
-			if n := a.otherWarpRuleCount(); n > 0 {
-				a.toast(a.catalog().CloudflareDirectWarpStoppedStillUsedToast(n))
-			} else {
-				a.setCnDirectWarpEnabled(false)
-				a.toast(a.catalog().CloudflareDirectWarpDisabledToast())
-			}
-			a.rebuildTrayMenu()
-			return
+	}
+	if svc.IsBuiltinWarp() {
+		// Rules other than the Direct ➔ WARP preset may still depend on the node.
+		// Then only stop/disable it and leave the user's rules alone; otherwise turn the
+		// feature off, which makes saveState drop the node.
+		if n := a.otherWarpRuleCount(); n > 0 {
+			a.setServicesAutoStart(updates)
+			a.toast(a.catalog().CloudflareDirectWarpStoppedStillUsedToast(n))
+		} else {
+			a.setCnDirectWarpEnabled(false)
+			a.toast(a.catalog().CloudflareDirectWarpDisabledToast())
 		}
-		a.toast("已停止服务: " + svc.Name)
 		a.rebuildTrayMenu()
 		return
 	}
+	a.setServicesAutoStart(updates)
+	a.toast("已停止服务: " + svc.Name)
+	a.rebuildTrayMenu()
+}
+
+func (a *app) enableAndStartService(svc config.Service) {
+	updates := make(map[string]bool)
 	if svc.IsCompanionWarp() {
-		if parent, ok := a.findService(svc.DetourServiceID); ok && !a.isServiceActive(parent.ID) {
-			if err := a.mgr.Start(parent); err != nil {
-				a.toast("启动失败: " + err.Error())
-				a.rebuildTrayMenu()
-				return
+		if parent, ok := a.findService(svc.DetourServiceID); ok {
+			if !a.isServiceActive(parent.ID) {
+				if err := a.mgr.Start(parent); err != nil {
+					if a.mgr.StatusOf(parent.ID).State == runner.StateError {
+						updates[parent.ID] = true
+						a.setServicesAutoStart(updates)
+					}
+					a.toast("启动失败: " + err.Error())
+					a.rebuildTrayMenu()
+					return
+				}
 			}
+			updates[parent.ID] = true
 		}
 	}
 	if err := a.mgr.Start(svc); err != nil {
+		if a.mgr.StatusOf(svc.ID).State == runner.StateError {
+			updates[svc.ID] = true
+		}
+		a.setServicesAutoStart(updates)
 		a.toast("启动失败: " + err.Error())
 	} else {
+		updates[svc.ID] = true
 		if !svc.IsCompanionWarp() && svc.HasSplitCompanionWARP() && a.isGatewayEnabled() {
-			if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok && !a.isServiceActive(comp.ID) {
-				_ = a.mgr.Start(comp)
+			if comp, ok := a.findService(config.WarpCompanionID(svc.ID)); ok {
+				if !a.isServiceActive(comp.ID) {
+					if compErr := a.mgr.Start(comp); compErr == nil || a.mgr.StatusOf(comp.ID).State == runner.StateError {
+						updates[comp.ID] = true
+					}
+				} else {
+					updates[comp.ID] = true
+				}
 			}
 		}
+		a.setServicesAutoStart(updates)
 		a.toast("已启动服务: " + svc.Name)
 	}
 	a.rebuildTrayMenu()
@@ -1194,8 +1297,9 @@ func (a *app) restartService(svc config.Service) {
 	a.rebuildTrayMenu()
 }
 
-func (a *app) startServicesList(svcs []config.Service) (int, error) {
+func (a *app) startServicesList(svcs []config.Service) (int, map[string]bool, error) {
 	started := 0
+	enabled := make(map[string]bool, len(svcs))
 	var lastErr error
 	// Start parent/standalone services before companion WARP nodes so detour parents are active first.
 	for _, passCompanion := range []bool{false, true} {
@@ -1203,23 +1307,45 @@ func (a *app) startServicesList(svcs []config.Service) (int, error) {
 			if svc.IsCompanionWarp() != passCompanion {
 				continue
 			}
+			if svc.IsCompanionWarp() {
+				if parent, ok := a.findService(svc.DetourServiceID); ok {
+					if !a.isServiceActive(parent.ID) {
+						if err := a.mgr.Start(parent); err != nil {
+							if a.mgr.StatusOf(parent.ID).State == runner.StateError {
+								enabled[parent.ID] = true
+							}
+							lastErr = err
+							continue
+						}
+						started++
+					}
+					enabled[parent.ID] = true
+				}
+			}
 			if !a.isServiceActive(svc.ID) {
 				if err := a.mgr.Start(svc); err != nil {
+					if a.mgr.StatusOf(svc.ID).State == runner.StateError {
+						enabled[svc.ID] = true
+					}
 					lastErr = err
 				} else {
 					started++
+					enabled[svc.ID] = true
 				}
+			} else {
+				enabled[svc.ID] = true
 			}
 		}
 	}
-	return started, lastErr
+	return started, enabled, lastErr
 }
 
 func (a *app) startServicesSubset(svcs []config.Service) {
 	if a.mgr == nil || len(svcs) == 0 {
 		return
 	}
-	started, lastErr := a.startServicesList(svcs)
+	started, enabled, lastErr := a.startServicesList(svcs)
+	a.setServicesAutoStart(enabled)
 	if lastErr != nil && started == 0 {
 		a.toast("启动失败: " + lastErr.Error())
 	} else if started > 0 {
@@ -1231,7 +1357,8 @@ func (a *app) startServicesSubset(svcs []config.Service) {
 func (a *app) startAllServices() {
 	cat := a.catalog()
 	svcs := a.servicesSnapshot()
-	started, lastErr := a.startServicesList(svcs)
+	started, enabled, lastErr := a.startServicesList(svcs)
+	a.setServicesAutoStart(enabled)
 	if lastErr != nil && started == 0 {
 		a.toast("启动失败: " + lastErr.Error())
 	} else if started > 0 {
@@ -1245,8 +1372,16 @@ func (a *app) startAllServices() {
 func (a *app) stopAllServices() {
 	cat := a.catalog()
 	stopped := a.mgr.StopAll()
-	if len(stopped) > 0 {
-		a.toast(fmt.Sprintf("已停止 %d 个服务", len(stopped)))
+	stoppedCount := len(stopped)
+	for _, svc := range a.servicesSnapshot() {
+		if a.mgr.StatusOf(svc.ID).State == runner.StateError {
+			_ = a.mgr.Stop(svc.ID)
+			stoppedCount++
+		}
+	}
+	a.setAllServicesAutoStart(false)
+	if stoppedCount > 0 {
+		a.toast(fmt.Sprintf("已停止 %d 个服务", stoppedCount))
 	} else if a.servicesLen() > 0 {
 		a.toast(cat.AllStoppedTip())
 	}
@@ -1356,6 +1491,7 @@ func (a *app) cloneServiceNode(svc config.Service) {
 	}
 
 	cp.Pinned = false
+	cp.AutoStart = false
 	a.updateServices(func(svcs []config.Service) []config.Service {
 		return append(svcs, cp)
 	})

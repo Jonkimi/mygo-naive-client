@@ -118,9 +118,6 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 	a.setCnDirectWarpEnabled(true)
 	tt.Frame()
 
-	if tt.HasText(a.catalog().TagAutoStart()) {
-		t.Fatalf("did not expect AutoStart pill on redesigned card")
-	}
 	if !tt.HasText("+1") {
 		t.Fatalf("expected '+1' overflow tag pill when node has 3 tags, got texts: %v", tt.Texts())
 	}
@@ -156,6 +153,9 @@ func TestNodesRedesign_SwitchToggleAndOverflowMenuActions(t *testing.T) {
 	}
 	if cloned.PrimaryListen() == svcs[0].PrimaryListen() {
 		t.Fatalf("expected cloned static sidecar port to differ from original %q", svcs[0].PrimaryListen())
+	}
+	if cloned.AutoStart {
+		t.Fatalf("expected cloned node to start disabled (AutoStart=false)")
 	}
 
 	if err := tt.Click(cat.MoreActionsForNode("HK-Primary")); err != nil {
@@ -751,7 +751,7 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		Name:       "HK-Original",
 		Protocol:   config.ProtoVLESS,
 		Engine:     config.EngineSingBox,
-		AutoStart:  false,
+		AutoStart:  true,
 		Server:     "hk01.edge.net",
 		ServerPort: 443,
 		UUID:       "11111111-2222-3333-4444-555555555555",
@@ -824,13 +824,6 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("reopen Edit from details drawer: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if err := tt.Click(cat.EditorAutoStartDesc()); err != nil {
-		t.Fatalf("toggle AutoStart switch in Group A card: %v", err)
-	}
-	tt.Frame()
-	if !a.editor.autoStart.Peek() {
-		t.Fatalf("expected editor.autoStart=true after clicking AutoStart row in Group A")
-	}
 	a.editor.name.Set("HK-Updated")
 	if err := tt.Click(cat.EditorSaveEdit()); err != nil {
 		t.Fatalf("click Save Edit: %v", err)
@@ -841,7 +834,7 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 			svc.ID, a.editor.open.Peek(), a.drawers.nodeID.Peek())
 	}
 	if cur := a.servicesSnapshot(); cur[0].Name != "HK-Updated" || !cur[0].AutoStart {
-		t.Fatalf("expected saved service updated with Name='HK-Updated' AutoStart=true, got %+v", cur[0])
+		t.Fatalf("expected saved service updated with Name='HK-Updated' and preserved AutoStart=true, got %+v", cur[0])
 	}
 	if !tt.HasText("HK-Updated") {
 		t.Fatalf("expected updated node name visible immediately in returned details drawer")
@@ -865,5 +858,112 @@ func TestNodeEditorDrawer_UnifiedSlideOverAndDetailsRoundTrip(t *testing.T) {
 	if tt.Animating() || tt.FrameRequested() {
 		t.Fatalf("expected settled node list after closing editor drawer to have FramePending=false")
 	}
+	assertGraphHealthy(t, tt)
+}
+
+// Verifies that toggling a node's switch persists its enabled (AutoStart) state across restarts,
+// preserves enabled intent on crash/error with working Retry, and allows disabling an errored node.
+func TestNodeToggle_PersistsEnabledStateAndHandlesErrorRetry(t *testing.T) {
+	svcs := []config.Service{
+		{
+			ID:         "svc-persist-1",
+			Name:       "JP-VLESS",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			AutoStart:  false,
+			Server:     "jp01.edge.net",
+			ServerPort: 443,
+			UUID:       "11111111-2222-3333-4444-555555555555",
+			Security:   "tls",
+		},
+		{
+			ID:         "svc-persist-2",
+			Name:       "SG-VLESS",
+			Protocol:   config.ProtoVLESS,
+			Engine:     config.EngineSingBox,
+			AutoStart:  false,
+			Server:     "sg01.edge.net",
+			ServerPort: 443,
+			UUID:       "22222222-2222-3333-4444-555555555555",
+			Security:   "tls",
+		},
+	}
+
+	a, tt, _ := newTestApp(t, svcs)
+	a.stateLoaded = true
+
+	// 1. Turning switch ON starts the node and persists AutoStart=true.
+	if err := tt.Click("toggle-node-svc-persist-1"); err != nil {
+		t.Fatalf("click switch ON: %v", err)
+	}
+	tt.Frame()
+	if a.mgr.StatusOf("svc-persist-1").State != runner.StateRunning {
+		t.Fatalf("expected svc-persist-1 running after toggle ON")
+	}
+	if cur, _ := a.findService("svc-persist-1"); !cur.AutoStart {
+		t.Fatalf("expected svc-persist-1 AutoStart=true after toggle ON")
+	}
+	if other, _ := a.findService("svc-persist-2"); other.AutoStart {
+		t.Fatalf("expected svc-persist-2 AutoStart=false")
+	}
+
+	// Simulate app restart: stop runtime instances and run startAutoStartServices.
+	a.mgr.StopAll()
+	a.startAutoStartServices()
+	tt.Frame()
+	if a.mgr.StatusOf("svc-persist-1").State != runner.StateRunning {
+		t.Fatalf("expected enabled svc-persist-1 to auto-start on restart")
+	}
+	if a.mgr.StatusOf("svc-persist-2").State == runner.StateRunning {
+		t.Fatalf("expected disabled svc-persist-2 to stay stopped on restart")
+	}
+
+	// 2. Crash/error preserves AutoStart=true, shows Retry button on error strip, and Retry recovers it.
+	a.mgr.SetError("svc-persist-1", "simulated transport failure")
+	tt.Frame()
+	if cur, _ := a.findService("svc-persist-1"); !cur.AutoStart {
+		t.Fatalf("expected crash/error not to clear persisted AutoStart=true")
+	}
+	if !isServiceSwitchOn(a.servicesSnapshot()[0], a.mgr.StatusOf("svc-persist-1")) {
+		t.Fatalf("expected switch to remain ON for enabled errored node")
+	}
+	if err := tt.Click("btn-retry-node-svc-persist-1"); err != nil {
+		t.Fatalf("click Retry button on error strip: %v", err)
+	}
+	tt.Frame()
+	if a.mgr.StatusOf("svc-persist-1").State != runner.StateRunning {
+		t.Fatalf("expected Retry button to restart svc-persist-1")
+	}
+
+	// 3. Toggling an errored enabled node OFF disables it (AutoStart=false) and clears LastError.
+	a.mgr.SetError("svc-persist-1", "simulated failure before disable")
+	tt.Frame()
+	if err := tt.Click("toggle-node-svc-persist-1"); err != nil {
+		t.Fatalf("click switch OFF on errored enabled node: %v", err)
+	}
+	tt.Frame()
+	if st := a.mgr.StatusOf("svc-persist-1"); st.State != runner.StateStopped || st.LastError != "" {
+		t.Fatalf("expected errored node stopped with cleared LastError after switch OFF, got %+v", st)
+	}
+	if cur, _ := a.findService("svc-persist-1"); cur.AutoStart {
+		t.Fatalf("expected svc-persist-1 AutoStart=false after switch OFF")
+	}
+
+	// 4. Batch startAll / stopAll persist AutoStart for all nodes.
+	a.startAllServices()
+	tt.Frame()
+	for _, s := range a.servicesSnapshot() {
+		if !s.AutoStart || a.mgr.StatusOf(s.ID).State != runner.StateRunning {
+			t.Fatalf("expected startAllServices to enable and run %s, got AutoStart=%v state=%v", s.ID, s.AutoStart, a.mgr.StatusOf(s.ID).State)
+		}
+	}
+	a.stopAllServices()
+	tt.Frame()
+	for _, s := range a.servicesSnapshot() {
+		if s.AutoStart || a.mgr.StatusOf(s.ID).State != runner.StateStopped {
+			t.Fatalf("expected stopAllServices to disable and stop %s, got AutoStart=%v state=%v", s.ID, s.AutoStart, a.mgr.StatusOf(s.ID).State)
+		}
+	}
+
 	assertGraphHealthy(t, tt)
 }
