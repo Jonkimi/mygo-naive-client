@@ -23,7 +23,7 @@ const dashboardVisibleLanes = 4
 
 var (
 	styleDashLaneRowBase = s.Of(
-		s.Width(s.Fill), s.PaddingX(10), s.Radius(dsRadiusSM),
+		s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.Clip), s.PaddingX(10), s.Radius(dsRadiusSM),
 		s.BorderWidth(1),
 		s.Background(pal.surface), s.BorderColor(pal.borderSubtle),
 		s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.border)),
@@ -137,6 +137,43 @@ type fanoutLayoutSpec struct {
 	DeckTotalH   float32
 	DeckCenterY  float32
 	ScrollY      float32
+}
+
+type dashboardLaneLayoutMetrics struct {
+	showSpeed   bool
+	showTraffic bool
+	showPreview bool
+	nameColW    float32
+	rowGap      float32
+}
+
+// computeDashboardLaneLayoutMetrics decides which optional lane columns fit inside the topology
+// card at its current laid-out width, progressively hiding traffic first and then speed on narrow windows.
+func computeDashboardLaneLayoutMetrics(cardW float32, expanded bool) dashboardLaneLayoutMetrics {
+	if cardW <= 0 {
+		cardW = 670
+	}
+	// Card horizontal padding (32) + border (2) + Inbound Hub (210) + Fanout connector (88) + Row padding/border (22) = 354.
+	overhead := float32(354)
+	if expanded {
+		overhead += 2 // expanded ScrollView inner right padding
+	}
+	innerLaneW := cardW - overhead
+	m := dashboardLaneLayoutMetrics{
+		showSpeed:   innerLaneW >= 448,
+		showTraffic: innerLaneW >= 604,
+		showPreview: innerLaneW >= 220,
+		nameColW:    128,
+		rowGap:      10,
+	}
+	if innerLaneW < 200 {
+		m.nameColW = 84
+		m.rowGap = 6
+	} else if innerLaneW < 280 {
+		m.nameColW = 104
+		m.rowGap = 8
+	}
+	return m
 }
 
 const (
@@ -902,7 +939,7 @@ func (a *app) renderDashboardTopologyCard(
 	}, nil)
 
 	cardStyle := s.Of(
-		s.Width(s.Fill), s.Padding(14, 16, 14, 16), s.Gap(10),
+		s.Width(s.Fill), s.MinWidth(0), s.Padding(14, 16, 14, 16), s.Gap(10),
 		s.Radius(dsRadiusLG), s.Background(pal.card), s.BorderWidth(1),
 	)
 	if expanded {
@@ -913,7 +950,13 @@ func (a *app) renderDashboardTopologyCard(
 
 	activePillShadow := dashActivePillShadow
 
-	ui.Column().Key(key).Style(cardStyle).Children(func() {
+	card := ui.Column().Key(key).Style(cardStyle)
+	cardSize := card.Size()
+	laneMetricsMemo := ui.NewMemo(func() dashboardLaneLayoutMetrics {
+		return computeDashboardLaneLayoutMetrics(cardSize.Get().Width, expanded)
+	})
+
+	card.Children(func() {
 		// Card Header
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.MinWidth(0), s.Shrink(1)).Children(func() {
@@ -1186,7 +1229,7 @@ func (a *app) renderDashboardTopologyCard(
 								s.Justify(s.Center), s.Gap(dashExpandedRowGap), s.Padding(0, 2, 0, 0),
 							).Children(func() {
 								ui.ForStore(visibleLanesMemo, func(l dashboardLaneItem) string { return l.ID }, func(laneStore *ui.Store[dashboardLaneItem]) {
-									a.renderDashboardLaneRow(laneStore, true)
+									a.renderDashboardLaneRow(laneStore, true, laneMetricsMemo)
 								})
 							})
 						})
@@ -1196,10 +1239,10 @@ func (a *app) renderDashboardTopologyCard(
 						Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.SpaceBetween), s.Gap(dashCollapsedRowGap)).
 						Children(func() {
 							ui.ForStore(visibleLanesMemo, func(l dashboardLaneItem) string { return l.ID }, func(laneStore *ui.Store[dashboardLaneItem]) {
-								a.renderDashboardLaneRow(laneStore, false)
+								a.renderDashboardLaneRow(laneStore, false, laneMetricsMemo)
 							})
 							ui.Show(func() bool { return len(stackedLanesMemo.Get()) > 0 }, func() {
-								a.renderDashboardStackedDeck(stackedLanesMemo)
+								a.renderDashboardStackedDeck(stackedLanesMemo, laneMetricsMemo)
 							})
 						})
 				}
@@ -1455,7 +1498,11 @@ func computeFanoutTargetYs(spec fanoutLayoutSpec, boundsH float32) []float32 {
 	return ys
 }
 
-func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expanded bool) {
+func (a *app) renderDashboardLaneRow(
+	laneMemo *ui.Store[dashboardLaneItem],
+	expanded bool,
+	laneMetricsMemo *ui.Memo[dashboardLaneLayoutMetrics],
+) {
 	laneID := laneMemo.Peek().ID
 
 	isSelFn := func() bool { return a.dashboard.selectedLane.Get() == laneID }
@@ -1493,19 +1540,25 @@ func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expa
 			}
 		}).
 		Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-				// Col 1: Status dot + Rule Name (128px)
-				ui.Row().Style(s.Width(128), s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
+				s.Gap(func() float32 { return laneMetricsMemo.Get().rowGap }),
+			).Children(func() {
+				// Col 1: Status dot + Rule Name
+				ui.Row().Style(
+					s.Width(func() s.Length { return s.Px(laneMetricsMemo.Get().nameColW) }),
+					s.NoShrink(true), s.Align(s.Center), s.Gap(6),
+				).Children(func() {
 					statusDot(func() s.Color { return laneStatusDotColor(laneMemo.Get()).Alpha(textAlphaFn()) })
 					ui.Text(func() string { return laneMemo.Get().Name }).Style(
 						s.FontSize(dsFontBody), s.FontWeight(s.Semibold),
 						s.TextColor(func() s.Color { return pal.text.Alpha(textAlphaFn()) }),
-						s.SingleLine(true), s.Ellipsis("…"),
+						s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 					)
 				})
 
 				// Col 2: 16x11 SVG Flag + Primary Node + WARP Badge + EWMA (flex grow)
-				ui.Row().Style(s.Grow(1), s.MinWidth(130), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
 					ui.DynamicOn(func() string { return laneMemo.Get().RegionCode }, func(code string) {
 						renderDashboardRegionBadge(code)
 					})
@@ -1538,96 +1591,111 @@ func (a *app) renderDashboardLaneRow(laneMemo *ui.Store[dashboardLaneItem], expa
 					})
 				})
 
-				// Col 3: Live download + upload speed, or block hits (164px)
-				ui.Row().Style(s.Width(164), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
-						ui.Text(func() string {
-							return locales.DashboardLaneBlockedCount(formatCompactInt(laneMemo.Get().BlockedHits))
-						}).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
-							s.TextColor(func() s.Color {
-								alpha := textAlphaFn()
-								if laneMemo.Get().BlockedHits > 0 {
-									return pal.redText.Alpha(alpha)
-								}
-								return pal.textDim.Alpha(0.5 * alpha)
-							}),
-							s.NoWrap(true),
-						)
-					})
-					ui.Show(func() bool {
-						cur := laneMemo.Get()
-						return !cur.IsBlock && cur.DownloadBps <= 0 && cur.UploadBps <= 0
-					}, func() {
-						ui.Text("—").Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption),
-							s.TextColor(func() s.Color { return pal.textDim.Alpha(0.45 * textAlphaFn()) }),
-							s.NoWrap(true),
-						)
-					})
-					ui.Show(func() bool {
-						cur := laneMemo.Get()
-						return !cur.IsBlock && (cur.DownloadBps > 0 || cur.UploadBps > 0)
-					}, func() {
-						ui.Text(func() string { return "↓ " + formatRateCompact(laneMemo.Get().DownloadBps) }).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
-							s.TextColor(func() s.Color {
-								alpha := textAlphaFn()
-								if laneMemo.Get().DownloadBps > 0 {
-									return pal.accentText.Alpha(alpha)
-								}
-								return pal.textDim.Alpha(0.45 * alpha)
-							}),
-							s.NoWrap(true),
-						)
-						ui.Text(func() string { return "↑ " + formatRateCompact(laneMemo.Get().UploadBps) }).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
-							s.TextColor(func() s.Color {
-								alpha := textAlphaFn()
-								if laneMemo.Get().UploadBps > 0 {
-									return pal.greenText.Alpha(alpha)
-								}
-								return pal.textDim.Alpha(0.45 * alpha)
-							}),
-							s.NoWrap(true),
-						)
-					})
+				// Col 3: Live download + upload speed, or block hits (164px; hidden on narrow windows)
+				ui.Show(func() bool { return laneMetricsMemo.Get().showSpeed }, func() {
+					ui.Row().
+						Key(keyPrefix+"speed-"+laneID).
+						Label(keyPrefix+"speed-"+laneID).
+						Style(s.Width(164), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).
+						Children(func() {
+							ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
+								ui.Text(func() string {
+									return locales.DashboardLaneBlockedCount(formatCompactInt(laneMemo.Get().BlockedHits))
+								}).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color {
+										alpha := textAlphaFn()
+										if laneMemo.Get().BlockedHits > 0 {
+											return pal.redText.Alpha(alpha)
+										}
+										return pal.textDim.Alpha(0.5 * alpha)
+									}),
+									s.NoWrap(true),
+								)
+							})
+							ui.Show(func() bool {
+								cur := laneMemo.Get()
+								return !cur.IsBlock && cur.DownloadBps <= 0 && cur.UploadBps <= 0
+							}, func() {
+								ui.Text("—").Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption),
+									s.TextColor(func() s.Color { return pal.textDim.Alpha(0.45 * textAlphaFn()) }),
+									s.NoWrap(true),
+								)
+							})
+							ui.Show(func() bool {
+								cur := laneMemo.Get()
+								return !cur.IsBlock && (cur.DownloadBps > 0 || cur.UploadBps > 0)
+							}, func() {
+								ui.Text(func() string { return "↓ " + formatRateCompact(laneMemo.Get().DownloadBps) }).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color {
+										alpha := textAlphaFn()
+										if laneMemo.Get().DownloadBps > 0 {
+											return pal.accentText.Alpha(alpha)
+										}
+										return pal.textDim.Alpha(0.45 * alpha)
+									}),
+									s.NoWrap(true),
+								)
+								ui.Text(func() string { return "↑ " + formatRateCompact(laneMemo.Get().UploadBps) }).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color {
+										alpha := textAlphaFn()
+										if laneMemo.Get().UploadBps > 0 {
+											return pal.greenText.Alpha(alpha)
+										}
+										return pal.textDim.Alpha(0.45 * alpha)
+									}),
+									s.NoWrap(true),
+								)
+							})
+						})
 				})
 
-				// Col 4: Today's download / upload traffic, or block rate (146px)
-				ui.Row().Style(s.Width(146), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).Children(func() {
-					ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
-						ui.Text(func() string {
-							return locales.DashboardLaneBlockedRate(fmt.Sprintf("%.1f", laneMemo.Get().BlockedRatePct))
-						}).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
-							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
-							s.NoWrap(true),
-						)
-					})
-					ui.Show(func() bool { return !laneMemo.Get().IsBlock }, func() {
-						ui.Text(func() string { return formatBytesCompact(laneMemo.Get().TodayDownload) }).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
-							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
-							s.NoWrap(true),
-						)
-						ui.Text("/").Style(
-							s.Font("monospace"), s.FontSize(dsFontMicro),
-							s.TextColor(func() s.Color { return pal.textDim.Alpha(textAlphaFn()) }),
-							s.NoWrap(true),
-						)
-						ui.Text(func() string { return formatBytesCompact(laneMemo.Get().TodayUpload) }).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
-							s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
-							s.NoWrap(true),
-						)
-					})
+				// Col 4: Today's download / upload traffic, or block rate (146px; hidden on narrow windows)
+				ui.Show(func() bool { return laneMetricsMemo.Get().showTraffic }, func() {
+					ui.Row().
+						Key(keyPrefix+"traffic-"+laneID).
+						Label(keyPrefix+"traffic-"+laneID).
+						Style(s.Width(146), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).
+						Children(func() {
+							ui.Show(func() bool { return laneMemo.Get().IsBlock }, func() {
+								ui.Text(func() string {
+									return locales.DashboardLaneBlockedRate(fmt.Sprintf("%.1f", laneMemo.Get().BlockedRatePct))
+								}).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
+									s.NoWrap(true),
+								)
+							})
+							ui.Show(func() bool { return !laneMemo.Get().IsBlock }, func() {
+								ui.Text(func() string { return formatBytesCompact(laneMemo.Get().TodayDownload) }).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
+									s.NoWrap(true),
+								)
+								ui.Text("/").Style(
+									s.Font("monospace"), s.FontSize(dsFontMicro),
+									s.TextColor(func() s.Color { return pal.textDim.Alpha(textAlphaFn()) }),
+									s.NoWrap(true),
+								)
+								ui.Text(func() string { return formatBytesCompact(laneMemo.Get().TodayUpload) }).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"),
+									s.TextColor(func() s.Color { return pal.textMuted.Alpha(textAlphaFn()) }),
+									s.NoWrap(true),
+								)
+							})
+						})
 				})
 			})
 		})
 }
 
-func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneItem]) {
+func (a *app) renderDashboardStackedDeck(
+	stackedMemo *ui.Memo[[]dashboardLaneItem],
+	laneMetricsMemo *ui.Memo[dashboardLaneLayoutMetrics],
+) {
 	type stackSummary struct {
 		count        int
 		previewNames string
@@ -1657,7 +1725,7 @@ func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneIte
 			Key("btn-dash-unstack").
 			Label("btn-dash-unstack").
 			Style(
-				s.Width(s.Fill), s.Height(dashDeckBtnH), s.PaddingX(10), s.Radius(dsRadiusSM),
+				s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.Clip), s.Height(dashDeckBtnH), s.PaddingX(10), s.Radius(dsRadiusSM),
 				s.Background(pal.card), s.BorderWidth(1), s.BorderColor(pal.border),
 				s.Hover(s.Background(pal.cardHover), s.BorderColor(pal.accent)),
 				s.Pressed(s.Background(pal.elevated)),
@@ -1669,56 +1737,82 @@ func (a *app) renderDashboardStackedDeck(stackedMemo *ui.Memo[[]dashboardLaneIte
 				a.setDashboardLanesExpanded(true)
 			}).
 			Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-					ui.Row().Style(s.Width(128), s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Row().Style(
+					s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
+					s.Gap(func() float32 { return laneMetricsMemo.Get().rowGap }),
+				).Children(func() {
+					ui.Row().Style(
+						s.Align(s.Center), s.Gap(6),
+						s.Dynamic(func() s.Attr {
+							m := laneMetricsMemo.Get()
+							if !m.showPreview {
+								return s.Of(s.Width(s.Auto), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+							}
+							return s.Of(s.Width(m.nameColW), s.Grow(0), s.NoShrink(true))
+						}),
+					).Children(func() {
 						hollowStatusDot(pal.textDim)
 						ui.Text(func() string {
 							return locales.DashboardStackedLabel(sumMemo.Get().count)
-						}).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"))
+						}).Style(s.FontSize(dsFontBody), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 					})
-					ui.Text(func() string { return sumMemo.Get().previewNames }).
-						Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-					ui.Row().Style(s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.Show(func() bool {
-							st := sumMemo.Get()
-							return st.sumDLRate <= 0 && st.sumULRate <= 0
-						}, func() {
-							ui.Text("—").Style(s.Font("monospace"), s.FontSize(dsFontCaption), s.TextColor(pal.textDim.Alpha(0.45)), s.NoWrap(true))
-						})
-						ui.Show(func() bool {
-							st := sumMemo.Get()
-							return st.sumDLRate > 0 || st.sumULRate > 0
-						}, func() {
-							ui.Text(func() string { return "↓ " + formatRateCompact(sumMemo.Get().sumDLRate) }).Style(
-								s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
-								s.TextColor(func() s.Color {
-									if sumMemo.Get().sumDLRate > 0 {
-										return pal.accentText
-									}
-									return pal.textDim.Alpha(0.45)
-								}),
-								s.NoWrap(true),
-							)
-							ui.Text(func() string { return "↑ " + formatRateCompact(sumMemo.Get().sumULRate) }).Style(
-								s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
-								s.TextColor(func() s.Color {
-									if sumMemo.Get().sumULRate > 0 {
-										return pal.greenText
-									}
-									return pal.textDim.Alpha(0.45)
-								}),
-								s.NoWrap(true),
-							)
-						})
+					ui.Show(func() bool { return laneMetricsMemo.Get().showPreview }, func() {
+						ui.Text(func() string { return sumMemo.Get().previewNames }).
+							Style(s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 					})
-					ui.Row().Style(s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).Children(func() {
-						ui.Text(func() string { return formatBytesCompact(sumMemo.Get().sumDLBytes) }).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
-						)
-						ui.Text("/").Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.NoWrap(true))
-						ui.Text(func() string { return formatBytesCompact(sumMemo.Get().sumULBytes) }).Style(
-							s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
-						)
+					ui.Show(func() bool { return laneMetricsMemo.Get().showSpeed }, func() {
+						ui.Row().
+							Key("dash-stacked-speed").
+							Label("dash-stacked-speed").
+							Style(s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).
+							Children(func() {
+								ui.Show(func() bool {
+									st := sumMemo.Get()
+									return st.sumDLRate <= 0 && st.sumULRate <= 0
+								}, func() {
+									ui.Text("—").Style(s.Font("monospace"), s.FontSize(dsFontCaption), s.TextColor(pal.textDim.Alpha(0.45)), s.NoWrap(true))
+								})
+								ui.Show(func() bool {
+									st := sumMemo.Get()
+									return st.sumDLRate > 0 || st.sumULRate > 0
+								}, func() {
+									ui.Text(func() string { return "↓ " + formatRateCompact(sumMemo.Get().sumDLRate) }).Style(
+										s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+										s.TextColor(func() s.Color {
+											if sumMemo.Get().sumDLRate > 0 {
+												return pal.accentText
+											}
+											return pal.textDim.Alpha(0.45)
+										}),
+										s.NoWrap(true),
+									)
+									ui.Text(func() string { return "↑ " + formatRateCompact(sumMemo.Get().sumULRate) }).Style(
+										s.Font("monospace"), s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+										s.TextColor(func() s.Color {
+											if sumMemo.Get().sumULRate > 0 {
+												return pal.greenText
+											}
+											return pal.textDim.Alpha(0.45)
+										}),
+										s.NoWrap(true),
+									)
+								})
+							})
+					})
+					ui.Show(func() bool { return laneMetricsMemo.Get().showTraffic }, func() {
+						ui.Row().
+							Key("dash-stacked-traffic").
+							Label("dash-stacked-traffic").
+							Style(s.NoShrink(true), s.Justify(s.End), s.Align(s.Center), s.Gap(3)).
+							Children(func() {
+								ui.Text(func() string { return formatBytesCompact(sumMemo.Get().sumDLBytes) }).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
+								)
+								ui.Text("/").Style(s.Font("monospace"), s.FontSize(dsFontMicro), s.TextColor(pal.textDim), s.NoWrap(true))
+								ui.Text(func() string { return formatBytesCompact(sumMemo.Get().sumULBytes) }).Style(
+									s.Font("monospace"), s.FontSize(dsFontCaption), s.FontFeatures("tnum"), s.TextColor(pal.textMuted), s.NoWrap(true),
+								)
+							})
 					})
 					ui.Text(locales.DashboardUnstackAction).
 						Style(s.FontSize(dsFontCaption), s.FontWeight(s.Semibold), s.TextColor(pal.accentText), s.NoWrap(true), s.NoShrink(true))

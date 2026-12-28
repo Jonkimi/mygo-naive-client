@@ -963,3 +963,114 @@ func TestDashboard_GatewayAllowLANUpdatesInboundHub(t *testing.T) {
 	}
 	assertGraphHealthy(t, tt)
 }
+
+// Overview routing topology lanes hide speed and today's traffic columns on narrow windows and restore them progressively as width grows, across both collapsed and expanded views.
+func TestDashboard_TopologyLanesHideSpeedAndTrafficWhenNarrow(t *testing.T) {
+	svcs := []config.Service{
+		{
+			ID:       "svc-jp",
+			Name:     "JP-Tokyo-01",
+			Protocol: config.ProtoNaive,
+			Engine:   config.EngineSidecar,
+			Tags:     []string{"AI", "GFW"},
+			Listens:  []string{"socks://127.0.0.1:0"},
+			Proxies:  []string{"https://u:p@jp.example.com"},
+		},
+	}
+
+	a, tt, _ := newTestApp(t, svcs)
+	// Add extra rules so the stacked deck row is also rendered and verified.
+	a.updateRoutingRules(func(rules []routing.Rule) []routing.Rule {
+		return append(rules,
+			routing.Rule{ID: "custom-github", Name: "GitHub", Enabled: true, DomainSuffix: []string{"github.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
+			routing.Rule{ID: "custom-steam", Name: "Steam", Enabled: true, DomainSuffix: []string{"steampowered.com"}, Action: routing.RouteAction{Type: routing.ActionProxyPool}},
+		)
+	})
+	a.publishStateSnapshot()
+	a.tracker.RecordProbe("svc-jp", 46*time.Millisecond)
+
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+	a.traffic.SetClock(func() time.Time { return now })
+	a.traffic.Sample(now)
+	a.traffic.AddBytes("Cursor", "preset-ai-services", 4*1024*1024, 512*1024)
+	a.traffic.AddBytes("Steam", "custom-steam", 2*1024*1024, 256*1024)
+	a.traffic.Sample(now.Add(1 * time.Second))
+	bumpRev(a.sig.telemetryRev)
+
+	a.setActiveTab(TabDashboard)
+	settle := func() {
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+	}
+	assertLaneCols := func(ctx string, wantSpeed, wantTraffic bool) {
+		t.Helper()
+		_, hasSpeed := tt.Find("dash-lane-speed-preset-ai-services")
+		_, hasTraffic := tt.Find("dash-lane-traffic-preset-ai-services")
+		_, hasStackSpeed := tt.Find("dash-stacked-speed")
+		_, hasStackTraffic := tt.Find("dash-stacked-traffic")
+		if hasSpeed != wantSpeed || hasStackSpeed != wantSpeed {
+			t.Fatalf("%s: expected showSpeed=%v (lane=%v, stacked=%v)", ctx, wantSpeed, hasSpeed, hasStackSpeed)
+		}
+		if hasTraffic != wantTraffic || hasStackTraffic != wantTraffic {
+			t.Fatalf("%s: expected showTraffic=%v (lane=%v, stacked=%v)", ctx, wantTraffic, hasTraffic, hasStackTraffic)
+		}
+	}
+
+	// Narrow (default 900px and minimum 720px with expanded sidebar): hide both speed and traffic.
+	tt.Resize(900, 660)
+	settle()
+	assertLaneCols("900px expanded sidebar", false, false)
+
+	tt.Resize(720, 660)
+	settle()
+	assertLaneCols("720px expanded sidebar", false, false)
+	if _, ok := tt.Find("dash-lane-preset-ai-services"); !ok {
+		t.Fatalf("expected lane row to remain rendered at 720px")
+	}
+
+	// Medium width (1100px with expanded sidebar): speed fits, traffic stays hidden.
+	tt.Resize(1100, 660)
+	settle()
+	assertLaneCols("1100px expanded sidebar", true, false)
+
+	// Wide window (1280px with expanded sidebar): both speed and traffic are visible.
+	tt.Resize(1280, 660)
+	settle()
+	assertLaneCols("1280px expanded sidebar", true, true)
+
+	// Expanded topology overlay also follows window width responsively.
+	if err := tt.Click("btn-dash-unstack"); err != nil {
+		t.Fatalf("click stacked deck unstack button: %v", err)
+	}
+	settle()
+	if _, ok := tt.Find("dash-lane-exp-speed-preset-ai-services"); !ok {
+		t.Fatalf("expected expanded lane speed column visible at 1280px")
+	}
+	if _, ok := tt.Find("dash-lane-exp-traffic-preset-ai-services"); !ok {
+		t.Fatalf("expected expanded lane traffic column visible at 1280px")
+	}
+
+	tt.Resize(900, 660)
+	settle()
+	if _, ok := tt.Find("dash-lane-exp-speed-preset-ai-services"); ok {
+		t.Fatalf("expected expanded lane speed column hidden at 900px")
+	}
+	if _, ok := tt.Find("dash-lane-exp-traffic-preset-ai-services"); ok {
+		t.Fatalf("expected expanded lane traffic column hidden at 900px")
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	settle()
+	assertLaneCols("900px after closing expanded overlay", false, false)
+
+	// Collapsing the sidebar at 900px frees enough width to reveal speed while keeping traffic hidden.
+	a.sig.sidebarCollapsed.Set(true)
+	tt.Advance(800 * time.Millisecond)
+	tt.Frame()
+	assertLaneCols("900px collapsed sidebar", true, false)
+
+	if tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("expected idle Overview not to request extra frames after responsive resizes")
+	}
+	assertGraphHealthy(t, tt)
+}
